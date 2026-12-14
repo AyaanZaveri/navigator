@@ -134,6 +134,10 @@ struct RootView: View {
             }
         }
         .background(Palette.background)
+        #if os(iOS)
+        // the launch mark opens into the app once there is content behind it.
+        .overlay { SplashReveal(ready: model.phase != .launching) }
+        #endif
         .font(TypeRole.body.font)
         .environment(\.usesLiquidGlass, LiquidGlassPolicy.usesNativeGlass(
             systemSupportsGlass: LiquidGlass.isSupported,

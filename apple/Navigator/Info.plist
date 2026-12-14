@@ -23,6 +23,15 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- the launch screen shows the still mark on the app background; SplashReveal takes over
+	     from it at the same size and position, so the handoff does not jump. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
+	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Navigator connects to your Jellyfin server on the local network.</string>
 </dict>
