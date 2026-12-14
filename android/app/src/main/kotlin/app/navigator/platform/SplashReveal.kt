@@ -30,8 +30,10 @@ import kotlin.math.ln
 /**
  * The launch splash exit. The mark draws back a little, then grows from the
  * play cutout's center so the cutout opens straight into the app. The static
- * splash comes from the theme (`splash_mark_*`); this view takes over its
- * last frame and draws the same mark, so the handoff does not jump.
+ * splash comes from the theme (`splash_mark_*`); this view takes over its last
+ * frame with the same mark, so the handoff does not jump. Then the needle
+ * settles like a compass while the play button holds still, the mark draws
+ * back, and the cutout opens.
  */
 object SplashReveal {
   /** Hands the system splash to the reveal. Call from `onCreate` (android 12+ only). */
@@ -60,7 +62,8 @@ object SplashReveal {
   private fun start(activity: Activity, splash: SplashScreenView) {
     val root = activity.window.decorView as? ViewGroup
     val icon = splash.iconView
-    if (root == null || icon == null) {
+    // with animations removed in system settings the splash just disappears, as the system's does.
+    if (root == null || icon == null || !ValueAnimator.areAnimatorsEnabled()) {
       splash.remove()
       return
     }
@@ -83,26 +86,16 @@ object SplashReveal {
     root.addView(reveal, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     splash.remove()
 
-    // with animations removed in system settings the splash just disappears, as the system's does.
-    if (!ValueAnimator.areAnimatorsEnabled()) {
-      root.removeView(reveal)
-      return
-    }
     // the first app frame can hold the main thread for a while (home composes behind the
-    // splash). wait for the thread to go idle so the mark holds still through that frame
-    // instead of jumping ahead, but never longer than START_TIMEOUT_MS.
-    var started = false
-    val begin = {
-      if (!started) {
-        started = true
-        reveal.play { root.removeView(reveal) }
-      }
-    }
+    // splash). the reveal opens only once the thread goes idle, so the mark holds through
+    // that frame instead of jumping ahead, but never waits longer than START_TIMEOUT_MS.
+    val ready = { reveal.ready = true }
     Looper.myQueue().addIdleHandler {
-      begin()
+      ready()
       false
     }
-    reveal.postDelayed(begin, START_TIMEOUT_MS)
+    reveal.postDelayed(ready, START_TIMEOUT_MS)
+    reveal.play { root.removeView(reveal) }
   }
 
   @SuppressLint("ViewConstructor")
@@ -116,39 +109,48 @@ object SplashReveal {
     private val centerY: Float,
   ) : View(context) {
     private val unit = markPx / MARK_WIDTH
-    private val body = PathParser.createPathFromPathData(MARK_PATH).apply { fillType = Path.FillType.EVEN_ODD }
+    private val mark = PathParser.createPathFromPathData(MARK_PATH).apply { fillType = Path.FillType.EVEN_ODD }
+    private val needle = PathParser.createPathFromPathData(MARK_PATH.substring(0, MARK_PATH.indexOf("ZM") + 1))
     private val cutout = PathParser.createPathFromPathData(MARK_PATH.substring(MARK_PATH.indexOf("ZM") + 1))
     private val shader = LinearGradient(0f, 8f, 0f, 92f, top, bottom, Shader.TileMode.CLAMP)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = this@RevealView.shader }
+    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = background }
     private val matrix = Matrix()
-    private val bodyOnScreen = Path()
+    private val needleMatrix = Matrix()
+    private val shapeOnScreen = Path()
     private val cutoutOnScreen = Path()
     private var elapsed = 0f
 
+    /** Set once the app's first frames are done; the motion starts then. */
+    var ready = false
+
     /**
-     * Runs the reveal one frame at a time. Each step is capped, so a stalled frame pauses
-     * the motion instead of skipping part of it.
+     * Runs the settle and the reveal one frame at a time. Each step is capped, so a stalled
+     * frame pauses the motion instead of skipping part of it.
      */
     fun play(onEnd: () -> Unit) {
       var last = 0L
       val choreographer = Choreographer.getInstance()
       choreographer.postFrameCallback(object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-          if (last != 0L) elapsed += ((frameTimeNanos - last) / 1_000_000f).coerceAtMost(MAX_STEP_MS)
+          val step = if (last == 0L) 0f else ((frameTimeNanos - last) / 1_000_000f).coerceAtMost(MAX_STEP_MS)
           last = frameTimeNanos
+          if (ready) elapsed += step
           invalidate()
-          if (elapsed >= ANTICIPATE_MS + OPEN_MS) onEnd() else choreographer.postFrameCallback(this)
+          if (elapsed >= SETTLE_MS + OPEN_MS) onEnd() else choreographer.postFrameCallback(this)
         }
       })
     }
 
     override fun onDraw(canvas: Canvas) {
-      var scale: Float
+      var scale = 1f
       var bodyAlpha = 1f
-      if (elapsed <= ANTICIPATE_MS) {
-        scale = 1f - (1f - ANTICIPATE_SCALE) * STANDARD.getInterpolation(elapsed / ANTICIPATE_MS)
+      if (elapsed <= SETTLE_MS) {
+        // the mark draws back over the settle's last swings, so the settle is the wind-up.
+        val drawBack = ((elapsed - (SETTLE_MS - ANTICIPATE_MS)) / ANTICIPATE_MS).coerceIn(0f, 1f)
+        scale = 1f - (1f - ANTICIPATE_SCALE) * STANDARD.getInterpolation(drawBack)
       } else {
-        val e = ((elapsed - ANTICIPATE_MS) / OPEN_MS).coerceIn(0f, 1f)
+        val e = ((elapsed - SETTLE_MS) / OPEN_MS).coerceIn(0f, 1f)
         // grow on a log scale so the zoom reads as even speed, then accelerate out.
         scale = ANTICIPATE_SCALE * exp(ln(OPEN_SCALE / ANTICIPATE_SCALE) * GROW.getInterpolation(e))
         // fade the body as it covers the corners, so the screen never flashes solid teal.
@@ -160,17 +162,42 @@ object SplashReveal {
       matrix.postTranslate(-ORIGIN_X, -ORIGIN_Y)
       matrix.postScale(unit * scale, unit * scale)
       matrix.postTranslate(centerX + (ORIGIN_X - 50f) * unit, centerY + (ORIGIN_Y - 50f) * unit)
-      body.transform(matrix, bodyOnScreen)
       cutout.transform(matrix, cutoutOnScreen)
-      shader.setLocalMatrix(matrix)
 
+      val angle = needleAngle(elapsed)
+      if (angle != 0f) {
+        // mid-settle the needle turns and the play button holds still, drawn over it in the
+        // background color.
+        canvas.drawColor(background)
+        needleMatrix.setRotate(angle, 50f, 50f)
+        needleMatrix.postConcat(matrix)
+        needle.transform(needleMatrix, shapeOnScreen)
+        shader.setLocalMatrix(needleMatrix)
+        canvas.drawPath(shapeOnScreen, paint)
+        canvas.drawPath(cutoutOnScreen, backgroundPaint)
+        return
+      }
+      mark.transform(matrix, shapeOnScreen)
+      shader.setLocalMatrix(matrix)
       canvas.save()
       canvas.clipOutPath(cutoutOnScreen)
       canvas.drawColor(background)
       canvas.restore()
       paint.alpha = (bodyAlpha * 255).toInt()
-      canvas.drawPath(bodyOnScreen, paint)
+      canvas.drawPath(shapeOnScreen, paint)
     }
+  }
+
+  /** The needle's angle [ms] into the settle: a damped swing back to rest. */
+  private fun needleAngle(ms: Float): Float {
+    var from = 0f
+    var start = 0f
+    for ((to, length, curve) in SETTLE) {
+      if (ms < start + length) return from + (to - from) * curve.getInterpolation((ms - start) / length)
+      start += length
+      from = to
+    }
+    return 0f
   }
 
   private const val ANTICIPATE_MS = 220f
@@ -187,6 +214,17 @@ object SplashReveal {
   private const val MARK_SHARE = 0.5f
   private val STANDARD = PathInterpolator(0.4f, 0f, 0.2f, 1f)
   private val GROW = PathInterpolator(0.55f, 0f, 0.85f, 1f)
+
+  // the needle settle: a kick that leaves fast, then swings that ease in and out.
+  private val NEEDLE_OUT = PathInterpolator(0f, 0f, 0.2f, 1f)
+  private val NEEDLE_SWING = PathInterpolator(0.45f, 0f, 0.55f, 1f)
+  private val SETTLE = listOf(
+    Triple(-12f, 110f, NEEDLE_OUT),
+    Triple(7f, 140f, NEEDLE_SWING),
+    Triple(-3f, 110f, NEEDLE_SWING),
+    Triple(0f, 100f, NEEDLE_SWING),
+  )
+  private const val SETTLE_MS = 460f
 
   // keep in step with drawable/splash_mark_light.xml and splash_mark_dark.xml.
   private const val LIGHT_TOP = 0xFF17AB9C.toInt()

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- the light splash mark, deep teal so the mark holds contrast on white. a splash icon without a
      background is a 288dp canvas whose middle 192dp circle shows; the mark spans 96dp.
-     SplashReveal.kt draws the same mark, so keep the size and colors in step. -->
+     it stays still: an animated splash icon blinks out when android hands the splash
+     to the app. SplashReveal.kt draws the same mark and plays the needle settle, so keep
+     the size and colors in step. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="288dp" android:height="288dp"
