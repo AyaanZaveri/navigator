@@ -90,6 +90,14 @@ class AskNavigatorConversation(
    */
   val destination: StateFlow<AskDestination?> = _destination.asStateFlow()
 
+  /**
+   * True when [destination] came from a tool while a reply was being
+   * written, and false when the person tapped a result row. Only the tool
+   * path plays the success haptic, as on iOS.
+   */
+  var destinationFromReply: Boolean = false
+    private set
+
   private var session: AskSession = makeSession()
   private var task: Job? = null
 
@@ -105,6 +113,7 @@ class AskNavigatorConversation(
     }
     actions.onDestination = { destination ->
       if (_destination.value == null) {
+        destinationFromReply = _isResponding.value
         _destination.value = destination
         // the overlay is closing; the model's closing sentence would go unseen
         task?.cancel()

@@ -318,8 +318,9 @@ private fun ColumnScope.AskLivePanel(context: AskContext, engine: AskEngine, blu
   val haptics = LocalHaptics.current
   LaunchedEffect(destination) {
     destination?.let {
-      // the request worked: a page opened or playback started for the person
-      haptics.play(HapticFeedback.success)
+      // the request worked: a page opened or playback started for the person.
+      // a tapped result row already played its own press.
+      if (conversation.destinationFromReply) haptics.play(HapticFeedback.success)
       onDestination(it)
     }
   }
