@@ -25,7 +25,9 @@ import androidx.core.graphics.PathParser
 import app.navigator.R
 import app.navigator.core.AppearancePreference
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.max
 
 /**
  * The launch splash exit. The mark draws back a little, then grows from the
@@ -33,7 +35,8 @@ import kotlin.math.ln
  * splash comes from the theme (`splash_mark_*`); this view takes over its last
  * frame with the same mark, so the handoff does not jump. Then the needle
  * settles like a compass while the play button holds still, the mark draws
- * back, and the cutout opens.
+ * back, and the cutout opens. iOS runs the same motion in
+ * `apple/Navigator/Shell/SplashReveal.swift`; keep the values in step.
  */
 object SplashReveal {
   /** Hands the system splash to the reveal. Call from `onCreate` (android 12+ only). */
@@ -151,8 +154,11 @@ object SplashReveal {
         scale = 1f - (1f - ANTICIPATE_SCALE) * STANDARD.getInterpolation(drawBack)
       } else {
         val e = ((elapsed - SETTLE_MS) / OPEN_MS).coerceIn(0f, 1f)
+        // the cutout must cover the far corners at the end, on a phone or a tablet.
+        val halfDiagonal = hypot(width.toFloat(), height.toFloat()) / 2f
+        val openScale = max(MIN_OPEN_SCALE, halfDiagonal / (CUTOUT_INRADIUS * unit) * 1.15f)
         // grow on a log scale so the zoom reads as even speed, then accelerate out.
-        scale = ANTICIPATE_SCALE * exp(ln(OPEN_SCALE / ANTICIPATE_SCALE) * GROW.getInterpolation(e))
+        scale = ANTICIPATE_SCALE * exp(ln(openScale / ANTICIPATE_SCALE) * GROW.getInterpolation(e))
         // fade the body as it covers the corners, so the screen never flashes solid teal.
         bodyAlpha = 1f - ((e - 0.7f) / 0.3f).coerceIn(0f, 1f)
       }
@@ -206,8 +212,9 @@ object SplashReveal {
   private const val MAX_STEP_MS = 24f
   private const val START_TIMEOUT_MS = 400L
   private const val ANTICIPATE_SCALE = 0.86f
-  // large enough that the cutout covers a tall phone's corners.
-  private const val OPEN_SCALE = 60f
+  private const val MIN_OPEN_SCALE = 60f
+  // the play cutout's inscribed circle radius, in path units.
+  private const val CUTOUT_INRADIUS = 8.2f
   private const val ORIGIN_X = 49f
   private const val ORIGIN_Y = 50f
   private const val MARK_WIDTH = 84f
