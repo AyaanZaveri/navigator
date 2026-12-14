@@ -26,7 +26,12 @@ data class AskOpenModelSpec(
    * phone reports about 5.5 GiB.
    */
   val minimumRamBytes: Long,
-  /** The context the file was built for (prompt plus reply), in tokens. */
+  /**
+   * The context to load the model with (prompt plus reply), in tokens, at
+   * most what the file was built for. LiteRT-LM reserves memory for all of
+   * it when the first conversation starts, so a larger context costs RAM
+   * even when the chat is short.
+   */
   val contextTokens: Int,
 )
 
@@ -67,7 +72,10 @@ object AskOpenModels {
       contextTokens = 4096,
     )
 
-  /** LFM2.5 350M, int8. About 1 GB peak memory on the CPU. */
+  /**
+   * LFM2.5 350M, int8. On the arm64 emulator it uses about 0.9 GB of
+   * anonymous memory once the conversation starts, plus the mapped model.
+   */
   val lfm25_350m: AskOpenModelSpec =
     AskOpenModelSpec(
       name = "LFM2.5 350M",
@@ -77,7 +85,10 @@ object AskOpenModels {
       sha256 = "86ec4d2d36b3a3b982fc90ff7a95b673f85444d6cfc70d926320d9e460b66d53",
       // "2 GB" phones report about 1.8 GiB
       minimumRamBytes = 3L * GIB / 2,
-      contextTokens = 4096,
+      // this model is for low-memory phones. each 1,024 tokens of context cost about
+      // 200 MB on the emulator, and 3,072 still leaves about 900 tokens of history
+      // after the ~1,100 token preface and the reply reserve.
+      contextTokens = 3072,
     )
 
   /** Largest first: a device gets the largest model it has the memory for. */
