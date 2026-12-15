@@ -91,8 +91,8 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.subtitle-text` | Text subtitles in the Navigator style | yes | yes | |
 | `player.subtitle-bitmap` | Picture subtitles (PGS, DVB) | yes | partial | Android lets Media3 draw them, so they do not use the Navigator placement rules. |
 | `player.subtitle-external` | External subtitle files | yes | yes | |
-| `player.audio-delay` | Audio delay | yes | no | `ExoPlayerEngine.setAudioDelay` does nothing. |
-| `player.subtitle-delay` | Subtitle delay | yes | no | `ExoPlayerEngine.setSubtitleDelay` does nothing. |
+| `player.audio-delay` | Audio delay | yes | yes | Android adds silence or drops decoded samples (`AudioDelayProcessor`). It hides the control for Dolby or DTS sent untouched to a receiver. |
+| `player.subtitle-delay` | Subtitle delay | yes | yes | Android moves the text renderer's clock (`DelayedTextRenderer`). After a seek, a positive delay leaves a gap as long as the delay. |
 | `player.speed` | Speed menu | yes | yes | |
 | `player.hold-speed` | Hold for 2x speed | yes | yes | |
 | `player.double-tap-seek` | Double-tap to seek, with feedback | yes | yes | |

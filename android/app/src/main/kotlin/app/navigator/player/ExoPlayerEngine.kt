@@ -2,6 +2,8 @@ package app.navigator.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -22,10 +24,18 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import app.navigator.core.ExternalSubtitle
 import app.navigator.core.PlaybackClient
+import app.navigator.core.player.PlayerSyncMath
 import app.navigator.core.player.PlayerVideoFit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -49,8 +59,11 @@ class ExoPlayerEngine(
 ) : PlayerEngine {
   private val context: Context = context.applicationContext
 
+  /** The subtitle and audio timing the renderers read; see [PlayerSyncOffsets]. */
+  private val sync = PlayerSyncOffsets()
+
   /** The player, for the video surface and the media session. */
-  val player: ExoPlayer = ExoPlayer.Builder(this.context, renderersFactory(this.context))
+  val player: ExoPlayer = ExoPlayer.Builder(this.context, renderersFactory(this.context, sync))
     // audio focus: other apps pause for the movie, and calls pause it.
     .setAudioAttributes(
       AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -66,6 +79,11 @@ class ExoPlayerEngine(
   private var released = false
   private var videoFit = PlayerVideoFit.fit
   private var externals: List<ExternalSubtitle> = emptyList()
+  private var subtitleDelay = 0.0
+  private var audioDelay = 0.0
+
+  /** The output's passthrough support, read at each load: a receiver can be plugged in between files. */
+  private var outputCapabilities: AudioCapabilities? = null
   private var pendingLoad: ((Throwable?) -> Unit)? = null
 
   private val listener = object : Player.Listener {
@@ -148,7 +166,21 @@ class ExoPlayerEngine(
       selectedAudioTrackID = selectedAudio,
       selectedSubtitleTrackID = selectedSubtitle,
       videoFit = videoFit,
+      subtitleDelay = subtitleDelay,
+      // every text track, picture subtitles included, goes through the delayed text renderer.
+      supportsSubtitleDelay = true,
+      audioDelay = audioDelay,
+      supportsAudioDelay = supportsAudioDelay(),
     )
+  }
+
+  /**
+   * Sound sent to a receiver untouched skips the audio processor that
+   * applies the delay, so the control is offered only for decoded sound.
+   */
+  private fun supportsAudioDelay(): Boolean {
+    val format = player.audioFormat ?: return true
+    return outputCapabilities?.isPassthroughPlaybackSupported(format, AudioAttributes.DEFAULT) != true
   }
 
   /**
@@ -221,6 +253,10 @@ class ExoPlayerEngine(
   override suspend fun load(request: PlayerLoadRequest) {
     check(!released) { "The engine was stopped." }
     externals = request.externalSubtitles
+    // timing belongs to one file, as on iOS: another release is cut differently.
+    setSubtitleDelay(0.0)
+    setAudioDelay(0.0)
+    outputCapabilities = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
     val subtitles = request.externalSubtitles.map { subtitle ->
       var flags = 0
       if (subtitle.isDefault) flags = flags or C.SELECTION_FLAG_DEFAULT
@@ -320,10 +356,16 @@ class ExoPlayerEngine(
     videoFit = fit
   }
 
-  // media3 has no subtitle or audio offset; the snapshot reports both as unsupported.
-  override fun setSubtitleDelay(seconds: Double) = Unit
+  override fun setSubtitleDelay(seconds: Double) {
+    subtitleDelay = PlayerSyncMath.normalize(seconds)
+    sync.subtitleDelayUs = microseconds(subtitleDelay)
+  }
 
-  override fun setAudioDelay(seconds: Double) = Unit
+  override fun setAudioDelay(seconds: Double) {
+    audioDelay = PlayerSyncMath.normalize(seconds)
+    // applied as the next decoded sound reaches the sink; paused, on play.
+    sync.audio.delayUs = microseconds(audioDelay)
+  }
 
   override fun stop() {
     if (released) return
@@ -368,18 +410,22 @@ class ExoPlayerEngine(
 
     fun externalID(subtitle: ExternalSubtitle): String = "navigator-external-${subtitle.streamIndex}"
 
+    fun microseconds(seconds: Double): Long = Math.round(seconds * 1_000_000)
+
     /**
      * The Expo patch's renderer setup. FFmpeg must precede the platform
      * decoders on PCM-only outputs: some vendor decoders claim DTS support
      * but silently produce no audio. The platform renderer goes first when
      * the output takes surround bitstreams, so passthrough still works.
+     * Text renderers run behind by the subtitle delay, and decoded sound
+     * passes the audio delay processor; see [PlayerSyncOffsets].
      */
-    fun renderersFactory(context: Context): DefaultRenderersFactory {
+    fun renderersFactory(context: Context, sync: PlayerSyncOffsets): DefaultRenderersFactory {
       val capabilities = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
       val bitstream = listOf(
         C.ENCODING_AC3, C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC, C.ENCODING_DTS, C.ENCODING_DTS_HD, C.ENCODING_DOLBY_TRUEHD,
       ).any { capabilities.supportsEncoding(it) }
-      return DefaultRenderersFactory(context)
+      return SyncRenderersFactory(context, sync)
         .forceEnableMediaCodecAsynchronousQueueing()
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(
@@ -387,4 +433,48 @@ class ExoPlayerEngine(
         )
     }
   }
+}
+
+/** [DefaultRenderersFactory] with the subtitle and audio delay hooks. */
+@OptIn(UnstableApi::class)
+private class SyncRenderersFactory(
+  context: Context,
+  private val sync: PlayerSyncOffsets,
+) : DefaultRenderersFactory(context) {
+  override fun createRenderers(
+    eventHandler: Handler,
+    videoRendererEventListener: VideoRendererEventListener,
+    audioRendererEventListener: AudioRendererEventListener,
+    textRendererOutput: TextOutput,
+    metadataRendererOutput: MetadataOutput,
+  ): Array<Renderer> {
+    val renderers = super.createRenderers(
+      eventHandler, videoRendererEventListener, audioRendererEventListener, textRendererOutput, metadataRendererOutput,
+    )
+    sync.mediaRenderers = renderers.filter { it.trackType == C.TRACK_TYPE_VIDEO || it.trackType == C.TRACK_TYPE_AUDIO }
+    return renderers
+  }
+
+  override fun buildTextRenderers(
+    context: Context,
+    output: TextOutput,
+    outputLooper: Looper,
+    extensionRendererMode: Int,
+    out: ArrayList<Renderer>,
+  ) {
+    val start = out.size
+    super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+    for (index in start until out.size) out[index] = DelayedTextRenderer(out[index], sync)
+  }
+
+  // the default sink, as DefaultRenderersFactory builds it, plus the delay.
+  override fun buildAudioSink(
+    context: Context,
+    enableFloatOutput: Boolean,
+    enableAudioOutputPlaybackParameters: Boolean,
+  ): AudioSink = DefaultAudioSink.Builder(context)
+    .setEnableFloatOutput(enableFloatOutput)
+    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+    .setAudioProcessors(arrayOf(sync.audio))
+    .build()
 }
