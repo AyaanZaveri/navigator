@@ -10,6 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -152,6 +153,25 @@ class HapticFeedbackTests {
   }
 }
 
+class HapticThrottleTests {
+  @Test fun `a reveal ticks unless the last tick was under the gap ago`() {
+    val throttle = HapticThrottle(gap = 70.milliseconds)
+    val start = TimeSource.Monotonic.markNow()
+    var played = 0
+    for (elapsed in listOf(0, 30, 70, 139, 140)) {
+      if (throttle.allows(start + elapsed.milliseconds)) played += 1
+    }
+    // ticks at 0, 70 and 140; the reveals at 30 and 139 stay quiet
+    assertEquals(3, played)
+  }
+
+  @Test fun `the first reveal always ticks`() {
+    val throttle = HapticThrottle()
+    assertEquals(70.milliseconds, throttle.gap)
+    assertTrue(throttle.allows(TimeSource.Monotonic.markNow()))
+  }
+}
+
 class HapticEndStopTests {
   @Test fun `plays once when the value reaches an end`() {
     val stop = HapticEndStop()
@@ -222,6 +242,15 @@ class RouteTests {
   @Test fun `episode without numbers opens the show`() {
     val episode = MediaItem(id = "e", kind = MediaKind.episode, name = "Special", seriesID = "s", seriesName = "Show")
     assertEquals("s", Route.title(episode).item?.id)
+  }
+
+  @Test fun `go to series leaves the episode unselected`() {
+    val episode = MediaItem(
+      id = "e", kind = MediaKind.episode, name = "Pilot", seriesID = "s", seriesName = "Show",
+      seasonNumber = 2, episodeNumber = 5,
+    )
+    val show = MediaItem(id = "s", kind = MediaKind.series, name = "Show")
+    assertEquals(Route.Series(show), Route.title(episode, selectEpisode = false))
   }
 
   @Test fun `only the player covers the window`() {

@@ -49,6 +49,20 @@ class DataServiceTests {
   }
 
   @Test
+  fun `play uses the file covering the requested episode`() = runBlocking {
+    val service = mockService()
+    val episodes = service.loadEpisodes(seriesID = jf("show"), season = 2)
+    val requested = assertNotNull(EpisodeCoordinates(season = 2, episode = 2))
+    val special = assertNotNull(EpisodeCoordinates(season = 0, episode = 1))
+    val seasons = service.loadSeasons(seriesID = jf("show"))
+    val season = JellyfinService.selectedSeason(seasons, resume = special)
+    assertEquals(2, season)
+    assertEquals(jf("episode"), JellyfinService.playEpisode(episodes, season = season, requested = requested)?.id)
+    assertEquals(jf("episode"), JellyfinService.playEpisode(episodes, season = season, requested = special)?.id)
+    assertNull(JellyfinService.playEpisode(emptyList(), season = season, requested = requested))
+  }
+
+  @Test
   fun `catalog play resolves the library show and its next up episode`() = runBlocking {
     val service = mockService()
     val entry = CatalogEntry(title = CatalogTitle(id = "tt500", kind = CatalogKind.series, name = "Show"))

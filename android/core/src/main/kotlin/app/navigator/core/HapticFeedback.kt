@@ -1,5 +1,9 @@
 package app.navigator.core
 
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+
 /**
  * What a control asks for when it fires. Ported from the mobile app's
  * `interaction-policy.ts` so both apps tick at the same moments.
@@ -105,6 +109,29 @@ enum class HapticEffect {
 
   /** A short swell that ends in a crisp tap, for summoning Ask Navigator. */
   summon,
+}
+
+/**
+ * Lets a repeated haptic play only when the last one is at least [gap]
+ * old. Pieces of a streamed reply can land faster than two ticks can be
+ * told apart, so a reveal within the gap of the last tick stays quiet and
+ * a fast stream reads as a steady tick, not a buzz.
+ */
+class HapticThrottle(val gap: Duration = revealGap) {
+  private var last: ComparableTimeMark? = null
+
+  /** Records a reveal at [now] and returns true when its haptic should play. */
+  fun allows(now: ComparableTimeMark): Boolean {
+    val previous = last
+    if (previous != null && now - previous < gap) return false
+    last = now
+    return true
+  }
+
+  companion object {
+    /** About the shortest gap at which two light ticks still read as two. */
+    val revealGap: Duration = 70.milliseconds
+  }
 }
 
 /**

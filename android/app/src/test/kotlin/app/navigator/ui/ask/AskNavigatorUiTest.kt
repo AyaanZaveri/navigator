@@ -18,6 +18,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import org.junit.jupiter.api.Test
 
 class AskContextTrackerTest {
@@ -204,21 +206,21 @@ class AskSettingsTest {
 class AskRevealTicksTest {
   @Test
   fun `a reveal ticks unless the last tick was under the gap ago`() {
-    var now = 1_000L
+    val time = TestTimeSource()
     var played = 0
-    val ticks = AskRevealTicks(gapMillis = 70, clock = { now }) { played++ }
+    val ticks = AskRevealTicks(clock = { time.markNow() }) { played++ }
 
     ticks.reveal()
-    now += 30
+    time += 30.milliseconds
     ticks.reveal()
-    now += 40
+    time += 40.milliseconds
     ticks.reveal()
-    now += 69
+    time += 69.milliseconds
     ticks.reveal()
-    now += 1
+    time += 1.milliseconds
     ticks.reveal()
 
-    // ticks at 1000, 1070 and 1140; the reveals at 1030 and 1139 stay quiet
+    // ticks at 0, 70 and 140; the reveals at 30 and 139 stay quiet
     assertEquals(3, played)
   }
 }
