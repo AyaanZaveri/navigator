@@ -197,8 +197,69 @@ def core_file_gaps():
             yield kotlin_path, f"{kotlin_path}: no Swift counterpart in {swift_dir}."
 
 
-SWIFT_TEST = re.compile(r'@Test(?:\(\s*"([^"]+)"[^)]*\)|\([^)]*\))?\s*(?:@\w+(?:\([^)]*\))?\s*)*func\s+(\w+)')
-KOTLIN_TEST = re.compile(r"@Test\b(?:\([^)]*\))?\s*(?:@\w+(?:\([^)]*\))?\s*)*fun\s+(?:`([^`]+)`|(\w+))")
+SWIFT_TEST = re.compile(r"@Test\b")
+KOTLIN_TEST = re.compile(r"@(?:Parameterized)?Test\b")
+SWIFT_FUNC = re.compile(r"(?:(?:private|fileprivate|internal|public|nonisolated|static)\s+)*func\s+(\w+)")
+KOTLIN_FUN = re.compile(r"(?:(?:private|internal|public|open|override|suspend)\s+)*fun\s+(?:`([^`]+)`|(\w+))")
+ATTRIBUTE = re.compile(r"@[\w.]+")
+
+
+def skip_group(text: str, i: int) -> int:
+    """return the index after the balanced (...) group that starts at i.
+
+    test arguments can hold tuples and calls, so a regex cannot find the end.
+    """
+    depth = 0
+    while i < len(text):
+        char = text[i]
+        if char == '"':
+            i += 1
+            while i < len(text) and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return i
+
+
+def skip_space(text: str, i: int) -> int:
+    while i < len(text) and text[i].isspace():
+        i += 1
+    return i
+
+
+def test_names(text: str, swift: bool) -> list[str]:
+    """the test cases in one file: a Swift display name or function name, or
+    a Kotlin backtick name or plain name.
+    """
+    names = []
+    for match in (SWIFT_TEST if swift else KOTLIN_TEST).finditer(text):
+        i = skip_space(text, match.end())
+        display = None
+        if i < len(text) and text[i] == "(":
+            end = skip_group(text, i)
+            literal = re.match(r'\(\s*"([^"]+)"', text[i:end])
+            if swift and literal:
+                display = literal.group(1)
+            i = end
+        # other attributes, such as @MainActor or @MethodSource("cases").
+        while True:
+            i = skip_space(text, i)
+            attribute = ATTRIBUTE.match(text, i)
+            if not attribute:
+                break
+            i = skip_space(text, attribute.end())
+            if i < len(text) and text[i] == "(":
+                i = skip_group(text, i)
+        found = (SWIFT_FUNC if swift else KOTLIN_FUN).match(text, i)
+        if not found:
+            continue
+        names.append(display or next(group for group in found.groups() if group))
+    return names
 
 
 def normalize_test(name: str) -> str:
@@ -220,14 +281,8 @@ def core_test_gaps():
             if not kotlin_path.exists():
                 yield swift_rel, f"{swift_rel}: no Kotlin test file at {kotlin_rel}."
                 continue
-            swift_tests = {
-                normalize_test(display or func): display or func
-                for display, func in SWIFT_TEST.findall(swift_path.read_text())
-            }
-            kotlin_tests = {
-                normalize_test(spaced or plain): spaced or plain
-                for spaced, plain in KOTLIN_TEST.findall(kotlin_path.read_text())
-            }
+            swift_tests = {normalize_test(name): name for name in test_names(swift_path.read_text(), swift=True)}
+            kotlin_tests = {normalize_test(name): name for name in test_names(kotlin_path.read_text(), swift=False)}
             for key in sorted(set(swift_tests) - set(kotlin_tests)):
                 name = swift_tests[key]
                 yield f"{swift_rel}::{name}", f"{swift_rel}: test '{name}' has no Kotlin counterpart in {kotlin_rel}."
