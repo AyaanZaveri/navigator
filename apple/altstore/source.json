@@ -1,0 +1,47 @@
+{
+  "name": "Navigator",
+  "subtitle": "A free and open-source Jellyfin app for iPhone and iPad.",
+  "description": "The official source for Navigator. Source code and releases: https://github.com/AyaanZaveri/navigator",
+  "iconURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/icon.png",
+  "headerURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/5f67a9f1f54569ec58362cafb5245d4c0997cade/docs/media/reddit/dark/overview.png",
+  "website": "https://github.com/AyaanZaveri/navigator",
+  "tintColor": "#14857A",
+  "featuredApps": [
+    "app.navigator.apple.prototype"
+  ],
+  "apps": [
+    {
+      "name": "Navigator",
+      "bundleIdentifier": "app.navigator.apple.prototype",
+      "developerName": "Ayaan Zaveri",
+      "subtitle": "Jellyfin for iPhone and iPad.",
+      "localizedDescription": "Navigator is a free and open-source Jellyfin app for iPhone and iPad.\n\n• Download an episode, or hold to download a whole season\n• Plays MKV and HEVC directly, and uses your server's transcode when a file cannot play\n• Skip intros and recaps, with timings from Jellyfin or online sources\n• Seek previews as you drag the timeline\n• Ask Navigator: ask about a movie or show, and it can open or play it. On iOS 26 or later it runs on your device with Apple Intelligence\n\nYour Jellyfin server must allow downloads for the Download button to work. This app is in beta.",
+      "iconURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/icon.png",
+      "tintColor": "#14857A",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "1",
+          "date": "2026-12-16T07:07:12Z",
+          "localizedDescription": "First beta. Sign in with a password or Quick Connect, browse your library, download titles and play them offline.",
+          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/ios-v0.1.0/Navigator-iOS-0.1.0-unsigned.ipa",
+          "size": 33768528,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "version": "0.1.0",
+      "versionDate": "2026-12-16T07:07:12Z",
+      "versionDescription": "First beta. Sign in with a password or Quick Connect, browse your library, download titles and play them offline.",
+      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/ios-v0.1.0/Navigator-iOS-0.1.0-unsigned.ipa",
+      "size": 33768528,
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Navigator connects to your Jellyfin server on the local network."
+        }
+      }
+    }
+  ],
+  "news": []
+}

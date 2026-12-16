@@ -122,7 +122,13 @@ The native Jellyfin app for iPhone and iPad is in beta. The Android app is in de
 
 ### iPhone and iPad
 
-[Download the beta](https://github.com/AyaanZaveri/navigator/releases/tag/ios-v0.1.0) and install it with a sideloading app such as AltStore, SideStore or Sideloadly. It needs iOS or iPadOS 18 or later. The app is not on the App Store or TestFlight yet.
+<p>
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=altstore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><strong>Add to AltStore</strong></a> &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><strong>Add to SideStore</strong></a> &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
+  <a href="https://github.com/AyaanZaveri/navigator/releases/tag/ios-v0.1.0">Download the IPA</a>
+</p>
+
+The beta needs iOS or iPadOS 18 or later. Add the source to AltStore or SideStore to get updates, or install the IPA with Sideloadly. The app is not on the App Store or TestFlight yet.
 
 In the [native Apple app](apple/README.md), tap **Download episode** to save one episode or hold it to [download a whole season](apple/docs/downloads.md). Your Jellyfin server needs to allow downloads.
 
