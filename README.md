@@ -123,8 +123,8 @@ The native Jellyfin app for iPhone and iPad is in beta. The Android app is in de
 ### iPhone and iPad
 
 <p>
-  <a href="https://altstore.io/source/raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json?app=app.navigator.apple.prototype"><img src="docs/media/badges/altstore.svg" height="48" alt="Add to AltStore"></a>
-  <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><img src="docs/media/badges/sidestore.svg" height="48" alt="Add to SideStore"></a>
+  <a href="https://altstore.io/source/raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json?app=app.navigator.apple.prototype"><img src="docs/media/badges/altstore.svg" height="48" alt="Add to AltStore"></a> &nbsp;&nbsp;
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><img src="docs/media/badges/sidestore.svg" height="48" alt="Add to SideStore"></a> &nbsp;&nbsp;
   <a href="https://github.com/AyaanZaveri/navigator/releases/download/ios-v0.1.0/Navigator-iOS-0.1.0-unsigned.ipa"><img src="docs/media/badges/ipa.svg" height="48" alt="Download .ipa"></a>
 </p>
 
