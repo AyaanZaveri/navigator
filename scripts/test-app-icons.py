@@ -69,7 +69,6 @@ check_png(ROOT / 'app/apple-icon.png', 180, opaque=True)
 native_assets = ROOT / 'apple/Navigator/Assets.xcassets'
 for source, copy in [
     (ICONS / 'ios/navigator-1024.png', catalog / 'Navigator-1024.png'),
-    (ICONS / 'ios/navigator-1024.png', native_assets / 'AppIcon.appiconset/Navigator-1024.png'),
     (ROOT / 'app/apple-icon.png', native_assets / 'credit-navigator.imageset/credit-navigator.png'),
     (MASTER, native_assets / 'navigator-mark.imageset/navigator-mark.svg'),
 ]:

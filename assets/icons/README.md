@@ -32,14 +32,13 @@ The [Windows preview](windows/preview.png) shows each ICO entry at its native si
 
 Use Python with Pillow and either `rsvg-convert` or the repository's Node installation with Sharp. Run the full export on macOS with Xcode 27 and Icon Composer to refresh the ICNS and Apple previews. On other platforms the generator reuses the committed copies. The generator uses `source/sRGB.icc` for every PNG.
 
-Run the following commands from the repository root. Copy the three native Apple files after generation to keep the app icon, credit tile and vector in sync.
+Run the following commands from the repository root. Copy the two native Apple files after generation to keep the credit tile and vector in sync. The app icon comes from `Navigator.icon` directly.
 
 ```sh
 python3 scripts/generate-app-icons.py
 node scripts/generate-web-marks.cjs
 node scripts/test-logo-palette.cjs
 apple_assets=apple/Navigator/Assets.xcassets
-cp assets/icons/ios/navigator-1024.png "$apple_assets/AppIcon.appiconset/Navigator-1024.png"
 cp app/apple-icon.png "$apple_assets/credit-navigator.imageset/credit-navigator.png"
 cp assets/identity/navigator-mark.svg "$apple_assets/navigator-mark.imageset/navigator-mark.svg"
 python3 scripts/test-app-icons.py
