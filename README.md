@@ -116,7 +116,7 @@ The native Jellyfin app for iPhone and iPad is in beta. The Android app is in de
 </p>
 
 <p align="center">
-  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Download the film</a> (53&nbsp;seconds, 64&nbsp;MB) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
+  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Download the film</a> (53&nbsp;seconds, 60&nbsp;MB) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
   <a href="docs/media/reddit/dark/overview.png">Screenshots</a>
 </p>
 
