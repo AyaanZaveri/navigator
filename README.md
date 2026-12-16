@@ -123,9 +123,9 @@ The native Jellyfin app for iPhone and iPad is in beta. The Android app is in de
 ### iPhone and iPad
 
 <p>
-  <a href="https://intradeus.github.io/http-protocol-redirector?r=altstore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><strong>Add to AltStore</strong></a> &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
-  <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><strong>Add to SideStore</strong></a> &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
-  <a href="https://github.com/AyaanZaveri/navigator/releases/tag/ios-v0.1.0">Download the IPA</a>
+  <a href="https://altstore.io/source/raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json?app=app.navigator.apple.prototype"><img src="docs/media/badges/altstore.svg" height="48" alt="Add to AltStore"></a>
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><img src="docs/media/badges/sidestore.svg" height="48" alt="Add to SideStore"></a>
+  <a href="https://github.com/AyaanZaveri/navigator/releases/tag/ios-v0.1.0"><img src="docs/media/badges/ipa.svg" height="48" alt="Download the IPA"></a>
 </p>
 
 The beta needs iOS or iPadOS 18 or later. Add the source to AltStore or SideStore to get updates, or install the IPA with Sideloadly. The app is not on the App Store or TestFlight yet.
