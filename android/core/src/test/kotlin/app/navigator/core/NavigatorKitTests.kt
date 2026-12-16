@@ -45,6 +45,27 @@ class ServerAddressTests {
     assertEquals(listOf("http://nas:8096"), ServerAddress.candidates("http://nas:8096/"))
     assertTrue(ServerAddress.candidates("   ").isEmpty())
   }
+
+  @Test
+  fun `browser address drops the web client route`() {
+    assertEquals(
+      listOf("http://192.168.1.4:8096", "http://192.168.1.4:8096/web"),
+      ServerAddress.candidates("http://192.168.1.4:8096/web/#/home.html"),
+    )
+    assertEquals(
+      listOf("https://media.example.com/jellyfin", "https://media.example.com/jellyfin/web/index.html"),
+      ServerAddress.candidates("https://media.example.com/jellyfin/web/index.html#!/details?id=1"),
+    )
+    assertEquals(
+      listOf(
+        "https://nas:8096",
+        "http://nas:8096",
+        "https://nas:8096/web/index.html",
+        "http://nas:8096/web/index.html",
+      ),
+      ServerAddress.candidates("nas:8096/web/index.html"),
+    )
+  }
 }
 
 class HomeLayoutTests {
