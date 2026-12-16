@@ -32,10 +32,14 @@ public class MetadataClient(
   private val tmdb: TMDBClient? get() = preferences.tmdbToken?.let { TMDBClient(token = it, session = session) }
   private val selectedTMDB: TMDBClient? get() = if (preferences.provider == MetadataProvider.tmdb) tmdb else null
 
-  public suspend fun cachedTitle(kind: CatalogKind, imdbID: String): CatalogTitle? =
-    cache?.title(imdbID = imdbID, kind = kind, titleRevision = titleRevision)
+  public suspend fun cachedTitle(kind: CatalogKind, imdbID: String): CatalogTitle? {
+    if (!imdbID.isIMDbID) return null
+    return cache?.title(imdbID = imdbID, kind = kind, titleRevision = titleRevision)
+  }
 
   public suspend fun title(kind: CatalogKind, imdbID: String): CatalogTitle {
+    // a library title with no imdb id has nothing to look up in the catalog.
+    if (!imdbID.isIMDbID) throw CatalogError.Unavailable
     try {
       val fresh = fetchTitle(kind = kind, imdbID = imdbID)
       val cached = cachedTitle(kind = kind, imdbID = imdbID)
@@ -257,5 +261,6 @@ internal fun <Element> interleave(first: List<Element>, second: List<Element>): 
 
 internal fun mapToLibrary(entries: List<CatalogEntry>, index: JellyfinLibraryIndex?): List<CatalogEntry> {
   if (index == null) return entries
-  return entries.map { entry -> index.entry(entry.title) }
+  // the index holds imdb ids only; a library title without one keeps its item.
+  return entries.map { entry -> if (entry.title.id.isIMDbID) index.entry(entry.title) else entry }
 }

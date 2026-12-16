@@ -4,7 +4,7 @@ import JellyfinAPI
 import Testing
 
 struct LibraryDataTests {
-    @Test func recentRowsAndIndexRequireDistinctIMDbIdentity() throws {
+    @Test func recentRowsKeepOneCardPerTitleAndTheIndexRequiresIMDbIdentity() throws {
         let rows = try decodeItems("""
         [
           {"Id":"first","Type":"Movie","Name":" Example ","ProviderIds":{"iMdB":"tt10"},"ProductionYear":2025,"Overview":" Synopsis ","Genres":[" Drama ","  "]},
@@ -18,7 +18,9 @@ struct LibraryDataTests {
         #expect(index.movies == ["tt10": "first", "tt12": "later"])
         #expect(index.series == ["tt10": "wrong-kind"])
         let recent = JellyfinService.recentEntries(rows, kind: .movie)
-        #expect(recent.map(\.libraryItemID) == ["first", "later"])
+        // A row with no valid IMDb ID still shows, under its item ID.
+        #expect(recent.map(\.libraryItemID) == ["first", "missing", "later"])
+        #expect(recent.map(\.title.id) == ["tt10", "missing", "tt12"])
         let first = try #require(recent.first?.title)
         #expect(first.name == "Example")
         #expect(first.overview == "Synopsis")
@@ -37,20 +39,78 @@ struct LibraryDataTests {
         let server = JellyfinService.LibraryArtwork(poster: URL(string: "https://jf.example/Items/first/Images/Primary?tag=p"),
                                                     backdrop: URL(string: "https://jf.example/Items/first/Images/Backdrop?tag=b"),
                                                     logo: URL(string: "https://jf.example/Items/first/Images/Logo?tag=l"))
-        let title = try #require(JellyfinService.recentEntries(rows, kind: .movie) { _ in server }.first?.title)
+        let title = try #require(JellyfinService.recentEntries(rows, kind: .movie, libraryArtwork: true) { _ in server }.first?.title)
         #expect(title.poster == server.poster)
         #expect(title.backdrop == server.backdrop)
         #expect(title.logo == server.logo)
         // A row with no server artwork does not fall back to another source.
-        let bare = try #require(JellyfinService.recentEntries(rows, kind: .movie) { _ in nil }.first?.title)
+        let bare = try #require(JellyfinService.recentEntries(rows, kind: .movie, libraryArtwork: true) { _ in nil }.first?.title)
         #expect(bare.backdrop == nil && bare.logo == nil)
 
         let resume = try decodeItems("""
         [{"Id":"first","Type":"Movie","Name":"Example","UserData":{"Key":"k","PlaybackPositionTicks":10}}]
         """)
-        let entry = try #require(JellyfinService.continueWatching(resume: resume, nextUp: [], index: JellyfinLibraryIndex(movies: ["tt10": "first"])) { _ in server }.first)
+        let entry = try #require(JellyfinService.continueWatching(resume: resume, nextUp: [], index: JellyfinLibraryIndex(movies: ["tt10": "first"]),
+                                                                  libraryArtwork: true) { _ in server }.first)
         #expect(entry.entry.title.backdrop == server.backdrop)
         #expect(entry.entry.title.logo == server.logo)
+    }
+
+    @Test func libraryTitlesWithoutAnIMDbIDKeepTheirItemIDAndServerArtwork() throws {
+        let rows = try decodeItems("""
+        [
+          {"Id":"home","Type":"Movie","Name":"Home video"},
+          {"Id":"film","Type":"Movie","Name":"Film","ProviderIds":{"Imdb":"tt10"}},
+          {"Id":"anime","Type":"Series","Name":"Anime","ProviderIds":{"AniDB":"7"}}
+        ]
+        """)
+        let server = JellyfinService.LibraryArtwork(poster: URL(string: "https://jf.example/p"),
+                                                    backdrop: URL(string: "https://jf.example/b"), logo: nil)
+        let recent = JellyfinService.recentEntries(rows, kind: .movie) { _ in server }
+        #expect(recent.map(\.title.id) == ["home", "tt10"])
+        #expect(recent.map(\.libraryItemID) == ["home", "film"])
+        // The catalog art services look titles up by IMDb ID, so only the
+        // title without one uses the server's art.
+        #expect(recent.first?.title.poster == server.poster)
+        #expect(recent.last?.title.poster?.absoluteString == "https://images.metahub.space/poster/small/tt10/img")
+        #expect(JellyfinService.searchEntries(rows) { _ in server }.map(\.id) == ["movie:home", "movie:tt10", "series:anime"])
+
+        let resume = try decodeItems("""
+        [
+          {"Id":"home","Type":"Movie","Name":"Home video","UserData":{"Key":"home","PlaybackPositionTicks":10}},
+          {"Id":"pilot","Type":"Episode","Name":"Pilot","SeriesId":"anime","SeriesName":"Anime","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Key":"pilot","PlaybackPositionTicks":10}}
+        ]
+        """)
+        let entries = JellyfinService.continueWatching(resume: resume, nextUp: [], index: JellyfinLibraryIndex()) { _ in server }
+        #expect(entries.map(\.id) == ["movie:home", "series:anime"])
+        #expect(entries.map(\.entry.libraryItemID) == ["home", "anime"])
+        #expect(entries.first?.entry.title.backdrop == server.backdrop)
+    }
+
+    @Test func heroSkipsTitlesWithoutABackdrop() {
+        func entry(_ id: String, kind: CatalogKind, backdrop: Bool) -> CatalogEntry {
+            var title = CatalogTitle(id: id, kind: kind, name: id)
+            title.backdrop = backdrop ? URL(string: "https://jf.example/\(id)") : nil
+            return CatalogEntry(title: title, libraryItemID: id)
+        }
+        let movies = [entry("home", kind: .movie, backdrop: false), entry("tt1", kind: .movie, backdrop: true)]
+        let shows = [entry("tt2", kind: .series, backdrop: true), entry("tt3", kind: .series, backdrop: true)]
+        #expect(JellyfinService.featuredEntries(movies: movies, shows: shows).map(\.title.id) == ["tt2", "tt1", "tt3"])
+    }
+
+    @Test func searchMergeKeepsLibraryItemsAndTheCardOfTheMetadataSource() {
+        func entry(_ id: String, _ name: String, item: String? = nil) -> CatalogEntry {
+            CatalogEntry(title: CatalogTitle(id: id, kind: .movie, name: name), libraryItemID: item)
+        }
+        let library = [entry("tt2", "Library", item: "2"), entry("home", "Home video", item: "home")]
+        let catalog = [entry("tt1", "One"), entry("tt2", "Catalog"), entry("tt1", "Duplicate")]
+        let catalogCards = SearchResults.merged(library: library, catalog: catalog, preferLibrary: false)
+        #expect(catalogCards.map(\.title.name) == ["Catalog", "Home video", "One"])
+        #expect(catalogCards.map(\.libraryItemID) == ["2", "home", nil])
+        let libraryCards = SearchResults.merged(library: library, catalog: catalog, preferLibrary: true)
+        #expect(libraryCards.map(\.title.name) == ["Library", "Home video", "One"])
+        // The library index holds IMDb IDs only, so it keeps a title without one.
+        #expect(mapToLibrary([entry("home", "Home video", item: "home")], index: JellyfinLibraryIndex()).first?.libraryItemID == "home")
     }
 
     @Test func discoveryPreservesRankAndSuppressesShortAndAlreadyShownRows() {

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test
 
 class LibraryDataTests {
   @Test
-  fun `recent rows and index require distinct imdb identity`() {
+  fun `recent rows keep one card per title and the index requires imdb identity`() {
     val rows = decodeItems(
       """
       [
@@ -27,7 +27,9 @@ class LibraryDataTests {
     assertEquals(mapOf("tt10" to jf("first"), "tt12" to jf("later")), index.movies)
     assertEquals(mapOf("tt10" to jf("wrong-kind")), index.series)
     val recent = JellyfinService.recentEntries(rows, kind = CatalogKind.movie)
-    assertEquals(listOf<String?>(jf("first"), jf("later")), recent.map { it.libraryItemID })
+    // A row with no valid IMDb ID still shows, under its item ID.
+    assertEquals(listOf<String?>(jf("first"), jf("missing"), jf("later")), recent.map { it.libraryItemID })
+    assertEquals(listOf("tt10", jf("missing"), "tt12"), recent.map { it.title.id })
     val first = assertNotNull(recent.firstOrNull()?.title)
     assertEquals("Example", first.name)
     assertEquals("Synopsis", first.overview)
@@ -51,12 +53,12 @@ class LibraryDataTests {
       backdrop = "https://jf.example/Items/first/Images/Backdrop?tag=b",
       logo = "https://jf.example/Items/first/Images/Logo?tag=l",
     )
-    val title = assertNotNull(JellyfinService.recentEntries(rows, kind = CatalogKind.movie) { server }.firstOrNull()?.title)
+    val title = assertNotNull(JellyfinService.recentEntries(rows, kind = CatalogKind.movie, libraryArtwork = true) { server }.firstOrNull()?.title)
     assertEquals(server.poster, title.poster)
     assertEquals(server.backdrop, title.backdrop)
     assertEquals(server.logo, title.logo)
     // A row with no server artwork does not fall back to another source.
-    val bare = assertNotNull(JellyfinService.recentEntries(rows, kind = CatalogKind.movie) { null }.firstOrNull()?.title)
+    val bare = assertNotNull(JellyfinService.recentEntries(rows, kind = CatalogKind.movie, libraryArtwork = true) { null }.firstOrNull()?.title)
     assertTrue(bare.backdrop == null && bare.logo == null)
 
     val resume = decodeItems(
@@ -69,10 +71,76 @@ class LibraryDataTests {
         resume = resume,
         nextUp = emptyList(),
         index = JellyfinLibraryIndex(movies = mapOf("tt10" to jf("first"))),
+        libraryArtwork = true,
       ) { server }.firstOrNull(),
     )
     assertEquals(server.backdrop, entry.entry.title.backdrop)
     assertEquals(server.logo, entry.entry.title.logo)
+  }
+
+  @Test
+  fun `library titles without an imdb id keep their item id and server artwork`() {
+    val rows = decodeItems(
+      """
+      [
+        {"Id":"${jf("home")}","Type":"Movie","Name":"Home video"},
+        {"Id":"${jf("film")}","Type":"Movie","Name":"Film","ProviderIds":{"Imdb":"tt10"}},
+        {"Id":"${jf("anime")}","Type":"Series","Name":"Anime","ProviderIds":{"AniDB":"7"}}
+      ]
+      """,
+    )
+    val server = JellyfinService.LibraryArtwork(poster = "https://jf.example/p", backdrop = "https://jf.example/b", logo = null)
+    val recent = JellyfinService.recentEntries(rows, kind = CatalogKind.movie) { server }
+    assertEquals(listOf(jf("home"), "tt10"), recent.map { it.title.id })
+    assertEquals(listOf<String?>(jf("home"), jf("film")), recent.map { it.libraryItemID })
+    // The catalog art services look titles up by IMDb ID, so only the
+    // title without one uses the server's art.
+    assertEquals(server.poster, recent.firstOrNull()?.title?.poster)
+    assertEquals("https://images.metahub.space/poster/small/tt10/img", recent.lastOrNull()?.title?.poster)
+    assertEquals(
+      listOf("movie:${jf("home")}", "movie:tt10", "series:${jf("anime")}"),
+      JellyfinService.searchEntries(rows) { server }.map { it.id },
+    )
+
+    val resume = decodeItems(
+      """
+      [
+        {"Id":"${jf("home")}","Type":"Movie","Name":"Home video","UserData":{"Key":"home","PlaybackPositionTicks":10}},
+        {"Id":"${jf("pilot")}","Type":"Episode","Name":"Pilot","SeriesId":"${jf("anime")}","SeriesName":"Anime","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Key":"pilot","PlaybackPositionTicks":10}}
+      ]
+      """,
+    )
+    val entries = JellyfinService.continueWatching(resume = resume, nextUp = emptyList(), index = JellyfinLibraryIndex()) { server }
+    assertEquals(listOf("movie:${jf("home")}", "series:${jf("anime")}"), entries.map { it.id })
+    assertEquals(listOf<String?>(jf("home"), jf("anime")), entries.map { it.entry.libraryItemID })
+    assertEquals(server.backdrop, entries.firstOrNull()?.entry?.title?.backdrop)
+  }
+
+  @Test
+  fun `hero skips titles without a backdrop`() {
+    fun entry(id: String, kind: CatalogKind, backdrop: Boolean): CatalogEntry =
+      CatalogEntry(
+        title = CatalogTitle(id = id, kind = kind, name = id).copy(backdrop = if (backdrop) "https://jf.example/$id" else null),
+        libraryItemID = id,
+      )
+    val movies = listOf(entry("home", CatalogKind.movie, backdrop = false), entry("tt1", CatalogKind.movie, backdrop = true))
+    val shows = listOf(entry("tt2", CatalogKind.series, backdrop = true), entry("tt3", CatalogKind.series, backdrop = true))
+    assertEquals(listOf("tt2", "tt1", "tt3"), JellyfinService.featuredEntries(movies = movies, shows = shows).map { it.title.id })
+  }
+
+  @Test
+  fun `search merge keeps library items and the card of the metadata source`() {
+    fun entry(id: String, name: String, item: String? = null): CatalogEntry =
+      CatalogEntry(title = CatalogTitle(id = id, kind = CatalogKind.movie, name = name), libraryItemID = item)
+    val library = listOf(entry("tt2", "Library", item = "2"), entry("home", "Home video", item = "home"))
+    val catalog = listOf(entry("tt1", "One"), entry("tt2", "Catalog"), entry("tt1", "Duplicate"))
+    val catalogCards = SearchResults.merged(library = library, catalog = catalog, preferLibrary = false)
+    assertEquals(listOf("Catalog", "Home video", "One"), catalogCards.map { it.title.name })
+    assertEquals(listOf<String?>("2", "home", null), catalogCards.map { it.libraryItemID })
+    val libraryCards = SearchResults.merged(library = library, catalog = catalog, preferLibrary = true)
+    assertEquals(listOf("Library", "Home video", "One"), libraryCards.map { it.title.name })
+    // The library index holds IMDb IDs only, so it keeps a title without one.
+    assertEquals("home", mapToLibrary(listOf(entry("home", "Home video", item = "home")), index = JellyfinLibraryIndex()).firstOrNull()?.libraryItemID)
   }
 
   @Test

@@ -232,6 +232,30 @@ class DataServiceTests {
     assertEquals(listOf<String?>(null, "jellyfin-41", null, null), discovery?.items?.map { it.libraryItemID })
   }
 
+  @Test
+  fun `search lists library matches first with the catalogs other titles`() = runBlocking {
+    val metadata = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.tmdb, tmdbToken = "fixture-token"),
+      session = DataFixture.http.client,
+    )
+    val results = metadata.searchTitles(query = "a+b/c", library = mockService(), index = JellyfinLibraryIndex())
+    val movies = results.items(SearchFilter.movie)
+    assertEquals(listOf("tt41", jf("home"), "tt40"), movies.map { it.title.id })
+    assertEquals(listOf<String?>(jf("movie"), jf("home"), null), movies.map { it.libraryItemID })
+    // TMDB is the source, so the library's match keeps the catalog's card.
+    assertEquals("Second", movies.firstOrNull()?.title?.name)
+    assertTrue(movies[1].title.poster?.contains("/Items/${jf("home")}/Images/Primary") == true)
+    assertEquals(listOf<String?>(jf("show")), results.items(SearchFilter.series).map { it.libraryItemID })
+    // A title with no IMDb ID has nothing to look up in the catalog.
+    assertFailsWith<CatalogError> { metadata.title(kind = CatalogKind.movie, imdbID = jf("home")) }
+  }
+
+  @Test
+  fun `recent rows ask for the images their cards draw`() = runBlocking {
+    val movies = mockService().loadRecentlyAdded(kind = CatalogKind.movie, libraryArtwork = true)
+    assertTrue(movies.firstOrNull()?.title?.poster?.contains("/Items/${jf("movie")}/Images/Primary") == true)
+  }
+
   private fun temporaryDirectory(): File =
     Files.createTempDirectory("navigator-data-tests").toFile()
 
@@ -292,10 +316,22 @@ private object DataFixture {
             200 to jellyfin(episodeResult)
           method == "GET" && route == "/Items" && value("anyProviderIdEquals") == "imdb.tt500" ->
             200 to jellyfin("""{"Items":[{"Id":"${jf("show")}","Type":"Series","ProviderIds":{"Imdb":"tt500"}}]}""")
+          method == "GET" && route == "/Items" && value("searchTerm") == "a+b/c" && value("enableImages") == "true" ->
+            200 to jellyfin(
+              """{"Items":[{"Id":"${jf("movie")}","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt41"}},{"Id":"${jf("home")}","Type":"Movie","Name":"Home video","ImageTags":{"Primary":"p"}},{"Id":"${jf("show")}","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}}]}""",
+            )
           method == "GET" && route == "/Items" && value("limit") == "24" && value("sortBy") == "DateCreated" ->
             when (value("includeItemTypes")) {
-              "Movie" -> 200 to jellyfin("""{"Items":[{"Id":"${jf("movie")}","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt40"}}]}""")
-              "Series" -> 200 to jellyfin("""{"Items":[{"Id":"${jf("show")}","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}}]}""")
+              // Cards draw the server's image tags, which the server leaves out unless asked.
+              // The Home hero needs a backdrop, so both rows carry one.
+              "Movie" -> {
+                val tags = if (value("enableImages") == "true") ""","ImageTags":{"Primary":"p"},"BackdropImageTags":["b"]""" else ""
+                200 to jellyfin("""{"Items":[{"Id":"${jf("movie")}","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt40"}$tags}]}""")
+              }
+              "Series" -> {
+                val tags = if (value("enableImages") == "true") ""","ImageTags":{"Primary":"p"},"BackdropImageTags":["b"]""" else ""
+                200 to jellyfin("""{"Items":[{"Id":"${jf("show")}","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}$tags}]}""")
+              }
               else -> 422 to "{}"
             }
           method == "GET" && route == "/Items" && value("recursive") == "true" && value("enableUserData") == "false" ->

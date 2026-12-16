@@ -41,6 +41,7 @@ public struct MetadataClient: Sendable {
     }
 
     public func cachedTitle(kind: CatalogKind, imdbID: String) async -> CatalogTitle? {
+        guard imdbID.isIMDbID else { return nil }
         if let memory = memoryTitle(kind: kind, imdbID: imdbID) { return memory }
         let saved = await cache?.title(imdbID: imdbID, kind: kind, titleRevision: titleRevision)
         if let saved { details?.put(saved, revision: titleRevision) }
@@ -48,6 +49,8 @@ public struct MetadataClient: Sendable {
     }
 
     public func title(kind: CatalogKind, imdbID: String) async throws -> CatalogTitle {
+        // a library title with no IMDb ID has nothing to look up in the catalog.
+        guard imdbID.isIMDbID else { throw CatalogError.unavailable }
         do {
             let fresh = try await fetchTitle(kind: kind, imdbID: imdbID)
             let cached = await cachedTitle(kind: kind, imdbID: imdbID)
@@ -290,5 +293,6 @@ func interleave<Element>(_ first: [Element], _ second: [Element]) -> [Element] {
 
 func mapToLibrary(_ entries: [CatalogEntry], index: JellyfinLibraryIndex?) -> [CatalogEntry] {
     guard let index else { return entries }
-    return entries.map { entry in index.entry(entry.title) }
+    // the index holds IMDb IDs only; a library title without one keeps its item.
+    return entries.map { entry in entry.title.id.isIMDbID ? index.entry(entry.title) : entry }
 }

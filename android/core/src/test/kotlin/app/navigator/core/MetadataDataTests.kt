@@ -123,14 +123,14 @@ class MetadataDataTests {
   }
 
   @Test
-  fun `search keeps unmatched titles and sorts exact compatibility normalized titles first`() {
+  fun `search lists library titles first and sorts exact compatibility normalized titles first`() {
     val index = JellyfinLibraryIndex(movies = mapOf("tt1" to jf("movie")), series = mapOf("tt3" to jf("show")))
     val movies = listOf(CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Zulu"), CatalogTitle(id = "tt2", kind = CatalogKind.movie, name = "Ｆ１"))
     val series = listOf(CatalogTitle(id = "tt3", kind = CatalogKind.series, name = "F1"), CatalogTitle(id = "tt4", kind = CatalogKind.series, name = "Later"))
     val result = SearchResults(term = " f1 ", movies = movies.map(index::entry), series = series.map(index::entry))
-    assertEquals(listOf("tt3", "tt2", "tt1", "tt4"), result.all.map { it.title.id })
-    assertEquals(listOf(jf("show"), null, jf("movie"), null), result.all.map { it.libraryItemID })
-    assertEquals(listOf("tt2", "tt1"), result.items(SearchFilter.movie).map { it.title.id })
+    assertEquals(listOf("tt3", "tt1", "tt2", "tt4"), result.all.map { it.title.id })
+    assertEquals(listOf(jf("show"), jf("movie"), null, null), result.all.map { it.libraryItemID })
+    assertEquals(listOf("tt1", "tt2"), result.items(SearchFilter.movie).map { it.title.id })
     assertTrue(result.movieCount == 2 && result.seriesCount == 2)
   }
 

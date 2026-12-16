@@ -170,17 +170,35 @@ extension JellyfinService {
         parameters.sortOrder = [.descending]
         parameters.limit = limit
         parameters.fields = [.providerIDs, .genres, .overview]
+        withCardImages(&parameters)
         let result = try await client.send(Paths.getItems(parameters: parameters)).value
-        let artwork: ((BaseItemDto) -> LibraryArtwork?)? = useLibraryArtwork ? { self.libraryArtwork($0) } : nil
-        return Self.recentEntries(result.items ?? [], kind: kind, artwork: artwork)
+        return Self.recentEntries(result.items ?? [], kind: kind, libraryArtwork: useLibraryArtwork) { self.libraryArtwork($0) }
+    }
+
+    /// Library movies and shows whose names match `term`, as Search cards.
+    /// Search lists them with the catalog's results, so it finds titles the
+    /// catalog does not list and titles with no IMDb ID.
+    public func searchLibrary(term: String, limit: Int = 24, libraryArtwork useLibraryArtwork: Bool = false) async throws -> [CatalogEntry] {
+        guard limit > 0, let term = term.nonBlank else { return [] }
+        var parameters = libraryParameters()
+        parameters.searchTerm = term
+        parameters.includeItemTypes = [.movie, .series]
+        parameters.limit = limit
+        parameters.fields = [.providerIDs, .genres, .overview]
+        withCardImages(&parameters)
+        let result = try await client.send(Paths.getItems(parameters: parameters)) { request in
+            // a slow server must not hold the catalog's results back for long.
+            request.timeoutInterval = 10
+        }.value
+        return Self.searchEntries(result.items ?? [], libraryArtwork: useLibraryArtwork) { self.libraryArtwork($0) }
     }
 
     public func loadContinueWatching(index: JellyfinLibraryIndex, includeNextUp: Bool = true,
                                      libraryArtwork useLibraryArtwork: Bool = false) async throws -> [ContinueWatchingEntry] {
         async let resume = loadResumeItems()
         async let next = includeNextUp ? (try? loadNextUpItems()) ?? [] : []
-        let artwork: ((BaseItemDto) -> LibraryArtwork?)? = useLibraryArtwork ? { self.libraryArtwork($0) } : nil
-        let items = try await Self.continueWatching(resume: resume, nextUp: next, index: index, artwork: artwork)
+        let items = try await Self.continueWatching(resume: resume, nextUp: next, index: index,
+                                                    libraryArtwork: useLibraryArtwork) { self.libraryArtwork($0) }
         try Task.checkCancellation()
         return items
     }
@@ -206,7 +224,7 @@ extension JellyfinService {
             CatalogSection(id: "jellyfin:recent-movies", name: "Recently added movies", items: movies),
             CatalogSection(id: "jellyfin:recent-shows", name: "Recently added shows", items: shows),
         ].filter { !$0.items.isEmpty }
-        let featured = Array(interleave(movies, shows).prefix(HomeLayout.heroLimit))
+        let featured = Self.featuredEntries(movies: movies, shows: shows)
         let discoverySections: [CatalogSection]
         if !libraryOnly {
             // Library titles open their library page; the rest open the
@@ -232,6 +250,12 @@ extension JellyfinService {
         return LibraryHomeContent(featured: featured, sections: librarySections + discoverySections, continueWatching: resumeItems, index: index)
     }
 
+    /// The Home hero's titles. A slide is a full-width backdrop, so a title
+    /// without one (often a home video with no IMDb ID) stays on its row.
+    static func featuredEntries(movies: [CatalogEntry], shows: [CatalogEntry]) -> [CatalogEntry] {
+        Array(interleave(movies, shows).filter { $0.title.backdrop != nil }.prefix(HomeLayout.heroLimit))
+    }
+
     static func libraryDiscoverySections(_ sections: [CatalogSection], index: JellyfinLibraryIndex,
                                          shown: [CatalogSection], minimum: Int = 3) -> [CatalogSection] {
         let shownIDs = Set(shown.flatMap(\.items).map(\.id))
@@ -242,32 +266,50 @@ extension JellyfinService {
         }
     }
 
-    static func recentEntries(_ rows: [BaseItemDto], kind: CatalogKind,
-                              artwork: ((BaseItemDto) -> LibraryArtwork?)? = nil) -> [CatalogEntry] {
-        unique(rows.compactMap { row -> CatalogEntry? in
-            guard row.catalogKind == kind, let imdb = row.imdbID, let id = row.id, let name = row.name?.nonBlank else { return nil }
-            var title = CatalogTitle(id: imdb, kind: kind, name: name)
-            if let artwork {
-                let server = artwork(row)
-                title.poster = server?.poster
-                title.backdrop = server?.backdrop
-                title.logo = server?.logo
-            } else {
-                title.poster = metahubArtwork("poster", size: "small", id: imdb)
-                title.backdrop = metahubArtwork("background", id: imdb)
-                title.logo = metahubArtwork("logo", id: imdb)
-            }
-            title.overview = row.overview?.nonBlank
-            title.year = row.productionYear
-            title.releaseInfo = row.productionYear.map(String.init)
-            title.certification = row.officialRating?.nonBlank
-            title.genres = row.genres?.compactMap(\.nonBlank)
-            return CatalogEntry(title: title, libraryItemID: id)
+    /// A library movie or show as a card. A title with no IMDb ID keeps its
+    /// item ID as its title ID, so it still shows on Home and in Search.
+    /// Its art always comes from the server, because the catalog art
+    /// services look titles up by IMDb ID.
+    static func libraryEntry(_ row: BaseItemDto, kind: CatalogKind, libraryArtwork: Bool,
+                             artwork: (BaseItemDto) -> LibraryArtwork?) -> CatalogEntry? {
+        guard row.catalogKind == kind, let id = row.id, let name = row.name?.nonBlank else { return nil }
+        let imdb = row.imdbID
+        var title = CatalogTitle(id: imdb ?? id, kind: kind, name: name)
+        if let imdb, !libraryArtwork {
+            title.poster = metahubArtwork("poster", size: "small", id: imdb)
+            title.backdrop = metahubArtwork("background", id: imdb)
+            title.logo = metahubArtwork("logo", id: imdb)
+        } else {
+            let server = artwork(row)
+            title.poster = server?.poster
+            title.backdrop = server?.backdrop
+            title.logo = server?.logo
+        }
+        title.overview = row.overview?.nonBlank
+        title.year = row.productionYear
+        title.releaseInfo = row.productionYear.map(String.init)
+        title.certification = row.officialRating?.nonBlank
+        title.genres = row.genres?.compactMap(\.nonBlank)
+        return CatalogEntry(title: title, libraryItemID: id)
+    }
+
+    /// `libraryArtwork` gives every card the server's art, as the Jellyfin
+    /// metadata source does. Otherwise only titles with no IMDb ID use it.
+    static func recentEntries(_ rows: [BaseItemDto], kind: CatalogKind, libraryArtwork: Bool = false,
+                              artwork: (BaseItemDto) -> LibraryArtwork? = { _ in nil }) -> [CatalogEntry] {
+        unique(rows.compactMap { libraryEntry($0, kind: kind, libraryArtwork: libraryArtwork, artwork: artwork) }, by: \.id)
+    }
+
+    static func searchEntries(_ rows: [BaseItemDto], libraryArtwork: Bool = false,
+                              artwork: (BaseItemDto) -> LibraryArtwork? = { _ in nil }) -> [CatalogEntry] {
+        unique(rows.compactMap { row in
+            row.catalogKind.flatMap { libraryEntry(row, kind: $0, libraryArtwork: libraryArtwork, artwork: artwork) }
         }, by: \.id)
     }
 
     static func continueWatching(resume: [BaseItemDto], nextUp: [BaseItemDto], index: JellyfinLibraryIndex,
-                                 artwork: ((BaseItemDto) -> LibraryArtwork?)? = nil) -> [ContinueWatchingEntry] {
+                                 libraryArtwork: Bool = false,
+                                 artwork: (BaseItemDto) -> LibraryArtwork? = { _ in nil }) -> [ContinueWatchingEntry] {
         var movieIMDb: [String: String] = [:]
         var seriesIMDb: [String: String] = [:]
         for (imdb, id) in index.movies.sorted(by: { $0.key < $1.key }) { movieIMDb[id] = movieIMDb[id] ?? imdb }
@@ -278,23 +320,26 @@ extension JellyfinService {
             guard state == .nextUp || position > 0 else { return nil }
             let title: CatalogTitle
             let titleID: String
+            let imdb: String?
             let coordinates = dto.episodeCoordinates
-            if item.kind == .movie, state == .resume, let imdb = dto.imdbID ?? movieIMDb[item.id], let name = dto.name?.nonBlank {
+            // a title with no IMDb ID keeps its item ID, as on the recent rows.
+            if item.kind == .movie, state == .resume, let name = dto.name?.nonBlank {
+                imdb = dto.imdbID ?? movieIMDb[item.id]
                 titleID = item.id
-                title = CatalogTitle(id: imdb, kind: .movie, name: name)
-            } else if item.kind == .episode, coordinates != nil, let seriesID = dto.seriesID, let imdb = seriesIMDb[seriesID],
-                      let name = dto.seriesName?.nonBlank {
+                title = CatalogTitle(id: imdb ?? item.id, kind: .movie, name: name)
+            } else if item.kind == .episode, coordinates != nil, let seriesID = dto.seriesID, let name = dto.seriesName?.nonBlank {
+                imdb = seriesIMDb[seriesID]
                 titleID = seriesID
-                title = CatalogTitle(id: imdb, kind: .series, name: name)
+                title = CatalogTitle(id: imdb ?? seriesID, kind: .series, name: name)
             } else { return nil }
             var artworkTitle = title
-            if let artwork {
+            if let imdb, !libraryArtwork {
+                artworkTitle.backdrop = metahubArtwork("background", id: imdb)
+            } else {
                 // An episode's row carries its show's backdrop and logo.
                 let server = artwork(dto)
                 artworkTitle.backdrop = server?.backdrop
                 artworkTitle.logo = server?.logo
-            } else {
-                artworkTitle.backdrop = metahubArtwork("background", id: title.id)
             }
             return ContinueWatchingEntry(entry: CatalogEntry(title: artworkTitle, libraryItemID: titleID), playableItem: item,
                                          coordinates: coordinates, state: state, positionSeconds: state == .resume ? position : 0,
@@ -319,6 +364,14 @@ extension JellyfinService {
             request.url = URL(string: "/Users/\(session.userID)/Items/Resume")
             return try await client.send(request).value.items ?? []
         }
+    }
+
+    /// Asks for the image tags a card draws, one of each kind. The library
+    /// index leaves them out to stay small.
+    private func withCardImages(_ parameters: inout Paths.GetItemsParameters) {
+        parameters.enableImages = true
+        parameters.imageTypeLimit = 1
+        parameters.enableImageTypes = [.primary, .backdrop, .logo]
     }
 
     private func libraryParameters() -> Paths.GetItemsParameters {

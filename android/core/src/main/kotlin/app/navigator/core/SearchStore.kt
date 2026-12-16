@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -32,8 +34,8 @@ public enum class SearchFilter(public val rawValue: String) {
 }
 
 /**
- * Search results, movies and shows interleaved, with exact title matches
- * first. A class rather than a data class because `all` is computed from
+ * Search results, movies and shows interleaved, with library titles first
+ * and exact title matches first within each group. A class rather than a data class because `all` is computed from
  * the constructor's lists, as in Swift's custom init.
  */
 public class SearchResults(
@@ -46,11 +48,15 @@ public class SearchResults(
   init {
     val target = normalized(term)
     val mixed = interleave(movies, series)
-    all = if (target.isEmpty()) {
-      mixed
-    } else {
-      mixed.filter { normalized(it.title.name) == target } + mixed.filter { normalized(it.title.name) != target }
-    }
+    // library titles lead: on a jellyfin client, search is mostly for
+    // finding your own titles. exact name matches lead within each group.
+    fun exactFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
+      if (target.isEmpty()) {
+        entries
+      } else {
+        entries.filter { normalized(it.title.name) == target } + entries.filter { normalized(it.title.name) != target }
+      }
+    all = exactFirst(mixed.filter { it.libraryItemID != null }) + exactFirst(mixed.filter { it.libraryItemID == null })
   }
 
   public val movieCount: Int get() = all.count { it.title.kind == CatalogKind.movie }
@@ -69,12 +75,74 @@ public class SearchResults(
 
   override fun toString(): String = "SearchResults(term=$term, all=$all)"
 
-  private companion object {
+  public companion object {
     // precomposedStringWithCompatibilityMapping is Unicode NFKC.
-    fun normalized(text: String): String = Normalizer.normalize(text.trim(), Normalizer.Form.NFKC).lowercase()
+    private fun normalized(text: String): String = Normalizer.normalize(text.trim(), Normalizer.Form.NFKC).lowercase()
   }
 }
 
+/**
+ * One kind's Search list: the library's matches first, then the
+ * catalog's other titles. A title on both lists keeps its library item.
+ * It keeps the catalog's card unless Jellyfin is the metadata source,
+ * so its art matches the other cards.
+ */
+internal fun SearchResults.Companion.merged(
+  library: List<CatalogEntry>,
+  catalog: List<CatalogEntry>,
+  preferLibrary: Boolean,
+): List<CatalogEntry> {
+  val catalogByID = mutableMapOf<String, CatalogEntry>()
+  for (entry in catalog) catalogByID.putIfAbsent(entry.id, entry)
+  val front = library.map { hit ->
+    val match = if (preferLibrary) null else catalogByID[hit.id]
+    match?.copy(libraryItemID = hit.libraryItemID) ?: hit
+  }
+  val shown = front.map { it.id }.toSet()
+  return unique(front + catalog.filter { it.id !in shown }) { it.id }
+}
+
+/**
+ * The Search results so far from the catalog and the library. Each answer
+ * publishes the merged list for its kind, so neither side waits on the other.
+ */
+private class SearchMerge(
+  private val preferLibrary: Boolean,
+  private val onResults: (suspend (CatalogKind, List<CatalogEntry>) -> Unit)?,
+) {
+  // swift's actor serializes these calls; a mutex does the same here.
+  private val mutex = Mutex()
+  private var library: List<CatalogEntry> = emptyList()
+  private val catalog = mutableMapOf<CatalogKind, List<CatalogEntry>>()
+
+  suspend fun setLibrary(hits: List<CatalogEntry>) = mutex.withLock {
+    library = hits
+    for (kind in CatalogKind.entries) publish(kind)
+  }
+
+  suspend fun setCatalog(kind: CatalogKind, entries: List<CatalogEntry>) = mutex.withLock {
+    catalog[kind] = entries
+    publish(kind)
+  }
+
+  private suspend fun publish(kind: CatalogKind) {
+    val report = onResults
+    if (report == null || !currentCoroutineContext().isActive) return
+    val merged = SearchResults.merged(
+      library = library.filter { it.title.kind == kind },
+      catalog = catalog[kind] ?: emptyList(),
+      preferLibrary = preferLibrary,
+    )
+    if (merged.isEmpty()) return
+    report(kind, merged)
+  }
+}
+
+/**
+ * Searches the catalog and, when signed in, the Jellyfin library. The
+ * library's matches come first. Search still answers from the library
+ * when the catalog cannot be reached.
+ */
 public suspend fun MetadataClient.searchTitles(
   query: String,
   library: JellyfinService? = null,
@@ -82,37 +150,54 @@ public suspend fun MetadataClient.searchTitles(
   onResults: (suspend (CatalogKind, List<CatalogEntry>) -> Unit)? = null,
 ): SearchResults {
   val term = query.nonBlank ?: return SearchResults(term = "")
-  val (movieTitles, seriesTitles, fetchedIndex) = coroutineScope {
-    val movies = async { runCatchingCancellable { searchKind(CatalogKind.movie, term, index, onResults) }.getOrNull() }
-    val series = async { runCatchingCancellable { searchKind(CatalogKind.series, term, index, onResults) }.getOrNull() }
+  val preferLibrary = usesLibraryMetadata
+  val merge = SearchMerge(preferLibrary = preferLibrary, onResults = onResults)
+  val (movieTitles, seriesTitles, hits, fetchedIndex) = coroutineScope {
+    val movies = async { runCatchingCancellable { searchKind(CatalogKind.movie, term, index, merge) }.getOrNull() }
+    val series = async { runCatchingCancellable { searchKind(CatalogKind.series, term, index, merge) }.getOrNull() }
+    val libraryHits = async {
+      val found = library?.let { runCatchingCancellable { it.searchLibrary(term = term, libraryArtwork = preferLibrary) }.getOrNull() }
+      if (found != null) merge.setLibrary(found)
+      found
+    }
     val libraryIndex = async {
       if (index == null) runCatchingCancellable { library?.loadLibraryIndex() }.getOrNull() else null
     }
-    Triple(movies.await(), series.await(), libraryIndex.await())
+    SearchParts(movies.await(), series.await(), libraryHits.await(), libraryIndex.await())
   }
   currentCoroutineContext().ensureActive()
-  if (movieTitles == null && seriesTitles == null) throw CatalogError.Unavailable
+  val found = hits ?: emptyList()
+  if (movieTitles == null && seriesTitles == null && found.isEmpty()) throw CatalogError.Unavailable
   val known = index ?: fetchedIndex
-  return SearchResults(
-    term = term,
-    movies = mapToLibrary(movieTitles ?: emptyList(), index = known),
-    series = mapToLibrary(seriesTitles ?: emptyList(), index = known),
-  )
+  fun list(kind: CatalogKind, catalog: List<CatalogEntry>?): List<CatalogEntry> =
+    SearchResults.merged(
+      library = found.filter { it.title.kind == kind },
+      catalog = mapToLibrary(catalog ?: emptyList(), index = known),
+      preferLibrary = preferLibrary,
+    )
+  return SearchResults(term = term, movies = list(CatalogKind.movie, movieTitles), series = list(CatalogKind.series, seriesTitles))
 }
+
+private data class SearchParts(
+  val movies: List<CatalogEntry>?,
+  val series: List<CatalogEntry>?,
+  val library: List<CatalogEntry>?,
+  val index: JellyfinLibraryIndex?,
+)
 
 private suspend fun MetadataClient.searchKind(
   kind: CatalogKind,
   term: String,
   index: JellyfinLibraryIndex?,
-  onResults: (suspend (CatalogKind, List<CatalogEntry>) -> Unit)?,
+  merge: SearchMerge,
 ): List<CatalogEntry> {
   val titles = search(kind, term) { titles ->
-    if (!currentCoroutineContext().isActive || onResults == null) return@search
-    onResults(kind, titles.map { index?.entry(it) ?: CatalogEntry(title = it) })
+    if (!currentCoroutineContext().isActive) return@search
+    merge.setCatalog(kind, titles.map { index?.entry(it) ?: CatalogEntry(title = it) })
   }
   val entries = titles.map { index?.entry(it) ?: CatalogEntry(title = it) }
   currentCoroutineContext().ensureActive()
-  if (entries.isNotEmpty() && onResults != null) onResults(kind, entries)
+  if (entries.isNotEmpty()) merge.setCatalog(kind, entries)
   return entries
 }
 

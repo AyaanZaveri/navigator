@@ -52,7 +52,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
-| `search.titles` | Search with All, Movies and TV shows filters | yes | yes | |
+| `search.titles` | Search with All, Movies and TV shows filters | yes | yes | Lists the Jellyfin library's matches first, including titles with no IMDb ID. |
 | `browse.library-grid` | Library page with a grid, sort and filters | no | no | Libraries show only as Home rails. Streamyfin has per-library sort and filters. |
 | `browse.genres` | Browse by genre | no | no | |
 | `browse.collections` | Collections (box sets) | no | no | |

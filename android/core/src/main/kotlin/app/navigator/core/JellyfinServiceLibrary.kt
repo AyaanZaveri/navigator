@@ -23,6 +23,7 @@ import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.LocationType
@@ -249,11 +250,32 @@ public suspend fun JellyfinService.loadRecentlyAdded(
     sortOrder = listOf(SortOrder.DESCENDING),
     limit = limit,
     fields = listOf(ItemFields.PROVIDER_IDS, ItemFields.GENRES, ItemFields.OVERVIEW),
-  )
+  ).withCardImages()
   val result = client.libraryApi.getItems(request).content
-  val artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? =
-    if (libraryArtwork) { dto -> this.libraryArtwork(dto) } else null
-  return JellyfinService.recentEntries(result.items, kind = kind, artwork = artwork)
+  return JellyfinService.recentEntries(result.items, kind = kind, libraryArtwork = libraryArtwork) { libraryArtwork(it) }
+}
+
+/**
+ * Library movies and shows whose names match `term`, as Search cards.
+ * Search lists them with the catalog's results, so it finds titles the
+ * catalog does not list and titles with no IMDb ID.
+ */
+public suspend fun JellyfinService.searchLibrary(
+  term: String,
+  limit: Int = 24,
+  libraryArtwork: Boolean = false,
+): List<CatalogEntry> {
+  val text = term.nonBlank
+  if (limit <= 0 || text == null) return emptyList()
+  val request = libraryParameters().copy(
+    searchTerm = text,
+    includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+    limit = limit,
+    fields = listOf(ItemFields.PROVIDER_IDS, ItemFields.GENRES, ItemFields.OVERVIEW),
+  ).withCardImages()
+  // a slow server must not hold the catalog's results back for long.
+  val result = clientWithTimeout(10.0).libraryApi.getItems(request).content
+  return JellyfinService.searchEntries(result.items, libraryArtwork = libraryArtwork) { libraryArtwork(it) }
 }
 
 public suspend fun JellyfinService.loadContinueWatching(
@@ -266,9 +288,12 @@ public suspend fun JellyfinService.loadContinueWatching(
     val next = async {
       if (includeNextUp) runCatchingCancellable { loadNextUpItems() }.getOrNull() ?: emptyList() else emptyList()
     }
-    val artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? =
-      if (libraryArtwork) { dto -> this@loadContinueWatching.libraryArtwork(dto) } else null
-    JellyfinService.continueWatching(resume = resume.await(), nextUp = next.await(), index = index, artwork = artwork)
+    JellyfinService.continueWatching(
+      resume = resume.await(),
+      nextUp = next.await(),
+      index = index,
+      libraryArtwork = libraryArtwork,
+    ) { this@loadContinueWatching.libraryArtwork(it) }
   }
   currentCoroutineContext().ensureActive()
   return items
@@ -308,7 +333,7 @@ public suspend fun JellyfinService.loadLibraryHome(
       CatalogSection(id = "jellyfin:recent-movies", name = "Recently added movies", items = movies),
       CatalogSection(id = "jellyfin:recent-shows", name = "Recently added shows", items = shows),
     ).filter { it.items.isNotEmpty() }
-    val featured = interleave(movies, shows).take(HomeLayout.heroLimit)
+    val featured = JellyfinService.featuredEntries(movies = movies, shows = shows)
     val discoverySections: List<CatalogSection>
     val discovered = discovery.await()
     if (!libraryOnly) {
@@ -345,6 +370,13 @@ public suspend fun JellyfinService.loadLibraryHome(
   return content
 }
 
+/**
+ * The Home hero's titles. A slide is a full-width backdrop, so a title
+ * without one (often a home video with no IMDb ID) stays on its row.
+ */
+internal fun JellyfinService.Companion.featuredEntries(movies: List<CatalogEntry>, shows: List<CatalogEntry>): List<CatalogEntry> =
+  interleave(movies, shows).filter { it.title.backdrop != null }.take(HomeLayout.heroLimit)
+
 internal fun JellyfinService.Companion.libraryDiscoverySections(
   sections: List<CatalogSection>,
   index: JellyfinLibraryIndex,
@@ -359,36 +391,63 @@ internal fun JellyfinService.Companion.libraryDiscoverySections(
   }
 }
 
+/**
+ * A library movie or show as a card. A title with no IMDb ID keeps its
+ * item ID as its title ID, so it still shows on Home and in Search.
+ * Its art always comes from the server, because the catalog art
+ * services look titles up by IMDb ID.
+ */
+internal fun JellyfinService.Companion.libraryEntry(
+  row: BaseItemDto,
+  kind: CatalogKind,
+  libraryArtwork: Boolean,
+  artwork: (BaseItemDto) -> JellyfinService.LibraryArtwork?,
+): CatalogEntry? {
+  if (row.catalogKind != kind) return null
+  val id = row.id.jellyfinId()
+  val name = row.name?.nonBlank ?: return null
+  val imdb = row.imdbID
+  var title = CatalogTitle(id = imdb ?: id, kind = kind, name = name)
+  title = if (imdb != null && !libraryArtwork) {
+    title.copy(
+      poster = metahubArtwork("poster", size = "small", id = imdb),
+      backdrop = metahubArtwork("background", id = imdb),
+      logo = metahubArtwork("logo", id = imdb),
+    )
+  } else {
+    val server = artwork(row)
+    title.copy(poster = server?.poster, backdrop = server?.backdrop, logo = server?.logo)
+  }
+  title = title.copy(
+    overview = row.overview?.nonBlank,
+    year = row.productionYear,
+    releaseInfo = row.productionYear?.toString(),
+    certification = row.officialRating?.nonBlank,
+    genres = row.genres?.mapNotNull { it.nonBlank },
+  )
+  return CatalogEntry(title = title, libraryItemID = id)
+}
+
+/**
+ * `libraryArtwork` gives every card the server's art, as the Jellyfin
+ * metadata source does. Otherwise only titles with no IMDb ID use it.
+ */
 internal fun JellyfinService.Companion.recentEntries(
   rows: List<BaseItemDto>,
   kind: CatalogKind,
-  artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? = null,
+  libraryArtwork: Boolean = false,
+  artwork: (BaseItemDto) -> JellyfinService.LibraryArtwork? = { null },
+): List<CatalogEntry> =
+  unique(rows.mapNotNull { libraryEntry(it, kind = kind, libraryArtwork = libraryArtwork, artwork = artwork) }) { it.id }
+
+internal fun JellyfinService.Companion.searchEntries(
+  rows: List<BaseItemDto>,
+  libraryArtwork: Boolean = false,
+  artwork: (BaseItemDto) -> JellyfinService.LibraryArtwork? = { null },
 ): List<CatalogEntry> =
   unique(
     rows.mapNotNull { row ->
-      if (row.catalogKind != kind) return@mapNotNull null
-      val imdb = row.imdbID ?: return@mapNotNull null
-      val id = row.id.jellyfinId()
-      val name = row.name?.nonBlank ?: return@mapNotNull null
-      var title = CatalogTitle(id = imdb, kind = kind, name = name)
-      title = if (artwork != null) {
-        val server = artwork(row)
-        title.copy(poster = server?.poster, backdrop = server?.backdrop, logo = server?.logo)
-      } else {
-        title.copy(
-          poster = metahubArtwork("poster", size = "small", id = imdb),
-          backdrop = metahubArtwork("background", id = imdb),
-          logo = metahubArtwork("logo", id = imdb),
-        )
-      }
-      title = title.copy(
-        overview = row.overview?.nonBlank,
-        year = row.productionYear,
-        releaseInfo = row.productionYear?.toString(),
-        certification = row.officialRating?.nonBlank,
-        genres = row.genres?.mapNotNull { it.nonBlank },
-      )
-      CatalogEntry(title = title, libraryItemID = id)
+      row.catalogKind?.let { libraryEntry(row, kind = it, libraryArtwork = libraryArtwork, artwork = artwork) }
     },
   ) { it.id }
 
@@ -396,7 +455,8 @@ internal fun JellyfinService.Companion.continueWatching(
   resume: List<BaseItemDto>,
   nextUp: List<BaseItemDto>,
   index: JellyfinLibraryIndex,
-  artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? = null,
+  libraryArtwork: Boolean = false,
+  artwork: (BaseItemDto) -> JellyfinService.LibraryArtwork? = { null },
 ): List<ContinueWatchingEntry> {
   val movieIMDb = mutableMapOf<String, String>()
   val seriesIMDb = mutableMapOf<String, String>()
@@ -411,28 +471,28 @@ internal fun JellyfinService.Companion.continueWatching(
     val coordinates = dto.episodeCoordinates
     val title: CatalogTitle
     val titleID: String
-    val movieIMDbID = dto.imdbID ?: movieIMDb[item.id]
+    val imdb: String?
     val movieName = dto.name?.nonBlank
     val seriesID = dto.seriesId?.jellyfinId()
-    val seriesIMDbID = seriesID?.let { seriesIMDb[it] }
     val seriesName = dto.seriesName?.nonBlank
-    if (item.kind == MediaKind.movie && state == ContinueWatchingEntry.State.resume && movieIMDbID != null && movieName != null) {
+    // a title with no imdb id keeps its item id, as on the recent rows.
+    if (item.kind == MediaKind.movie && state == ContinueWatchingEntry.State.resume && movieName != null) {
+      imdb = dto.imdbID ?: movieIMDb[item.id]
       titleID = item.id
-      title = CatalogTitle(id = movieIMDbID, kind = CatalogKind.movie, name = movieName)
-    } else if (item.kind == MediaKind.episode && coordinates != null && seriesID != null && seriesIMDbID != null &&
-      seriesName != null
-    ) {
+      title = CatalogTitle(id = imdb ?: item.id, kind = CatalogKind.movie, name = movieName)
+    } else if (item.kind == MediaKind.episode && coordinates != null && seriesID != null && seriesName != null) {
+      imdb = seriesIMDb[seriesID]
       titleID = seriesID
-      title = CatalogTitle(id = seriesIMDbID, kind = CatalogKind.series, name = seriesName)
+      title = CatalogTitle(id = imdb ?: seriesID, kind = CatalogKind.series, name = seriesName)
     } else {
       return null
     }
-    val artworkTitle = if (artwork != null) {
+    val artworkTitle = if (imdb != null && !libraryArtwork) {
+      title.copy(backdrop = metahubArtwork("background", id = imdb))
+    } else {
       // An episode's row carries its show's backdrop and logo.
       val server = artwork(dto)
       title.copy(backdrop = server?.backdrop, logo = server?.logo)
-    } else {
-      title.copy(backdrop = metahubArtwork("background", id = title.id))
     }
     return ContinueWatchingEntry(
       entry = CatalogEntry(title = artworkTitle, libraryItemID = titleID),
@@ -478,6 +538,16 @@ private suspend fun JellyfinService.loadResumeItems(): List<BaseItemDto> {
     ).content.items
   }
 }
+
+/**
+ * Asks for the image tags a card draws, one of each kind. The library
+ * index leaves them out to stay small.
+ */
+private fun GetItemsRequest.withCardImages(): GetItemsRequest = copy(
+  enableImages = true,
+  imageTypeLimit = 1,
+  enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO),
+)
 
 private fun JellyfinService.libraryParameters(): GetItemsRequest = GetItemsRequest(
   userId = session.userID.jellyfinUUID(),
