@@ -104,7 +104,7 @@ Save your [TinyFish API key](https://agent.tinyfish.ai/api-keys) in **Settings â
 
 ## Mobile
 
-Both mobile apps are in development. This short film shows the native Jellyfin app for iPhone and iPad.
+The native Jellyfin app for iPhone and iPad is in beta. The Android app is in development. This short film shows the app on iPhone and iPad.
 
 <p align="center">
   <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">
@@ -121,6 +121,8 @@ Both mobile apps are in development. This short film shows the native Jellyfin a
 </p>
 
 ### iPhone and iPad
+
+[Download the beta](https://github.com/AyaanZaveri/navigator/releases/tag/ios-v0.1.0) and install it with a sideloading app such as AltStore, SideStore or Sideloadly. It needs iOS or iPadOS 18 or later. The app is not on the App Store or TestFlight yet.
 
 In the [native Apple app](apple/README.md), tap **Download episode** to save one episode or hold it to [download a whole season](apple/docs/downloads.md). Your Jellyfin server needs to allow downloads.
 
