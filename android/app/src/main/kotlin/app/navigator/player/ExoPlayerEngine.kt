@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import app.navigator.core.ExternalSubtitle
@@ -61,6 +62,8 @@ class ExoPlayerEngine(
 
   /** The subtitle and audio timing the renderers read; see [PlayerSyncOffsets]. */
   private val sync = PlayerSyncOffsets()
+  // asked once, on the loading thread: the decoder list does not change while the app runs.
+  private val showsProfile7 by lazy { DolbyVisionFallback.deviceShowsProfile7(context) }
 
   /** The player, for the video surface and the media session. */
   val player: ExoPlayer = ExoPlayer.Builder(this.context, renderersFactory(this.context, sync))
@@ -290,7 +293,8 @@ class ExoPlayerEngine(
     // prefetch; hls and files skip the cache lookup.
     val cache = byteCache
     val factory = if (request.readsWarmBytes && cache != null) PlaybackByteCache.readThrough(cache, upstream) else upstream
-    val source = DefaultMediaSourceFactory(factory).createMediaSource(item)
+    val extractors = DolbyVisionFallback.extractorsFactory(DefaultExtractorsFactory()) { showsProfile7 }
+    val source = DefaultMediaSourceFactory(factory, extractors).createMediaSource(item)
     error = null
     suspendCancellableCoroutine { continuation ->
       pendingLoad = { failure ->
