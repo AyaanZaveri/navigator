@@ -5,7 +5,8 @@ import { NUVIO_SESSION_COOKIE, nuvioNeedsRefresh, readNuvioSession, refreshNuvio
 import { SESSION_SECONDS } from "@/lib/server/session";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
-import { isBlockedBot } from "@/lib/blocked-bots";
+import { isBlockedBot, isLinkPreview } from "@/lib/blocked-bots";
+import { guestTitlesAllowed } from "@/lib/guest-access";
 
 export async function proxy(request: NextRequest) {
     const path = request.nextUrl.pathname;
@@ -36,15 +37,27 @@ export async function proxy(request: NextRequest) {
 
     // Public discovery reads built-in metadata providers. Account pages and add-on operations
     // retain their own session gates, including direct API/Server Action calls.
-    const isPublicPath = path === "/" || path === "/search" || path === "/login" || path === "/settings/about"
-        || /^\/person\/[1-9]\d*\/?$/.test(path)
+    const isTitlePage = /^\/person\/[1-9]\d*\/?$/.test(path)
         || /^\/movie\/(?:tmdb(?::|%3A)[1-9]\d*|tt\d+)\/?$/i.test(path)
         || /^\/series\/(?:tmdb(?::|%3A)[1-9]\d*|tt\d+)(?:\/\d+\/[1-9]\d*)?\/?$/i.test(path);
+    // Title pages render many provider requests and link to each other
+    // without end, so guests see them only when the host opts in.
+    const isPublicPath = path === "/" || path === "/search" || path === "/login" || path === "/settings/about"
+        || (isTitlePage && guestTitlesAllowed());
 
     const nuvio = await refreshedNuvioSession(request);
     // Any one service is a sign-in, Jellyfin included.
     const isAuthenticated = !!await readSession(request.cookies.get(SESSION_COOKIE)?.value) || !!nuvio?.session
         || !!await readJellyfinSession(request.cookies.get(JELLYFIN_COOKIE)?.value);
+
+    // A shared title link still gets its preview card. The share route sends
+    // only the card tags, and the CDN caches it, so it renders no page.
+    if (!isAuthenticated && !isPublicPath && isTitlePage && isLinkPreview(request.headers.get("user-agent"))) {
+        const card = new URL("/api/share", request.nextUrl);
+        card.search = "";
+        card.searchParams.set("path", path);
+        return NextResponse.rewrite(card);
+    }
 
     let response: NextResponse;
     if (isPublicPath && isAuthenticated && path === "/login") {
@@ -94,8 +107,9 @@ export const config = {
      * - _next (Next.js internals)
      * - _vercel (Vercel analytics/speed-insights scripts)
      * - robots.txt (crawlers must read it to learn they are not welcome)
+     * - favicon.ico and public asset folders, so they never start a function
      * Public assets are enumerated above; a dot in a media ID must not bypass authentication.
      */
-        "/((?!api|_next|_vercel|robots.txt).*)",
+        "/((?!api|_next|_vercel|robots.txt|favicon.ico|logo/|flags/|images/|webgpu-player/).*)",
     ],
 };

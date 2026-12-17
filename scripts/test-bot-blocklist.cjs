@@ -106,7 +106,7 @@ assert.equal(vercel.routes.indexOf(botRoutes[0]), 0, "bot routes run before any 
 
 const proxy = fs.readFileSync(path.join(root, "proxy.ts"), "utf8");
 assert.match(proxy, /isBlockedBot\(request\.headers\.get\("user-agent"\)\)/);
-assert.match(proxy, /\(\?!api\|_next\|_vercel\|robots\.txt\)/);
+assert.match(proxy, /\(\?!api\|_next\|_vercel\|robots\.txt[|)]/);
 assert.match(fs.readFileSync(path.join(root, "public/robots.txt"), "utf8"), /User-agent: \*\nDisallow: \/\n/);
 
 console.log(`bot blocklist ok (${list.block.length} deny routes)`);

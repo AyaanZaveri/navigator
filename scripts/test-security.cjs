@@ -63,16 +63,33 @@ async function main() {
     assert.equal(written[0][2].httpOnly, true); assert.equal(written[0][2].secure, true);
     cookie = written[0][1];
     assert.equal((await auth.getAuthData()).stremio.authKey, 'login-private-key');
-    const proxy = load('proxy.ts', { 'next/server': { NextResponse: { next: () => ({ status: 200 }), redirect: url => ({ status: 307, url }) } }, '@/lib/server/session': session }, globals).proxy;
-    const page = (pathname, value) => ({ nextUrl: new URL(pathname, 'https://navigator.example'), headers: new Headers(), cookies: { get: () => value ? { value } : undefined } });
+    const NextResponse = class { constructor(body, init) { this.status = init?.status ?? 200; } };
+    Object.assign(NextResponse, { next: () => ({ status: 200 }), redirect: url => ({ status: 307, url }), rewrite: url => ({ status: 200, rewrite: url }) });
+    const proxy = load('proxy.ts', { 'next/server': { NextResponse }, '@/lib/server/session': session }, globals).proxy;
+    const openProxy = load('proxy.ts', { 'next/server': { NextResponse }, '@/lib/server/session': session }, { ...globals, process: { env: { ...env, NAVIGATOR_GUEST_TITLES: '1' } } }).proxy;
+    const page = (pathname, value, agent) => ({ nextUrl: new URL(pathname, 'https://navigator.example'), headers: new Headers(agent ? { 'user-agent': agent } : {}), cookies: { get: () => value ? { value } : undefined } });
     for (const path of ['/settings', '/settings/connections', '/settings/playback', '/settings/about/private', '/addons', '/library/private', '/movie/tt123.json', '/series/tmdb:20/extra', '/person/not-an-id', '/person/7/private']) {
         const response = await proxy(page(path, '{}'));
         assert.equal(response.url.pathname, '/');
         assert.equal(response.url.searchParams.get('signIn'), '1');
     }
-    for (const path of ['/', '/search', '/movie/tmdb:123', '/movie/tmdb%3A123', '/series/tmdb:20', '/series/tmdb%3A20/0/1', '/person/7', '/person/7/']) {
+    for (const path of ['/', '/search']) {
         assert.equal((await proxy(page(path))).status, 200, `${path} is public discovery`);
     }
+    // Title pages render many provider requests and link to each other
+    // without end, so guests see the sign-in sheet unless the host opts in.
+    for (const path of ['/movie/tmdb:123', '/movie/tmdb%3A123', '/series/tmdb:20', '/series/tmdb%3A20/0/1', '/person/7', '/person/7/']) {
+        const guest = await proxy(page(path));
+        assert.equal(guest.url.pathname, '/', `${path} asks guests to sign in`);
+        assert.equal(guest.url.searchParams.get('signIn'), '1');
+        assert.equal((await proxy(page(path, token))).status, 200, `${path} opens for accounts`);
+        assert.equal((await openProxy(page(path))).status, 200, `${path} opens for guests with NAVIGATOR_GUEST_TITLES=1`);
+        const preview = await proxy(page(path, undefined, 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)'));
+        assert.equal(preview.rewrite.pathname, '/api/share', `${path} gives link previews a card`);
+        assert.equal(preview.rewrite.searchParams.get('path'), path);
+    }
+    assert.equal((await proxy(page('/settings', undefined, 'Mozilla/5.0 (compatible; Discordbot/2.0)'))).url.searchParams.get('signIn'), '1', 'previews reach only title cards');
+    assert.equal((await proxy(page('/movie/tmdb:123', undefined, 'Mozilla/5.0 (compatible; Googlebot/2.1)'))).status, 403, 'crawlers are refused');
     assert.equal((await proxy(page('/settings/about'))).status, 200, 'Version and desktop update controls are reachable before sign-in');
     assert.equal((await proxy(page('/settings', token))).status, 200);
     assert.equal((await proxy(page('/login', token))).url.pathname, '/');
