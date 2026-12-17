@@ -235,6 +235,10 @@ final class AskNavigatorActions: AskToolActions {
         guard let service = app.service else { return "notSignedIn" }
         let (season, episode, episodeTitle) = (intent.season, intent.episode, intent.episodeTitle)
         onActivity("Starting \(item.name)")
+        // search results carry no logo, so the loading screen showed the
+        // name in plain text. look it up as home cards do, while the server
+        // resolves what to play.
+        async let logo = logo(for: catalog)
         do {
             let target: MediaItem
             var label = item.name
@@ -254,12 +258,23 @@ final class AskNavigatorActions: AskToolActions {
                 target = try await service.playTarget(for: item)
                 if item.kind == .series, let s = target.seasonNumber, let e = target.episodeNumber { label = "\(item.name) S\(s) E\(e)" }
             }
-            let artwork = catalog.map { PlayerArtwork(backdrop: ArtworkURL.hero($0).first, logo: $0.logo) }
+            let logoURL = await logo
+            let artwork = catalog.map { PlayerArtwork(backdrop: ArtworkURL.hero($0).first, logo: logoURL) }
             onDestination(.route(.player(target, artwork: artwork), artwork: nil))
             return AskToolReply.playing(label)
         } catch {
             return "playFailed: \(item.name) could not start. \(error.localizedDescription)"
         }
+    }
+
+    /// The title's logo, or the one a card lookup finds (shared with the
+    /// cards, so a result card that already found it costs nothing).
+    private func logo(for title: CatalogTitle?) async -> URL? {
+        guard let title else { return nil }
+        if let logo = title.logo { return logo }
+        guard MetadataClient.needsCardArtwork(title) else { return nil }
+        if let cached = metadata.cachedCardArtwork(for: title) { return cached.logo }
+        return await metadata.sharedCardArtwork(for: title)?.logo
     }
 
     /// The library copy of a search result. The cached library index can

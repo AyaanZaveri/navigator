@@ -9,6 +9,7 @@ import app.navigator.core.AskTitleFacts
 import app.navigator.core.AskTitleMatcher
 import app.navigator.core.AskTitleQuery
 import app.navigator.core.AskToolReply
+import app.navigator.core.CardArtworkCache
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogTitle
@@ -23,8 +24,10 @@ import app.navigator.core.Route
 import app.navigator.core.SeriesEpisode
 import app.navigator.core.libraryAvailability
 import app.navigator.core.loadEpisodes
+import app.navigator.core.runCatchingCancellable
 import app.navigator.core.searchTitles
 import app.navigator.ui.components.catalogTitleArtwork
+import app.navigator.ui.components.needsCardArtwork
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -267,37 +270,58 @@ class AskNavigatorActions(
     val episodeTitle = intent.episodeTitle
     onActivity("Starting ${item.name}")
     return try {
-      val target: MediaItem
-      var label = item.name
-      if (item.kind == MediaKind.series && (season != null || episode != null || episodeTitle?.trimmed != null)) {
-        // a show is a series id; the player needs the episode's own id
-        val episodes = service.loadEpisodes(seriesID = seriesID(item)).filter { it.isPlayable }
-        val found = AskEpisodeMatcher.pick(
-          episodes = episodes,
-          season = season,
-          episode = episode,
-          name = episodeTitle,
-          title = { it.item.name },
-          at = { it.coordinates },
-          last = { it.lastEpisodeNumber },
-        ) ?: return AskToolReply.episodeNotFound(item.name, season = season, episode = episode, name = episodeTitle?.trimmed)
-        target = found.item
-        label = "${item.name} S${found.coordinates.season} E${found.coordinates.episode} “${found.item.name}”"
-      } else {
-        // a show without an episode continues where the person is
-        target = service.playTarget(item)
-        val s = target.seasonNumber
-        val e = target.episodeNumber
-        if (item.kind == MediaKind.series && s != null && e != null) label = "${item.name} S$s E$e"
+      coroutineScope {
+        // search results carry no logo, so the loading screen showed the name
+        // in plain text. look it up as home cards do, while the server
+        // resolves what to play.
+        val logo = async { logo(catalog) }
+        val target: MediaItem
+        var label = item.name
+        if (item.kind == MediaKind.series && (season != null || episode != null || episodeTitle?.trimmed != null)) {
+          // a show is a series id; the player needs the episode's own id
+          val episodes = service.loadEpisodes(seriesID = seriesID(item)).filter { it.isPlayable }
+          val found = AskEpisodeMatcher.pick(
+            episodes = episodes,
+            season = season,
+            episode = episode,
+            name = episodeTitle,
+            title = { it.item.name },
+            at = { it.coordinates },
+            last = { it.lastEpisodeNumber },
+          ) ?: return@coroutineScope AskToolReply.episodeNotFound(item.name, season = season, episode = episode, name = episodeTitle?.trimmed)
+          target = found.item
+          label = "${item.name} S${found.coordinates.season} E${found.coordinates.episode} “${found.item.name}”"
+        } else {
+          // a show without an episode continues where the person is
+          target = service.playTarget(item)
+          val s = target.seasonNumber
+          val e = target.episodeNumber
+          if (item.kind == MediaKind.series && s != null && e != null) label = "${item.name} S$s E$e"
+        }
+        val logoURL = logo.await()
+        val artwork = catalog?.let { PlayerArtwork(backdrop = ArtworkURL.hero(it).firstOrNull(), logo = logoURL) }
+        onDestination(AskDestination(Route.Player(target, artwork = artwork)))
+        AskToolReply.playing(label)
       }
-      val artwork = catalog?.let { PlayerArtwork(backdrop = ArtworkURL.hero(it).firstOrNull(), logo = it.logo) }
-      onDestination(AskDestination(Route.Player(target, artwork = artwork)))
-      AskToolReply.playing(label)
     } catch (cancel: CancellationException) {
       throw cancel
     } catch (error: Exception) {
       "playFailed: ${item.name} could not start. ${error.localizedMessage.orEmpty()}".trim()
     }
+  }
+
+  /**
+   * The title's logo, or the one a card lookup finds. The lookup shares
+   * Home's cache, so a result card that already found it costs nothing.
+   */
+  private suspend fun logo(title: CatalogTitle?): String? {
+    title ?: return null
+    title.logo?.let { return it }
+    val client = metadata
+    if (!needsCardArtwork(title) || !client.findsCardArtwork) return null
+    val key = CardArtworkCache.key(title.kind, title.id, metadataSettings.tmdbRevision.value)
+    CardArtworkCache.shared.cached(key)?.let { return it.logo }
+    return CardArtworkCache.shared.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }?.logo
   }
 
   /**
