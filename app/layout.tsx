@@ -45,6 +45,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "Navigator",
   description: "A modern streaming client powered by Stremio",
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

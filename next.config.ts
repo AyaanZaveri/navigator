@@ -19,6 +19,17 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  // Navigator is a personal client, not a site to index. public/robots.txt,
+  // vercel.json and the proxy turn crawlers away; this asks the rest not to
+  // index or follow anything they reach.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+    ];
+  },
   async redirects() {
     return [
       {
