@@ -2,6 +2,7 @@ package app.navigator.ui.downloads
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -9,11 +10,14 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -350,8 +356,25 @@ private fun ShelfPoster(
     } else {
       val plain = title.artwork(DownloadArtwork.poster, artwork) ?: title.artwork(DownloadArtwork.still, artwork)
       ArtworkImage(sources = listOfNotNull(plain), identity = title.id, shape = shape, modifier = Modifier.matchParentSize())
-      if (showsStatus) {
-        EpisodeDownloadBadge(phase = phase, modifier = Modifier.align(Alignment.TopEnd).padding(Spacing.xs))
+      // status always sits at the bottom of a poster, never in a corner. the poster shows its own
+      // title and genre, so only the status shows, on a scrim that keeps it readable.
+      CompositionLocalProvider(LocalPalette provides Palette.dark) {
+        val scrim by animateFloatAsState(if (showsStatus) 1f else 0f, Motion.easeOut(200), label = "download scrim")
+        Box(
+          Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height((width.value * 0.4f).roundToInt().dp)
+            .graphicsLayer { alpha = scrim }
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
+        )
+        Box(
+          Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = (width.value * 0.07f).roundToInt().dp),
+        ) {
+          BandLabel(title, phase, holdsRing, reduceMotion, statusOnly = true)
+        }
       }
     }
   }
@@ -371,10 +394,11 @@ private sealed interface BandText {
  * of different widths never sit over each other. Reduce motion keeps a fade.
  */
 @Composable
-private fun BandLabel(title: DownloadTitle, phase: DownloadPhase, holdsRing: Boolean, reduceMotion: Boolean) {
+private fun BandLabel(title: DownloadTitle, phase: DownloadPhase, holdsRing: Boolean, reduceMotion: Boolean, statusOnly: Boolean = false) {
   val label: BandText = when {
     phase != DownloadPhase.Ready -> BandText.Progress
     holdsRing -> BandText.Finished
+    statusOnly -> BandText.Empty
     else -> title.genre?.let { BandText.Genre(it) } ?: BandText.Empty
   }
   val density = LocalDensity.current

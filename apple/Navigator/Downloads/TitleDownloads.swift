@@ -443,19 +443,4 @@ enum DownloadEpisodeFacts {
     }
 }
 
-/// The ring in the corner of an episode card while the episode downloads
-/// or once it is saved. Cards are always dark, so the ring sits on a dark
-/// disc in white.
-struct EpisodeDownloadBadge: View {
-    let phase: DownloadPhase
-
-    var body: some View {
-        DownloadRing(phase: phase, diameter: 20, tint: .white, track: Color.white.opacity(0.25))
-            .padding(5)
-            .background(Color.black.opacity(0.55), in: Circle())
-            .environment(\.colorScheme, .dark)
-            .accessibilityHidden(true)
-    }
-}
-
 #endif

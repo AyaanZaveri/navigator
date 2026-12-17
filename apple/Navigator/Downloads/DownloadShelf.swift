@@ -115,7 +115,8 @@ struct DownloadTitle: Identifiable {
 /// A downloaded title as a Home poster card: the backdrop cropped to 2:3
 /// under the progressive blur, the logo and the first genre. While files
 /// download, a small ring and the percent take the genre's place. Without
-/// a saved backdrop, the saved poster shows as it is.
+/// a saved backdrop, the saved poster shows as it is, with the same status
+/// at its foot.
 struct DownloadShelfCard: View {
     let title: DownloadTitle
     let width: CGFloat
@@ -186,12 +187,7 @@ struct DownloadShelfCard: View {
                     .environment(\.colorScheme, .dark)
             } else {
                 ArtworkImage(url: plain ?? title.artwork(.still, in: downloads), identity: title.id)
-                    .overlay(alignment: .topTrailing) {
-                        if showsStatus {
-                            EpisodeDownloadBadge(phase: phase)
-                                .padding(Spacing.xs)
-                        }
-                    }
+                    .overlay(alignment: .bottom) { plainBand }
             }
         }
         .frame(width: width, height: (width * 1.5).rounded())
@@ -212,31 +208,52 @@ struct DownloadShelfCard: View {
                     Wordmark.posterCardSize(cardWidth: Double(width), aspect: aspect, bounds: bounds)
                 }
             )
-            // Each label replaces the one before it whole: the old one fades
-            // out, then the new one fades in. Letters never morph between
-            // labels of different widths, and two centered labels never
-            // show over each other.
-            ZStack {
-                Group {
-                    switch bandLabel {
-                    case .progress: status
-                    case .finished: finished
-                    case .genre(let genre): Text(genre)
-                    case nil: EmptyView()
-                    }
-                }
-                .id(bandLabel)
-                .transition(labelSwap)
-            }
-            .animation(reduceMotion ? Motion.easeOut(0.2) : Self.labelSpring, value: bandLabel)
-            .navigatorFont(.chip)
-            .foregroundStyle(.white.opacity(0.8))
-            .lineLimit(1)
-            // The card has a fixed size, so the label grows only so far.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            label(bandLabel)
         }
         .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
         .padding(.bottom, (width * 0.07).rounded())
+    }
+
+    /// The download status at the foot of a saved poster, where the
+    /// composed poster puts it. The poster already shows its own title and
+    /// genre, so only the status shows, on a scrim that keeps it readable.
+    private var plainBand: some View {
+        // status always sits at the bottom of a poster, never in a corner
+        label(showsStatus ? bandLabel : nil)
+            .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+            .padding(.bottom, (width * 0.07).rounded())
+            .frame(maxWidth: .infinity)
+            .background(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: (width * 0.4).rounded())
+                    .opacity(showsStatus ? 1 : 0)
+                    .animation(Motion.easeOut(0.2), value: showsStatus)
+            }
+            .environment(\.colorScheme, .dark)
+    }
+
+    /// Each label replaces the one before it whole: the old one fades out,
+    /// then the new one fades in. Letters never morph between labels of
+    /// different widths, and two centered labels never show over each other.
+    private func label(_ shown: BandLabel?) -> some View {
+        ZStack {
+            Group {
+                switch shown {
+                case .progress: status
+                case .finished: finished
+                case .genre(let genre): Text(genre)
+                case nil: EmptyView()
+                }
+            }
+            .id(shown)
+            .transition(labelSwap)
+        }
+        .animation(reduceMotion ? Motion.easeOut(0.2) : Self.labelSpring, value: shown)
+        .navigatorFont(.chip)
+        .foregroundStyle(.white.opacity(0.8))
+        .lineLimit(1)
+        // The card has a fixed size, so the label grows only so far.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private enum BandLabel: Hashable {

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -227,23 +226,6 @@ private fun RingSpinner(color: Color, lineWidth: Dp, diameter: Dp) {
 }
 
 /**
- * The ring in the corner of a card while the file downloads or once it is
- * saved. Cards are dark, so the ring sits on a dark disc in white.
- */
-@Composable
-fun EpisodeDownloadBadge(phase: DownloadPhase, modifier: Modifier = Modifier) {
-  DownloadRing(
-    phase = phase,
-    diameter = 20.dp,
-    tint = Color.White,
-    track = Color.White.copy(alpha = 0.25f),
-    modifier = modifier
-      .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-      .padding(5.dp),
-  )
-}
-
-/**
  * The status text beside a ring, ported from `DownloadStatusText` in
  * `DownloadRing.swift`: shimmer while the wait has no length, plain text
  * with tabular digits once the ring shows real progress.
@@ -283,17 +265,6 @@ private fun DownloadRingPreview() {
         DownloadPhase.Failed,
         DownloadPhase.Ready,
       ).forEach { phase -> DownloadRing(phase, Modifier.padding(end = Spacing.s)) }
-    }
-  }
-}
-
-@Preview
-@Composable
-private fun EpisodeDownloadBadgePreview() {
-  NavigatorTheme(darkTheme = true) {
-    Row(Modifier.background(Color(0xFF404040)).padding(Spacing.l)) {
-      EpisodeDownloadBadge(DownloadPhase.Transferring(0.3), Modifier.padding(end = Spacing.s))
-      EpisodeDownloadBadge(DownloadPhase.Ready)
     }
   }
 }
