@@ -31,7 +31,7 @@ export function MediaCardMenu({ item, continueWatching, detailsHref, onPlay, onR
 }) {
     const router = useRouter();
     const queries = useStreamQueries();
-    const { authenticated, requestSignIn } = useAccountAccess();
+    const { authenticated, requestSignIn, requiresSignIn } = useAccountAccess();
     const [menuOpen, setMenuOpen] = useState(false);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const { groupProps, highlightElement, resetHighlight } = useActionMenuHighlight();
@@ -95,8 +95,8 @@ export function MediaCardMenu({ item, continueWatching, detailsHref, onPlay, onR
     const actions = [
         { id: "play", label: canResume ? "Resume" : "Play", icon: Play, disabled: reading, run: () => play() },
         ...(canResume ? [{ id: "restart", label: "Play from beginning", icon: RotateCcw, disabled: reading, run: () => play(true) }] : []),
-        { id: "details", label: "View details", icon: Info, run: () => act(() => { router.push(detailsHref, { scroll: false }); }) },
-        ...(isEpisode && explicitVideoId ? [{ id: "series", label: "View series", icon: ListVideo, run: () => act(() => { router.push(buildSeriesPath(titleId), { scroll: false }); }) }] : []),
+        { id: "details", label: "View details", icon: Info, run: () => act(() => { if (requiresSignIn(detailsHref)) requestSignIn(); else router.push(detailsHref, { scroll: false }); }) },
+        ...(isEpisode && explicitVideoId ? [{ id: "series", label: "View series", icon: ListVideo, run: () => act(() => { const path = buildSeriesPath(titleId); if (requiresSignIn(path)) requestSignIn(); else router.push(path, { scroll: false }); }) }] : []),
         ...(authenticated && (item.type === "movie" || isEpisode) ? [{
             id: "watched", label: isEpisode ? `Mark episode as ${status.watched ? "unwatched" : "watched"}` : `Mark as ${status.watched ? "unwatched" : "watched"}`,
             icon: status.watched ? Eye : Check, disabled: !status.known || reading,

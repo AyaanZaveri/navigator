@@ -12,6 +12,7 @@ import SegmentedControl from "@/components/arc/segmented-control/segmented-contr
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/account-ui/drawer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/account-ui/dialog";
 import styles from "@/components/account-ui/surface.module.css";
+import { isTitlePath } from "@/lib/guest-access";
 
 function SignInQuery({ requestSignIn }: { requestSignIn: () => void }) {
     const params = useSearchParams();
@@ -106,10 +107,34 @@ export function SignInSheet({ open, onOpenChange, provider, onProviderChange, pr
     );
 }
 
-export function AccountProvider({ authenticated, localNetwork = false, children }: {
+/** Guests who open a title, series or person page see the sign-in sheet
+ * instead. Modified clicks open a new tab, where the proxy shows the same
+ * sheet on Home. */
+function SignInForTitles({ requestSignIn }: { requestSignIn: () => void }) {
+    useEffect(() => {
+        const onClick = (event: MouseEvent) => {
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+            if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+            const url = new URL(link.href, window.location.href);
+            if (url.origin !== window.location.origin || !isTitlePath(url.pathname)) return;
+            // Capture on the document runs before Next.js Link handles the click.
+            event.preventDefault();
+            event.stopPropagation();
+            requestSignIn();
+        };
+        document.addEventListener("click", onClick, true);
+        return () => document.removeEventListener("click", onClick, true);
+    }, [requestSignIn]);
+    return null;
+}
+
+export function AccountProvider({ authenticated, localNetwork = false, guestTitles = true, children }: {
     authenticated: boolean;
     /** True in the desktop app, where a Jellyfin server can use a home network address. */
     localNetwork?: boolean;
+    /** Whether guests may open title, series and person pages. */
+    guestTitles?: boolean;
     children: ReactNode;
 }) {
     const router = useRouter();
@@ -120,13 +145,16 @@ export function AccountProvider({ authenticated, localNetwork = false, children 
         returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setOpen(true);
     }, []);
-    const value = useMemo(() => ({ authenticated, requestSignIn }), [authenticated, requestSignIn]);
+    const gated = !authenticated && !guestTitles;
+    const requiresSignIn = useCallback((path: string) => gated && isTitlePath(new URL(path, "http://navigator.local").pathname), [gated]);
+    const value = useMemo(() => ({ authenticated, requestSignIn, requiresSignIn }), [authenticated, requestSignIn, requiresSignIn]);
 
     return (
         <AccountContext.Provider value={value}>
             {children}
             {!authenticated && <>
                 <Suspense fallback={null}><SignInQuery requestSignIn={requestSignIn} /></Suspense>
+                {gated && <SignInForTitles requestSignIn={requestSignIn} />}
                 <SignInSheet open={open} onOpenChange={setOpen} provider={provider} onProviderChange={setProvider}
                     localNetwork={localNetwork} finalFocus={returnFocus} onSuccess={() => { setOpen(false); router.refresh(); }} />
             </>}

@@ -15,6 +15,7 @@ import { useMetadataWarmup } from "@/components/stream-query-provider";
 import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
 import type { SearchResult } from "@/types/stremio";
 import { routePrefetchAllowed, scheduleRoutePrefetch } from "@/lib/route-prefetch";
+import { useAccountAccess } from "@/contexts/account-context";
 
 interface SearchBarProps {
   className?: string;
@@ -31,6 +32,7 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
     const [isLoading, setIsLoading] = useState(false);
     const [searchError, setSearchError] = useState<string | null>(null);
     const router = useRouter();
+    const { requestSignIn, requiresSignIn } = useAccountAccess();
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const isPlayerVisible = useIsPlayerVisible();
@@ -59,6 +61,7 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
         const target = latestSuggestions.current.find(result => `${result.type}:${result.id}` === item.id);
         if (target?.type === "movie" || target?.type === "series" || target?.type === "person") {
             const href = `/${target.type}/${target.id}`;
+            if (requiresSignIn(href)) return;
             // Auto prefetch stops at the loading boundary for dynamic titles.
             const cancelRoute = scheduleRoutePrefetch(href, () => router.prefetch(href, { kind: PrefetchKind.FULL }));
             // Like media cards, metadata warming has its own dwell. Next's
@@ -73,7 +76,7 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
                 }, 120) : undefined;
             cancelPrefetch.current = () => { cancelRoute(); clearTimeout(metadataTimer); };
         }
-    }, [router, metadataWarmup, isPlayerVisible, cancelItemIntent]);
+    }, [router, metadataWarmup, isPlayerVisible, cancelItemIntent, requiresSignIn]);
     useEffect(() => cancelItemIntent, [cancelItemIntent]);
     useEffect(() => { if (isPlayerVisible) cancelItemIntent(); }, [isPlayerVisible, cancelItemIntent]);
 
@@ -208,6 +211,7 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
         if (item.type === "movie" || item.type === "series" || item.type === "person") {
             // A compact field clears itself as it closes. This render's values
             // still hold the search the person chose from.
+            if (requiresSignIn(`/${item.type}/${item.id}`)) { requestSignIn(); return; }
             rememberSearchReturn({ from: href, query: searchQuery, suggestions });
             router.push(`/${item.type}/${item.id}`);
         }

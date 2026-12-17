@@ -16,6 +16,7 @@ import { cookies } from "next/headers";
 import { decodeHeaderAvatar, HEADER_AVATAR_COOKIE } from "@/lib/header-avatar";
 import { StreamQueryProvider } from "@/components/stream-query-provider";
 import { HomeSnapshotProvider } from "@/components/home-snapshot-provider";
+import { guestTitlesAllowed } from "@/lib/guest-access";
 
 export default async function MainLayout({
     children,
@@ -33,7 +34,7 @@ export default async function MainLayout({
     return (
         <JotaiProvider key={scope}>
             <StreamQueryProvider key={scope} scope={scope}>
-                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)} localNetwork={localProvidersAllowed()}>
+                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)} localNetwork={localProvidersAllowed()} guestTitles={guestTitlesAllowed()}>
                     <AppUpdateProvider>
                         <MetadataPreloadPolicy />
                         <FullscreenDetector />

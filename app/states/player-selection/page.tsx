@@ -187,7 +187,7 @@ function Stage({ id }: { id: StateId }) {
                 releaseYear={movie ? 2020 : undefined}
                 endTime={<PlayerEndTime duration={duration} mediaRef={video} />}
                 nextEpisode={!movie && <PlayerNextEpisode next={next} advancing={false} onAdvance={() => { if (next) selectEpisode(next); }} />}>
-                <AccountContext.Provider value={{ authenticated: id !== "stream-signed-out", requestSignIn() {} }}>
+                <AccountContext.Provider value={{ authenticated: id !== "stream-signed-out", requestSignIn() {}, requiresSignIn: () => false }}>
                     <PlayerSelectionControls
                         media={{
                             id: movie ? "tt9484998" : `${episode.seriesId}:${episode.season}:${episode.episode}`,

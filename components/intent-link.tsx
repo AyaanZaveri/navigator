@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { scheduleRoutePrefetch } from "@/lib/route-prefetch";
+import { useAccountAccess } from "@/contexts/account-context";
 
 /** Collections warm a full destination only after deliberate hover/focus,
  * instead of starting every dynamic title route as it enters the viewport. */
@@ -11,7 +12,10 @@ export function IntentLink({ href, onPointerEnter, onPointerLeave, onFocus, onBl
     const [armed, setArmed] = useState<string | null>(null);
     const cancel = useRef<(() => void) | null>(null);
     useEffect(() => () => { cancel.current?.(); }, [href]);
+    // A guest cannot open the page, so warming it would only reach the proxy.
+    const blocked = useAccountAccess().requiresSignIn(href);
     const start = () => {
+        if (blocked) return;
         cancel.current?.();
         cancel.current = scheduleRoutePrefetch(href, () => setArmed(href));
     };
