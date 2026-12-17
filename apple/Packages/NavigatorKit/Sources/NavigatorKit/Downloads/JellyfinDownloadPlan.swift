@@ -19,6 +19,9 @@ public struct JellyfinDownloadPlan: Sendable {
     /// Optional artwork sidecars: poster, episode still, backdrop and logo.
     public let artworkRequests: [DownloadArtwork: URLRequest]
     public let subtitleRequests: [DownloadSubtitlePlan]
+    /// The metadata provider's title, so the Downloads card draws the same
+    /// textless poster and logo as Home's cards while online.
+    public let artworkTitle: CatalogTitle?
 
     public var posterRequest: URLRequest? { artworkRequests[.poster] }
 
@@ -27,7 +30,7 @@ public struct JellyfinDownloadPlan: Sendable {
                 durationSeconds: Double?, streams: [PlaybackStream], chapters: [PlaybackChapter],
                 request: URLRequest, posterRequest: URLRequest? = nil,
                 artworkRequests: [DownloadArtwork: URLRequest] = [:], subtitleRequests: [DownloadSubtitlePlan] = [],
-                delivery: DownloadDelivery = .serverFile) {
+                delivery: DownloadDelivery = .serverFile, artworkTitle: CatalogTitle? = nil) {
         self.account = account
         self.item = item
         self.mediaSourceID = mediaSourceID
@@ -44,6 +47,7 @@ public struct JellyfinDownloadPlan: Sendable {
         if let posterRequest, artwork[.poster] == nil { artwork[.poster] = posterRequest }
         self.artworkRequests = artwork
         self.subtitleRequests = subtitleRequests
+        self.artworkTitle = artworkTitle?.cardArt
     }
 }
 
@@ -358,7 +362,8 @@ extension JellyfinService {
             container: container, technicalLine: technicalLine, versionTitle: versionTitle,
             expectedBytes: expectedBytes,
             durationSeconds: duration > 0 ? duration : nil, streams: streams, chapters: chapters,
-            request: mediaRequest, artworkRequests: artworkRequests, subtitleRequests: subtitles, delivery: delivery
+            request: mediaRequest, artworkRequests: artworkRequests, subtitleRequests: subtitles, delivery: delivery,
+            artworkTitle: providerTitle
         )
     }
 

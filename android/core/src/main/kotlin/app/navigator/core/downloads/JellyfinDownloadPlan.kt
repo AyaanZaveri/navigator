@@ -51,7 +51,15 @@ public class JellyfinDownloadPlan(
   artworkRequests: Map<DownloadArtwork, Request> = emptyMap(),
   public val subtitleRequests: List<DownloadSubtitlePlan> = emptyList(),
   public val delivery: DownloadDelivery = DownloadDelivery.serverFile,
+  artworkTitle: CatalogTitle? = null,
 ) {
+  /**
+   * The metadata provider's title, so the Downloads card draws the same
+   * textless poster and logo as Home's cards while online. Slim, so the
+   * manifest stays small.
+   */
+  public val artworkTitle: CatalogTitle? = artworkTitle?.cardArt
+
   /** Optional artwork sidecars: poster, episode still, backdrop and logo. */
   public val artworkRequests: Map<DownloadArtwork, Request> =
     if (posterRequest != null && artworkRequests[DownloadArtwork.poster] == null) {
@@ -361,6 +369,7 @@ internal suspend fun JellyfinService.downloadPlan(
     expectedBytes = expectedBytes,
     durationSeconds = if (duration > 0) duration else null, streams = streams, chapters = chapters,
     request = mediaRequest, artworkRequests = artworkRequests, subtitleRequests = subtitles, delivery = delivery,
+    artworkTitle = providerTitle,
   )
 }
 

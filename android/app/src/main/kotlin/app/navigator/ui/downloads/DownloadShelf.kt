@@ -1,6 +1,7 @@
 package app.navigator.ui.downloads
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -53,7 +56,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.core.ArtworkURL
+import app.navigator.core.CardArtworkCache
+import app.navigator.core.CatalogTitle
 import app.navigator.core.DownloadArtwork
 import app.navigator.core.DownloadRecord
 import app.navigator.core.DownloadState
@@ -63,12 +71,16 @@ import app.navigator.core.Wordmark
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.ArtworkQuality
+import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MenuDivider
 import app.navigator.ui.components.PosterCrop
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.cardMenuButton
+import app.navigator.ui.components.composedArtwork
+import app.navigator.ui.components.lookUpCardArtwork
+import app.navigator.ui.components.needsCardArtwork
 import app.navigator.ui.theme.LocalPalette
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -146,6 +158,9 @@ data class DownloadTitle(
       return ready.maxByOrNull { it.positionSeconds }
     }
 
+  /** The provider title the first file saved, for Home's card art. */
+  val artworkTitle: CatalogTitle? get() = records.firstNotNullOfOrNull { it.artworkTitle }
+
   /** The first saved artwork of [kind] among the title's files. */
   fun artwork(kind: DownloadArtwork, lookup: (String, DownloadArtwork) -> String?): String? =
     records.firstNotNullOfOrNull { lookup(it.id, kind) }
@@ -186,10 +201,12 @@ fun DownloadTitle.transferAction(canResume: (String) -> Boolean): DownloadRingAc
 
 /**
  * A downloaded title as a Home poster card, ported from
- * `DownloadShelfCard`: the saved backdrop cropped to 2:3 under the
- * progressive blur, the logo and the first genre. While files download, a
- * small ring and the percent take the genre's place. Without a saved
- * backdrop, the saved poster shows as it is, with the ring in its corner.
+ * `DownloadShelfCard`: the textless poster or a backdrop cropped to 2:3
+ * under the progressive blur, the logo and the first genre. While files
+ * download, a small ring and the percent take the genre's place. Online,
+ * the art comes from the metadata provider as on Home's `MediaCard`;
+ * offline, the saved files stand in. Without either, the plain poster
+ * shows with the same status at its foot.
  *
  * It presses with no ripple. Press and hold lifts it with its menu (Play,
  * Pause or Resume, Show, Remove) like home's posters; TalkBack offers the
@@ -305,6 +322,9 @@ fun DownloadShelfCard(
   }
 }
 
+/** What the poster draws: art under the logo, or the plain poster. */
+private data class PosterArt(val sources: List<String>, val logo: String?, val composed: Boolean)
+
 @Composable
 private fun ShelfPoster(
   title: DownloadTitle,
@@ -317,63 +337,135 @@ private fun ShelfPoster(
 ) {
   val shape = RoundedCornerShape(Radius.large)
   val height = (width.value * 1.5f).roundToInt().dp
-  val backdrop = title.artwork(DownloadArtwork.backdrop, artwork)
-  val crop = backdrop?.let(PosterCrop::url)
+  val inspection = LocalInspectionMode.current
+  val container = if (inspection) null else LocalAppContainer.current
+  val density = LocalDensity.current.density
+  val titleRevision = container?.metadataSettings?.titleRevision?.collectAsStateWithLifecycle()?.value ?: 0
+  val tmdbRevision = container?.metadataSettings?.tmdbRevision?.collectAsStateWithLifecycle()?.value ?: 0
+
+  // the provider title, unless the library's own metadata is chosen.
+  val catalogTitle = title.artworkTitle?.takeIf { container?.metadataSettings?.client?.usesLibraryMetadata != true }
+  // read the memory cache synchronously, so a card made again draws its last poster on the first frame.
+  val cacheKey = catalogTitle?.takeIf(::needsCardArtwork)?.let { CardArtworkCache.key(it.kind, it.id, tmdbRevision) }
+  var found by remember(cacheKey) { mutableStateOf(cacheKey?.let(CardArtworkCache.shared::cached)) }
+  val lookupID = if (catalogTitle != null && cacheKey != null) "${catalogTitle.kind.rawValue}:${catalogTitle.id}-$titleRevision-$tmdbRevision" else null
+  // a cinemeta title looks up its textless poster and logo, sharing home's cache, so the card matches the one on home.
+  LaunchedEffect(lookupID) {
+    if (lookupID == null || catalogTitle == null || cacheKey == null || container == null) return@LaunchedEffect
+    val client = container.metadataSettings.client
+    if (!client.findsCardArtwork) return@LaunchedEffect
+    CardArtworkCache.shared.cached(cacheKey)?.let { found = it; return@LaunchedEffect }
+    found = lookUpCardArtwork(client, catalogTitle, cacheKey)
+  }
+
+  val logoURL = title.artwork(DownloadArtwork.logo, artwork)
+  val backdropCrop = title.artwork(DownloadArtwork.backdrop, artwork)?.let(PosterCrop::url)
+  val savedPoster = title.artwork(DownloadArtwork.poster, artwork)
+  val savedStill = title.artwork(DownloadArtwork.still, artwork)
+  // the art in order of preference: the provider's composed poster, the saved backdrop under the
+  // saved logo, then the plain poster. a crop needs a logo, as on home: a scene with the title as
+  // text reads worse than the studio poster.
+  val candidates = remember(catalogTitle, found, logoURL, backdropCrop, savedPoster, savedStill, width, density) {
+    buildList {
+      composedArtwork(catalogTitle, found)?.let { add(PosterArt(listOf(it.poster), it.logo?.let(ArtworkURL::cardLogo), composed = true)) }
+      if (logoURL != null && backdropCrop != null) add(PosterArt(listOf(backdropCrop), logoURL, composed = true))
+      val provider = catalogTitle?.poster?.let { ArtworkURL.candidates(listOf(it), ArtworkURL.Usage.poster, pixelWidth = (width.value * density).toDouble()) }.orEmpty()
+      add(PosterArt(provider + listOfNotNull(savedPoster, savedStill), logo = null, composed = false))
+    }
+  }
+
+  // the art on screen changes only once the next art has loaded, so the card never blanks or shows a half-built poster.
+  var shown by remember { mutableStateOf<PosterArt?>(null) }
+  // until something settles: composed art already in memory, so a remount draws on its first frame. else
+  // an empty card, so the first art fades in once instead of showing one poster and then another.
+  fun fallback(list: List<PosterArt>): PosterArt? =
+    list.firstOrNull { art -> art.composed && art.sources.firstOrNull()?.let { ImagePipeline.shared?.isCached(it) } == true }
+  val art = shown ?: fallback(candidates)
+  LaunchedEffect(candidates) {
+    val pipeline = ImagePipeline.shared
+    for (next in candidates) {
+      if (next == (shown ?: fallback(candidates))) break
+      if (next.composed) {
+        val poster = next.sources.firstOrNull() ?: continue
+        if (pipeline != null && !pipeline.isCached(poster) && pipeline.load(poster) == null) continue
+        // the logo loads before the swap too, so both draw on its first frame and fade in together.
+        next.logo?.let { logo -> if (pipeline != null && !pipeline.isCached(logo)) pipeline.load(logo) }
+      } else {
+        // the plain poster is the last resort: it shows even when this load fails, and the image view tries its other sources.
+        next.sources.firstOrNull()?.let { poster -> if (pipeline != null && !pipeline.isCached(poster)) pipeline.load(poster) }
+      }
+      shown = next
+      return@LaunchedEffect
+    }
+    // pin what is on screen, so later cache changes never swap it unanimated.
+    if (shown == null) fallback(candidates)?.let { shown = it }
+  }
+
   Box(
     Modifier
       .size(width, height)
       .clip(shape)
       .clearAndSetSemantics { },
   ) {
-    if (crop != null) {
-      // the composed poster is always dark, so its wordmark treats logos for a dark surface.
-      CompositionLocalProvider(LocalPalette provides Palette.dark) {
-        ProgressiveArtwork(sources = listOf(crop), quality = ArtworkQuality.poster, identity = title.id, modifier = Modifier.matchParentSize())
-        Column(
-          Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = (width.value * 0.07f).roundToInt().dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy((width.value * 0.055f).roundToInt().dp),
-        ) {
-          TitleWordmark(
-            url = title.artwork(DownloadArtwork.logo, artwork),
-            title = title.name,
-            slot = DpSize((width.value * 0.8f).roundToInt().dp, (width.value * 0.34f).roundToInt().dp),
-            alignment = Alignment.BottomCenter,
-            fallbackRole = TypeRole.resumeWordmarkFallback,
-            fallbackColor = Color.White,
-            opticalSize = { aspect, bounds -> Wordmark.posterCardSize(width.value.toDouble(), aspect, bounds) },
-          )
-          BandLabel(title, phase, holdsRing, reduceMotion)
-        }
-        Box(
-          Modifier
-            .matchParentSize()
-            .border(1.dp, NavigatorTheme.palette.imageOutline, shape),
-        )
-      }
-    } else {
-      val plain = title.artwork(DownloadArtwork.poster, artwork) ?: title.artwork(DownloadArtwork.still, artwork)
-      ArtworkImage(sources = listOfNotNull(plain), identity = title.id, shape = shape, modifier = Modifier.matchParentSize())
-      // status always sits at the bottom of a poster, never in a corner. the poster shows its own
-      // title and genre, so only the status shows, on a scrim that keeps it readable.
-      CompositionLocalProvider(LocalPalette provides Palette.dark) {
-        val scrim by animateFloatAsState(if (showsStatus) 1f else 0f, Motion.easeOut(200), label = "download scrim")
-        Box(
-          Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .height((width.value * 0.4f).roundToInt().dp)
-            .graphicsLayer { alpha = scrim }
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
-        )
-        Box(
-          Modifier
-            .align(Alignment.BottomCenter)
-            .padding(bottom = (width.value * 0.07f).roundToInt().dp),
-        ) {
-          BandLabel(title, phase, holdsRing, reduceMotion, statusOnly = true)
+    // a new art crossfades over the old one, as home's cards do. reduce motion keeps a quick fade.
+    Crossfade(
+      targetState = art,
+      animationSpec = if (reduceMotion) Motion.easeOut(200) else Motion.reveal(),
+      label = "download poster art",
+    ) { current ->
+      Box(Modifier.fillMaxSize()) {
+        if (current == null) {
+          Box(Modifier.matchParentSize().background(NavigatorTheme.palette.muted))
+        } else if (current.composed) {
+          // the composed poster is always dark, so its wordmark treats logos for a dark surface.
+          CompositionLocalProvider(LocalPalette provides Palette.dark) {
+            ProgressiveArtwork(sources = current.sources, quality = ArtworkQuality.poster, identity = title.id, modifier = Modifier.matchParentSize())
+            Column(
+              Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = (width.value * 0.07f).roundToInt().dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy((width.value * 0.055f).roundToInt().dp),
+            ) {
+              TitleWordmark(
+                url = current.logo,
+                title = title.name,
+                slot = DpSize((width.value * 0.8f).roundToInt().dp, (width.value * 0.34f).roundToInt().dp),
+                alignment = Alignment.BottomCenter,
+                fallbackRole = TypeRole.resumeWordmarkFallback,
+                fallbackColor = Color.White,
+                opticalSize = { aspect, bounds -> Wordmark.posterCardSize(width.value.toDouble(), aspect, bounds) },
+              )
+              BandLabel(title, phase, holdsRing, reduceMotion)
+            }
+            Box(
+              Modifier
+                .matchParentSize()
+                .border(1.dp, NavigatorTheme.palette.imageOutline, shape),
+            )
+          }
+        } else {
+          ArtworkImage(sources = current.sources, identity = title.id, shape = shape, modifier = Modifier.matchParentSize())
+          // status always sits at the bottom of a poster, never in a corner. the poster shows its own
+          // title and genre, so only the status shows, on a scrim that keeps it readable.
+          CompositionLocalProvider(LocalPalette provides Palette.dark) {
+            val scrim by animateFloatAsState(if (showsStatus) 1f else 0f, Motion.easeOut(200), label = "download scrim")
+            Box(
+              Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height((width.value * 0.4f).roundToInt().dp)
+                .graphicsLayer { alpha = scrim }
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
+            )
+            Box(
+              Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = (width.value * 0.07f).roundToInt().dp),
+            ) {
+              BandLabel(title, phase, holdsRing, reduceMotion, statusOnly = true)
+            }
+          }
         }
       }
     }

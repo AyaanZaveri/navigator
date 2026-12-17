@@ -163,7 +163,7 @@ fun MediaCard(
   val composed = composedArtwork(artworkTitle, foundArtwork)
   val genre = artworkTitle?.genres?.firstOrNull { it.isNotEmpty() }
   // a tmdb title carries its textless art; a cinemeta title looks it up.
-  val needsLookup = artworkTitle != null && artworkTitle.textlessPoster == null && artworkTitle.textlessBackdrop == null
+  val needsLookup = artworkTitle != null && needsCardArtwork(artworkTitle)
   val lookupID = if (needsLookup) "${artworkTitle.kind.rawValue}:${artworkTitle.id}-$titleRevision-$tmdbRevision" else null
   LaunchedEffect(lookupID) {
     val title = artworkTitle ?: return@LaunchedEffect
@@ -177,14 +177,7 @@ fun MediaCard(
     // already showing the composed poster from the cache: nothing to swap.
     if (foundArtwork != null && CardArtworkCache.shared.cached(key) == foundArtwork) return@LaunchedEffect
     val started = System.nanoTime()
-    val found = CardArtworkCache.shared.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }
-    // swap in the textless poster or crop only once it can draw on the
-    // first frame, so the card never blanks between the two posters.
-    val poster = found?.textlessPoster ?: found?.takeIf { it.logo != null }?.textlessBackdrop?.let(PosterCrop::url)
-    val pipeline = ImagePipeline.shared
-    if (poster != null && pipeline != null && !pipeline.isCached(poster)) {
-      pipeline.load(poster) ?: return@LaunchedEffect
-    }
+    val found = lookUpCardArtwork(client, title, key) ?: return@LaunchedEffect
     // a lookup that lands within a couple of frames replaces a poster nobody
     // saw, so it snaps instead of dissolving over it.
     landedLate = System.nanoTime() - started > lateLookupNanos
@@ -368,6 +361,25 @@ fun PrefetchCardArtwork(titles: List<CatalogTitle>, cardWidth: Dp? = null, memor
     lookups.join()
     CardArtWarmer.warm(listOf(titles), tmdbRevision, cardWidth, density, memory)
   }
+}
+
+/** True for a title that carries no textless art, so a card looks it up. A tmdb title carries its own. */
+internal fun needsCardArtwork(title: CatalogTitle): Boolean = title.textlessPoster == null && title.textlessBackdrop == null
+
+/**
+ * Looks up a title's card artwork through the cache Home shares, then loads
+ * the poster it would draw, so a card swaps only to art that draws on its
+ * first frame. Null when nothing was found or the poster did not load.
+ * Downloads cards call this too, so both match.
+ */
+internal suspend fun lookUpCardArtwork(client: MetadataClient, title: CatalogTitle, key: String): CardArtwork? {
+  val found = CardArtworkCache.shared.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }
+  val poster = found?.textlessPoster ?: found?.takeIf { it.logo != null }?.textlessBackdrop?.let(PosterCrop::url)
+  val pipeline = ImagePipeline.shared
+  if (poster != null && pipeline != null && !pipeline.isCached(poster)) {
+    pipeline.load(poster) ?: return null
+  }
+  return found
 }
 
 /** A textless poster and the logo drawn over it. */

@@ -160,6 +160,11 @@ public data class DownloadRecord internal constructor(
    */
   internal val artwork: Set<DownloadArtwork>? = null,
   internal val subtitles: List<SavedDownloadSubtitle> = emptyList(),
+  /**
+   * The provider title whose card art the Downloads card draws while
+   * online. Null for library metadata and for older manifests.
+   */
+  val artworkTitle: CatalogTitle? = null,
 ) {
   val delivery: DownloadDelivery get() = storedDelivery ?: DownloadDelivery.serverFile
 
@@ -181,6 +186,7 @@ public data class DownloadRecord internal constructor(
     streams = plan.streams,
     chapters = plan.chapters.map { PlaybackChapter(name = it.name, startSeconds = it.startSeconds) },
     positionSeconds = PlaybackTicks.seconds(plan.item.playbackPositionTicks),
+    artworkTitle = plan.artworkTitle,
     createdAt = createdAt,
   )
 

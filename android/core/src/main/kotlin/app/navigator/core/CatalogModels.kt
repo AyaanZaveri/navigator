@@ -50,6 +50,21 @@ public data class CatalogTitle(
   val seasons: List<SeriesSeason>? = null,
   val episodes: List<CatalogEpisode>? = null,
 ) {
+  /** Only what a poster card draws, so a download's manifest stays small. */
+  val cardArt: CatalogTitle
+    get() = CatalogTitle(
+      id = id,
+      kind = kind,
+      name = name,
+      tmdbID = tmdbID,
+      poster = poster,
+      textlessPoster = textlessPoster,
+      textlessBackdrop = textlessBackdrop,
+      logo = logo,
+      year = year,
+      genres = genres,
+    )
+
   val imdbRatingLabel: String?
     get() = imdbRating?.let { posixDecimal(it, minimumFractionDigits = 1, maximumFractionDigits = 1) }
 

@@ -92,6 +92,40 @@ class DownloadPresentationTests {
   }
 
   @Test
+  fun `a plan carries the slim artwork title and older manifests without it still decode`() {
+    val full = CatalogTitle(
+      id = "tt1", kind = CatalogKind.movie, name = "Film", tmdbID = 7, poster = "https://img.test/p.jpg",
+      textlessPoster = "https://img.test/tp.jpg", textlessBackdrop = "https://img.test/tb.jpg",
+      logo = "https://img.test/l.png", backdrop = "https://img.test/b.jpg", overview = "Long text",
+      year = 2020, genres = listOf("Drama"), castNames = listOf("A"),
+    )
+    val plan = JellyfinDownloadPlan(
+      account = DownloadAccount(server = "https://jellyfin.example.test", userID = "user"),
+      item = MediaItem(id = "item", kind = MediaKind.movie, name = "Movie"), mediaSourceID = "source",
+      container = "mkv", technicalLine = null, expectedBytes = 10, durationSeconds = null,
+      streams = emptyList(), chapters = emptyList(),
+      request = Request.Builder().url("https://jellyfin.example.test/Items/source/Download").build(),
+      artworkTitle = full,
+    )
+    val slim = plan.artworkTitle!!
+    assertEquals(full.textlessPoster, slim.textlessPoster)
+    assertEquals(full.logo, slim.logo)
+    assertEquals(listOf("Drama"), slim.genres)
+    assertNull(slim.overview)
+    assertNull(slim.backdrop)
+    assertNull(slim.castNames)
+
+    val record = DownloadRecord(plan)
+    val encoded = NavigatorJson.encodeToString(DownloadRecord.serializer(), record)
+    assertEquals(slim, NavigatorJson.decodeFromString(DownloadRecord.serializer(), encoded).artworkTitle)
+
+    val json = NavigatorJson.parseToJsonElement(encoded).jsonObject.toMutableMap()
+    json.remove("artworkTitle")
+    val old = NavigatorJson.decodeFromString(DownloadRecord.serializer(), JsonObject(json).toString())
+    assertNull(old.artworkTitle)
+  }
+
+  @Test
   fun `preview samples replace the library in memory`() {
     val directory = Files.createTempDirectory("downloads").toFile()
     try {
