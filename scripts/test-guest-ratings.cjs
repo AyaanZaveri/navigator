@@ -3,7 +3,7 @@ const { load, hooks } = require('./test-support/react-hooks.cjs');
 const h = hooks();
 const dependencies = {
     'react/jsx-runtime': h.jsx,
-    react: { Suspense: 'suspense' },
+    react: { Suspense: 'suspense', cache: fn => fn },
     'next/navigation': { redirect: () => { throw Error('Unexpected redirect'); } },
     'next/link': { default: 'link' },
     'lucide-react': { Star: 'star' },
