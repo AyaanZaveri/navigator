@@ -162,6 +162,7 @@ Generate a secret with `openssl rand -hex 32`. Save the result as `NAVIGATOR_SES
 **Optional settings**
 
 - `TMDB_API_READ_ACCESS_TOKEN` enables TMDB discovery, search and artwork for guests.
+- `NAVIGATOR_GUEST_TITLES=1` lets guests open title, series and person pages. By default, guests see Home and Search, and a title asks them to sign in. See [crawler blocking](docs/bot-blocking.md).
 - `TMDB_WATCH_REGION` sets the region for streaming catalogs. The default is `US`. TMDB popularity sets the order of Netflix rows.
 - `TINYFISH_API_KEY` provides a shared key for web search.
 
