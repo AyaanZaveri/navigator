@@ -13,11 +13,25 @@ import {
 } from "@/lib/series-route";
 import { getSeriesLayoutData } from "./_shared/series-data";
 import { Suspense } from "react";
+import type { Metadata } from "next";
+import { shareMetadata } from "@/lib/share-metadata";
 import { fetchSimilarItems } from "@/app/actions";
 
 async function SimilarShows({ showId }: { showId: string }) {
   const items = await fetchSimilarItems(showId, "series", 12);
   return <SimilarMoviesSection items={items} />;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  // getSeriesLayoutData is cached per request, so the layout reuses this fetch.
+  const show = (await getSeriesLayoutData((await params).id).catch(() => null))?.show;
+  if (!show) return { title: "Series · Navigator" };
+  return shareMetadata({
+    title: show.name,
+    description: show.description,
+    image: show.background || show.poster,
+    wide: !!show.background,
+  });
 }
 
 export default async function SeriesLayout({

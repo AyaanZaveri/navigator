@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { shareMetadata } from "@/lib/share-metadata";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTMDBFilmographyItems, getTMDBPerson } from "@/lib/tmdb-discovery";
@@ -22,7 +23,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     const { id } = await params;
     if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return { title: "Person · Navigator" };
     const person = await getPerson(Number(id)).catch(() => null);
-    return { title: person ? `${person.name} · Navigator` : "Person · Navigator" };
+    if (!person) return { title: "Person · Navigator" };
+    return shareMetadata({ title: person.name, description: person.biography, image: person.poster });
 }
 
 function dateLabel(value: string) {

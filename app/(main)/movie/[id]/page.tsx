@@ -6,7 +6,9 @@ import { redirect } from "next/navigation";
 import { MovieCollectionSection } from "@/components/media-page/movie-collection-section";
 import { ProductionCompanies } from "@/components/media-page/production-companies";
 import { getTMDBMovieCollection } from "@/lib/tmdb-discovery";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
+import type { Metadata } from "next";
+import { shareMetadata } from "@/lib/share-metadata";
 
 async function SimilarMovies({ movieId }: { movieId: string }) {
   const items = await fetchSimilarItems(movieId, "movie", 12);
@@ -17,10 +19,24 @@ async function MovieCollection({ movieId }: { movieId: string }) {
   return <MovieCollectionSection collection={await getTMDBMovieCollection(movieId)} />;
 }
 
+// The page and its metadata share one fetch per request.
+const getMovie = cache((id: string) => fetchMediaDetails(id, "movie"));
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const movie = await getMovie((await params).id).catch(() => null);
+  if (!movie) return { title: "Movie · Navigator" };
+  return shareMetadata({
+    title: movie.year ? `${movie.name} (${movie.year})` : movie.name,
+    description: movie.description,
+    image: movie.background || movie.poster,
+    wide: !!movie.background,
+  });
+}
+
 export default async function Movie({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
-    const movie = await fetchMediaDetails(id, "movie");
+    const movie = await getMovie(id);
     if (!movie) return <MovieDetailsMessage kind="not-found" />;
     return (
       <PlaybackPageProvider media={movie}>
