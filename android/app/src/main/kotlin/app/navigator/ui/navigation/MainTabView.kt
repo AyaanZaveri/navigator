@@ -219,9 +219,10 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
           layout(constraints.maxWidth, constraints.maxHeight) {
             val visible = shellMounted || backStack.size == 1 || (backStack.size == 2 && previews.isActive(topPushId))
             if (visible) {
-              placeable.placeWithLayer(0, 0) {
-                translationX = shellOffsetX.floatValue
-              }
+              // a plain offset, read in placement, not a layer block. the shell's layer block shared compose's
+              // layer scope with blocks on the page above it, so its translationX (and full-screen size) leaked into
+              // the title page's logo layer, and the logo drew far left after a library open.
+              placeable.place(shellOffsetX.floatValue.roundToInt(), 0)
             }
           }
         }
