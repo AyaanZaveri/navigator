@@ -456,7 +456,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
       ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
           // the header reaches over the strip's gutter: the strip sits lower, beside the grid.
-          Box(Modifier.bleedEnd(stripGutter)) { LibraryHeader(state, onSelect = model::select) }
+          Box(Modifier.bleedEnd(stripGutter)) { LibraryHeader(state, layout.rowSpacing, onSelect = model::select) }
         }
         libraryContent(
           state = state,
@@ -539,22 +539,34 @@ private fun rememberLandingFling(onLand: (distance: Float) -> Unit): androidx.co
 
 // MARK: Header
 
-/** The chip row. The grid starts right after it, and the title count sits at the grid's end. */
+/**
+ * The space under the title row, the chip row when there is one, and the gap before the grid. Both gaps
+ * are Downloads' own title-to-content gap, [Spacing.xxl]. The grid adds its row spacing after this item,
+ * so only the rest is added here, and the list view, which has no row spacing, gets all of it.
+ */
 @Composable
-private fun LibraryHeader(state: LibraryModel.State, onSelect: (String) -> Unit) {
+private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, onSelect: (String) -> Unit) {
   val palette = NavigatorTheme.palette
-  Column(Modifier.padding(top = Spacing.xs)) {
+  val rest = (Spacing.xxl - rowSpacing).coerceAtLeast(0.dp)
+  val chips = when (val libraries = state.libraries) {
+    is LibraryModel.Libraries.Idle, is LibraryModel.Libraries.Loading -> true
+    is LibraryModel.Libraries.Loaded -> libraries.views.size > 1
+    is LibraryModel.Libraries.Failed -> false
+  }
+  if (!chips) {
+    // no chips: the title row, one gap, then the grid.
+    Spacer(Modifier.height(rest))
+    return
+  }
+  Column(Modifier.padding(top = Spacing.xxl, bottom = rest)) {
     when (val libraries = state.libraries) {
-      is LibraryModel.Libraries.Idle, is LibraryModel.Libraries.Loading -> Row(
+      is LibraryModel.Libraries.Loaded -> LibraryChips(libraries.views, state.selectedID, onSelect)
+      else -> Row(
         Modifier.padding(vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).clearAndSetSemantics { },
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
       ) {
         repeat(3) { Box(Modifier.size(88.dp, ControlMetrics.compactHeight).background(palette.skeleton, CircleShape)) }
       }
-      is LibraryModel.Libraries.Loaded -> if (libraries.views.size > 1) {
-        LibraryChips(libraries.views, state.selectedID, onSelect)
-      }
-      is LibraryModel.Libraries.Failed -> Unit
     }
   }
 }
