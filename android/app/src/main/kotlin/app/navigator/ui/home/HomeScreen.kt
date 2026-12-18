@@ -514,6 +514,7 @@ internal fun HomeFeed(
     )
   }
   // the account button rides on the hero's top corner and scrolls away with it, so it never sits over the rails.
+  // it is a sibling of the list, outside every elasticContent layer, so a pull past the top moves the hero and rails but never this button.
   val overHero by remember(listState, heroArtworkHeight) {
     derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 160 }
   }
