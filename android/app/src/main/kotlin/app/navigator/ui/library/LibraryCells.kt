@@ -179,7 +179,12 @@ private fun SkeletonBar(width: Dp, height: Dp, line: Dp) {
 private fun spokenLabel(item: LibraryGridItem): String {
   val watched = stringResource(R.string.library_cell_watched)
   val started = stringResource(R.string.library_cell_in_progress)
-  val show = if (item.kind == CatalogKind.series) stringResource(R.string.media_card_tv_series) else null
+  val collection = stringResource(R.string.library_cell_collection)
+  val show = when {
+    item.isBoxSet -> collection
+    item.kind == CatalogKind.series -> stringResource(R.string.media_card_tv_series)
+    else -> null
+  }
   return remember(item, watched, started, show) {
     buildList {
       add(item.name)

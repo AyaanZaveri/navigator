@@ -50,6 +50,12 @@ public sealed interface Route {
   public data class DownloadedTitle(val id: String) : Route
 
   /**
+   * A box set (collection) opened from the Library tab: a grid of its movies and shows with its own sort and
+   * filters. [id] is the box set's item ID and [name] is the title in the top bar.
+   */
+  public data class Collection(val id: String, val name: String) : Route
+
+  /**
    * The Quick Connect form in Settings that approves another device's
    * code for the signed-in user.
    */
@@ -79,7 +85,7 @@ public sealed interface Route {
       is Series -> item
       is Player -> item
       is Episode -> series
-      is CatalogTitle, Settings, Licenses, is License, is MetadataCredential, AuthorizeDevice, is DownloadedTitle -> null
+      is CatalogTitle, is Collection, Settings, Licenses, is License, is MetadataCredential, AuthorizeDevice, is DownloadedTitle -> null
     }
 
   public companion object {

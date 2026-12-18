@@ -64,17 +64,21 @@ public class JellyfinLibraryBrowseSource(private val service: JellyfinService) :
     index
   }
 
-  override suspend fun libraryFilterOptions(libraryID: String): LibraryFilterOptions = service.libraryFilterOptions(libraryID)
+  override suspend fun libraryFilterOptions(libraryID: String, content: LibraryContent): LibraryFilterOptions =
+    service.libraryFilterOptions(libraryID, content)
 
   override suspend fun libraryServerVersion(): String? = service.libraryServerVersion()
 
   override fun libraryImageURL(image: ImageRef, maxWidth: Int, quality: Int): String? = service.libraryImageURL(image, maxWidth, quality)
 }
 
-/** The movie, show and mixed libraries, in the server's order. */
+/**
+ * The chips the Library tab offers: the merged "Movies" and "TV shows" when there are two or more libraries of a
+ * kind, then the movie, show and mixed libraries in the server's order, then the box set libraries.
+ */
 public suspend fun JellyfinService.libraryViews(): List<LibraryView> {
   val rows = client.get<LibraryViewRows>("/UserViews", queryParameters = mapOf("userId" to session.userID)).content.items.orEmpty()
-  return LibraryView.browsable(rows.map { LibraryView.Row(id = it.id, name = it.name, collectionType = it.collectionType) })
+  return LibraryView.chips(rows.map { LibraryView.Row(id = it.id, name = it.name, collectionType = it.collectionType) })
 }
 
 public suspend fun JellyfinService.libraryPage(query: LibraryQuery, startIndex: Int, limit: Int): LibraryPage {
@@ -114,15 +118,11 @@ public suspend fun JellyfinService.libraryLetterIndex(query: LibraryQuery, first
  * Genres, years and age ratings in one library, from the legacy filters
  * call, which lists all three.
  */
-public suspend fun JellyfinService.libraryFilterOptions(libraryID: String): LibraryFilterOptions {
-  val filters = client.get<QueryFiltersLegacy>(
-    "/Items/Filters",
-    queryParameters = mapOf(
-      "userId" to session.userID,
-      "parentId" to libraryID,
-      "includeItemTypes" to LibraryQuery.itemTypes,
-    ),
-  ).content
+public suspend fun JellyfinService.libraryFilterOptions(libraryID: String, content: LibraryContent = LibraryContent.of(libraryID)): LibraryFilterOptions {
+  val parameters = mutableMapOf("userId" to session.userID, "includeItemTypes" to content.itemTypes)
+  // a merged chip has no library, so its choices come from every one.
+  if (!LibraryView.isMergedID(libraryID)) parameters["parentId"] = libraryID
+  val filters = client.get<QueryFiltersLegacy>("/Items/Filters", queryParameters = parameters).content
   return LibraryFilterOptions(
     genres = filters.genres.orEmpty(),
     years = filters.years.orEmpty(),
@@ -142,7 +142,9 @@ public fun JellyfinService.libraryImageURL(image: ImageRef, maxWidth: Int, quali
 internal fun JellyfinService.Companion.gridItem(dto: BaseItemDto, layout: LibraryLayout): LibraryGridItem? {
   val id = dto.id.jellyfinId()
   val name = dto.name?.nonBlank ?: return null
-  val kind = dto.catalogKind ?: return null
+  // a box set is a cell of its own: it opens a page of its titles, so it takes the movie kind only to have one.
+  val boxSet = dto.type == BaseItemKind.BOX_SET
+  val kind = if (boxSet) CatalogKind.movie else dto.catalogKind ?: return null
   val primary = dto.imageTags?.get(ImageType.PRIMARY)?.let { ImageRef(itemID = id, kind = ImageRef.Kind.primary, tag = it) }
   val image: ImageRef? = when (layout) {
     LibraryLayout.posters, LibraryLayout.list -> primary
@@ -169,6 +171,7 @@ internal fun JellyfinService.Companion.gridItem(dto: BaseItemDto, layout: Librar
     progress = if (kind == CatalogKind.movie && position > 0) user?.playedPercentage?.let { it / 100 } else null,
     runTimeTicks = dto.runTimeTicks,
     positionTicks = if (position > 0) position else null,
+    isBoxSet = boxSet,
   )
 }
 

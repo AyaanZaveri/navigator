@@ -50,7 +50,147 @@ class LibraryBrowseTests {
     assertEquals(listOf(LibraryView(id = "b", name = "Films", kind = LibraryKind.movies)), views)
   }
 
+  // MARK: Chips
+
+  private fun chipRows(vararg rows: Triple<String, String, String?>) = rows.map { LibraryView.Row(it.first, it.second, it.third) }
+
+  @Test
+  fun `the Movies chip shows with two movie libraries and not with one`() {
+    val two = LibraryView.chips(chipRows(Triple("a", "Films", "movies"), Triple("b", "Kids", "movies"), Triple("c", "Shows", "tvshows")))
+    assertEquals(listOf("all-movies", "a", "b", "c"), two.map { it.id })
+    assertEquals("Movies", two.first().name)
+    assertEquals(LibraryKind.movies, two.first().kind)
+    val one = LibraryView.chips(chipRows(Triple("a", "Films", "movies"), Triple("c", "Shows", "tvshows")))
+    assertEquals(listOf("a", "c"), one.map { it.id })
+  }
+
+  @Test
+  fun `the TV shows chip shows with two show libraries and not with one`() {
+    val two = LibraryView.chips(chipRows(Triple("t1", "Series", "tvshows"), Triple("t2", "Anime", "tvshows"), Triple("m", "Films", "movies")))
+    assertEquals(listOf("all-shows", "t1", "t2", "m"), two.map { it.id })
+    assertEquals("TV shows", two.first().name)
+    // both merged chips come first, movies before shows.
+    val both = LibraryView.chips(
+      chipRows(Triple("t1", "Series", "tvshows"), Triple("m1", "Films", "movies"), Triple("t2", "Anime", "tvshows"), Triple("m2", "Kids", "movies")),
+    )
+    assertEquals(listOf("all-movies", "all-shows", "t1", "m1", "t2", "m2"), both.map { it.id })
+  }
+
+  @Test
+  fun `mixed libraries do not count toward a merged chip`() {
+    val views = LibraryView.chips(chipRows(Triple("a", "Films", "movies"), Triple("b", "Everything", null), Triple("c", "Mixed", "mixed")))
+    assertEquals(listOf("a", "b", "c"), views.map { it.id })
+  }
+
+  @Test
+  fun `box set libraries become chips after the libraries under the server names`() {
+    val views = LibraryView.chips(
+      chipRows(
+        Triple("sets1", "Streaming Services", "boxsets"),
+        Triple("m", "Films", "movies"),
+        Triple("music", "Music", "music"),
+        Triple("sets2", "Movie Collections", "boxsets"),
+        Triple("t", "Shows", "tvshows"),
+        Triple("sets1", "Again", "boxsets"),
+        Triple(" ", "No id", "boxsets"),
+      ),
+    )
+    assertEquals(listOf("m", "t", "sets1", "sets2"), views.map { it.id })
+    assertEquals(listOf("Films", "Shows", "Streaming Services", "Movie Collections"), views.map { it.name })
+    assertEquals(listOf(LibraryKind.boxsets, LibraryKind.boxsets), views.takeLast(2).map { it.kind })
+    // box set libraries stay out of the plain library list, so Search and others are unchanged.
+    assertEquals(listOf("m", "t"), LibraryView.browsable(chipRows(Triple("sets1", "Streaming Services", "boxsets"), Triple("m", "Films", "movies"), Triple("t", "Shows", "tvshows"))).map { it.id })
+  }
+
+  @Test
+  fun `the merged chips have stable synthetic ids`() {
+    assertEquals("all-movies", LibraryView.allMoviesID)
+    assertEquals("all-shows", LibraryView.allShowsID)
+    assertTrue(LibraryView.isMergedID("all-movies"))
+    assertTrue(LibraryView.isMergedID("all-shows"))
+    assertFalse(LibraryView.isMergedID("a-real-library-id"))
+    val views = LibraryView.chips(chipRows(Triple("a", "Films", "movies"), Triple("b", "Kids", "movies"), Triple("c", "A", "tvshows"), Triple("d", "B", "tvshows")))
+    assertEquals(listOf(true, true, false, false, false, false), views.map { it.isMerged })
+    // each chip saves its own choices under its id.
+    val store = LibraryPreferencesStore(InMemorySettingsStore())
+    store.save(LibraryPreferences(sort = LibrarySort.dateAdded), userID = "u", libraryID = LibraryView.allMoviesID)
+    assertEquals(LibrarySort.dateAdded, store.preferences("u", LibraryView.allMoviesID).sort)
+    assertEquals(LibraryPreferences.defaults, store.preferences("u", LibraryView.allShowsID))
+    assertEquals("library.prefs.v1.u.all-movies", LibraryPreferencesStore.key("u", LibraryView.allMoviesID))
+  }
+
+  @Test
+  fun `each chip lists its own content`() {
+    val views = LibraryView.chips(chipRows(Triple("a", "Films", "movies"), Triple("b", "Kids", "movies"), Triple("c", "Shows", "tvshows"), Triple("s", "Sets", "boxsets")))
+    assertEquals(
+      listOf(LibraryContent.movies, LibraryContent.titles, LibraryContent.titles, LibraryContent.titles, LibraryContent.boxSets),
+      views.map { it.content },
+    )
+    assertEquals(LibraryContent.shows, LibraryView(LibraryView.allShowsID, "TV shows", LibraryKind.tvshows).content)
+  }
+
   // MARK: Queries
+
+  @Test
+  fun `a merged chip asks for every movie or show with no parent`() {
+    val movies = LibraryQuery(LibraryView(LibraryView.allMoviesID, "Movies", LibraryKind.movies), LibraryPreferences(sort = LibrarySort.dateAdded, filters = LibraryFilters(favoritesOnly = true)))
+    val items = movies.pageQuery(userID = "u", startIndex = 60)
+    assertNull(value(items, "parentId"))
+    assertEquals("true", value(items, "recursive"))
+    assertEquals("Movie", value(items, "includeItemTypes"))
+    assertEquals("DateCreated,SortName", value(items, "sortBy"))
+    assertEquals("IsFavorite", value(items, "filters"))
+    assertEquals("60", value(items, "startIndex"))
+    val shows = LibraryQuery(LibraryView(LibraryView.allShowsID, "TV shows", LibraryKind.tvshows), LibraryPreferences.defaults)
+    assertEquals("Series", value(shows.pageQuery(userID = "u", startIndex = 0), "includeItemTypes"))
+    assertNull(value(shows.pageQuery(userID = "u", startIndex = 0), "parentId"))
+    // the letter counts use the same scope.
+    val count = movies.countQuery(userID = "u", nameLessThan = "m")
+    assertNull(value(count, "parentId"))
+    assertEquals("Movie", value(count, "includeItemTypes"))
+    assertEquals("m", value(count, "nameLessThan"))
+    // the id alone is enough to know the scope, as for a saved selection.
+    assertEquals(LibraryContent.movies, LibraryQuery(libraryID = LibraryView.allMoviesID).content)
+  }
+
+  @Test
+  fun `a box set library asks for its box sets and ignores filters`() {
+    val view = LibraryView("sets", "Collections", LibraryKind.boxsets)
+    val filters = LibraryFilters(watch = LibraryWatchFilter.watched, favoritesOnly = true, genres = listOf("Drama"), decades = listOf(1990), officialRatings = listOf("R"))
+    val items = LibraryQuery(view, LibraryPreferences(sort = LibrarySort.dateAdded, filters = filters)).pageQuery(userID = "u", startIndex = 0)
+    assertEquals("sets", value(items, "parentId"))
+    assertEquals("BoxSet", value(items, "includeItemTypes"))
+    assertEquals("true", value(items, "recursive"))
+    assertEquals("DateCreated,SortName", value(items, "sortBy"))
+    // a saved filter cannot reach the server, so it cannot empty the grid.
+    assertNull(value(items, "filters"))
+    assertNull(value(items, "genres"))
+    assertNull(value(items, "years"))
+    assertNull(value(items, "officialRatings"))
+  }
+
+  @Test
+  fun `a box set page asks for the movies and shows under it`() {
+    val filters = LibraryFilters(watch = LibraryWatchFilter.unwatched, genres = listOf("Drama"))
+    val query = LibraryQuery(libraryID = "box", sort = LibrarySort.releaseDate, order = LibrarySortOrder.ascending, filters = filters)
+    val items = query.pageQuery(userID = "u", startIndex = 0)
+    assertEquals("box", value(items, "parentId"))
+    assertEquals("Movie,Series", value(items, "includeItemTypes"))
+    assertEquals("true", value(items, "recursive"))
+    assertEquals("PremiereDate,ProductionYear,SortName", value(items, "sortBy"))
+    assertEquals("IsUnplayed", value(items, "filters"))
+    assertEquals("Drama", value(items, "genres"))
+    assertEquals("box", query.parentID)
+  }
+
+  @Test
+  fun `box sets sort by title and date added only`() {
+    assertEquals(listOf(LibrarySort.title, LibrarySort.dateAdded), LibraryContent.boxSets.sorts)
+    assertEquals(LibrarySort.entries, LibraryContent.titles.sorts)
+    assertEquals(LibrarySort.entries, LibraryContent.movies.sorts)
+    assertFalse(LibraryContent.boxSets.offersFilters)
+    assertTrue(LibraryContent.shows.offersFilters)
+  }
 
   @Test
   fun `page query asks for one page of movies and shows with the layouts art`() {

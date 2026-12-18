@@ -9,6 +9,7 @@ import app.navigator.core.Route
 import app.navigator.ui.downloads.DownloadedTitleScreen
 import app.navigator.ui.downloads.DownloadsScreen
 import app.navigator.ui.home.HomeScreen
+import app.navigator.ui.library.CollectionScreen
 import app.navigator.ui.library.LibraryScreen
 import app.navigator.ui.search.SearchScreen
 import app.navigator.ui.settings.AuthorizeDeviceScreen
@@ -51,6 +52,7 @@ internal fun RouteDestination(push: RoutePush) {
       // the show's page with the season shown and the episode set for play, and catalog
       // titles that need no library, all draw in the title screen.
       is Route.Movie, is Route.Series, is Route.Episode, is Route.CatalogTitle -> TitleScreen(route, artwork = push.artwork)
+      is Route.Collection -> CollectionScreen(route)
       Route.Settings -> SettingsScreen()
       Route.Licenses -> LicensesScreen()
       is Route.License -> LicenseScreen(route.id)
