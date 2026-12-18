@@ -95,7 +95,8 @@ import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.blurAvailable
 import app.navigator.ui.components.blurTarget
-import app.navigator.ui.components.controlMaterial
+import app.navigator.ui.components.controlGlass
+import app.navigator.ui.components.rememberUsesLiquidGlass
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.GlassIconButton
@@ -712,6 +713,8 @@ private fun HeroPageDots(
         }
       },
   ) {
+    // rebuilt when the setting changes: changing a chain that holds the frosted blur hangs in Haze.
+    key(rememberUsesLiquidGlass()) {
     Canvas(
       Modifier
         .align(Alignment.Center)
@@ -721,12 +724,14 @@ private fun HeroPageDots(
           scaleX = scale
           scaleY = scale
         }
-        // glass over the artwork where android can blur it; the solid fill elsewhere.
-        .controlMaterial(
+        // frosted over the artwork where android can blur it, the solid fill elsewhere; with liquid
+        // glass on, it also gains the glass rim, as swift draws the rail on glass. it sits inside the
+        // home list's recording, so it cannot take the lens.
+        .controlGlass(
           CircleShape,
           blur,
           if (blur != null && blurAvailable) palette.secondary.copy(alpha = 0.6f) else palette.secondary,
-          palette.background,
+          glass = null,
         ),
     ) {
       val step = dotStep.toPx()
@@ -745,6 +750,7 @@ private fun HeroPageDots(
         drawRoundRect(inactive, topLeft, dotSize, radius)
         if (weight > 0f) drawRoundRect(active, topLeft, dotSize, radius, alpha = weight.coerceIn(0f, 1f))
       }
+    }
     }
     // one focusable, clickable node per dot for TalkBack and keyboards; touch goes to the rail gesture.
     Row(Modifier.padding(horizontal = dotPadding)) {
