@@ -21,10 +21,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -46,6 +49,7 @@ import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import java.text.NumberFormat
 
 /**
  * The filters sheet, ported from `LibraryFiltersSheet.swift`: watched
@@ -58,6 +62,7 @@ internal fun LibraryFiltersSheet(
   filters: LibraryFilters,
   options: LibraryFilterOptions?,
   optionsFailed: Boolean,
+  total: Int?,
   onChange: (LibraryFilters) -> Unit,
   onLoadOptions: () -> Unit,
   onDismiss: () -> Unit,
@@ -87,8 +92,22 @@ internal fun LibraryFiltersSheet(
           Text(stringResource(R.string.library_filters_clear), maxLines = 1)
         }
       }
-      PillButton(onClick = onDismiss, kind = PillKind.action, modifier = Modifier.testTag("library-filters-done")) {
-        Text(stringResource(R.string.library_filters_done), maxLines = 1)
+      // the button says what closing will show, so the filters need no Apply step.
+      val show = when (total) {
+        null -> stringResource(R.string.library_filters_done)
+        0 -> stringResource(R.string.library_filters_show_none)
+        else -> pluralStringResource(R.plurals.library_filters_show, total, NumberFormat.getInstance().format(total))
+      }
+      PillButton(
+        onClick = onDismiss,
+        kind = PillKind.action,
+        enabled = total != 0,
+        modifier = Modifier
+          .testTag("library-filters-done")
+          // a polite live region, so the new count is spoken after each change.
+          .semantics { if (total != null) liveRegion = LiveRegionMode.Polite },
+      ) {
+        Text(show, maxLines = 1)
       }
     }
     Column(

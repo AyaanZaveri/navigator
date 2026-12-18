@@ -17,7 +17,6 @@
         <item quantity="one">%1$s title</item>
         <item quantity="other">%1$s titles</item>
     </plurals>
-    <string name="library_count_loading">Loading titles</string>
 
     <!-- the library browser: states -->
     <string name="library_signed_out_title">Browse your library</string>
@@ -57,4 +56,9 @@
     <string name="library_filters_failed">Could not load genres, decades and ratings.</string>
     <string name="library_filters_loading">Loading filters</string>
     <string name="library_filters_done">Done</string>
+    <plurals name="library_filters_show">
+        <item quantity="one">Show %1$s title</item>
+        <item quantity="other">Show %1$s titles</item>
+    </plurals>
+    <string name="library_filters_show_none">No titles</string>
 </resources>

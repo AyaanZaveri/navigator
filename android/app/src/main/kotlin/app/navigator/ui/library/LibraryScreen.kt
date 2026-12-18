@@ -116,8 +116,8 @@ private val LibraryCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behin
  * show libraries as a grid they can sort, filter and jump through by
  * letter. Signed out, it offers sign-in.
  *
- * - A chip row picks the library (hidden with one), then a count line and
- *   the grid. Each cell is a fixed size, so any title's offset is known
+ * - A chip row picks the library (hidden with one), then the grid, which
+ *   ends with the title count. Each cell is a fixed size, so any title's offset is known
  *   before its page arrives. Pages load around what is on screen
  *   ([LibraryPageStore]), and a fling asks for the pages where it will stop.
  * - The view options button holds sort, order, view and filters. A dot on it
@@ -141,6 +141,7 @@ fun LibraryScreen() {
     model.attach(key, source, viewModel.userID(service))
   }
   val state by model.state.collectAsStateWithLifecycle()
+  val sheetTotal by model.store.total.collectAsStateWithLifecycle()
   val signedOut = service == null && !demo
 
   var showsSignIn by remember { mutableStateOf(false) }
@@ -186,6 +187,7 @@ fun LibraryScreen() {
       filters = state.preferences.filters,
       options = state.options,
       optionsFailed = state.optionsFailed,
+      total = sheetTotal,
       onChange = model::setFilters,
       onLoadOptions = model::loadFilterOptions,
       onDismiss = { viewModel.showsFilters = false },
@@ -436,7 +438,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
         verticalArrangement = Arrangement.spacedBy(layout.rowSpacing),
       ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-          LibraryHeader(state, total, layout.gutter, onSelect = model::select)
+          LibraryHeader(state, onSelect = model::select)
         }
         libraryContent(
           state = state,
@@ -453,6 +455,8 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
         )
       }
     }
+
+    CountAnnouncement(total, quiet = viewModel.showsFilters)
 
     // the A to Z strip: title sort only, on servers that count names, once the counts are in.
     val letters = state.letters
@@ -517,11 +521,11 @@ private fun rememberLandingFling(onLand: (distance: Float) -> Unit): androidx.co
 
 // MARK: Header
 
-/** The chip row, then the count line, which keeps its height while the count loads. */
+/** The chip row. The grid starts right after it, and the title count sits at the grid's end. */
 @Composable
-private fun LibraryHeader(state: LibraryModel.State, total: Int?, gutter: Dp, onSelect: (String) -> Unit) {
+private fun LibraryHeader(state: LibraryModel.State, onSelect: (String) -> Unit) {
   val palette = NavigatorTheme.palette
-  Column(Modifier.padding(top = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+  Column(Modifier.padding(top = Spacing.xs)) {
     when (val libraries = state.libraries) {
       is LibraryModel.Libraries.Idle, is LibraryModel.Libraries.Loading -> Row(
         Modifier.padding(vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).clearAndSetSemantics { },
@@ -533,33 +537,6 @@ private fun LibraryHeader(state: LibraryModel.State, total: Int?, gutter: Dp, on
         LibraryChips(libraries.views, state.selectedID, onSelect)
       }
       is LibraryModel.Libraries.Failed -> Unit
-    }
-    val line = with(LocalDensity.current) { TypeRole.footnote.style.lineHeight.toDp() }
-    when {
-      total != null && state.selectedID != null -> Text(
-        pluralStringResource(R.plurals.library_count, total, NumberFormat.getInstance().format(total)),
-        modifier = Modifier.height(line).testTag("library-count"),
-        style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"),
-        color = palette.mutedForeground,
-      )
-      state.libraries is LibraryModel.Libraries.Failed ||
-        (state.libraries is LibraryModel.Libraries.Loaded && state.libraries.views.isEmpty()) -> Unit
-      else -> {
-        val loading = stringResource(R.string.library_count_loading)
-        Box(
-          Modifier
-            .height(line)
-            .fillMaxWidth()
-            // 1dp tall status for TalkBack: it skips nodes without bounds.
-            .semantics {
-              contentDescription = loading
-              liveRegion = LiveRegionMode.Polite
-            },
-          contentAlignment = Alignment.CenterStart,
-        ) {
-          Box(Modifier.size(72.dp, 10.dp).background(palette.skeleton, RoundedCornerShape(5.dp)))
-        }
-      }
     }
   }
 }
@@ -648,6 +625,50 @@ private fun LazyGridScope.gridCells(
     val url = remember(item, imageURL) { item?.let(imageURL) }
     LibraryCell(item = item, layout = layout, imageURL = url, onOpen = onOpen)
   }
+  // the count comes after the last title, so every title keeps its index-based offset.
+  fullRow("count") { LibraryCount(total) }
+}
+
+/**
+ * Says the new count to TalkBack when a filter or a library changes it. The count line at the grid's
+ * end is often off screen, and a lazy item that is not composed cannot announce, so this node stays
+ * outside the grid. It says nothing for the first count, and nothing while the filters sheet is up,
+ * where the sheet's own button says it.
+ */
+@Composable
+private fun CountAnnouncement(total: Int?, quiet: Boolean) {
+  val text = total?.let { pluralStringResource(R.plurals.library_count, it, NumberFormat.getInstance().format(it)) }
+  var spoken by remember { mutableStateOf<String?>(null) }
+  var last by remember { mutableStateOf<Int?>(null) }
+  LaunchedEffect(total) {
+    val now = total ?: return@LaunchedEffect
+    if (last != null && last != now) spoken = text
+    last = now
+  }
+  val line = spoken
+  if (line != null && !quiet) {
+    // 1dp tall: TalkBack skips nodes without bounds.
+    Box(
+      Modifier
+        .size(1.dp)
+        .semantics {
+          contentDescription = line
+          liveRegion = LiveRegionMode.Polite
+        },
+    )
+  }
+}
+
+/** "1,284 titles", once, at the end of the grid. */
+@Composable
+private fun LibraryCount(total: Int) {
+  Text(
+    pluralStringResource(R.plurals.library_count, total, NumberFormat.getInstance().format(total)),
+    modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl).testTag("library-count"),
+    style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"),
+    color = NavigatorTheme.palette.mutedForeground,
+    textAlign = TextAlign.Center,
+  )
 }
 
 @Composable
