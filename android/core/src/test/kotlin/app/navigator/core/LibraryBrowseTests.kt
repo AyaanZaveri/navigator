@@ -162,6 +162,9 @@ class LibraryBrowseTests {
     assertEquals("BoxSet", value(items, "includeItemTypes"))
     assertEquals("true", value(items, "recursive"))
     assertEquals("DateCreated,SortName", value(items, "sortBy"))
+    // box sets ask for their title count; movies and shows do not, as the server counts row by row.
+    assertEquals("SortName,PrimaryImageAspectRatio,ProviderIds,ChildCount", value(items, "fields"))
+    assertEquals(LibraryQuery.fields, value(LibraryQuery(libraryID = "lib").pageQuery(userID = "u", startIndex = 0), "fields"))
     // a saved filter cannot reach the server, so it cannot empty the grid.
     assertNull(value(items, "filters"))
     assertNull(value(items, "genres"))

@@ -172,6 +172,7 @@ internal fun JellyfinService.Companion.gridItem(dto: BaseItemDto, layout: Librar
     runTimeTicks = dto.runTimeTicks,
     positionTicks = if (position > 0) position else null,
     isBoxSet = boxSet,
+    titleCount = if (boxSet) dto.childCount else null,
   )
 }
 

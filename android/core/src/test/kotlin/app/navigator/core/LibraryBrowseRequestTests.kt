@@ -532,7 +532,7 @@ class LibraryBrowseRequestTests {
         200,
         JellyfinSdkFixtures.complete(
           """{"TotalRecordCount":2,"StartIndex":0,"Items":[
-            {"Id":"${jf("box")}","Type":"BoxSet","Name":"Netflix","SortName":"netflix","ImageTags":{"Primary":"p"},"UserData":{"Key":"k","Played":false}},
+            {"Id":"${jf("box")}","Type":"BoxSet","Name":"Netflix","SortName":"netflix","ChildCount":24,"ImageTags":{"Primary":"p"},"UserData":{"Key":"k","Played":false}},
             {"Id":"${jf("film")}","Type":"Movie","Name":"Heat","ImageTags":{},"UserData":{"Key":"k","Played":false}}
           ]}""",
           BaseItemDtoQueryResult.serializer(),
@@ -542,6 +542,8 @@ class LibraryBrowseRequestTests {
     val query = LibraryQuery(LibraryView(jf("sets"), "Collections", LibraryKind.boxsets), LibraryPreferences.defaults)
     val page = service(http).libraryPage(query, startIndex = 0, limit = 60)
     assertEquals(listOf(true, false), page.items.map { it.isBoxSet })
+    // only the box set carries a title count.
+    assertEquals(listOf(24, null), page.items.map { it.titleCount })
     assertEquals("Netflix", page.items.first().name)
     assertEquals("BoxSet", http.requests.single().query("includeItemTypes"))
     assertEquals(jf("sets"), http.requests.single().query("parentId")?.replace("-", ""))

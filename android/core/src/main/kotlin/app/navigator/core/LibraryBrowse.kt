@@ -542,7 +542,8 @@ public data class LibraryQuery(
       "enableImages" to "true",
       "imageTypeLimit" to "1",
       "enableImageTypes" to layout.imageTypes.joinToString(","),
-      "fields" to fields,
+      // only box sets ask for a count: the server counts each row's titles, too slow for a page of movies or shows.
+      "fields" to if (content == LibraryContent.boxSets) "$fields,ChildCount" else fields,
     )
 
   /**
@@ -695,6 +696,8 @@ public class LibraryGridItem(
   public val positionTicks: Long? = null,
   /** True for a box set: the cell opens a page of its titles, not a title page. */
   public val isBoxSet: Boolean = false,
+  /** How many titles a box set holds, for its list row, or null when the server did not say. */
+  public val titleCount: Int? = null,
 ) {
   public val sortName: String = sortName?.nonBlank ?: name
   public val officialRating: String? = officialRating?.nonBlank
@@ -739,10 +742,11 @@ public class LibraryGridItem(
       sortName == other.sortName && year == other.year && runtimeMinutes == other.runtimeMinutes &&
       communityRating == other.communityRating && officialRating == other.officialRating &&
       imdbID == other.imdbID && image == other.image && isPlayed == other.isPlayed && progress == other.progress &&
-      runTimeTicks == other.runTimeTicks && positionTicks == other.positionTicks && isBoxSet == other.isBoxSet
+      runTimeTicks == other.runTimeTicks && positionTicks == other.positionTicks && isBoxSet == other.isBoxSet &&
+      titleCount == other.titleCount
 
   override fun hashCode(): Int =
-    listOf(id, kind, name, sortName, year, runtimeMinutes, communityRating, officialRating, imdbID, image, isPlayed, progress, runTimeTicks, positionTicks, isBoxSet).hashCode()
+    listOf(id, kind, name, sortName, year, runtimeMinutes, communityRating, officialRating, imdbID, image, isPlayed, progress, runTimeTicks, positionTicks, isBoxSet, titleCount).hashCode()
 
   override fun toString(): String = "LibraryGridItem(id=$id, name=$name, kind=$kind)"
 
