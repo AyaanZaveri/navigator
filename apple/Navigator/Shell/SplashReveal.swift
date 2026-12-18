@@ -16,16 +16,44 @@ struct SplashReveal: View {
     let ready: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The in-app appearance: the app sets its preferred scheme above this view.
+    @Environment(\.colorScheme) private var colorScheme
     @State private var clock = SplashClock()
     @State private var finished = false
     @State private var faded = false
+    /// With Reduce Motion, how far the still mark has faded to the app's palette.
+    @State private var stillMix = 0.0
     // the launch screen follows the system appearance, not the in-app one, so match it.
     private let dark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
 
+    private var launchPalette: SplashPalette { dark ? Self.darkPalette : Self.lightPalette }
+    private var appPalette: SplashPalette { colorScheme == .dark ? Self.darkPalette : Self.lightPalette }
+    /// True when the app's appearance setting overrides the system's.
+    private var crossfades: Bool { dark != (colorScheme == .dark) }
+
     var body: some View {
         if !finished {
-            Canvas { context, size in
-                draw(in: &context, size: size, frame: reduceMotion ? .rest : clock.frame)
+            Canvas { [crossfades, launchPalette, appPalette] context, size in
+                let frame = reduceMotion ? .rest : clock.frame
+                // the first frames match the launch screen, which ios draws in the system
+                // appearance. when the app's own appearance differs, fade to it while the
+                // mark draws back, so the cutout opens onto the app's background, not a cut.
+                let mix = !crossfades ? 1 : reduceMotion ? 0 : Self.paletteMix(at: frame.elapsed)
+                if mix < 1 { draw(in: &context, size: size, frame: frame, palette: launchPalette) }
+                if mix > 0 {
+                    var top = context
+                    top.opacity = mix
+                    draw(in: &top, size: size, frame: frame, palette: appPalette)
+                }
+            }
+            .overlay {
+                if reduceMotion && crossfades {
+                    // no movement: the still mark only crossfades to the app's palette.
+                    Canvas { [appPalette] context, size in
+                        draw(in: &context, size: size, frame: .rest, palette: appPalette)
+                    }
+                    .opacity(stillMix)
+                }
             }
             .opacity(faded ? 0 : 1)
             .ignoresSafeArea()
@@ -33,6 +61,10 @@ struct SplashReveal: View {
             .accessibilityHidden(true)
             .onAppear {
                 if !reduceMotion { clock.start { finished = true } }
+                if reduceMotion && crossfades {
+                    // after ios has faded the launch screen out, as the moving reveal waits too.
+                    withAnimation(.easeOut(duration: 0.2).delay(SplashClock.hold / 1000)) { stillMix = 1 }
+                }
             }
             .onChange(of: ready, initial: true) { _, ready in
                 guard ready else { return }
@@ -51,8 +83,15 @@ struct SplashReveal: View {
         }
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, frame: SplashFrame) {
-        let palette = dark ? Self.darkPalette : Self.lightPalette
+    /// How far the colors have moved from the launch palette to the app's,
+    /// [ms] after the reveal's clock started: from the end of the launch
+    /// screen's own fade to the end of the shortest draw-back, before the
+    /// cutout can open.
+    private static func paletteMix(at ms: Double) -> Double {
+        standard.value(at: min(max((ms - SplashClock.hold) / drawBack, 0), 1))
+    }
+
+    private func draw(in context: inout GraphicsContext, size: CGSize, frame: SplashFrame, palette: SplashPalette) {
         let unit = Self.markWidth / Self.pathWidth
         // the cutout must cover the far corners at the end, on a phone or an ipad.
         let halfDiagonal = hypot(size.width, size.height) / 2
@@ -164,6 +203,8 @@ private struct SplashPalette {
 private struct SplashFrame {
     var settle: Double?
     var reveal: Double?
+    /// Since the clock started.
+    var elapsed = 0.0
     static let rest = SplashFrame()
 }
 
@@ -183,7 +224,7 @@ private final class SplashClock {
     @ObservationIgnored private var onEnd: (() -> Void)?
     // ios crossfades the launch screen out over the app's first frames (about 250ms); any
     // motion before then shows the fading launch mark as a ghost.
-    private static let hold = 260.0
+    static let hold = 260.0
 
     func start(onEnd: @escaping () -> Void) {
         guard link == nil else { return }
@@ -207,7 +248,8 @@ private final class SplashClock {
         }
         frame = SplashFrame(
             settle: settleStart.map { elapsed - $0 },
-            reveal: revealStart.map { elapsed - $0 }
+            reveal: revealStart.map { elapsed - $0 },
+            elapsed: elapsed
         )
         if let revealStart, elapsed - revealStart >= SplashReveal.drawBack + SplashReveal.open {
             link.invalidate()
