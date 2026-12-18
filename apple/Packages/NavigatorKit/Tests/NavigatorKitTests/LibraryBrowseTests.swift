@@ -255,6 +255,57 @@ struct LibraryLetterIndexTests {
         #expect(LibraryLetterIndex.supportsNameBounds(serverVersion: nil))
         #expect(LibraryLetterIndex.supportsNameBounds(serverVersion: "unstable"))
     }
+
+    @Test func aServerThatIgnoresNameBoundsIsNotTrusted() {
+        // AIOMetadata answers every bound with the whole library.
+        #expect(!LibraryLetterIndex(total: 94, before: Array(repeating: 94, count: 26)).honorsNameBounds)
+        // or with nothing at all.
+        #expect(!LibraryLetterIndex(total: 94, before: Array(repeating: 0, count: 26)).honorsNameBounds)
+        // a real library splits somewhere.
+        #expect(LibraryLetterIndex(total: 94, before: [3, 9] + Array(repeating: 60, count: 24)).honorsNameBounds)
+        // one title, or none, says nothing about the server.
+        #expect(LibraryLetterIndex(total: 1, before: Array(repeating: 1, count: 26)).honorsNameBounds)
+        #expect(LibraryLetterIndex(total: 0, before: []).honorsNameBounds)
+        // one count for every letter that is neither 0 nor the total still splits the titles.
+        #expect(LibraryLetterIndex(total: 5, before: Array(repeating: 3, count: 26)).honorsNameBounds)
+    }
+
+    private var alphabetPage: [String] { (0..<24).map { String(UnicodeScalar(UInt8(97 + $0))) + " title" } }
+
+    @Test func aPageInTitleOrderPassesTheSortCheck() {
+        #expect(LibraryLetterIndex.sortsByName(alphabetPage))
+        #expect(LibraryLetterIndex.sortsByName(alphabetPage.reversed(), order: .descending))
+        // capitals and small letters compare as one.
+        #expect(LibraryLetterIndex.sortsByName(["Alpha", "beta", "Charlie", "delta", "Echo", "foxtrot", "Golf", "hotel"]))
+    }
+
+    @Test func aPageOutOfTitleOrderFailsTheSortCheck() {
+        // a server that ignores the sort returns its own order, as Duck's server does.
+        #expect(!LibraryLetterIndex.sortsByName(["you can see everything", "blue film", "bad day", "dune: part two",
+                                                  "clayface", "the man with the bag", "breeder", "odyssey", "dune", "la bola negra"]))
+        #expect(!LibraryLetterIndex.sortsByName(alphabetPage.reversed()))
+        #expect(!LibraryLetterIndex.sortsByName(alphabetPage, order: .descending))
+    }
+
+    @Test func aPageWithACoupleOfSwappedNeighborsStillPassesTheSortCheck() {
+        var names = alphabetPage
+        names.swapAt(3, 4)
+        names.swapAt(12, 13)
+        #expect(LibraryLetterIndex.sortsByName(names))
+        // a short page is not judged.
+        #expect(LibraryLetterIndex.sortsByName(["b", "a", "c"]))
+    }
+
+    @Test func theLetterCheckIsSavedPerServerAddress() {
+        let defaults = UserDefaults(suiteName: "letters-\(UUID().uuidString)")!
+        let store = LibraryPreferencesStore(defaults: defaults)
+        #expect(store.honorsLetters(server: "https://jf.example") == nil)
+        store.setHonorsLetters(false, server: "https://jf.example/")
+        #expect(store.honorsLetters(server: "https://JF.example") == false)
+        #expect(store.honorsLetters(server: "https://other.example") == nil)
+        store.setHonorsLetters(true, server: "https://jf.example")
+        #expect(store.honorsLetters(server: "https://jf.example/") == true)
+    }
 }
 
 struct LibraryGridItemTests {
@@ -329,5 +380,88 @@ struct AccountProfileTests {
         #expect(url.absoluteString == "https://jf.example/base/Users/u1/Images/Primary?tag=abc&maxWidth=120&quality=90")
         let image = service.imageURL(ImageRef(itemID: "i", kind: .primary, tag: "t"), maxWidth: 240, quality: 75)
         #expect(image?.absoluteString == "https://jf.example/base/Items/i/Images/Primary?tag=t&maxWidth=240&quality=75")
+    }
+}
+
+/// The letter source against a stub server, as Android's request tests
+/// run it: one host per kind of server.
+struct LibraryLetterSourceTests {
+    private static let names = (0..<24).map { String(UnicodeScalar(UInt8(97 + $0))) + " title" }
+
+    private func service(host: String) -> JellyfinService {
+        let base = URL(string: "https://\(host)")!
+        let session = StoredSession(server: base, serverName: "Stub", userID: "user", userName: "Stub",
+                                    accessToken: "token", deviceID: "device")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LetterStubProtocol.self]
+        let client = JellyfinClient(configuration: .init(url: base, accessToken: session.accessToken, client: "Navigator",
+                                                         deviceName: "Tests", deviceID: session.deviceID, version: "1"),
+                                    sessionConfiguration: configuration)
+        return JellyfinService(session: session, client: client)
+    }
+
+    @Test func theLetterSourceRefusesAServerThatIgnoresNameBounds() async throws {
+        let error = await #expect(throws: LibraryLettersUnavailable.self) {
+            try await service(host: "ignores-bounds.test").libraryLetterIndex(LibraryQuery(libraryID: "lib"), first: nil)
+        }
+        #expect(error?.total == Self.names.count)
+    }
+
+    @Test func theLetterSourceRefusesAServerThatIgnoresTheTitleSort() async throws {
+        await #expect(throws: LibraryLettersUnavailable.self) {
+            try await service(host: "ignores-sort.test").libraryLetterIndex(LibraryQuery(libraryID: "lib"), first: nil)
+        }
+    }
+
+    @Test func theLetterSourcePassesAServerThatSortsAndCountsNames() async throws {
+        let index = try await service(host: "honors.test").libraryLetterIndex(LibraryQuery(libraryID: "lib"), first: "C")
+        #expect(index.total == Self.names.count)
+        #expect(index.before[2] == 2)
+        // 27 counts and one page of titles to check the order.
+        #expect(LetterStubProtocol.requests(host: "honors.test") == 28)
+    }
+}
+
+private final class LetterStubProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var counts: [String: Int] = [:]
+
+    static func requests(host: String) -> Int {
+        lock.withLock { counts[host] ?? 0 }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = components.host, components.path == "/Items" else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        Self.lock.withLock { Self.counts[host, default: 0] += 1 }
+        func value(_ key: String) -> String? { components.queryItems?.first { $0.name == key }?.value }
+        let names = LibraryLetterSourceTests.stubNames(shuffled: host == "ignores-sort.test")
+        let bound = value("nameLessThan")
+        // a server that drops nameLessThan counts the whole library for every bound.
+        let count = bound == nil || host == "ignores-bounds.test" ? names.count : names.count { $0 < bound! }
+        let rows = names.enumerated().map { #"{"Id":"m\#($0.offset)","Type":"Movie","Name":"\#($0.element)","SortName":"\#($0.element)"}"# }
+        let items = value("limit") == "0" ? "[]" : "[" + rows.joined(separator: ",") + "]"
+        let body = #"{"TotalRecordCount":\#(count),"Items":\#(items),"StartIndex":0}"#
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+extension LibraryLetterSourceTests {
+    /// The stub library: "a title" to "x title", in order or in a fixed
+    /// scramble for a server that ignores the sort.
+    static func stubNames(shuffled: Bool) -> [String] {
+        guard shuffled else { return names }
+        // a fixed scramble, so the test never depends on a random order.
+        return stride(from: 0, to: names.count, by: 2).map { names[$0] } + stride(from: 1, to: names.count, by: 2).map { names[$0] }.reversed()
     }
 }

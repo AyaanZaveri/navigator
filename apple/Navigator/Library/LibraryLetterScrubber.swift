@@ -6,16 +6,19 @@ import SwiftUI
 /// The A to Z index on the grid's trailing edge. Touching or dragging a
 /// letter jumps straight to it, with a tick on each new letter and a large
 /// letter beside the finger. Letters with no titles are a lighter tint, and
-/// a drag over one snaps to the nearest letter that has titles. VoiceOver
-/// reads one adjustable element whose value is the current letter.
+/// a drag over one snaps to the nearest letter that has titles. Until the
+/// counts arrive every letter is the plain secondary color, and a touch
+/// jumps once its letter is counted. VoiceOver reads one adjustable element
+/// whose value is the current letter.
 ///
 /// A custom index, not the system's `indexTitles(for:)`: that belongs to
 /// `UICollectionView` and `UITableView`, and the grid is a SwiftUI lazy grid.
 struct LibraryLetterScrubber: View {
-    let index: LibraryLetterIndex
+    /// Nil until the counts arrive.
+    let index: LibraryLetterIndex?
     let order: LibrarySortOrder
-    /// The letter of the first title on screen.
-    let current: String
+    /// The letter of the first title on screen, once counted.
+    let current: String?
     let jump: (String) -> Void
 
     /// How far from the trailing edge the grid's cells stay, so the
@@ -65,6 +68,8 @@ struct LibraryLetterScrubber: View {
                     .frame(width: 20, height: pitch)
             }
         }
+        // only the tints change when the counts land, in a short crossfade.
+        .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: index)
         // a wider strip than the letters, so the thumb finds it.
         .padding(.horizontal, 6)
         .frame(width: 32)
@@ -82,7 +87,7 @@ struct LibraryLetterScrubber: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Title index")
-        .accessibilityValue(current == "#" ? "Number" : current)
+        .accessibilityValue(current.map { $0 == "#" ? "Number" : $0 } ?? "")
         .accessibilityHint("Swipe up or down to jump to another letter")
         .accessibilityAdjustableAction { direction in
             step(direction == .increment ? 1 : -1)
@@ -96,7 +101,12 @@ struct LibraryLetterScrubber: View {
     /// the foreground (the tab bar tint, the inverse chip), not the accent.
     private func color(_ letter: String) -> Color {
         if letter == (dragging ?? current) { return Palette.foreground }
-        return index.hasTitles(letter) ? Palette.mutedForeground : Palette.mutedForeground.opacity(0.55)
+        return hasTitles(letter) ? Palette.mutedForeground : Palette.mutedForeground.opacity(0.55)
+    }
+
+    /// Every letter counts as having titles until the counts arrive.
+    private func hasTitles(_ letter: String) -> Bool {
+        index?.hasTitles(letter) ?? true
     }
 
     /// The position of the letter with titles closest to `position`, the
@@ -104,7 +114,7 @@ struct LibraryLetterScrubber: View {
     private func nearestWithTitles(to position: Int) -> Int? {
         for distance in 0..<letters.count {
             for candidate in [position - distance, position + distance]
-            where letters.indices.contains(candidate) && index.hasTitles(letters[candidate]) {
+            where letters.indices.contains(candidate) && hasTitles(letters[candidate]) {
                 return candidate
             }
         }
@@ -132,10 +142,10 @@ struct LibraryLetterScrubber: View {
 
     /// VoiceOver's swipe: the next or previous letter that has titles.
     private func step(_ direction: Int) {
-        guard var position = letters.firstIndex(of: current) else { return }
+        guard let current, var position = letters.firstIndex(of: current) else { return }
         repeat {
             position += direction
-        } while letters.indices.contains(position) && !index.hasTitles(letters[position])
+        } while letters.indices.contains(position) && !hasTitles(letters[position])
         guard letters.indices.contains(position) else { return }
         let letter = letters[position]
         jump(letter)

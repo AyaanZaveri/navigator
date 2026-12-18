@@ -17,6 +17,8 @@ final class LibraryBrowserModel {
 
     let source: any LibraryBrowseSource
     let userID: String
+    /// The server's address, which the letter index support is kept under.
+    let server: String
     let store: LibraryPageStore
 
     private(set) var views: [LibraryView] = []
@@ -28,23 +30,34 @@ final class LibraryBrowserModel {
     private(set) var letters: LibraryLetterIndex?
     private(set) var filterOptions: LibraryFilterOptions?
     private(set) var filterOptionsFailed = false
-    /// False on servers whose name bounds are wrong (10.11.0 to 10.11.2).
-    /// true until the version is known: nearly every server supports them,
-    /// so the loading grid already keeps the letter lane.
-    private(set) var supportsNameBounds = true
+    /// False on servers whose name bounds are wrong (10.11.0 to 10.11.2) or
+    /// that ignore them or the title sort. Starts from what the last visit
+    /// found, and true on a new server, so the first frame already keeps
+    /// the letter lane and the grid does not reflow when the counts land.
+    private(set) var supportsNameBounds: Bool
+    /// The counts failed, so the rail leaves instead of staying without
+    /// letters it can jump to.
+    private(set) var lettersFailed = false
+    /// A letter touched on the rail before its counts arrived. The grid
+    /// jumps to it when they land.
+    private(set) var pendingLetter: String?
     /// The first item on screen when scrolling last came to rest. Rotation
     /// and window resizing bring it back to the top.
     var anchorIndex = 0
 
     @ObservationIgnored private let preferenceStore = LibraryPreferencesStore()
+    /// False on Jellyfin 10.11.0 to 10.11.2, whatever the counts say.
+    @ObservationIgnored private var versionAllowsLetters = true
     @ObservationIgnored private var lettersTask: Task<Void, Never>?
     @ObservationIgnored private var optionsTask: Task<Void, Never>?
     @ObservationIgnored private var queryTask: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
 
-    init(source: any LibraryBrowseSource, userID: String) {
+    init(source: any LibraryBrowseSource, userID: String, server: String) {
         self.source = source
         self.userID = userID
+        self.server = server
+        supportsNameBounds = LibraryPreferencesStore().honorsLetters(server: server) ?? true
         store = LibraryPageStore { query, start, limit in try await source.libraryPage(query, startIndex: start, limit: limit) }
     }
 
@@ -54,16 +67,17 @@ final class LibraryBrowserModel {
         selectedID.map { LibraryQuery(libraryID: $0, preferences: preferences) }
     }
 
-    /// The scrubber shows only for a title sort, once the letters are
-    /// counted, on a server whose name bounds work.
     /// Whether the grid keeps a lane for the letter index. It does not wait
     /// for the letters, so the cells do not shift when they arrive.
     var reservesLetterLane: Bool {
         preferences.sort == .title && supportsNameBounds
     }
 
+    /// The rail shows from the first frame for a title sort on a server
+    /// whose name bounds work, before the counts arrive. It leaves for an
+    /// empty result or when the counts fail.
     var showsLetterIndex: Bool {
-        preferences.sort == .title && supportsNameBounds && letters != nil && (store.total ?? 0) > 0
+        reservesLetterLane && !lettersFailed && store.total != 0
     }
 
     // MARK: Loading
@@ -75,7 +89,10 @@ final class LibraryBrowserModel {
         async let version = try? source.libraryServerVersion()
         do {
             let found = try await source.libraryViews()
-            supportsNameBounds = LibraryLetterIndex.supportsNameBounds(serverVersion: await version ?? nil)
+            if !LibraryLetterIndex.supportsNameBounds(serverVersion: await version ?? nil) {
+                versionAllowsLetters = false
+                markLettersUnsupported(save: true)
+            }
             views = found
             viewsPhase = .loaded
             let saved = preferenceStore.selectedLibraryID(userID: userID)
@@ -102,11 +119,13 @@ final class LibraryBrowserModel {
     }
 
     /// Pull to refresh: the pages, the letters and the filter choices again.
+    /// It also asks the server again whether it can place letters.
     func refresh() async {
         guard selectedID != nil else {
             await start()
             return
         }
+        supportsNameBounds = versionAllowsLetters
         loadLetters()
         loadFilterOptions()
         await store.reload()
@@ -183,15 +202,54 @@ final class LibraryBrowserModel {
         queryTask = Task { await store.reset(query) }
     }
 
-    private func loadLetters() {
+    private func loadLetters(first: String? = nil) {
         lettersTask?.cancel()
         letters = nil
+        lettersFailed = false
+        if first == nil { pendingLetter = nil }
         guard let query, query.sort == .title, supportsNameBounds else { return }
         lettersTask = Task {
-            let index = try? await source.libraryLetterIndex(query)
-            guard !Task.isCancelled, self.query?.resultKey == query.resultKey else { return }
-            letters = index
+            do {
+                let index = try await source.libraryLetterIndex(query, first: first)
+                guard !Task.isCancelled, self.query?.resultKey == query.resultKey else { return }
+                letters = index
+                if query.filters == .none { preferenceStore.setHonorsLetters(true, server: server) }
+            } catch is LibraryLettersUnavailable {
+                guard !Task.isCancelled, self.query?.resultKey == query.resultKey else { return }
+                // a filtered library can look like a server that ignores the bounds
+                // (every match under one letter), so only an unfiltered one is saved.
+                markLettersUnsupported(save: query.filters == .none)
+            } catch {
+                guard !Task.isCancelled, self.query?.resultKey == query.resultKey else { return }
+                lettersFailed = true
+                pendingLetter = nil
+            }
         }
+    }
+
+    /// A touch on the rail before the counts are in. The jump waits for
+    /// them, and the counts restart once with this letter's first, so the
+    /// wait is one wave of requests, not five.
+    func jumpWhenCounted(_ letter: String) {
+        let firstTouch = pendingLetter == nil
+        pendingLetter = letter
+        if firstTouch { loadLetters(first: letter) }
+    }
+
+    /// The pending letter, once, for the grid to jump to.
+    func takePendingLetter() -> String? {
+        defer { pendingLetter = nil }
+        return pendingLetter
+    }
+
+    /// Leaves the rail out for this server. The grid gives up the lane
+    /// once, and with `save`, later visits keep none.
+    private func markLettersUnsupported(save: Bool) {
+        lettersTask?.cancel()
+        supportsNameBounds = false
+        letters = nil
+        pendingLetter = nil
+        if save { preferenceStore.setHonorsLetters(false, server: server) }
     }
 
     func loadFilterOptions() {

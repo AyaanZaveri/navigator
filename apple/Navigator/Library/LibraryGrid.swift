@@ -68,9 +68,19 @@ struct LibraryGrid: View {
         }
         .refreshable { await model.refresh() }
         .overlay(alignment: .trailing) {
-            if model.showsLetterIndex, let letters = model.letters {
-                LetterIndexOverlay(letters: letters, order: model.preferences.order, scroll: scroll, jump: jump)
+            if model.showsLetterIndex {
+                LetterIndexOverlay(letters: model.letters, order: model.preferences.order, scroll: scroll, jump: jump)
+                    // a quick fade in, a quicker one out, and no movement; at once with reduce motion.
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .opacity.animation(Motion.easeOut(0.15)),
+                        removal: .opacity.animation(Motion.easeOut(0.1))
+                    ))
             }
+        }
+        .onChange(of: model.letters) { _, letters in
+            // a letter touched before the counts arrived jumps once they land.
+            guard letters != nil, let letter = model.takePendingLetter() else { return }
+            jump(letter)
         }
         .onChange(of: model.preferences.filters) { announcesCount = true }
         .onChange(of: store.total) { _, total in
@@ -324,7 +334,11 @@ struct LibraryGrid: View {
     }
 
     private func jump(_ letter: String) {
-        guard let letters = model.letters, let total = store.total, total > 0 else { return }
+        guard let letters = model.letters else {
+            model.jumpWhenCounted(letter)
+            return
+        }
+        guard let total = store.total, total > 0 else { return }
         let index = layout.rowStart(letters.offset(of: letter, order: model.preferences.order))
         // instant, as the system index jumps: an animated scroll across
         // thousands of rows would load every page on the way.
@@ -351,13 +365,14 @@ private struct LandingReporter: ScrollTargetBehavior {
 /// The scrubber, reading the scroll position on its own so the grid does
 /// not redraw as the letter changes.
 private struct LetterIndexOverlay: View {
-    let letters: LibraryLetterIndex
+    /// Nil until the counts arrive.
+    let letters: LibraryLetterIndex?
     let order: LibrarySortOrder
     let scroll: LibraryScrollState
     let jump: (String) -> Void
 
     var body: some View {
-        LibraryLetterScrubber(index: letters, order: order, current: letters.letter(at: scroll.topIndex, order: order), jump: jump)
+        LibraryLetterScrubber(index: letters, order: order, current: letters?.letter(at: scroll.topIndex, order: order), jump: jump)
             .padding(.vertical, Spacing.s)
     }
 }

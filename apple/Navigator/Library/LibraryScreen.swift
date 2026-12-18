@@ -58,7 +58,7 @@ struct LibraryScreen: View {
         modelKey = sourceKey
         #if DEBUG
         if let count = LibraryFakeSource.requestedCount {
-            model = LibraryBrowserModel(source: LibraryFakeSource(count: count), userID: "fake")
+            model = LibraryBrowserModel(source: LibraryFakeSource(count: count), userID: "fake", server: "fake")
             return
         }
         #endif
@@ -66,7 +66,7 @@ struct LibraryScreen: View {
             model = nil
             return
         }
-        model = LibraryBrowserModel(source: service, userID: service.session.userID)
+        model = LibraryBrowserModel(source: service, userID: service.session.userID, server: service.session.server.absoluteString)
     }
 
     private var signedOut: some View {

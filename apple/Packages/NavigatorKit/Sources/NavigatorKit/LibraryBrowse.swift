@@ -419,6 +419,25 @@ public struct LibraryPreferencesStore: @unchecked Sendable {
     public func setSelectedLibraryID(_ id: String, userID: String) {
         defaults.set(id, forKey: "\(Self.selectedPrefix).\(userID)")
     }
+
+    public static let lettersPrefix = "library.letters.v1"
+
+    /// Whether this server's counts and title sort can place a letter, from
+    /// an earlier visit; nil for a server not checked yet. Kept per address,
+    /// so a later visit to a server that cannot reserves no letter lane.
+    public func honorsLetters(server: String) -> Bool? {
+        defaults.object(forKey: Self.lettersKey(server: server)) as? Bool
+    }
+
+    public func setHonorsLetters(_ honors: Bool, server: String) {
+        defaults.set(honors, forKey: Self.lettersKey(server: server))
+    }
+
+    private static func lettersKey(server: String) -> String {
+        var address = server.lowercased()
+        while address.hasSuffix("/") { address.removeLast() }
+        return "\(lettersPrefix).\(address)"
+    }
 }
 
 // MARK: Grid items
@@ -513,6 +532,19 @@ public struct LibraryPage: Hashable, Sendable {
 /// Where each letter starts in a title-sorted library, from one count per
 /// letter (`nameLessThan`). The server compares lowercased sort names, so
 /// "The Matrix" counts under M.
+/// The server answered, but its answers cannot place a letter: it ignores
+/// name bounds or the title sort. The screen leaves the A to Z rail out
+/// rather than show one that jumps to the wrong place.
+public struct LibraryLettersUnavailable: Error, Sendable {
+    public let message: String
+    public let total: Int
+
+    public init(_ message: String, total: Int) {
+        self.message = message
+        self.total = total
+    }
+}
+
 public struct LibraryLetterIndex: Hashable, Sendable {
     /// "#" then A to Z.
     public static let letters: [String] = ["#"] + (0..<26).map { String(UnicodeScalar(UInt8(65 + $0))) }
@@ -580,6 +612,39 @@ public struct LibraryLetterIndex: Hashable, Sendable {
         guard let parts = serverVersion?.split(separator: ".").compactMap({ Int($0) }), parts.count >= 3 else { return true }
         return !(parts[0] == 10 && parts[1] == 11 && (0...2).contains(parts[2]))
     }
+
+    /// False when the counts look like a server that ignores
+    /// `nameLessThan`, as services that imitate Jellyfin do: with more than
+    /// one title, every bound returns the same number, and that number is 0
+    /// or the whole library. A real library has letters that split its
+    /// titles, so the counts differ somewhere.
+    public var honorsNameBounds: Bool {
+        guard total > 1, let first = before.first else { return true }
+        return !(before.allSatisfy { $0 == first } && (first == 0 || first == total))
+    }
+
+    /// The positions in `bounds` whose counts place `letter`: the bound
+    /// before it and its own. "#" needs only its own.
+    static func boundPositions(for letter: String) -> [Int] {
+        guard let position = letters.firstIndex(of: letter) else { return [] }
+        return [position - 1, position].filter { (0..<26).contains($0) }
+    }
+
+    /// A page this short says too little about the order, so it passes.
+    public static let sortSampleMinimum = 8
+
+    /// Whether a page asked for in title order came back in title order.
+    /// `names` are the sort names of a page read from the top. Pairs the
+    /// wrong way round may be up to a tenth of all pairs: a few neighbours
+    /// can swap on culture-aware ordering, and a server that ignores the
+    /// sort swaps most of them.
+    public static func sortsByName(_ names: [String], order: LibrarySortOrder = .ascending) -> Bool {
+        guard names.count >= sortSampleMinimum else { return true }
+        let lowered = names.map { $0.lowercased() }
+        let pairs = lowered.count - 1
+        let reversed = zip(lowered, lowered.dropFirst()).count { order == .ascending ? $0 > $1 : $0 < $1 }
+        return Double(reversed) <= Double(pairs) * 0.1
+    }
 }
 
 // MARK: Source
@@ -593,6 +658,10 @@ public protocol LibraryBrowseSource: Sendable {
     func libraryPage(_ query: LibraryQuery, startIndex: Int, limit: Int) async throws -> LibraryPage
     /// How many titles sort before each of A to Z under `query`.
     func libraryLetterIndex(_ query: LibraryQuery) async throws -> LibraryLetterIndex
+    /// The same counts, asking for `first`'s two counts before the rest, so
+    /// a jump to that letter waits on as few requests as it can. A source
+    /// with no order to change ignores `first`.
+    func libraryLetterIndex(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex
     /// The genres, years and ratings one library offers.
     func libraryFilterOptions(libraryID: String) async throws -> LibraryFilterOptions
     /// The server's version, such as "10.11.3".
@@ -602,4 +671,10 @@ public protocol LibraryBrowseSource: Sendable {
     /// The title page entry a cell opens, as Search builds one for a
     /// library match.
     func catalogEntry(for item: LibraryGridItem, libraryArtwork: Bool) -> CatalogEntry
+}
+
+public extension LibraryBrowseSource {
+    func libraryLetterIndex(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex {
+        try await libraryLetterIndex(query)
+    }
 }

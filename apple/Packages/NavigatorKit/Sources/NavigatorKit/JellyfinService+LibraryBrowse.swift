@@ -58,7 +58,35 @@ extension JellyfinService: LibraryBrowseSource {
 
     /// The total and one count per letter, six requests at a time.
     public func libraryLetterIndex(_ query: LibraryQuery) async throws -> LibraryLetterIndex {
+        try await libraryLetterIndex(query, first: nil)
+    }
+
+    /// The counts, vetted, with `first`'s counts in the first wave of
+    /// requests. A server that ignores `nameLessThan` returns one number
+    /// for every letter, and one that ignores the title sort returns a page
+    /// out of order. Either way a jump would land in the wrong place, so
+    /// this throws `LibraryLettersUnavailable`.
+    public func libraryLetterIndex(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex {
+        // the top of the title sort, read beside the counts so the check adds no wait.
+        var ascending = query
+        ascending.sort = .title
+        ascending.order = .ascending
+        async let sample = libraryPage(ascending, startIndex: 0, limit: LibraryLetterIndex.sortSampleMinimum * 3)
+        let index = try await letterCounts(query, first: first)
+        guard index.honorsNameBounds else { throw LibraryLettersUnavailable("The server ignores name bounds.", total: index.total) }
+        guard LibraryLetterIndex.sortsByName(try await sample.items.map(\.sortName)) else {
+            throw LibraryLettersUnavailable("The server ignores the title sort.", total: index.total)
+        }
+        return index
+    }
+
+    /// The total and one count per letter, six requests at a time. With
+    /// `first`, the total and the two counts that place that letter go
+    /// first, so a jump to it waits for one wave, not five.
+    private func letterCounts(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex {
         let bounds = LibraryLetterIndex.bounds
+        let early = first.map(LibraryLetterIndex.boundPositions(for:)) ?? []
+        let order = early + bounds.indices.filter { !early.contains($0) }
         // six at a time: enough to finish fast, few enough to leave room for pages.
         let counts = try await withThrowingTaskGroup(of: (Int, Int).self) { group in
             var next = 0
@@ -66,8 +94,8 @@ extension JellyfinService: LibraryBrowseSource {
             var total = 0
             group.addTask { (-1, try await self.libraryCount(query)) }
             func add() {
-                guard next < bounds.count else { return }
-                let position = next
+                guard next < order.count else { return }
+                let position = order[next]
                 next += 1
                 group.addTask { (position, try await self.libraryCount(query, nameLessThan: bounds[position])) }
             }
