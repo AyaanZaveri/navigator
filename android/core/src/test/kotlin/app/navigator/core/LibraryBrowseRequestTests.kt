@@ -440,6 +440,23 @@ class LibraryBrowseRequestTests {
   }
 
   @Test
+  fun `a letter index asks for the touched letter first`() = runTest {
+    val http = StubHttp { request ->
+      if (request.path != "/Items") return@StubHttp null
+      val bound = request.query("nameLessThan")
+      val count = if (bound == null) 100 else ((bound[0] - 'a') * 10).coerceAtMost(100)
+      StubResponse(200, """{"TotalRecordCount":$count,"Items":[],"StartIndex":0}""")
+    }
+    val index = service(http).libraryLetterIndex(LibraryQuery(libraryID = jf("lib")), first = "M")
+    // M needs the count before it ("m") and its own ("n"); with the total, those lead the six that go out at once.
+    val opening = http.requests.take(6).map { it.query("nameLessThan") }
+    assertTrue(opening.containsAll(listOf(null, "m", "n")))
+    assertEquals(27, http.requests.size)
+    // the order of asking never changes the answer.
+    assertEquals(service(StubHttp { r -> StubResponse(200, """{"TotalRecordCount":${r.query("nameLessThan")?.let { ((it[0] - 'a') * 10).coerceAtMost(100) } ?: 100},"Items":[],"StartIndex":0}""") }).libraryLetterIndex(LibraryQuery(libraryID = jf("lib"))), index)
+  }
+
+  @Test
   fun `filter options come from the legacy filters call`() = runTest {
     val http = StubHttp { request ->
       if (request.path != "/Items/Filters") return@StubHttp null

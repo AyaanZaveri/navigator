@@ -1,6 +1,11 @@
 package app.navigator.ui.library
 
 import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,6 +72,7 @@ import app.navigator.R
 import app.navigator.appContainer
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LibraryGridItem
+import app.navigator.core.LibraryLetterIndex
 import app.navigator.core.LibraryLayout
 import app.navigator.core.LibraryPageStore
 import app.navigator.core.LibraryPreferences
@@ -363,8 +369,12 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
     val fontScale = density.fontScale
     val titleLine = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }
     val detailLine = with(density) { TypeRole.fact.style.lineHeight.toDp() }
-    // the A to Z strip takes a gutter of its own on the trailing side, so no letter sits on a poster.
-    val showsStrip = state.showsLetters && state.letters != null && (total ?: 0) > 0
+    // the A to Z rail takes a gutter of its own on the trailing side, so no letter sits on a poster. It holds its
+    // place from the first frame, before the counts arrive, so the grid never reflows for them. It leaves for an
+    // empty or failed library, where there is no grid to keep still.
+    val showsStrip = state.expectsLetters && total != 0 &&
+      (state.libraries as? LibraryModel.Libraries.Loaded)?.views?.isNotEmpty() != false &&
+      state.libraries !is LibraryModel.Libraries.Failed
     val stripGutter = if (showsStrip) LetterStripGutter else 0.dp
     val layout = remember(state.preferences.layout, maxWidth, fontScale, titleLine, detailLine, stripGutter) {
       LibraryGridLayout.of(state.preferences.layout, maxWidth - stripGutter, if (fontScale >= 1.3f) 1.5f else 1f, titleLine, detailLine)
@@ -480,33 +490,48 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
 
     CountAnnouncement(total, quiet = viewModel.showsFilters)
 
-    // the A to Z strip: title sort only, on servers that count names, once the counts are in.
+    // the A to Z rail: the title sort, on servers that count names. It fades in with its letters in one color,
+    // and the counts only tint them when they land.
     val letters = state.letters
     val count = total ?: 0
-    if (state.showsLetters && letters != null && count > 0) {
-      var pending by remember { mutableStateOf<String?>(null) }
-      val order = state.preferences.order
-      fun jump(letter: String) {
-        val target = layout.rowStart(letters.offset(letter, order))
-        scope.launch { gridState.scrollToItem(target + 1) }
-        store.land(on = target until min(count, target + screenItems))
-        model.anchorIndex = target
-      }
-      // a scrub moves through letters faster than pages load, so it waits a moment on each one.
-      LaunchedEffect(pending) {
-        val letter = pending ?: return@LaunchedEffect
-        delay(80)
-        jump(letter)
-        pending = null
-      }
+    var pending by remember { mutableStateOf<String?>(null) }
+    val order = state.preferences.order
+    fun jump(index: LibraryLetterIndex, letter: String) {
+      val target = layout.rowStart(index.offset(letter, order))
+      scope.launch { gridState.scrollToItem(target + 1) }
+      store.land(on = target until min(count, target + screenItems))
+      model.anchorIndex = target
+    }
+    // a scrub moves through letters faster than pages load, so it waits a moment on each one.
+    LaunchedEffect(pending, letters) {
+      val letter = pending ?: return@LaunchedEffect
+      val index = letters ?: return@LaunchedEffect
+      delay(80)
+      jump(index, letter)
+      pending = null
+    }
+    // a touch before the counts arrived jumps as they land.
+    LaunchedEffect(letters) {
+      if (letters != null && count > 0) model.takePendingLetter()?.let { jump(letters, it) }
+    }
+    val reduceMotion = NavigatorTheme.reduceMotion
+    AnimatedVisibility(
+      visible = showsStrip,
+      // a quick fade, no movement or scale: the rail is chrome, so it arrives quietly and leaves faster.
+      enter = if (reduceMotion) EnterTransition.None else fadeIn(Motion.easeOut(150)),
+      exit = if (reduceMotion) ExitTransition.None else fadeOut(Motion.easeOut(100)),
+    ) {
       LetterScrubber(
         index = letters,
         order = order,
-        current = { letters.letter(at = gridState.firstFullyVisibleTitle(), order = order) },
+        current = { letters?.letter(at = gridState.firstFullyVisibleTitle(), order = order) },
         onJump = { letter, final ->
-          if (final) {
+          if (letters == null) {
+            // no counts yet: ask for this letter's first and jump when they land.
+            model.requestLetter(letter)
+          } else if (final) {
             pending = null
-            jump(letter)
+            jump(letters, letter)
           } else {
             pending = letter
           }

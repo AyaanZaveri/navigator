@@ -534,10 +534,21 @@ public class LibraryPreferencesStore(private val defaults: SettingsStore) {
     defaults.setString("$selectedPrefix.$userID", id)
   }
 
+  /**
+   * The server version last seen for this user, so the first frame knows whether the A to Z rail
+   * can count names without waiting on a request. Null before the first visit.
+   */
+  public fun serverVersion(userID: String): String? = defaults.getString("$versionPrefix.$userID")
+
+  public fun setServerVersion(version: String?, userID: String) {
+    if (version != null) defaults.setString("$versionPrefix.$userID", version)
+  }
+
   public companion object {
     // versioned, so a later shape change can start over instead of misreading.
     public const val prefix: String = "library.prefs.v1"
     public const val selectedPrefix: String = "library.selected.v1"
+    public const val versionPrefix: String = "library.serverVersion.v1"
 
     public fun key(userID: String, libraryID: String): String = "$prefix.$userID.$libraryID"
   }
@@ -739,6 +750,12 @@ public interface LibraryBrowseSource {
 
   /** How many titles sort before each of A to Z under [query]. */
   public suspend fun libraryLetterIndex(query: LibraryQuery): LibraryLetterIndex
+
+  /**
+   * The same counts, asking for [first]'s two counts before the rest, so a jump to that letter
+   * can run as soon as they land. A source with no order to change ignores [first].
+   */
+  public suspend fun libraryLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = libraryLetterIndex(query)
 
   /** The genres, years and ratings one library offers. */
   public suspend fun libraryFilterOptions(libraryID: String): LibraryFilterOptions
