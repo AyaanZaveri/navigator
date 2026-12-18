@@ -401,6 +401,10 @@ private struct CastCell: View {
                 Text(person.name)
                     .navigatorFont(.castName)
                     .lineLimit(person.role == nil ? 3 : 2)
+                    // the name keeps its two lines; the copy area's fixed height was a point
+                    // short of two name lines and a role, so the stack cut the name to one.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .onGeometryChange(for: Int.self) { proxy in
                         max(1, min(2, Int((proxy.size.height / layout.lineHeight).rounded())))
                     } action: { nameLines = $0 }
