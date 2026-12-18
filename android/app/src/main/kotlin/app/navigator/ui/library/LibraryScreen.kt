@@ -115,11 +115,12 @@ import java.text.NumberFormat
  */
 private val LetterStripGutter = 40.dp
 
-/** Lets a child measure [extra] wider than its slot, so it spans the padding the strip reserved. */
-private fun Modifier.bleedEnd(extra: Dp): Modifier = layout { measurable, constraints ->
-  val wide = constraints.copy(maxWidth = constraints.maxWidth + extra.roundToPx(), minWidth = constraints.maxWidth + extra.roundToPx())
-  val placeable = measurable.measure(wide)
-  layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
+/** Lets a child measure wider than its slot by [start] and [end], so it spans the padding around it. */
+private fun Modifier.bleed(start: Dp, end: Dp): Modifier = layout { measurable, constraints ->
+  val startPx = start.roundToPx()
+  val width = constraints.maxWidth + startPx + end.roundToPx()
+  val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+  layout(constraints.maxWidth, placeable.height) { placeable.place(-startPx, 0) }
 }
 
 private val LibraryCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
@@ -455,8 +456,11 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
         verticalArrangement = Arrangement.spacedBy(layout.rowSpacing),
       ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-          // the header reaches over the strip's gutter: the strip sits lower, beside the grid.
-          Box(Modifier.bleedEnd(stripGutter)) { LibraryHeader(state, layout.rowSpacing, onSelect = model::select) }
+          // the header reaches over the grid's gutters, so the chips scroll edge to edge, and over the strip's:
+          // the strip sits lower, beside the grid.
+          Box(Modifier.bleed(start = layout.gutter, end = layout.gutter + stripGutter)) {
+            LibraryHeader(state, layout.rowSpacing, layout.gutter, onSelect = model::select)
+          }
         }
         libraryContent(
           state = state,
@@ -545,7 +549,7 @@ private fun rememberLandingFling(onLand: (distance: Float) -> Unit): androidx.co
  * so only the rest is added here, and the list view, which has no row spacing, gets all of it.
  */
 @Composable
-private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, onSelect: (String) -> Unit) {
+private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gutter: Dp, onSelect: (String) -> Unit) {
   val palette = NavigatorTheme.palette
   val rest = (Spacing.xxl - rowSpacing).coerceAtLeast(0.dp)
   val chips = when (val libraries = state.libraries) {
@@ -560,9 +564,9 @@ private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, onSelect: (
   }
   Column(Modifier.padding(top = Spacing.xxl, bottom = rest)) {
     when (val libraries = state.libraries) {
-      is LibraryModel.Libraries.Loaded -> LibraryChips(libraries.views, state.selectedID, onSelect)
+      is LibraryModel.Libraries.Loaded -> LibraryChips(libraries.views, state.selectedID, gutter, onSelect)
       else -> Row(
-        Modifier.padding(vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).clearAndSetSemantics { },
+        Modifier.padding(horizontal = gutter, vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).clearAndSetSemantics { },
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
       ) {
         repeat(3) { Box(Modifier.size(88.dp, ControlMetrics.compactHeight).background(palette.skeleton, CircleShape)) }
