@@ -79,6 +79,15 @@ Every component has a `@Preview`. Each interactive one has a 48dp touch target.
 
 For a frosted surface over scrolling content, mark the content with `Modifier.blurTarget(target)` and provide the target through `LocalBlurTarget`. The tab shell already does this for tab screens.
 
+Header edges. Every header that stays on screen with controls in it (title, stream and Library pages) uses `HeaderEdge.hard`, the iOS `.hard` scroll edge:
+
+- An even blur and dim over the whole header: the status bar, the controls and the padding under them.
+- 16dp (`Spacing.l`) of room under the controls, inside the surface. Make the surface the bar's height plus `Spacing.l`, and pass `fade = Spacing.l`.
+- A hairline (`palette.border`) at its foot.
+- It appears once the content has scrolled under the header (about 16dp), with a 200ms fade-in. It does not follow the scroll offset.
+
+The content scrolls under the header: give the list top padding equal to the bar's height, so it starts below the bar at rest. Do not use `HeaderEdge.soft` behind controls. Its blur fades out right under them, so content there looks half blurred and cut off. Use the soft edge only for a bare status bar strip on a page whose header scrolls away with the content (Downloads, Settings).
+
 Haze cannot sample the player's video, because the video draws through a `SurfaceView`. For glass over the video, use `Modifier.videoGlass(tint, fallback)` from `ui.player.components`. `PlayerScreen` provides a `PlayerBackdrop` through `LocalPlayerBackdrop`. While a control or menu shows, the backdrop copies the video with `PixelCopy` into a bitmap at 1/8 size. It copies once per frame during playback and a few times after a seek while paused. Each glass surface blurs its slice of that copy (20dp, API 31+) under a dark veil. Without a copy, or below API 31, the surface draws its solid fallback fill.
 
 ## Router
