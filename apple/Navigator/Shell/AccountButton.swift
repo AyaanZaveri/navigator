@@ -74,14 +74,6 @@ struct GeneratedAvatarView: View {
 /// a list of sources will open from here later, so it stays one reusable
 /// view.
 struct AccountButton: View {
-    enum Style {
-        /// Over artwork, as on Home's hero, centered where the title page's
-        /// header buttons sit, inside a 48-point target.
-        case floating
-        /// A navigation bar item.
-        case toolbar
-    }
-
     /// The picture's size everywhere it shows as a button: the height of
     /// the bar's glass buttons on iOS 26, so it lines up with the one
     /// beside it, and a plain bar button's height before that.
@@ -92,20 +84,11 @@ struct AccountButton: View {
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics
 
-    var style: Style = .floating
-
     var body: some View {
         Button(action: open) {
-            switch style {
-            case .floating:
-                // the same picture as in the bars, in the title page's 48-point target.
-                AccountAvatar(size: Self.size)
-                    .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
-                    .contentShape(Circle())
-            case .toolbar:
-                // no frame or padding: the bar centers the item on its own line.
-                AccountAvatar(size: Self.size)
-            }
+            // no frame or padding: the bar centers the item on its own line,
+            // and home's overlay puts it on that same line.
+            AccountAvatar(size: Self.size)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Account and settings")
@@ -126,8 +109,6 @@ struct AccountButton: View {
 /// instead of Ask taking a tab. With Ask off in Settings or not supported,
 /// the plain account button.
 struct AccountPill: View {
-    var style: AccountButton.Style = .floating
-
     @Environment(\.openAskNavigator) private var openAsk
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics
@@ -140,7 +121,7 @@ struct AccountPill: View {
         if let openAsk {
             pill(openAsk)
         } else {
-            AccountButton(style: style)
+            AccountButton()
         }
     }
 
@@ -169,8 +150,6 @@ struct AccountPill: View {
         }
         .buttonStyle(.plain)
         .glassSurface(in: Capsule(), interactive: true, fallback: .fill(Palette.secondary))
-        // over home's hero, the same 48-point row and edge the round button had.
-        .padding(style == .floating ? (ControlMetrics.minHeight - height) / 2 : 0)
     }
 
     private func openAccount() {
@@ -188,54 +167,50 @@ struct AccountToolbarItem: ToolbarContent {
         #if os(iOS)
         if #available(iOS 26, *) {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountPill(style: .toolbar)
+                AccountPill()
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountPill(style: .toolbar)
+                AccountPill()
             }
         }
         #else
         ToolbarItem {
-            AccountButton(style: .toolbar)
+            AccountButton()
         }
         #endif
     }
 }
 
+#if os(iOS)
 extension View {
-    /// Puts the floating account button at the top trailing corner, where
-    /// the title page puts Back at the leading one: the same row, gutter and
-    /// size, so the two pages' header controls line up. On an iPad with the
-    /// tab bar at the top, it shares the tab bar's row.
+    /// Puts the account pill on Home where the bar puts it on Library and
+    /// Downloads: the same row and trailing margin, so it stays still when
+    /// the tab changes. Home hides its bar, so it draws the pill itself.
     ///
-    /// `scrollSpace` is the scroll view's viewport space. The button keeps
-    /// its place while the page is pulled down past its top, and scrolls
-    /// away with the page as normal.
-    func accountButtonOverlay(metrics: LayoutMetrics, topInset: CGFloat, scrollSpace: NamedCoordinateSpace) -> some View {
-        modifier(AccountButtonOverlay(metrics: metrics, topInset: topInset, scrollSpace: scrollSpace))
+    /// `scrollSpace` is the scroll view's viewport space. The pill keeps its
+    /// place while the page is pulled down past its top, and scrolls away
+    /// with the page as normal.
+    func accountButtonOverlay(topInset: CGFloat, scrollSpace: NamedCoordinateSpace) -> some View {
+        modifier(AccountButtonOverlay(topInset: topInset, scrollSpace: scrollSpace))
     }
 }
 
 private struct AccountButtonOverlay: ViewModifier {
-    let metrics: LayoutMetrics
     let topInset: CGFloat
     let scrollSpace: NamedCoordinateSpace
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     func body(content: Content) -> some View {
-        let width = Double(metrics.width)
-        let tablet = TitleLayout.isTablet(width: width, height: Double(metrics.height))
-        let toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1,
-                                     gutter: TitleLayout.gutter(roomy: TitleLayout.isRoomy(width: width)),
-                                     tablet: tablet, windowTopInset: Self.windowTopInset.map(Double.init))
         content.overlay(alignment: .topTrailing) {
-            AccountPill(style: .floating)
-                .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
-                .padding(.top, toolbar.paddingTop)
+            AccountPill()
+                .padding(.trailing, TabRootBar.margin(sizeClass))
+                .padding(.top, top)
                 .visualEffect { [scrollSpace] content, proxy in
                     // the pull-down stretches the hero but should not drag
-                    // the button with it, so cancel the overscroll. this is
+                    // the pill with it, so cancel the overscroll. this is
                     // the same render-time read the hero's stretch uses, not
                     // a second scroll observer.
                     content.offset(y: -max(0, proxy.frame(in: scrollSpace).minY))
@@ -243,16 +218,21 @@ private struct AccountButtonOverlay: ViewModifier {
         }
     }
 
+    /// The pill's top edge, centered on the bar's button row.
+    private var top: CGFloat {
+        // the bar's row starts at the window's top inset (the status bar) on
+        // iphone and ipad alike. home's own inset is the same on a phone, but
+        // on an ipad it also clears the tab bar, which shares the bar's row.
+        (Self.windowTopInset ?? topInset) + (TabRootBar.rowHeight - AccountButton.size) / 2
+    }
+
     /// The window's top safe area (the status bar), without the inset the
     /// iPad floating tab bar adds.
     @MainActor
     private static var windowTopInset: CGFloat? {
-        #if os(iOS)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         return scene?.keyWindow?.safeAreaInsets.top
-        #else
-        nil
-        #endif
     }
 }
+#endif

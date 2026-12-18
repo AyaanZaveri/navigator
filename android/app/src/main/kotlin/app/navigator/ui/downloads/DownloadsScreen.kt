@@ -68,6 +68,8 @@ import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.TabRootHeader
+import app.navigator.ui.components.tabRootTitleLine
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
@@ -205,13 +207,14 @@ internal fun DownloadsContent(
       item(key = "title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
         // the account button ends the title row on this root screen only, never on a pushed page.
         Row(
-          Modifier.fillMaxWidth().padding(top = Spacing.l),
+          Modifier.fillMaxWidth().padding(top = TabRootHeader.top),
           horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+          // the pill keeps the row's top line at any text size, so it sits where home and library put it.
+          verticalAlignment = Alignment.Top,
         ) {
           Text(
             stringResource(R.string.downloads_title),
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.tabRootTitleLine().semantics { heading() },
             style = TypeRole.largeTitle.style,
             color = palette.foreground,
           )

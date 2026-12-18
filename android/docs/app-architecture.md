@@ -51,6 +51,7 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `AnchoredMenu`, `MenuChoice`, `MenuItem`, `MenuNote`, `MenuDivider` | The menu that opens at its trigger (mobile `anchored-menu.tsx`) and the shared menu rows. Use them instead of a Material `DropdownMenu`. |
 | `MenuOverlayHost` | The layer above every page where both menus draw. `RootView` installs it once; the player stays outside. |
 | `BackControl` | The left chevron on pushed pages: a 40dp circle in a 48dp target. |
+| `TabRootHeader`, `Modifier.tabRootTitleLine` | The header row of Home, Library and Downloads: one 48dp line 16dp under the status bar, with the account pill's end on the grid's gutter. Home has no title but puts its pill on the same line, so the pill stays still between tabs. |
 | `LucideIcon` | Any Lucide icon from `core`'s `Lucide` enum. |
 | `ArtworkImage` | Coil image with fade-in, retries, a placeholder and the inset outline. |
 | `Modifier.glassSurface`, `HeaderSurface` | Frosted surfaces, glass page controls (Back, the stream controls) and the header scroll edge blur (Haze blur on API 31+, solid fill below). |

@@ -11,7 +11,7 @@ import app.navigator.ui.theme.Spacing
  * library browser. A card is the size it is everywhere else.
  *
  * - The gutter is 16dp, 24dp from 640dp and 32dp from 1024dp. The gap is
- *   12dp, or 16dp from 640dp.
+ *   16dp on every width.
  * - A column needs at least [phoneMinimum], [roomyMinimum] or
  *   [wideMinimum] dp by window width, scaled by the font size up to 1.5.
  *   Phones keep at most [phoneColumnLimit] columns.
@@ -25,7 +25,8 @@ import app.navigator.ui.theme.Spacing
 internal class PosterGridMath(
   val windowWidth: Dp,
   val textScale: Float = 1f,
-  val phoneMinimum: Float = 100f,
+  // 96, so a 360dp phone keeps three columns with the 16dp gap.
+  val phoneMinimum: Float = 96f,
   val roomyMinimum: Float = 136f,
   val wideMinimum: Float = 144f,
   val phoneColumnLimit: Int = 3,
@@ -38,7 +39,8 @@ internal class PosterGridMath(
       else -> Spacing.l
     }
 
-  val gap: Dp get() = if (windowWidth >= 640.dp) Spacing.l else Spacing.m
+  // twice the 8dp gap between a poster and its title, so each title reads as its own poster's and not the next row's.
+  val gap: Dp get() = Spacing.l
 
   /** The room between the gutters. */
   val width: Dp get() = max(1.dp, windowWidth - gutter * 2 - reserved)

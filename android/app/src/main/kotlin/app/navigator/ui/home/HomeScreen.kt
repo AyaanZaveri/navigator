@@ -87,6 +87,8 @@ import app.navigator.ui.components.MediaCard
 import app.navigator.ui.components.MediaSection
 import app.navigator.ui.components.NavigatorButton
 import app.navigator.ui.components.PosterCardSkeleton
+import app.navigator.ui.components.PosterGridMath
+import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.homeItem
@@ -524,7 +526,8 @@ internal fun HomeFeed(
       modifier = Modifier
         .align(Alignment.TopEnd)
         .statusBarsPadding()
-        .padding(top = Spacing.xs, end = metrics.gutter - Spacing.xs)
+        // the header row library and downloads use, with their gutter, so the pill stays still between tabs.
+        .padding(top = TabRootHeader.top, end = PosterGridMath(metrics.width).gutter - Spacing.xs)
         .graphicsLayer { translationY = -scrolled() },
     )
   }

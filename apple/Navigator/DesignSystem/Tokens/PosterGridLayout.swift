@@ -19,11 +19,15 @@ struct PosterGridLayout: Equatable {
         return Spacing.l
     }
 
-    var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
+    /// 16 points between posters on every width, the gutter's size.
+    // twice the 8-point gap between a poster and its title, so each title
+    // reads as its own poster's and not the next row's.
+    var gap: CGFloat { Spacing.l }
     /// The width between the gutters, less any trailing reserve.
     var width: CGFloat { max(1, metrics.width - gutter * 2 - trailingReserve) }
 
-    var columns: Int { columns(minimum: LayoutMetrics.isTV ? 220 : metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100) }
+    // 96 on a phone, so a 360-point-wide phone keeps three columns with the wider gap.
+    var columns: Int { columns(minimum: LayoutMetrics.isTV ? 220 : metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 96) }
 
     var cardWidth: CGFloat { cardWidth(columns: columns) }
 

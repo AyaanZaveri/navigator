@@ -97,6 +97,8 @@ import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.MenuNote
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.TabRootHeader
+import app.navigator.ui.components.tabRootTitleLine
 import app.navigator.ui.components.TitleCardTarget
 import app.navigator.ui.components.catalogTitleArtwork
 import app.navigator.ui.components.controlMaterial
@@ -124,10 +126,10 @@ import java.text.NumberFormat
 
 /**
  * The trailing room the A to Z strip needs: its 32dp, its 20dp inset from the edge, less the 16dp
- * gutter the grid already has, and 12dp of air, the column gap, so the last poster column keeps a clear
+ * gutter the grid already has, and 16dp of air, the column gap, so the last poster column keeps a clear
  * lane from the letters. The grid's width and its trailing padding both use it.
  */
-private val LetterStripGutter = 48.dp
+private val LetterStripGutter = 52.dp
 
 /** Lets a child measure wider than its slot by [start] and [end], so it spans the padding around it. */
 private fun Modifier.bleed(start: Dp, end: Dp): Modifier = layout { measurable, constraints ->
@@ -301,13 +303,14 @@ private fun LibraryTopBar(
     Modifier
       .fillMaxWidth()
       .statusBarsPadding()
-      .padding(start = gutter, end = gutter - Spacing.xs, top = Spacing.l),
+      .padding(start = gutter, end = gutter - Spacing.xs, top = TabRootHeader.top),
     horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
+    // the buttons keep the row's top line at any text size, so the pill sits where home and downloads put it.
+    verticalAlignment = Alignment.Top,
   ) {
     Text(
       title,
-      Modifier.semantics { heading() },
+      Modifier.tabRootTitleLine().semantics { heading() },
       style = TypeRole.largeTitle.style,
       color = NavigatorTheme.palette.foreground,
       maxLines = 1,

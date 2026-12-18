@@ -90,7 +90,7 @@ class SearchLogicTest {
     val phone = SearchLayout(390.dp, 844.dp)
     assertEquals(16.dp, phone.gutter)
     assertEquals(3, phone.columns)
-    assertEquals((358f - 24f) / 3f, phone.cardWidth.value, 0.01f)
+    assertEquals((358f - 32f) / 3f, phone.cardWidth.value, 0.01f)
     assertFalse(phone.horizontalToolbar)
     assertEquals(358.dp, phone.fieldWidth)
 
