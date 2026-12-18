@@ -64,6 +64,16 @@ class ArtworkToolbarTests {
   }
 
   @Test
+  fun `tablet back centers on the tab bar on iPadOS 27`() {
+    // iPadOS 27 reports a 32-point top inset, and the tab bar runs 32 to 76.
+    val row = ArtworkToolbar(topInset = 96.0, fontScale = 1.0, gutter = 48.0, tablet = true, windowTopInset = 32.0)
+    assertEquals(54.0, row.paddingTop + 24)
+    assertEquals(48.0, row.backGutter)
+    assertEquals(32.0, ArtworkToolbar.tabBarTop(24.0))
+    assertEquals(32.0, ArtworkToolbar.tabBarTop(32.0))
+  }
+
+  @Test
   fun `tablet back shares the floating tab bar row`() {
     // Status bar 24, tab bar 32 to 76, page safe area below it.
     val row = ArtworkToolbar(topInset = 96.0, fontScale = 1.0, gutter = 32.0, tablet = true, windowTopInset = 24.0)

@@ -1,3 +1,4 @@
+import NavigatorKit
 import SwiftUI
 
 // parity: platform.large-screen
@@ -32,12 +33,19 @@ struct LayoutMetrics: Equatable {
     static let isTV = false
     #endif
 
-    /// 16 points on phones, 24 on medium windows, 32 on wide ones (mobile DESIGN.md).
+    /// 16 points on phones, 24 on medium windows, and 40 or 48 on a big
+    /// iPad (`TitleLayout.wideGutter`).
     var gutter: CGFloat {
         if Self.isTV { return 80 }
         if width < 600 { return 16 }
         if width < 1000 { return 24 }
-        return 32
+        return wideGutter ?? 32
+    }
+
+    /// The shared margin of a big window, or nil below 1000 points.
+    var wideGutter: CGFloat? {
+        if Self.isTV { return nil }
+        return TitleLayout.wideGutter(width: Double(width)).map { CGFloat($0) }
     }
 
     var isLandscape: Bool { width > height }
@@ -90,10 +98,11 @@ struct LayoutMetrics: Equatable {
         return CGSize(width: width, height: height)
     }
 
-    /// Side padding of the hero copy: 32 points when wide, 16 when centered.
+    /// Side padding of the hero copy: 32 points when wide (more on a big
+    /// iPad), 16 when centered.
     var heroPadding: CGFloat {
         if Self.isTV { return 80 }
-        return isWide ? 32 : 16
+        return isWide ? wideGutter ?? 32 : 16
     }
 
     /// Space under the dot rail at the bottom of the hero.
@@ -104,7 +113,8 @@ struct LayoutMetrics: Equatable {
 
     var homeRailGutter: CGFloat {
         if Self.isTV { return gutter }
-        return width >= 1024 ? 32 : isRoomy ? 24 : 16
+        if let wideGutter { return wideGutter }
+        return isRoomy ? 24 : 16
     }
 
     // MARK: Rails

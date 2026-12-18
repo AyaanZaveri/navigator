@@ -118,6 +118,14 @@ public data class ArtworkToolbar private constructor(
     public const val tabBarHalfWidth: Double = 150.0
 
     /**
+     * The floating tab bar's top edge from the top of the window. iPadOS
+     * 26 reports a 24-point status bar and puts the bar 8 points under it;
+     * iPadOS 27 reports 32 points and puts the bar right at that edge.
+     */
+    public fun tabBarTop(windowTopInset: Double): Double =
+      min(windowTopInset + tabBarTopGap, max(windowTopInset, 32.0))
+
+    /**
      * `tablet` moves Back toward the leading edge and lowers the controls,
      * as the mobile iPad header does.
      *
@@ -135,7 +143,7 @@ public data class ArtworkToolbar private constructor(
     ): ArtworkToolbar {
       val controlHeight = max(48.0, 42 * fontScale)
       if (sharesTabBarRow(topInset = topInset, windowTopInset = windowTopInset, tablet = tablet) && windowTopInset != null) {
-        val paddingTop = windowTopInset + tabBarTopGap + (tabBarHeight - controlHeight) / 2
+        val paddingTop = tabBarTop(windowTopInset) + (tabBarHeight - controlHeight) / 2
         val paddingBottom = 16.0
         return ArtworkToolbar(paddingTop, paddingBottom, paddingTop + controlHeight + paddingBottom, gutter)
       }

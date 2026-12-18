@@ -14,6 +14,7 @@ struct LibraryScreen: View {
     /// The source the model was made for.
     @State private var modelKey: String?
     @State private var showsSignIn = false
+    @State private var signedOutWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -84,6 +85,11 @@ struct LibraryScreen: View {
                 .accessibilityIdentifier("library-sign-in")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            // ipad: the title stays at the top of the signed-out page too.
+            TabRootLargeTitle(gutter: LayoutMetrics(size: CGSize(width: signedOutWidth, height: 0)).gutter)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { signedOutWidth = $0 }
         .background(Palette.background)
         .toolbar { AccountToolbarItem() }
     }
@@ -165,6 +171,7 @@ private struct LibraryBrowser: View {
     @ScaledMetric(relativeTo: .footnote) private var listDetailLine: CGFloat = 18
 
     @State private var showsFilters = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         GeometryReader { proxy in
@@ -199,8 +206,14 @@ private struct LibraryBrowser: View {
             // the account button belongs to tab roots only.
             if !model.isPushed { AccountToolbarItem() }
         }
-        .sheet(isPresented: $showsFilters) {
+        // a sheet on a phone, a drawer from the trailing edge on ipad.
+        .sheet(isPresented: Binding(get: { showsFilters && sizeClass != .regular }, set: { showsFilters = $0 })) {
             LibraryFiltersSheet(model: model)
+        }
+        .overlay {
+            if showsFilters && sizeClass == .regular {
+                LibraryFiltersDrawer(model: model) { showsFilters = false }
+            }
         }
     }
 

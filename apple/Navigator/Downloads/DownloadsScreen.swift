@@ -20,6 +20,7 @@ struct DownloadsScreen: View {
     @State private var showsSignIn = false
     @State private var errorMessage: String?
     @State private var scrolled = false
+    @State private var emptyWidth: CGFloat = 0
 
     var body: some View {
         let saved = downloads.records(for: app.downloadAccount)
@@ -35,9 +36,10 @@ struct DownloadsScreen: View {
                 }
             }
         }
+        // inside the title modifier, which tells the pill its ipad inset.
+        .toolbar { AccountToolbarItem() }
         // the title on the bar buttons' line, as on Library.
         .tabRootTitle("Downloads")
-        .toolbar { AccountToolbarItem() }
         .sheet(isPresented: $showsSignIn) {
             SignInView(presentation: sizeClass == .regular ? .dialog : .sheet)
         }
@@ -73,6 +75,11 @@ struct DownloadsScreen: View {
             .pillButton(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            // ipad: the title stays at the top of an empty page too.
+            TabRootLargeTitle(gutter: LayoutMetrics(size: CGSize(width: emptyWidth, height: 0)).gutter)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { emptyWidth = $0 }
         .background(Palette.background)
     }
 
@@ -82,6 +89,8 @@ struct DownloadsScreen: View {
     /// shelf holds nothing but the titles.
     private func shelf(_ titles: [DownloadTitle], layout: ShelfLayout) -> some View {
         ScrollView(.vertical) {
+            // ipad: the tab root's title, under the tab bar on the shelf's edge.
+            TabRootLargeTitle(gutter: layout.gutter)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.fixed(layout.cardWidth), spacing: layout.gap, alignment: .topLeading),
                                count: layout.columns),

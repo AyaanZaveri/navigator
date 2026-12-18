@@ -24,6 +24,16 @@ struct TitleLayoutTests {
         #expect(!TitleLayout.isTablet(width: 874, height: 402))
     }
 
+    @Test func gutterWidensOnBigWindows() {
+        #expect(TitleLayout.gutter(width: 393) == 16)
+        #expect(TitleLayout.gutter(width: 834) == 32)
+        // 11-inch iPad in landscape, 13-inch in portrait and landscape.
+        #expect(TitleLayout.gutter(width: 1194) == 40)
+        #expect(TitleLayout.gutter(width: 1032) == 40)
+        #expect(TitleLayout.gutter(width: 1376) == 48)
+        #expect(TitleLayout.wideGutter(width: 999) == nil)
+    }
+
     @Test func compactWordmarkClearsBack() {
         let phone = TitleLayout.compactWordmark(safeWidth: 402, gutter: 16, roomy: false, aspect: 4, bounds: nil, leadingTablet: false)
         #expect(phone.inset == 76)
@@ -49,6 +59,15 @@ struct ArtworkToolbarTests {
         #expect(tablet.paddingTop == 32)
         #expect(tablet.paddingBottom == 16)
         #expect(tablet.backGutter == 16)
+    }
+
+    @Test func tabletBackCentersOnTheTabBarOnIPadOS27() {
+        // iPadOS 27 reports a 32-point top inset, and the tab bar runs 32 to 76.
+        let row = ArtworkToolbar(topInset: 96, fontScale: 1, gutter: 48, tablet: true, windowTopInset: 32)
+        #expect(row.paddingTop + 24 == 54)
+        #expect(row.backGutter == 48)
+        #expect(ArtworkToolbar.tabBarTop(windowTopInset: 24) == 32)
+        #expect(ArtworkToolbar.tabBarTop(windowTopInset: 32) == 32)
     }
 
     @Test func tabletBackSharesTheFloatingTabBarRow() {

@@ -61,9 +61,10 @@ struct AuthorizeDeviceView: View {
             .groupedRows()
         }
         .groupedList()
-        .navigationTitle("Authorize a device")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .listPageHeader("Authorize a device")
+        #else
+        .navigationTitle("Authorize a device")
         #endif
         .onAppear { editing = true }
     }

@@ -196,9 +196,10 @@ struct MetadataCredentialView: View {
             }
         }
         .groupedList()
-        .navigationTitle(credential.title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .listPageHeader(credential.title)
+        #else
+        .navigationTitle(credential.title)
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

@@ -16,7 +16,24 @@ public enum TitleLayout {
         width >= 720 && height >= 600
     }
 
-    public static func gutter(roomy: Bool) -> Double { roomy ? 32 : 16 }
+    /// The page's side margin: 16 points on a phone, 32 from 720, and
+    /// wider on a big iPad (`wideGutter`), where 32 pushed content into the
+    /// corner.
+    public static func gutter(width: Double) -> Double {
+        if let wide = wideGutter(width: width) { return wide }
+        return isRoomy(width: width) ? 32 : 16
+    }
+
+    /// The side margin of a big window: 40 points from 1000 points wide (an
+    /// 11-inch iPad in landscape, a 13-inch in portrait) and 48 from 1280 (a
+    /// 13-inch in landscape). Nil on narrower windows, which keep their
+    /// own bands. Every page reads it, so titles, rails, grids and the top
+    /// controls share one leading edge.
+    public static func wideGutter(width: Double) -> Double? {
+        if width >= 1280 { return 48 }
+        if width >= 1000 { return 40 }
+        return nil
+    }
 
     /// The backdrop height above the identity (wordmark) gap. Tall compact
     /// windows get more artwork.
@@ -84,7 +101,7 @@ public struct ArtworkToolbar: Equatable, Sendable {
     public init(topInset: Double, fontScale: Double, gutter: Double, tablet: Bool, windowTopInset: Double? = nil) {
         let controlHeight = max(48, 42 * fontScale)
         if Self.sharesTabBarRow(topInset: topInset, windowTopInset: windowTopInset, tablet: tablet), let windowTopInset {
-            paddingTop = windowTopInset + Self.tabBarTopGap + (Self.tabBarHeight - controlHeight) / 2
+            paddingTop = Self.tabBarTop(windowTopInset: windowTopInset) + (Self.tabBarHeight - controlHeight) / 2
             paddingBottom = 16
             height = paddingTop + controlHeight + paddingBottom
             backGutter = gutter
@@ -98,6 +115,15 @@ public struct ArtworkToolbar: Equatable, Sendable {
         paddingBottom = 24 - topGap
         height = paddingTop + controlHeight + paddingBottom
         backGutter = tablet ? min(gutter, 16) : gutter
+    }
+
+    /// The floating tab bar's top edge from the top of the window. iPadOS
+    /// 26 reports a 24-point status bar and puts the bar 8 points under it;
+    /// iPadOS 27 reports 32 points and puts the bar right at that edge.
+    /// Both land at 32, so the bar sits 8 points under a short status bar
+    /// and no lower than the reported edge.
+    public static func tabBarTop(windowTopInset: Double) -> Double {
+        min(windowTopInset + tabBarTopGap, max(windowTopInset, 32))
     }
 
     /// Whether Back shares the row of the iPad floating tab bar.

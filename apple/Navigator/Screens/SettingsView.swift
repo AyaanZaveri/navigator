@@ -17,6 +17,9 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         Form {
+            #if os(iOS)
+            ListPageTitleRow()
+            #endif
             JellyfinSection(showsSignIn: $showsSignIn)
 
             Section {
@@ -69,9 +72,11 @@ struct SettingsView: View {
             }
         }
         .groupedList()
-        .navigationTitle("Settings")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        // the title page's back and a large title on the list's own edge.
+        .listPageHeader("Settings", large: true)
+        #else
+        .navigationTitle("Settings")
         #endif
         .sheet(isPresented: $showsSignIn) {
             #if os(iOS)

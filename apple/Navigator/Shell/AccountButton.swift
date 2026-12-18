@@ -167,12 +167,12 @@ struct AccountToolbarItem: ToolbarContent {
         #if os(iOS)
         if #available(iOS 26, *) {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountPill()
+                AccountBarPill()
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountPill()
+                AccountBarPill()
             }
         }
         #else
@@ -184,6 +184,18 @@ struct AccountToolbarItem: ToolbarContent {
 }
 
 #if os(iOS)
+/// The pill in the bar, moved in from the bar's margin to the page's
+/// gutter on iPad (`tabRootTrailingInset`), so it lines up with the
+/// content's trailing edge and with Home's and the title page's pill.
+private struct AccountBarPill: View {
+    @Environment(\.tabRootTrailingInset) private var trailingInset
+
+    var body: some View {
+        AccountPill()
+            .padding(.trailing, trailingInset)
+    }
+}
+
 extension View {
     /// Puts the account pill on Home where the bar puts it on Library and
     /// Downloads: the same row and trailing margin, so it stays still when
@@ -202,11 +214,15 @@ private struct AccountButtonOverlay: ViewModifier {
     let scrollSpace: NamedCoordinateSpace
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var width: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .topTrailing) {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .overlay(alignment: .topTrailing) {
             AccountPill()
-                .padding(.trailing, TabRootBar.margin(sizeClass))
+                // on ipad the page's gutter, as on library, downloads and title pages.
+                .padding(.trailing, sizeClass == .regular ? LayoutMetrics(size: CGSize(width: width, height: 0)).homeRailGutter : TabRootBar.margin(sizeClass))
                 .padding(.top, top)
                 .visualEffect { [scrollSpace] content, proxy in
                     // the pull-down stretches the hero but should not drag
@@ -223,7 +239,10 @@ private struct AccountButtonOverlay: ViewModifier {
         // the bar's row starts at the window's top inset (the status bar) on
         // iphone and ipad alike. home's own inset is the same on a phone, but
         // on an ipad it also clears the tab bar, which shares the bar's row.
-        (Self.windowTopInset ?? topInset) + (TabRootBar.rowHeight - AccountButton.size) / 2
+        let window = Self.windowTopInset ?? topInset
+        // on ipad the row is the floating tab bar's, which ipados 26 puts 8 points lower.
+        let row = sizeClass == .regular ? CGFloat(ArtworkToolbar.tabBarTop(windowTopInset: Double(window))) : window
+        return row + (TabRootBar.rowHeight - AccountButton.size) / 2
     }
 
     /// The window's top safe area (the status bar), without the inset the

@@ -14,7 +14,7 @@ struct PosterGridLayout: Equatable {
 
     var gutter: CGFloat {
         if LayoutMetrics.isTV { return metrics.gutter }
-        if metrics.width >= 1024 { return Spacing.xxxl }
+        if let wide = metrics.wideGutter { return wide }
         if metrics.width >= 640 { return Spacing.xxl }
         return Spacing.l
     }

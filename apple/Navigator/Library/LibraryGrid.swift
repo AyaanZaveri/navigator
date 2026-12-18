@@ -45,6 +45,8 @@ struct LibraryGrid: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                // ipad: the tab root's title, under the tab bar on the grid's edge.
+                TabRootLargeTitle(gutter: layout.gutter)
                 header
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 content

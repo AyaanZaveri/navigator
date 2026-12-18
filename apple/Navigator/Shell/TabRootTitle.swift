@@ -17,6 +17,12 @@ import SwiftUI
 /// No native placement does this: `ToolbarItemPlacement.largeTitle` (iOS
 /// 26) replaces the large title's content but keeps it on its own row, and
 /// UIKit's inline large title mode never collapses.
+///
+/// On iPad the bar's row belongs to the floating tab bar, so the title
+/// leaves it: the page shows it as its first row (`TabRootLargeTitle`) on
+/// the content's leading edge, as iPadOS puts a title under the tab bar.
+/// The bar's buttons stay in the tab bar's row and move in to the same
+/// gutter as the content, so the page has one edge on both sides.
 struct TabRootTitleModifier: ViewModifier {
     let title: String
     /// Whether the content has scrolled away from the top.
@@ -35,13 +41,18 @@ struct TabRootTitleModifier: ViewModifier {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if #available(iOS 26, *) {
-                    ToolbarItem(placement: .topBarLeading) { large }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .topBarLeading) { large }
+                if sizeClass != .regular {
+                    if #available(iOS 26, *) {
+                        ToolbarItem(placement: .topBarLeading) { large }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarLeading) { large }
+                    }
                 }
             }
+            .environment(\.tabRootContentTitle, sizeClass == .regular ? title : nil)
+            // the bar's trailing buttons line up with the content's trailing edge.
+            .environment(\.tabRootTrailingInset, sizeClass == .regular ? max(0, gutter - barMargin) : 0)
             .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: showsInline)
     }
 
@@ -86,6 +97,40 @@ struct TabRootTitleModifier: ViewModifier {
     /// to the other's.
     private static let inlineScale = TypeRole.navigationTitle.size / TypeRole.largeTitle.size
     private static let fadeBlur: CGFloat = 2
+}
+
+extension EnvironmentValues {
+    /// The tab root's title when the page shows it as its first row (iPad).
+    @Entry var tabRootContentTitle: String?
+    /// How far a tab root's trailing bar button moves in from the bar's own
+    /// margin, so it sits on the content's gutter (iPad). Zero on a phone.
+    @Entry var tabRootTrailingInset: CGFloat = 0
+}
+
+/// A tab root's title as the page's first row on iPad, on the content's
+/// leading edge under the tab bar. Nothing on a phone, where the title
+/// sits in the bar. `gutter` is the page's leading margin.
+struct TabRootLargeTitle: View {
+    let gutter: CGFloat
+
+    @Environment(\.tabRootContentTitle) private var title
+
+    var body: some View {
+        if let title {
+            Text(title)
+                .navigatorFont(.largeTitle)
+                .foregroundStyle(Palette.foreground)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .padding(.horizontal, gutter)
+                // a page title over a row of controls: a clear step more than
+                // the chips' own 12, so the two do not read as one block.
+                .padding(.bottom, Spacing.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
 }
 
 /// Where a tab root's bar puts its buttons. Home hides its bar and draws

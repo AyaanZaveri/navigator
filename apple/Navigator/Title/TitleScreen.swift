@@ -703,7 +703,7 @@ struct TitlePageGeometry {
         artworkHeight = TitleLayout.artworkHeight(width: width, height: Double(metrics.height), roomy: roomy)
         overlap = TitleLayout.artworkOverlap(roomy: roomy, height: Double(metrics.height))
         identityGap = TitleLayout.identityGap(roomy: roomy)
-        let gutter = TitleLayout.gutter(roomy: roomy)
+        let gutter = TitleLayout.gutter(width: width)
         bodyWidth = max(1, width - 2 * gutter)
         let windowTop = windowTopInset.map(Double.init)
         toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet, windowTopInset: windowTop)
@@ -850,7 +850,10 @@ struct TitleToolbar: View {
             // pill (ask and the profile picture, or the picture alone) sits here as on the tab roots,
             // so the account is one tap away on title pages too.
             TitleAccountControl()
-                .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
+                // in a box as tall as back's touch target, so their centers match.
+                .frame(height: ControlMetrics.minHeight)
+                // the pill has no touch margin around its glass, unlike back, so it sits on the gutter itself.
+                .padding(.trailing, toolbar.backGutter)
                 .padding(.top, toolbar.paddingTop)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
