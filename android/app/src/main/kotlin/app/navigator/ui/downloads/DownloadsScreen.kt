@@ -29,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -206,7 +205,6 @@ internal fun DownloadsContent(
   val scrolled = remember(gridState) {
     { if (gridState.firstVisibleItemIndex > 0) 1f else (gridState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
   }
-  val collapsed by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 } }
   BoxWithConstraints(
     Modifier
       .fillMaxSize()
@@ -276,7 +274,7 @@ internal fun DownloadsContent(
       // the pill keeps the row's top line at any text size, so it sits where home and library put it.
       verticalAlignment = Alignment.Top,
     ) {
-      TabRootTitle(stringResource(R.string.downloads_title), collapsed, Modifier.weight(1f, fill = false))
+      TabRootTitle(stringResource(R.string.downloads_title), Modifier.weight(1f, fill = false))
       AccountPill()
     }
   }

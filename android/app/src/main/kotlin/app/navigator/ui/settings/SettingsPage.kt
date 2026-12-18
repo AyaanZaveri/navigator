@@ -95,7 +95,6 @@ internal fun SettingsPage(
     SettingsBar(
       title = title,
       progress = scrolled,
-      inline = true,
       gutter = metrics.gutter,
       barHeight = barHeight,
       onBarHeight = { barHeight = it },
@@ -108,15 +107,16 @@ internal fun SettingsPage(
 
 /**
  * The pinned bar over a Settings list: Back, the title and [actions], over
- * the hard scroll edge ([HeaderSurface]) that fades in as [progress] (0 to
- * 1) reaches the end.
+ * the hard scroll edge ([HeaderSurface]) that fades in once [progress] (0
+ * to 1, about 16dp of scroll) is full, so content never slides under Back
+ * unblurred.
  *
- * - With [inline] the title sits after Back at all times, as on pushed
- *   pages.
- * - Without it the page has its own large title in the list, as Settings
- *   does. The bar shows the title at its middle only once [progress] is
- *   full (the large title has slid under the bar), as the ios inline title
- *   takes over from the large one.
+ * - Without [largeTitleHidden] the title sits after Back at all times, as
+ *   on pushed pages.
+ * - With it the page has its own large title in the list, as Settings
+ *   does, and this reports how far (0 to 1) it has slid under the bar. The
+ *   bar shows the title at its middle once it is all the way under, as the
+ *   ios inline title takes over.
  *
  * [barHeight] is the row's height from the last layout, reported through
  * [onBarHeight], so the list can start under it.
@@ -125,19 +125,20 @@ internal fun SettingsPage(
 internal fun SettingsBar(
   title: String,
   progress: () -> Float,
-  inline: Boolean,
   gutter: Dp,
   barHeight: Dp,
   onBarHeight: (Dp) -> Unit,
   onBack: () -> Unit,
   blur: BlurTarget,
   modifier: Modifier = Modifier,
+  largeTitleHidden: (() -> Float)? = null,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
+  val inline = largeTitleHidden == null
   val density = LocalDensity.current
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
-  val titleShown by remember(inline) { derivedStateOf { inline || progress() >= 0.999f } }
+  val titleShown by remember(inline) { derivedStateOf { largeTitleHidden == null || largeTitleHidden() >= 0.999f } }
   // the same 200ms ease out as the hard edge, so the title and the blur arrive together.
   val shown by animateFloatAsState(if (titleShown) 1f else 0f, Motion.easeOut(200), label = "settings bar title")
   val lift = with(density) { 4.dp.toPx() }

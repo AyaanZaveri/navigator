@@ -26,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -177,9 +179,14 @@ private fun SettingsContent(
   // back stays pinned in a bar over the list, as the ios navigation bar keeps it. the large title scrolls
   // under the bar; once it is gone, the bar blurs the list and shows the title at its middle.
   val headerBlur = rememberBlurTarget()
+  val density = LocalDensity.current
   val listState = rememberLazyListState()
   // the bar's measured height; the first frame uses its size at the default text size, so the list starts in place.
   var barHeight by remember { mutableStateOf(statusBarTop + ControlMetrics.minHeight + Spacing.xs * 2) }
+  // the edge comes in after 16dp of scroll, as on library, so the large title never slides under back unblurred.
+  val scrolled = remember(listState) {
+    { if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
+  }
   // how far the large title has slid under the bar, from 0 to 1.
   val titleHidden = remember(listState) {
     {
@@ -202,7 +209,10 @@ private fun SettingsContent(
         Text(
           title,
           modifier = Modifier
-            .padding(horizontal = Spacing.xl)
+            // 12dp under the bar, so the title does not crowd Back.
+            .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.m)
+            // it fades as it slides under the bar, where the bar's own title takes over.
+            .graphicsLayer { alpha = 1f - titleHidden() }
             .semantics { heading() },
           style = TypeRole.largeTitle.style,
           color = NavigatorTheme.palette.foreground,
@@ -308,8 +318,8 @@ private fun SettingsContent(
     // settings opens from the account button, so it has a back control like any pushed page.
     SettingsBar(
       title = title,
-      progress = titleHidden,
-      inline = false,
+      progress = scrolled,
+      largeTitleHidden = titleHidden,
       gutter = Spacing.xl,
       barHeight = barHeight,
       onBarHeight = { barHeight = it },
