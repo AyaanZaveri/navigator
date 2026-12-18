@@ -2,6 +2,8 @@ package app.navigator.ui.navigation
 
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -78,6 +80,21 @@ internal object PageTransitions {
       (slideInHorizontally(slideSpec()) { -it / parallax } togetherWith slideOutHorizontally(slideSpec()) { it })
         // the leaving page stays on top while it slides away.
         .apply { targetContentZIndex = -1f }
+    }
+
+  /**
+   * A page shown over another without a navigation entry of its own (the
+   * stream page over its title page). It moves like a pushed page: in from
+   * the trailing edge and, when it closes, back out to it, over the still
+   * page below. That page is not part of the transition, so it does not
+   * drift. Reduce motion crossfades instead.
+   */
+  fun overlay(reduceMotion: Boolean, closing: Boolean): ContentTransform =
+    when {
+      reduceMotion -> fadeIn(fadeInSpec()) togetherWith fadeOut(fadeOutSpec())
+      // the leaving page stays on top while it slides away.
+      closing -> (EnterTransition.None togetherWith slideOutHorizontally(slideSpec()) { it }).apply { targetContentZIndex = -1f }
+      else -> slideInHorizontally(slideSpec()) { it } togetherWith ExitTransition.None
     }
 
   /**

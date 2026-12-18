@@ -4,12 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -38,11 +32,11 @@ import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.Lucide
 import app.navigator.ui.components.GlassIconButton
 import app.navigator.ui.components.glassRim
+import app.navigator.ui.navigation.PageTransitions
 import app.navigator.ui.navigation.PredictiveBackMotion
 import app.navigator.ui.navigation.PredictiveBackPreview
 import app.navigator.ui.navigation.rememberLeavingPages
 import app.navigator.ui.theme.ControlMetrics
-import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 
@@ -56,10 +50,12 @@ import app.navigator.ui.theme.Spacing
  * the floating tab bar, so the bar never shows over the stream page and
  * nothing has to hide it or put it back.
  *
- * mobile DESIGN.md keeps the title page and its rail position underneath a
- * same-window selector, with the Android depth motion: 280ms of scale and
- * opacity from 90% in and back to 90% out. The leaving page keeps its
- * results until the motion ends. Reduce motion keeps only the fade.
+ * The title page and its rail position stay underneath. The page moves as
+ * swift's push does ([PageTransitions.overlay]): it slides in from the
+ * trailing edge, and Back slides it out the same way. The 90% scale and
+ * fade of the Expo depth motion left both pages showing through each other
+ * as it closed. The leaving page keeps its results until the motion ends.
+ * Reduce motion keeps only the fade.
  *
  * On Android 14 and later the back gesture previews the close as Expo's
  * stream overlay does: the page shrinks and moves with the finger over the
@@ -86,7 +82,7 @@ fun StreamPageHost(
       transitionSpec = {
         val dismissed = initialState?.let { previews[it.id] }?.isDismissing == true
         // the back preview already carried the page out; a second exit would restart it from full size.
-        if (dismissed && targetState == null) StreamPageMotion.afterBackPreview() else StreamPageMotion.transition(reduceMotion)
+        if (dismissed && targetState == null) StreamPageMotion.afterBackPreview() else PageTransitions.overlay(reduceMotion, closing = targetState == null)
       },
       contentKey = { it?.id },
       label = "stream page",
@@ -114,18 +110,8 @@ fun StreamPageHost(
   }
 }
 
-/** The stream page's depth motion (mobile DESIGN.md, "Stream selector"). */
+/** How the stream page leaves after a back gesture. */
 internal object StreamPageMotion {
-  const val restingScale: Float = 0.9f
-
-  fun transition(reduceMotion: Boolean): ContentTransform {
-    val fade = tween<Float>(Motion.pageTransitionMillis, easing = FastOutSlowInEasing)
-    if (reduceMotion) return fadeIn(fade) togetherWith fadeOut(fade)
-    val scale = tween<Float>(Motion.pageTransitionMillis, easing = FastOutSlowInEasing)
-    return (fadeIn(fade) + scaleIn(scale, initialScale = restingScale)) togetherWith
-      (fadeOut(fade) + scaleOut(scale, targetScale = restingScale))
-  }
-
   /**
    * The close after a committed back gesture. The page's last frame is
    * thrown off the edge above it (or, with no frame, the back preview fades
