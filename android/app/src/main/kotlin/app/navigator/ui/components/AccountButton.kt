@@ -12,9 +12,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -32,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.core.AccountAvatar
 import app.navigator.core.AccountProfile
 import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
@@ -100,11 +105,11 @@ fun AccountButton(
 }
 
 /**
- * The avatar without a button: the picture, the initial or the user icon,
- * filling a circle of [size]. Settings draws it beside the account name.
+ * The avatar without a button, filling a circle of [size]. Settings draws it
+ * beside the account name.
  */
 @Composable
-fun AccountAvatar(size: Dp, modifier: Modifier = Modifier) {
+fun AccountAvatarView(size: Dp, modifier: Modifier = Modifier) {
   val palette = NavigatorTheme.palette
   Box(
     modifier
@@ -116,36 +121,73 @@ fun AccountAvatar(size: Dp, modifier: Modifier = Modifier) {
   }
 }
 
+/**
+ * What an account looks like: the user icon when signed out, else a picture
+ * over a drawn avatar. The drawn avatar is a gradient picked from the user ID
+ * with the first letter of the name in white, or the user icon when the name
+ * has no usable letter ([AccountAvatar]). It shows while the picture loads and
+ * stays if the picture fails, but not behind a picture that has loaded, since
+ * a logo with a clear background would show it through.
+ */
 @Composable
 private fun AccountAvatarContent(account: AccountState, size: Dp, tint: Color) {
-  val profile = account.profile
-  when {
-    !account.signedIn -> LucideIcon(Lucide.user, size = ControlMetrics.iconSize * size.value / 40f, tint = tint)
-    else -> {
+  if (!account.signedIn) {
+    LucideIcon(Lucide.user, size = ControlMetrics.iconSize * size.value / 40f, tint = tint)
+    return
+  }
+  var pictureShown by remember(account.pictureURL) { mutableStateOf(false) }
+  if (!pictureShown) {
+    DrawnAvatar(userID = account.userID, name = account.profile?.name ?: account.userName, size = size)
+  }
+  if (account.pictureURL != null) {
+    ArtworkImage(
+      sources = listOf(account.pictureURL),
+      modifier = Modifier.size(size),
+      placeholder = Color.Transparent,
+      symbol = false,
+      // no image outline: the avatar sits beside the view options button, which has no ring.
+      outline = false,
+      shape = CircleShape,
+      identity = account.pictureURL,
+      onDisplay = { pictureShown = it != null },
+    )
+  }
+}
+
+/** The locally drawn avatar: no request, so no name leaves the device. */
+@Composable
+private fun DrawnAvatar(userID: String, name: String, size: Dp) {
+  val swatch = remember(userID) { AccountAvatar.swatch(userID) }
+  val initial = remember(name) { AccountAvatar.initial(of = name) }
+  Box(
+    Modifier
+      .size(size)
+      .background(
+        // top leading to bottom trailing: an infinite end point reaches the far corner.
+        Brush.linearGradient(listOf(hex(swatch.top), hex(swatch.bottom)), start = Offset.Zero, end = Offset.Infinite),
+        CircleShape,
+      ),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (initial != null) {
       Text(
-        AccountProfile.initial(of = profile?.name ?: account.userName),
+        initial,
         style = TypeRole.control.style.copy(fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold),
-        color = tint,
+        color = Color.White,
         maxLines = 1,
       )
-      if (account.pictureURL != null) {
-        // the initial shows while the picture loads and stays if it fails.
-        ArtworkImage(
-          sources = listOf(account.pictureURL),
-          modifier = Modifier.size(size),
-          placeholder = Color.Transparent,
-          symbol = false,
-          shape = CircleShape,
-          identity = account.pictureURL,
-        )
-      }
+    } else {
+      LucideIcon(Lucide.user, size = ControlMetrics.iconSize * size.value / 40f, tint = Color.White)
     }
   }
 }
 
+private fun hex(color: String): Color = Color(color.removePrefix("#").toLong(16) or 0xFF000000L)
+
 /** What the avatar draws, read from the model. */
 private data class AccountState(
   val signedIn: Boolean,
+  val userID: String,
   val profile: AccountProfile?,
   val userName: String,
   val pictureURL: String?,
@@ -153,19 +195,20 @@ private data class AccountState(
 
 @Composable
 private fun rememberAccount(): AccountState {
-  if (LocalInspectionMode.current) return AccountState(signedIn = false, profile = null, userName = "", pictureURL = null)
+  if (LocalInspectionMode.current) return AccountState(signedIn = false, userID = "", profile = null, userName = "", pictureURL = null)
   val model = LocalAppContainer.current.appModel
   val service by model.service.collectAsStateWithLifecycle()
   val profile by model.account.collectAsStateWithLifecycle()
   // one fetch per sign in; the model keeps what it has.
   LaunchedEffect(service) { model.loadAccount() }
   val density = LocalDensity.current.density
-  val current = service ?: return AccountState(signedIn = false, profile = null, userName = "", pictureURL = null)
+  val current = service ?: return AccountState(signedIn = false, userID = "", profile = null, userName = "", pictureURL = null)
   val shown = profile?.takeIf { it.userID == current.session.userID }
   // a request wide enough for a 48dp circle on this screen, in one of a few steps so the url repeats.
   val width = if (density >= 3f) 192 else 128
   return AccountState(
     signedIn = true,
+    userID = current.session.userID,
     profile = shown,
     userName = current.session.userName,
     pictureURL = shown?.let { current.userImageURL(it.imageTag, maxWidth = width) },

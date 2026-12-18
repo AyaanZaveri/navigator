@@ -58,7 +58,7 @@ import app.navigator.core.StoredSession
 import app.navigator.core.TrackPreferences
 import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
-import app.navigator.ui.components.AccountAvatar
+import app.navigator.ui.components.AccountAvatarView
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.GroupedList
 import app.navigator.ui.components.HeaderSurface
@@ -326,7 +326,7 @@ private fun LazyListScope.jellyfinSection(
   ) {
     val spoken = resources.getString(R.string.settings_signed_in_as, session.userName, session.server)
     row(key = "account") {
-      AccountAvatar(size = 44.dp)
+      AccountAvatarView(size = 44.dp)
       Column(
         Modifier
           .weight(1f)

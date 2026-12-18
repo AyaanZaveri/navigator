@@ -7,6 +7,7 @@ apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
+android/core/src/main/kotlin/app/navigator/core/AccountAvatar.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
 android/core/src/main/kotlin/app/navigator/core/HomeTitleCaches.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
@@ -37,7 +38,11 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.s
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrickplaySourceTests.swift  # todo
+android/core/src/test/kotlin/app/navigator/core/AccountAvatarTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/HomeStartupDetailsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # skip: Kotlin tests of the Jellyfin requests and extra store cases that Swift covers with no stub server
+android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
+android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsHigher  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo
@@ -65,6 +70,3 @@ android/core/src/test/kotlin/app/navigator/core/player/PlayerLayoutMetricsTests.
 android/core/src/test/kotlin/app/navigator/core/player/PlayerMetadataTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/PlayerTimelineMathTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/SubtitleBitmapLayoutTests.kt  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # skip: Kotlin tests of the Jellyfin requests and extra store cases that Swift covers with no stub server
-android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
-android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
