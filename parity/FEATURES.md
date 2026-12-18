@@ -19,6 +19,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `account.quick-connect` | Sign in with a Quick Connect code | yes | yes | |
 | `account.authorize-device` | Approve another device's Quick Connect code | yes | yes | |
 | `account.sign-out` | Sign out | yes | yes | |
+| `account.avatar-button` | Account button with the profile picture; opens Settings | no | yes | |
 | `account.multiple-servers` | Saved accounts and servers, with a switcher | no | no | Streamyfin has this, with PIN protection. |
 | `account.custom-headers` | Custom request headers for a reverse proxy | no | no | For Cloudflare Zero Trust and similar. Streamyfin has this. |
 | `account.local-address` | Switch to the server's local address on the home network | no | no | Streamyfin has this. |
@@ -155,7 +156,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `platform.splash` | Launch screen and splash reveal | yes | yes | |
-| `platform.tab-shell` | Tab bar shell | yes | yes | |
+| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library, Downloads and Search. Settings opens from the account button, not from a tab. |
 | `platform.large-screen` | Tablet layout, rotation and window resize | yes | partial | Android locks the activity to portrait and adapts only the title page. |
 | `platform.tv` | TV app | partial | no | tvOS guards exist in the Swift app. TV is not a focus. |
 | `platform.predictive-back` | Predictive back with the title page shrink | skip | yes | Android only. iOS uses its own back swipe. |

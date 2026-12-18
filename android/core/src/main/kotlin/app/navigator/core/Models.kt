@@ -119,3 +119,17 @@ public data class StoredSession(
   val accessToken: String,
   val deviceID: String,
 )
+
+/**
+ * The signed-in user as the account button shows them: their name and
+ * the tag of their Jellyfin profile picture, when they have set one.
+ */
+public data class AccountProfile(
+  val userID: String,
+  val name: String,
+  val imageTag: String? = null,
+) {
+  /** The first letter of the name, upper case, for the button when there is no picture. */
+  val initial: String
+    get() = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: ""
+}

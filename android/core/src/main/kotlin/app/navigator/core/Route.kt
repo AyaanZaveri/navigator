@@ -25,6 +25,12 @@ public sealed interface Route {
   /** A public catalog title that may or may not be in the Jellyfin library. */
   public data class CatalogTitle(val entry: CatalogEntry) : Route
 
+  /**
+   * Settings and the signed-in account, opened from the account button.
+   * It pushes on the current tab's stack, so Back returns to that tab.
+   */
+  public data object Settings : Route
+
   /** The open source licenses list. */
   public data object Licenses : Route
 
@@ -73,7 +79,7 @@ public sealed interface Route {
       is Series -> item
       is Player -> item
       is Episode -> series
-      is CatalogTitle, Licenses, is License, is MetadataCredential, AuthorizeDevice, is DownloadedTitle -> null
+      is CatalogTitle, Settings, Licenses, is License, is MetadataCredential, AuthorizeDevice, is DownloadedTitle -> null
     }
 
   public companion object {

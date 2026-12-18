@@ -53,6 +53,14 @@ public class AppModel(
   private val _service = MutableStateFlow<JellyfinService?>(null)
   public val service: StateFlow<JellyfinService?> = _service.asStateFlow()
 
+  private val _profile = MutableStateFlow<AccountProfile?>(null)
+
+  /**
+   * The signed-in user's name and picture, for the account button. Null
+   * signed out and until [loadProfile] has fetched it once after sign-in.
+   */
+  public val profile: StateFlow<AccountProfile?> = _profile.asStateFlow()
+
   private val _watchProgressRevision = MutableStateFlow(0)
 
   /**
@@ -178,11 +186,23 @@ public class AppModel(
     adopt(session)
   }
 
+  /**
+   * Fetches the signed-in user once. A later call keeps the user it has;
+   * a failure leaves the button on the user's initial from the session.
+   */
+  public suspend fun loadProfile() {
+    val service = _service.value ?: return
+    if (_profile.value?.userID == service.session.userID) return
+    val profile = runCatchingCancellable { service.loadProfile() }.getOrNull() ?: return
+    if (_service.value === service) _profile.value = profile
+  }
+
   /** Saves a new session and opens it. */
   private fun adopt(session: StoredSession) {
     keychain.save(session)
     val service = JellyfinService(session = session, clientInfo = clientInfo, http = http)
     _service.value = service
+    _profile.value = null
     _homeStore.value = makeHomeStore(library = service)
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedIn
@@ -201,6 +221,7 @@ public class AppModel(
     keychain.delete()
     val previousHome = _homeStore.value
     _service.value = null
+    _profile.value = null
     _homeStore.value = makeHomeStore(library = null)
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedOut

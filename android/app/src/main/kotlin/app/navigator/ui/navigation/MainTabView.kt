@@ -77,8 +77,9 @@ import app.navigator.ui.theme.rememberLayoutMetrics
 
 // parity: platform.tab-shell
 /**
- * The shell, ported from `MainTabView.swift`: Home, Search, Downloads and
- * Settings, each with its own back stack, under a floating tab bar.
+ * The shell, ported from `MainTabView.swift`: Home, Library, Downloads
+ * and Search, each with its own back stack, under a floating tab bar. Settings
+ * is a page the account button pushes on the selected tab's stack.
  *
  * One Navigation 3 display shows the shell and the pages pushed on the
  * selected tab. Pushed pages open above the tabs and cover the tab bar, as

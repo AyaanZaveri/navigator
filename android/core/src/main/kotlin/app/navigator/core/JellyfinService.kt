@@ -24,6 +24,7 @@ import org.jellyfin.sdk.api.client.extensions.authenticationApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
+import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
 import org.jellyfin.sdk.JellyfinOptions
 import org.jellyfin.sdk.createJellyfin
@@ -93,6 +94,28 @@ public class JellyfinService internal constructor(
   /** Ends the session on the server. The caller clears the Keychain either way. */
   public suspend fun signOut() {
     runCatchingCancellable { client.sessionApi.reportSessionEnded() }
+  }
+
+  // MARK: Account
+
+  /** The signed-in user's name and profile picture tag, for the account button. */
+  public suspend fun loadProfile(): AccountProfile {
+    val user = client.userApi.getCurrentUser().content
+    return AccountProfile(
+      userID = user.id.jellyfinId(),
+      name = user.name ?: session.userName,
+      imageTag = user.primaryImageTag,
+    )
+  }
+
+  /** The profile picture URL, sized for [maxWidth] pixels. Null when the user has none. */
+  public fun profileImageURL(profile: AccountProfile, maxWidth: Int): String? {
+    val tag = profile.imageTag ?: return null
+    return jellyfinURL(
+      session.server,
+      "Users/${profile.userID}/Images/Primary",
+      listOf("tag" to tag, "maxWidth" to maxWidth.toString(), "quality" to "90"),
+    )
   }
 
   // MARK: Home

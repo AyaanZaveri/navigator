@@ -58,6 +58,8 @@ import app.navigator.core.StoredSession
 import app.navigator.core.TrackPreferences
 import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.AccountAvatar
+import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.GroupedList
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.JellyfinMark
@@ -179,14 +181,22 @@ private fun SettingsContent(
       contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l),
     ) {
       item(key = "title", contentType = "title") {
-        Text(
-          resources.getString(R.string.settings_title),
-          modifier = Modifier
-            .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.l)
-            .semantics { heading() },
-          style = TypeRole.largeTitle.style,
-          color = NavigatorTheme.palette.foreground,
-        )
+        // settings opens from the account button, so it has a back control like any pushed page.
+        Column {
+          BackControl(
+            onBack = { router.pop() },
+            collapsed = true,
+            modifier = Modifier.padding(start = Spacing.xl - Spacing.xs, top = Spacing.xs),
+          )
+          Text(
+            resources.getString(R.string.settings_title),
+            modifier = Modifier
+              .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs)
+              .semantics { heading() },
+            style = TypeRole.largeTitle.style,
+            color = NavigatorTheme.palette.foreground,
+          )
+        }
       }
 
       jellyfinSection(
@@ -316,7 +326,7 @@ private fun LazyListScope.jellyfinSection(
   ) {
     val spoken = resources.getString(R.string.settings_signed_in_as, session.userName, session.server)
     row(key = "account") {
-      JellyfinTile()
+      AccountAvatar(size = 44.dp)
       Column(
         Modifier
           .weight(1f)
@@ -324,9 +334,10 @@ private fun LazyListScope.jellyfinSection(
           .semantics(mergeDescendants = true) { contentDescription = "$serverName, $spoken" },
         verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        Text(serverName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(session.userName, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-          resources.getString(R.string.settings_account_detail, session.userName, host ?: session.server),
+          // the server's name and address, or the address alone when the server gave no other name.
+          if (serverName != (host ?: session.server)) resources.getString(R.string.settings_account_detail, serverName, host ?: session.server) else serverName,
           style = TypeRole.rowDetail.style,
           color = NavigatorTheme.palette.mutedForeground,
           maxLines = 1,

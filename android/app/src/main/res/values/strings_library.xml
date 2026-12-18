@@ -1,0 +1,5 @@
+<resources>
+    <!-- the account button and the library tab -->
+    <string name="account_button_label">Account and settings</string>
+    <string name="tab_library">Library</string>
+</resources>
