@@ -1,0 +1,730 @@
+package app.navigator.core
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
+// MARK: Libraries
+
+/** The kind of video a library holds, from its Jellyfin collection type. */
+@Serializable
+public enum class LibraryKind(public val rawValue: String) {
+  @SerialName("movies")
+  movies("movies"),
+
+  @SerialName("tvshows")
+  tvshows("tvshows"),
+
+  /**
+   * A library of movies and shows together, or one with no collection
+   * type set.
+   */
+  @SerialName("mixed")
+  mixed("mixed"),
+  ;
+
+  public companion object {
+    public fun fromRawValue(raw: String): LibraryKind? = entries.firstOrNull { it.rawValue == raw }
+
+    /**
+     * The kind for a `/UserViews` collection type, or null for a library the
+     * browser does not show yet (music, books, photos, Live TV, playlists,
+     * collections, home videos).
+     */
+    public fun fromCollectionType(collectionType: String?): LibraryKind? =
+      when (collectionType?.trim()?.lowercase() ?: "") {
+        "movies" -> movies
+        "tvshows" -> tvshows
+        // a mixed movies and shows library reports no collection type, or
+        // "mixed" on newer servers; "folders" is the plain folder library.
+        "", "mixed", "unknown", "folders" -> mixed
+        else -> null
+      }
+  }
+}
+
+/** One library the user can browse: a Jellyfin user view. */
+@Serializable
+public data class LibraryView(
+  val id: String,
+  val name: String,
+  val kind: LibraryKind,
+) {
+  /** One `/UserViews` row, before it is checked. */
+  public data class Row(val id: String?, val name: String?, val collectionType: String?)
+
+  public companion object {
+    /**
+     * The libraries to offer, in the server's order: movie, show and mixed
+     * video libraries with an ID and a name.
+     */
+    public fun browsable(views: List<Row>): List<LibraryView> {
+      val seen = mutableSetOf<String>()
+      return views.mapNotNull { view ->
+        val id = view.id?.nonBlank ?: return@mapNotNull null
+        val name = view.name?.nonBlank ?: return@mapNotNull null
+        val kind = LibraryKind.fromCollectionType(view.collectionType) ?: return@mapNotNull null
+        if (!seen.add(id)) return@mapNotNull null
+        LibraryView(id = id, name = name, kind = kind)
+      }
+    }
+  }
+}
+
+// MARK: Sort and filters
+
+/** What the grid sorts by. */
+@Serializable
+public enum class LibrarySort(public val rawValue: String) {
+  @SerialName("title")
+  title("title"),
+
+  @SerialName("dateAdded")
+  dateAdded("dateAdded"),
+
+  @SerialName("releaseDate")
+  releaseDate("releaseDate"),
+
+  @SerialName("rating")
+  rating("rating"),
+
+  @SerialName("runtime")
+  runtime("runtime"),
+
+  @SerialName("lastPlayed")
+  lastPlayed("lastPlayed"),
+  ;
+
+  public val label: String
+    get() = when (this) {
+      title -> "Title"
+      dateAdded -> "Date added"
+      releaseDate -> "Release date"
+      rating -> "Rating"
+      runtime -> "Runtime"
+      lastPlayed -> "Last played"
+    }
+
+  /**
+   * The server's `sortBy` values. Ties fall back to the sort name, so a
+   * page boundary never splits or repeats titles with equal values.
+   */
+  public val serverValues: List<String>
+    get() = when (this) {
+      title -> listOf("SortName")
+      dateAdded -> listOf("DateCreated", "SortName")
+      // a title with no premiere date still sorts by its year.
+      releaseDate -> listOf("PremiereDate", "ProductionYear", "SortName")
+      rating -> listOf("CommunityRating", "SortName")
+      runtime -> listOf("Runtime", "SortName")
+      lastPlayed -> listOf("DatePlayed", "SortName")
+    }
+
+  /**
+   * The order a sort starts in: A to Z for titles, the newest, highest
+   * or longest first for the rest.
+   */
+  public val defaultOrder: LibrarySortOrder
+    get() = if (this == title) LibrarySortOrder.ascending else LibrarySortOrder.descending
+
+  /** The menu label for an order under this sort. */
+  public fun orderLabel(order: LibrarySortOrder): String {
+    val ascending = order == LibrarySortOrder.ascending
+    return when (this) {
+      title -> if (ascending) "A to Z" else "Z to A"
+      dateAdded, releaseDate, lastPlayed -> if (ascending) "Oldest first" else "Newest first"
+      rating -> if (ascending) "Lowest first" else "Highest first"
+      runtime -> if (ascending) "Shortest first" else "Longest first"
+    }
+  }
+
+  /** The orders in menu order: the sort's default first. */
+  public val orders: List<LibrarySortOrder>
+    get() = if (defaultOrder == LibrarySortOrder.ascending) {
+      listOf(LibrarySortOrder.ascending, LibrarySortOrder.descending)
+    } else {
+      listOf(LibrarySortOrder.descending, LibrarySortOrder.ascending)
+    }
+
+  public companion object {
+    public fun fromRawValue(raw: String): LibrarySort? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
+@Serializable
+public enum class LibrarySortOrder(public val rawValue: String) {
+  @SerialName("ascending")
+  ascending("ascending"),
+
+  @SerialName("descending")
+  descending("descending"),
+  ;
+
+  public val serverValue: String
+    get() = if (this == ascending) "Ascending" else "Descending"
+
+  public companion object {
+    public fun fromRawValue(raw: String): LibrarySortOrder? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
+/** The watched state filter. */
+@Serializable
+public enum class LibraryWatchFilter(public val rawValue: String) {
+  @SerialName("all")
+  all("all"),
+
+  @SerialName("unwatched")
+  unwatched("unwatched"),
+
+  @SerialName("watched")
+  watched("watched"),
+
+  @SerialName("inProgress")
+  inProgress("inProgress"),
+  ;
+
+  public val label: String
+    get() = when (this) {
+      all -> "All"
+      unwatched -> "Unwatched"
+      watched -> "Watched"
+      inProgress -> "In progress"
+    }
+
+  /** The server's `filters` value, or null for all titles. */
+  public val serverValue: String?
+    get() = when (this) {
+      all -> null
+      unwatched -> "IsUnplayed"
+      watched -> "IsPlayed"
+      inProgress -> "IsResumable"
+    }
+
+  public companion object {
+    public fun fromRawValue(raw: String): LibraryWatchFilter? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
+/**
+ * The filters on one library. Lists are kept sorted, so two equal
+ * selections compare and save the same.
+ */
+@Serializable(with = LibraryFiltersSerializer::class)
+public class LibraryFilters(
+  public val watch: LibraryWatchFilter = LibraryWatchFilter.all,
+  public val favoritesOnly: Boolean = false,
+  genres: List<String> = emptyList(),
+  decades: List<Int> = emptyList(),
+  officialRatings: List<String> = emptyList(),
+) {
+  public val genres: List<String> = genres.toSet().sorted()
+
+  /** Decade starts, such as 1990. A decade asks for its ten years. */
+  public val decades: List<Int> = decades.map { decade(of = it) }.toSet().sorted()
+  public val officialRatings: List<String> = officialRatings.toSet().sorted()
+
+  /** True when any filter narrows the library. */
+  public val isActive: Boolean get() = this != none
+
+  /** How many filters are on, for the button's label. */
+  public val activeCount: Int
+    get() = (if (watch == LibraryWatchFilter.all) 0 else 1) + (if (favoritesOnly) 1 else 0) +
+      genres.size + decades.size + officialRatings.size
+
+  /** The years the selected decades cover, in order. */
+  public val years: List<Int>
+    get() = decades.flatMap { (it..it + 9).toList() }
+
+  public fun copy(
+    watch: LibraryWatchFilter = this.watch,
+    favoritesOnly: Boolean = this.favoritesOnly,
+    genres: List<String> = this.genres,
+    decades: List<Int> = this.decades,
+    officialRatings: List<String> = this.officialRatings,
+  ): LibraryFilters = LibraryFilters(watch, favoritesOnly, genres, decades, officialRatings)
+
+  /** Adds or removes one value, keeping the lists sorted. */
+  public fun toggleGenre(genre: String): LibraryFilters = copy(genres = genres.toggling(genre))
+
+  public fun toggleDecade(decade: Int): LibraryFilters = copy(decades = decades.toggling(decade(of = decade)))
+
+  public fun toggleOfficialRating(rating: String): LibraryFilters = copy(officialRatings = officialRatings.toggling(rating))
+
+  /**
+   * Drops selections the library no longer offers, so a saved filter
+   * for a removed genre cannot hide every title.
+   */
+  public fun keeping(options: LibraryFilterOptions): LibraryFilters {
+    val decadeOptions = options.decades.toSet()
+    return LibraryFilters(
+      watch = watch,
+      favoritesOnly = favoritesOnly,
+      genres = genres.filter(options.genres::contains),
+      decades = decades.filter(decadeOptions::contains),
+      officialRatings = officialRatings.filter(options.officialRatings::contains),
+    )
+  }
+
+  override fun equals(other: Any?): Boolean =
+    other is LibraryFilters && watch == other.watch && favoritesOnly == other.favoritesOnly &&
+      genres == other.genres && decades == other.decades && officialRatings == other.officialRatings
+
+  override fun hashCode(): Int = listOf(watch, favoritesOnly, genres, decades, officialRatings).hashCode()
+
+  override fun toString(): String =
+    "LibraryFilters(watch=$watch, favoritesOnly=$favoritesOnly, genres=$genres, decades=$decades, officialRatings=$officialRatings)"
+
+  public companion object {
+    public val none: LibraryFilters = LibraryFilters()
+
+    public fun decade(of: Int): Int = of - ((of % 10) + 10) % 10
+  }
+}
+
+private fun <T> List<T>.toggling(value: T): List<T> = if (contains(value)) filter { it != value } else this + value
+
+@Serializable
+private class LibraryFiltersSurrogate(
+  val watch: LibraryWatchFilter = LibraryWatchFilter.all,
+  val favoritesOnly: Boolean = false,
+  val genres: List<String> = emptyList(),
+  val decades: List<Int> = emptyList(),
+  val officialRatings: List<String> = emptyList(),
+)
+
+/** Writes the same keys Swift's synthesized Codable does, and sorts what it reads. */
+internal object LibraryFiltersSerializer : KSerializer<LibraryFilters> {
+  override val descriptor: SerialDescriptor = LibraryFiltersSurrogate.serializer().descriptor
+
+  override fun serialize(encoder: Encoder, value: LibraryFilters) {
+    encoder.encodeSerializableValue(
+      LibraryFiltersSurrogate.serializer(),
+      LibraryFiltersSurrogate(value.watch, value.favoritesOnly, value.genres, value.decades, value.officialRatings),
+    )
+  }
+
+  override fun deserialize(decoder: Decoder): LibraryFilters {
+    val saved = decoder.decodeSerializableValue(LibraryFiltersSurrogate.serializer())
+    return LibraryFilters(saved.watch, saved.favoritesOnly, saved.genres, saved.decades, saved.officialRatings)
+  }
+}
+
+/** The filter choices one library offers, from the server. */
+public class LibraryFilterOptions(
+  genres: List<String>,
+  years: List<Int>,
+  officialRatings: List<String>,
+) {
+  public val genres: List<String> = genres.mapNotNull { it.nonBlank }.toSet().sortedWith(StandardCollation)
+  public val years: List<Int> = years.filter { it > 0 }.toSet().sorted()
+  public val officialRatings: List<String> = officialRatings.mapNotNull { it.nonBlank }.toSet().sortedWith(StandardCollation)
+
+  /** The decades the years fall in, newest first. */
+  public val decades: List<Int>
+    get() = years.map { LibraryFilters.decade(of = it) }.toSet().sortedDescending()
+
+  override fun equals(other: Any?): Boolean =
+    other is LibraryFilterOptions && genres == other.genres && years == other.years && officialRatings == other.officialRatings
+
+  override fun hashCode(): Int = listOf(genres, years, officialRatings).hashCode()
+
+  override fun toString(): String = "LibraryFilterOptions(genres=$genres, years=$years, officialRatings=$officialRatings)"
+
+  public companion object {
+    public val empty: LibraryFilterOptions = LibraryFilterOptions(genres = emptyList(), years = emptyList(), officialRatings = emptyList())
+
+    /** "1990s". */
+    public fun decadeLabel(decade: Int): String = "${decade}s"
+  }
+}
+
+/**
+ * Swift's `localizedStandardCompare`: case and accent blind, with digit
+ * runs compared as numbers, so "PG-13" follows "PG" and "R" comes after both.
+ */
+internal object StandardCollation : Comparator<String> {
+  private val collator = java.text.Collator.getInstance().apply { strength = java.text.Collator.PRIMARY }
+  private val chunks = Regex("""\d+|\D+""")
+
+  override fun compare(a: String, b: String): Int {
+    val left = chunks.findAll(a).map { it.value }.toList()
+    val right = chunks.findAll(b).map { it.value }.toList()
+    for (index in 0 until minOf(left.size, right.size)) {
+      val x = left[index]
+      val y = right[index]
+      val result = if (x[0].isDigit() && y[0].isDigit()) {
+        x.toBigInteger().compareTo(y.toBigInteger())
+      } else {
+        collator.compare(x, y)
+      }
+      if (result != 0) return result
+    }
+    return left.size.compareTo(right.size)
+  }
+}
+
+// MARK: Layout
+
+/** How the grid draws each title. */
+@Serializable
+public enum class LibraryLayout(public val rawValue: String) {
+  /** 2:3 posters with the title and year. */
+  @SerialName("posters")
+  posters("posters"),
+
+  /** 16:9 art with the title under it. */
+  @SerialName("landscape")
+  landscape("landscape"),
+
+  /** One row per title with a small poster. */
+  @SerialName("list")
+  list("list"),
+  ;
+
+  public val label: String
+    get() = when (this) {
+      posters -> "Posters"
+      landscape -> "Landscape"
+      list -> "List"
+    }
+
+  /** The image types a page asks for: only what this layout draws. */
+  public val imageTypes: List<String>
+    get() = when (this) {
+      posters, list -> listOf("Primary")
+      // landscape art prefers a thumb, then a backdrop, then the poster.
+      landscape -> listOf("Thumb", "Backdrop", "Primary")
+    }
+
+  public companion object {
+    public fun fromRawValue(raw: String): LibraryLayout? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
+// MARK: Query
+
+/**
+ * One library's sort, order and filters, and the view that decides which
+ * images a page carries.
+ */
+public data class LibraryQuery(
+  val libraryID: String,
+  val sort: LibrarySort = LibrarySort.title,
+  val order: LibrarySortOrder = LibrarySortOrder.ascending,
+  val filters: LibraryFilters = LibraryFilters.none,
+  val layout: LibraryLayout = LibraryLayout.posters,
+) {
+  public constructor(libraryID: String, preferences: LibraryPreferences) : this(
+    libraryID = libraryID,
+    sort = preferences.sort,
+    order = preferences.order,
+    filters = preferences.filters,
+    layout = preferences.layout,
+  )
+
+  /**
+   * The part of the query that decides which titles match and in what
+   * order. Changing only the layout keeps the count and letter offsets.
+   */
+  public val resultKey: LibraryQuery
+    get() = copy(layout = LibraryLayout.posters)
+
+  /** The `/Items` query for one page. */
+  public fun pageQuery(userID: String, startIndex: Int, limit: Int = pageSize): List<Pair<String, String>> =
+    common(userID) + listOf(
+      "startIndex" to maxOf(0, startIndex).toString(),
+      "limit" to maxOf(0, limit).toString(),
+      "enableTotalRecordCount" to "true",
+      "enableUserData" to "true",
+      "enableImages" to "true",
+      "imageTypeLimit" to "1",
+      "enableImageTypes" to layout.imageTypes.joinToString(","),
+      "fields" to fields,
+    )
+
+  /**
+   * The `/Items` query that counts matches, optionally only those whose
+   * sort name sorts before [nameLessThan].
+   */
+  public fun countQuery(userID: String, nameLessThan: String? = null): List<Pair<String, String>> {
+    val items = common(userID) + listOf(
+      "limit" to "0",
+      "enableTotalRecordCount" to "true",
+      "enableUserData" to "false",
+      "enableImages" to "false",
+    )
+    return if (nameLessThan != null) items + ("nameLessThan" to nameLessThan) else items
+  }
+
+  private fun common(userID: String): List<Pair<String, String>> {
+    val items = mutableListOf(
+      "userId" to userID,
+      "parentId" to libraryID,
+      "recursive" to "true",
+      "includeItemTypes" to itemTypes,
+      // a movie library can group films into their collections; the
+      // grid lists every film.
+      "collapseBoxSetItems" to "false",
+      "sortBy" to sort.serverValues.joinToString(","),
+      "sortOrder" to order.serverValue,
+    )
+    val filterValues = mutableListOf<String>()
+    filters.watch.serverValue?.let { filterValues.add(it) }
+    if (filters.favoritesOnly) filterValues.add("IsFavorite")
+    if (filterValues.isNotEmpty()) items.add("filters" to filterValues.joinToString(","))
+    // jellyfin splits list values on "|", so a genre with a comma stays whole.
+    if (filters.genres.isNotEmpty()) items.add("genres" to filters.genres.joinToString("|"))
+    if (filters.decades.isNotEmpty()) items.add("years" to filters.years.joinToString(","))
+    if (filters.officialRatings.isNotEmpty()) items.add("officialRatings" to filters.officialRatings.joinToString("|"))
+    return items
+  }
+
+  public companion object {
+    /** The page size: about three screens of posters on a phone. */
+    public const val pageSize: Int = 60
+    public const val itemTypes: String = "Movie,Series"
+    public const val fields: String = "SortName,PrimaryImageAspectRatio,ProviderIds"
+  }
+}
+
+// MARK: Preferences
+
+/** What one user chose for one library. Saved per user and library. */
+@Serializable
+public data class LibraryPreferences(
+  val sort: LibrarySort = LibrarySort.title,
+  val order: LibrarySortOrder = sort.defaultOrder,
+  val filters: LibraryFilters = LibraryFilters.none,
+  val layout: LibraryLayout = LibraryLayout.posters,
+) {
+  /** Picks a sort in its default order, as the menu does. */
+  public fun select(sort: LibrarySort): LibraryPreferences =
+    if (sort == this.sort) this else copy(sort = sort, order = sort.defaultOrder)
+
+  public companion object {
+    public val defaults: LibraryPreferences = LibraryPreferences()
+  }
+}
+
+/**
+ * Saves [LibraryPreferences] and the selected library in the settings
+ * store. A value that cannot be read falls back to the defaults.
+ */
+public class LibraryPreferencesStore(private val defaults: SettingsStore) {
+  public fun preferences(userID: String, libraryID: String): LibraryPreferences {
+    val data = defaults.getBytes(key(userID, libraryID)) ?: return LibraryPreferences.defaults
+    return runCatching { NavigatorJson.decodeFromString<LibraryPreferences>(data.decodeToString()) }
+      .getOrDefault(LibraryPreferences.defaults)
+  }
+
+  public fun save(preferences: LibraryPreferences, userID: String, libraryID: String) {
+    val text = runCatching { NavigatorJson.encodeToString(preferences) }.getOrNull() ?: return
+    defaults.setBytes(key(userID, libraryID), text.encodeToByteArray())
+  }
+
+  public fun selectedLibraryID(userID: String): String? = defaults.getString("$selectedPrefix.$userID")
+
+  public fun setSelectedLibraryID(id: String, userID: String) {
+    defaults.setString("$selectedPrefix.$userID", id)
+  }
+
+  public companion object {
+    // versioned, so a later shape change can start over instead of misreading.
+    public const val prefix: String = "library.prefs.v1"
+    public const val selectedPrefix: String = "library.selected.v1"
+
+    public fun key(userID: String, libraryID: String): String = "$prefix.$userID.$libraryID"
+  }
+}
+
+// MARK: Grid items
+
+/**
+ * A title as one grid cell draws it. Kept small, so a 10,000-title
+ * library stays a few megabytes in memory.
+ */
+public class LibraryGridItem(
+  public val id: String,
+  public val kind: CatalogKind,
+  public val name: String,
+  sortName: String? = null,
+  public val year: Int? = null,
+  public val runtimeMinutes: Int? = null,
+  public val communityRating: Double? = null,
+  officialRating: String? = null,
+  public val imdbID: String? = null,
+  /**
+   * The art the current layout asked for: the poster, or for landscape
+   * the thumb, else the backdrop, else the poster.
+   */
+  public val image: ImageRef? = null,
+  public val isPlayed: Boolean = false,
+  progress: Double? = null,
+) {
+  public val sortName: String = sortName?.nonBlank ?: name
+  public val officialRating: String? = officialRating?.nonBlank
+
+  /** How far a started title is, from 0 to 1, or null when not started. */
+  public val progress: Double? = progress?.takeIf { it > 0 && it < 1 }
+
+  /**
+   * The list row's second line: the year, then the runtime for a movie
+   * or the age rating for a show (or a movie with no runtime).
+   */
+  public val listDetail: String
+    get() {
+      val parts = mutableListOf<String>()
+      year?.let { parts.add(it.toString()) }
+      val minutes = runtimeMinutes
+      val rating = officialRating
+      if (kind == CatalogKind.movie && minutes != null && minutes > 0) {
+        parts.add(runtime(minutes))
+      } else if (rating != null) {
+        parts.add(rating)
+      }
+      return parts.joinToString(" · ")
+    }
+
+  override fun equals(other: Any?): Boolean =
+    other is LibraryGridItem && id == other.id && kind == other.kind && name == other.name &&
+      sortName == other.sortName && year == other.year && runtimeMinutes == other.runtimeMinutes &&
+      communityRating == other.communityRating && officialRating == other.officialRating &&
+      imdbID == other.imdbID && image == other.image && isPlayed == other.isPlayed && progress == other.progress
+
+  override fun hashCode(): Int =
+    listOf(id, kind, name, sortName, year, runtimeMinutes, communityRating, officialRating, imdbID, image, isPlayed, progress).hashCode()
+
+  override fun toString(): String = "LibraryGridItem(id=$id, name=$name, kind=$kind)"
+
+  public companion object {
+    /** "2h 39m", "45m". */
+    public fun runtime(minutes: Int): String {
+      val hours = minutes / 60
+      val rest = minutes % 60
+      if (hours == 0) return "${rest}m"
+      return if (rest == 0) "${hours}h" else "${hours}h ${rest}m"
+    }
+  }
+}
+
+/** One page of a library query. */
+public data class LibraryPage(
+  val items: List<LibraryGridItem>,
+  val total: Int,
+)
+
+// MARK: Letter index
+
+/**
+ * Where each letter starts in a title-sorted library, from one count per
+ * letter (`nameLessThan`). The server compares lowercased sort names, so
+ * "The Matrix" counts under M.
+ */
+public class LibraryLetterIndex(total: Int, before: List<Int>) {
+  public val total: Int = maxOf(0, total)
+
+  /** How many titles sort before each of A to Z, in order. */
+  public val before: List<Int>
+
+  // counts are clamped to the total and made non-decreasing, so a count that
+  // changed between two requests cannot produce a jump backwards.
+  init {
+    var running = 0
+    this.before = (0 until 26).map { index ->
+      val value = if (index < before.size) before[index] else running
+      running = maxOf(running, minOf(this.total, maxOf(0, value)))
+      running
+    }
+  }
+
+  /** Titles that sort before [letter]: 0 for "#". */
+  private fun start(letter: String): Int {
+    val position = letters.indexOf(letter)
+    return if (position <= 0) 0 else before[position - 1]
+  }
+
+  /** Titles that sort before the letter after [letter]: the total for Z. */
+  private fun end(letter: String): Int {
+    val position = letters.indexOf(letter)
+    if (position < 0) return total
+    return if (position < 26) before[position] else total
+  }
+
+  /**
+   * The index of the first title under [letter] in this order. Ascending,
+   * "#" is 0; descending, Z is 0.
+   */
+  public fun offset(of: String, order: LibrarySortOrder): Int {
+    val value = if (order == LibrarySortOrder.ascending) start(of) else total - end(of)
+    return maxOf(0, minOf(maxOf(0, total - 1), value))
+  }
+
+  /** True when some title sorts under [letter]. */
+  public fun hasTitles(letter: String): Boolean = end(letter) > start(letter)
+
+  /** The letter the title at [index] sorts under, in this order. */
+  public fun letter(at: Int, order: LibrarySortOrder): String {
+    val position = if (order == LibrarySortOrder.ascending) at else total - 1 - at
+    for (letter in letters.reversed()) {
+      if (hasTitles(letter) && start(letter) <= position) return letter
+    }
+    return letters[0]
+  }
+
+  override fun equals(other: Any?): Boolean = other is LibraryLetterIndex && total == other.total && before == other.before
+
+  override fun hashCode(): Int = 31 * total + before.hashCode()
+
+  override fun toString(): String = "LibraryLetterIndex(total=$total, before=$before)"
+
+  public companion object {
+    /** "#" then A to Z. */
+    public val letters: List<String> = listOf("#") + ('A'..'Z').map { it.toString() }
+
+    /** The `nameLessThan` value for each count: "a" to "z". */
+    public val bounds: List<String> get() = letters.drop(1).map { it.lowercase() }
+
+    /**
+     * Jellyfin 10.11.0 to 10.11.2 compare only the first character of a
+     * name bound, so their counts land on the wrong titles. Other versions,
+     * and an unknown one, are fine.
+     */
+    public fun supportsNameBounds(serverVersion: String?): Boolean {
+      val parts = serverVersion?.split(".")?.mapNotNull { it.toIntOrNull() } ?: return true
+      if (parts.size < 3) return true
+      return !(parts[0] == 10 && parts[1] == 11 && parts[2] in 0..2)
+    }
+  }
+}
+
+// MARK: Source
+
+/**
+ * Where the library browser reads from: the Jellyfin server, or a
+ * synthetic library in debug builds.
+ */
+public interface LibraryBrowseSource {
+  /** The libraries the user can browse. */
+  public suspend fun libraryViews(): List<LibraryView>
+
+  /** One page, with the total match count. */
+  public suspend fun libraryPage(query: LibraryQuery, startIndex: Int, limit: Int): LibraryPage
+
+  /** How many titles sort before each of A to Z under [query]. */
+  public suspend fun libraryLetterIndex(query: LibraryQuery): LibraryLetterIndex
+
+  /** The genres, years and ratings one library offers. */
+  public suspend fun libraryFilterOptions(libraryID: String): LibraryFilterOptions
+
+  /** The server's version, such as "10.11.3". */
+  public suspend fun libraryServerVersion(): String?
+
+  /** A sized image URL for a grid cell. */
+  public fun libraryImageURL(image: ImageRef, maxWidth: Int, quality: Int): String?
+}

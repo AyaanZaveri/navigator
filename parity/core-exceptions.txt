@@ -9,6 +9,9 @@ apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
 android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
 android/core/src/main/kotlin/app/navigator/core/HomeTitleCaches.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/JellyfinServiceLibraryBrowse.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/LibraryBrowse.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/LibraryPageStore.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
@@ -38,6 +41,8 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # t
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrickplaySourceTests.swift  # todo
 android/core/src/test/kotlin/app/navigator/core/HomeStartupDetailsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsHigher  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo
