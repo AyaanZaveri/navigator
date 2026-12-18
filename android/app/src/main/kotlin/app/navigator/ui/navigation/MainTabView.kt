@@ -8,7 +8,9 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -315,10 +317,12 @@ private fun TabsHost(router: AppRouter) {
   // the bar would ride up on the keyboard; search needs that room for results.
   val keyboardVisible = WindowInsets.isImeVisible
   val tabs = AppTab.entries
+  // the pill holds the places; search is its own circle beside it, as on iOS 26.
   // no ask button beside the bar: ask is an action, not a place, so it lives
-  // in the account pill and on title pages, and the bar holds only the tabs.
+  // in the account pill and on title pages.
+  val places = tabs.filter { it != AppTab.search }
   val itemWidth by animateDpAsState(
-    FloatingTabBarMetrics.itemWidth(tabs.size, metrics.width),
+    FloatingTabBarMetrics.itemWidth(places.size, metrics.width),
     if (reduceMotion) snap() else Motion.segment(),
     label = "tab item width",
   )
@@ -369,13 +373,21 @@ private fun TabsHost(router: AppRouter) {
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
-      FloatingTabBar(
-        tabs = tabs,
-        selected = tab,
-        onSelect = router::select,
-        blurTarget = blurTarget,
-        itemWidth = itemWidth,
-      )
+      Row(horizontalArrangement = Arrangement.spacedBy(FloatingTabBarMetrics.groupGap), verticalAlignment = Alignment.CenterVertically) {
+        FloatingTabBar(
+          tabs = places,
+          selected = tab,
+          onSelect = router::select,
+          blurTarget = blurTarget,
+          itemWidth = itemWidth,
+        )
+        FloatingSearchButton(
+          tab = AppTab.search,
+          selected = tab == AppTab.search,
+          onSelect = router::select,
+          blurTarget = blurTarget,
+        )
+      }
     }
   }
 }
