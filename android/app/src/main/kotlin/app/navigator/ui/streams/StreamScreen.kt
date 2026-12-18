@@ -779,13 +779,15 @@ private fun PhoneHeader(
         }
         .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
         .testTag("stream-selector-title"),
+      // the wordmark slot is narrower than the row; centered, as swift's frame(maxWidth: .infinity).
+      // it once filled the row instead, which stretched the slot's box and drew the logo from the leading edge.
+      contentAlignment = Alignment.BottomCenter,
     ) {
       if (request.isMovie) {
         TitleWordmark(
           url = request.logoURL,
           title = request.title,
           slot = page.movieWordmark,
-          modifier = Modifier.fillMaxWidth(),
           plainTitle = request.plainTitle,
           alignment = Alignment.BottomCenter,
           canvasWidth = page.contentWidth,
