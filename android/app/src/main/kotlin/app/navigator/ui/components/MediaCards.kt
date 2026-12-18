@@ -7,26 +7,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -64,20 +58,15 @@ import app.navigator.core.ContinueWatchingEntry
 import app.navigator.core.EpisodeCoordinates
 import app.navigator.core.HapticFeedback
 import app.navigator.core.HomeDetailCache
-import app.navigator.core.JellyfinService
-import app.navigator.core.LibraryAvailability
 import app.navigator.core.Lucide
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.core.MetadataClient
-import app.navigator.core.PlayerArtwork
 import app.navigator.core.Route
 import app.navigator.core.Wordmark
-import app.navigator.core.libraryAvailability
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.navigation.LocalAppRouter
-import app.navigator.ui.signin.SignInSheet
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.LocalPalette
 import app.navigator.ui.theme.Motion
@@ -86,9 +75,7 @@ import app.navigator.ui.theme.Palette
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 // MARK: Poster card
 
@@ -137,12 +124,10 @@ fun MediaCard(
   val inspection = LocalInspectionMode.current
   val container = if (inspection) null else LocalAppContainer.current
   val router = if (inspection) null else LocalAppRouter.current
-  val context = LocalContext.current
   val haptics = LocalHaptics.current
   val density = LocalDensity.current.density
   val reduceMotion = NavigatorTheme.reduceMotion
-  val scope = rememberCoroutineScope()
-  // collected so the server poster and play target follow sign in and provider changes.
+  // collected so the server poster follows sign in and provider changes.
   val service = container?.appModel?.service?.collectAsStateWithLifecycle()?.value
   val titleRevision = container?.metadataSettings?.titleRevision?.collectAsStateWithLifecycle()?.value ?: 0
   val tmdbRevision = container?.metadataSettings?.tmdbRevision?.collectAsStateWithLifecycle()?.value ?: 0
@@ -156,9 +141,6 @@ fun MediaCard(
   // true only when the card had to wait for its lookup, so it has already
   // drawn the plain poster. home prefetches its rows, so most cards never do.
   var landedLate by remember(artworkCacheKey) { mutableStateOf(false) }
-  var resolving by remember { mutableStateOf(false) }
-  var playError by remember { mutableStateOf<String?>(null) }
-  var showsSignIn by remember { mutableStateOf(false) }
 
   val composed = composedArtwork(artworkTitle, foundArtwork)
   val genre = artworkTitle?.genres?.firstOrNull { it.isNotEmpty() }
@@ -209,57 +191,15 @@ fun MediaCard(
     router?.open(catalog?.let { Route.CatalogTitle(it) } ?: Route.title(item), zoomSourceID = zoomID, artwork = pageArtwork)
   }
 
-  fun play() {
-    if (resolving || container == null) return
-    val current = container.appModel.service.value
-    if (current == null) {
-      onOpen?.invoke()
-      showsSignIn = true
-      return
-    }
-    haptics.play(HapticFeedback.impact)
-    resolving = true
-    scope.launch {
-      try {
-        // search cards carry catalog ids even when the server has the title.
-        val libraryItem = if (catalog == null) item else when (val found = current.libraryAvailability(catalog)) {
-          is LibraryAvailability.Available -> catalog.copy(libraryItemID = found.itemID).homeItem
-          LibraryAvailability.Missing -> {
-            if (container.appModel.service.value?.session == current.session) {
-              playError = context.getString(R.string.title_not_in_library)
-            }
-            return@launch
-          }
-          LibraryAvailability.Unknown -> throw JellyfinService.ServiceError.NoPlayableSource
-        }
-        val target = current.playTarget(libraryItem)
-        if (container.appModel.service.value?.session != current.session) return@launch
-        // the player reads the current resume position as it opens the default version.
-        // the backdrop already in memory, so the loading screen shows the art the card or hero showed.
-        val artwork = (catalog?.title ?: artworkTitle)?.let { PlayerArtwork(backdrop = catalogTitleArtwork(it).backdrop, logo = it.logo) }
-        onOpen?.invoke()
-        router?.open(Route.Player(target, artwork = artwork))
-      } catch (cancel: CancellationException) {
-        throw cancel
-      } catch (error: Exception) {
-        if (container.appModel.service.value?.session == current.session) playError = error.message.orEmpty()
-      } finally {
-        resolving = false
-      }
-    }
-  }
-
   val year = item.year?.toString()
   val type = if (showType) stringResource(if (item.kind == MediaKind.series) R.string.media_card_tv_series else R.string.media_card_movie) else null
   val subtitle = listOfNotNull(year, type).joinToString(" · ")
   val spoken = (listOf(item.name) + listOfNotNull(subtitle, if (composed == null) null else genre).filter { it.isNotEmpty() })
     .joinToString(", ")
-  val goTo = stringResource(when (item.kind) {
-    MediaKind.movie -> R.string.media_card_go_to_movie
-    MediaKind.series -> R.string.media_card_go_to_series
-    MediaKind.episode -> R.string.media_card_go_to_episode
-  })
   val playLabel = stringResource(R.string.media_card_play)
+  // the same hold as every title card: go to the title, or play it.
+  val menuTarget = TitleCardTarget(item, catalog, artworkTitle)
+  val menu = rememberTitleCardMenu(menuTarget, onOpen)
 
   Box(modifier.width(width)) {
     Column(
@@ -267,28 +207,10 @@ fun MediaCard(
         .width(width)
         .testTag(catalog?.let { "media-card-${it.id}" } ?: "poster-${item.id}")
         // a hold shrinks the poster to 93% and lifts it with its menu (mobile card-menu.tsx).
-        .cardMenuButton(
-          onClick = ::open,
-          label = item.name,
-          onLongClickLabel = stringResource(R.string.media_card_options),
-          onClickLabel = stringResource(R.string.media_card_open_hint),
-          holdScale = CardMenuDefaults.posterHoldScale,
-          bottomPadding = CardMenuDefaults.posterBottomPadding,
-          onPressBegan = pressBegan,
-          menu = {
-            MenuItem(goTo, icon = Lucide.info, onClick = ::open, modifier = Modifier.testTag("poster-menu-details"))
-            MenuItem(
-              playLabel,
-              icon = Lucide.play,
-              enabled = !resolving,
-              onClick = ::play,
-              modifier = Modifier.testTag("poster-menu-play"),
-            )
-          },
-        )
+        .titleCardMenu(menu, menuTarget, onClick = ::open, label = item.name, onPressBegan = pressBegan)
         .semantics {
           contentDescription = spoken
-          customActions = listOf(CustomAccessibilityAction(playLabel) { play(); true })
+          customActions = listOf(CustomAccessibilityAction(playLabel) { menu.play(); true })
         },
     ) {
       PosterFace(
@@ -324,15 +246,7 @@ fun MediaCard(
         }
       }
     }
-    playError?.let { message ->
-      AlertDialog(
-        onDismissRequest = { playError = null },
-        confirmButton = { TextButton(onClick = { playError = null }) { Text(stringResource(R.string.media_card_ok)) } },
-        title = { Text(stringResource(R.string.media_card_play_failed)) },
-        text = { Text(message) },
-      )
-    }
-    SignInSheet(visible = showsSignIn, onDismiss = { showsSignIn = false })
+    TitleCardMenuHost(menu)
   }
 }
 

@@ -23,9 +23,6 @@ struct MediaCard: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     let item: MediaItem
     let width: CGFloat
@@ -43,11 +40,8 @@ struct MediaCard: View {
     /// draws it.
     var artworkTitle: CatalogTitle?
 
-    @State private var resolving = false
     /// A textless poster and logo found for a title that carries none.
     @State private var foundArtwork: CardArtwork?
-    @State private var playError: String?
-    @State private var showsSignIn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -68,31 +62,12 @@ struct MediaCard: View {
             .prefetchesTitle(catalog?.title, item: catalog == nil ? item : nil,
                              artwork: catalog.map { .catalog($0.title) })
             #if os(iOS)
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
-            .contextMenu {
-                menu
-            } preview: {
-                // Mobile lifts the poster and its caption onto a plate.
+            // the same hold as every title card: go to the title, or play it.
+            .titleCardMenu(TitleCardTarget(item: item, catalog: catalog, artworkTitle: artworkTitle), onOpen: onOpen, open: open) {
                 VStack(alignment: .leading, spacing: 0) {
                     poster
                     caption
                 }
-                .padding(14)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
-            }
-            .alert("Could not start playback", isPresented: Binding(
-                get: { playError != nil },
-                set: { if !$0 { playError = nil } }
-            )) {
-                Button("OK") { playError = nil }
-            } message: {
-                Text(playError ?? "")
-            }
-            .sheet(isPresented: $showsSignIn) {
-                SignInView(presentation: horizontalSizeClass == .regular ? .dialog : .sheet)
-            }
-            .onChange(of: model.phase) {
-                if model.phase == .signedIn { showsSignIn = false }
             }
             #endif
             #if os(tvOS)
@@ -202,68 +177,6 @@ struct MediaCard: View {
         }
         guard !Task.isCancelled else { return }
         withAnimation(reduceMotion ? nil : Motion.reveal) { foundArtwork = found }
-    }
-
-    // parity: home.continue-watching-menu
-    @ViewBuilder private var menu: some View {
-        Button(action: open) {
-            Label(detailsLabel, systemImage: "info.circle")
-        }
-        .accessibilityIdentifier("poster-menu-details")
-
-        Button {
-            Task { await play() }
-        } label: {
-            Label("Play", systemImage: "play.fill")
-        }
-        .disabled(resolving)
-        .accessibilityIdentifier("poster-menu-play")
-    }
-
-    private var detailsLabel: LocalizedStringKey {
-        switch item.kind {
-        case .movie: "Go to Movie"
-        case .series: "Go to Series"
-        case .episode: "Go to Episode"
-        }
-    }
-
-    private func play() async {
-        guard !resolving else { return }
-        guard let service = model.service else {
-            onOpen?()
-            showsSignIn = true
-            return
-        }
-        haptics.play(.impact)
-        resolving = true
-        defer { resolving = false }
-        do {
-            let libraryItem: MediaItem
-            if let catalog {
-                // search cards carry catalog ids even when the server has the title.
-                switch try await service.libraryAvailability(for: catalog) {
-                case let .available(id):
-                    libraryItem = CatalogEntry(title: catalog.title, libraryItemID: id).homeItem
-                case .missing:
-                    if model.service?.session == service.session { playError = "Not in your Jellyfin library" }
-                    return
-                case .unknown:
-                    throw JellyfinService.ServiceError.noPlayableSource
-                }
-            } else {
-                libraryItem = item
-            }
-            let target = try await service.playTarget(for: libraryItem)
-            guard model.service?.session == service.session else { return }
-            // the player reads the current resume position as it opens the default version.
-            // the cached candidate first, so the loading screen never loads one that failed.
-            let artwork = (catalog?.title ?? artworkTitle).map { PlayerArtwork.catalog($0) }
-            onOpen?()
-            router.open(.player(target, artwork: artwork))
-        } catch {
-            if !Task.isCancelled, model.service?.session == service.session { playError = error.localizedDescription }
-        }
     }
 
     /// The catalog poster at mobile's display size (Metahub medium on
