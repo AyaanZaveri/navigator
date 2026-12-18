@@ -126,7 +126,7 @@ extension TypeRole {
     static let caption = TypeRole(face: .regular, size: 14, lineHeight: 20, textStyle: .subheadline)
     /// The "EPISODE 3" eyebrow on episode cards. 12/15 `font-nav-medium`, 0.4 letter spacing.
     static let episodeEyebrow = TypeRole(face: .medium, size: 12, lineHeight: 15, textStyle: .caption, tracking: 0.4 / 12)
-    /// Episode card titles. 16/20 `font-nav-medium`.
+    /// Episode card titles and Library list row titles. 16/20 `font-nav-medium`.
     static let episodeTitle = TypeRole(face: .medium, size: 16, lineHeight: 20, textStyle: .callout)
     /// Episode card synopses. 14/18 `font-nav`.
     static let episodeSynopsis = TypeRole(face: .regular, size: 14, lineHeight: 18, textStyle: .subheadline)

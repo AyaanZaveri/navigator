@@ -3,10 +3,13 @@
 import NavigatorKit
 import SwiftUI
 
-/// One grid cell. Light on purpose: no menus, sheets or environment reads
-/// beyond the zoom namespace, so ten thousand of them scroll at full frame
-/// rate. A cell with no item yet draws the loading skeleton in the same
-/// frame, so nothing moves when its page lands.
+/// One grid cell. Light on purpose: no sheets of its own and no environment
+/// reads beyond the zoom namespace, so ten thousand of them scroll at full
+/// frame rate. A cell with no item yet draws the loading skeleton in the
+/// same frame, so nothing moves when its page lands.
+///
+/// Press and hold is the same as on every title card (`titleCardMenu`):
+/// Go to and Play, or Go to Collection for a box set.
 ///
 /// Equatable, so a page landing redraws only the cells whose item changed.
 struct LibraryCell: View, Equatable {
@@ -15,6 +18,8 @@ struct LibraryCell: View, Equatable {
     let imageURL: URL?
     let maxPixel: CGFloat
     let open: (LibraryGridItem) -> Void
+    /// What a hold offers for an item, or nil to press only.
+    var menuTarget: (LibraryGridItem) -> TitleCardTarget? = { _ in nil }
 
     nonisolated static func == (lhs: LibraryCell, rhs: LibraryCell) -> Bool {
         lhs.item == rhs.item && lhs.layout == rhs.layout && lhs.imageURL == rhs.imageURL
@@ -26,11 +31,23 @@ struct LibraryCell: View, Equatable {
     var body: some View {
         Group {
             if let item {
-                Button { open(item) } label: { content(item) }
+                let button = Button { open(item) } label: { content(item, zoomSource: true) }
                     .cardButton(pressScale: !MediaZoom.isEnabled(namespace: zoomNamespace, reduceMotion: reduceMotion))
                     .accessibilityLabel(Self.spoken(item))
                     .accessibilityHint(item.isBoxSet ? "Open collection" : "Open title details")
                     .accessibilityIdentifier("library-item-\(item.id)")
+                if let target = menuTarget(item) {
+                    button.titleCardMenu(target, cornerRadius: radius, open: { open(item) }) {
+                        // the cell as it sits in the grid, without a second zoom source. a list row
+                        // drops its own air above and below, so the plate's padding is its only margin.
+                        content(item, zoomSource: false)
+                            .frame(width: layout.cellWidth,
+                                   height: layout.kind == .list ? layout.art.height : layout.cellHeight,
+                                   alignment: .topLeading)
+                    }
+                } else {
+                    button
+                }
             } else {
                 skeleton
                     .accessibilityHidden(true)
@@ -42,27 +59,30 @@ struct LibraryCell: View, Equatable {
     static func zoomID(_ item: LibraryGridItem) -> String { "library-\(item.id)" }
 
     @ViewBuilder
-    private func content(_ item: LibraryGridItem) -> some View {
+    private func content(_ item: LibraryGridItem, zoomSource: Bool) -> some View {
         switch layout.kind {
         case .posters, .landscape:
             VStack(alignment: .leading, spacing: 0) {
-                artwork(item)
+                artwork(item, zoomSource: zoomSource)
                 caption(item)
                     .padding(.top, LibraryGridLayout.captionGap)
             }
             .contentShape(Rectangle())
         case .list:
+            // the text sits centered on the poster, as in Music and Files lists, so a short title never floats at the top.
             HStack(spacing: Spacing.m) {
-                artwork(item)
+                artwork(item, zoomSource: zoomSource)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    // the episode row's title role: a list row is art and text side by side, as an episode row is.
                     Text(item.name)
-                        .navigatorFont(.cardTitle)
+                        .navigatorFont(.episodeTitle)
                         .foregroundStyle(Palette.foreground)
                         .lineLimit(2)
-                    let detail = item.isBoxSet ? "" : item.listDetail
+                    let detail = Self.listDetail(item)
                     if !detail.isEmpty {
                         Text(detail)
-                            .navigatorFont(.cardSubtitle)
+                            .navigatorFont(.facts)
+                            .monospacedDigit()
                             .foregroundStyle(Palette.mutedForeground)
                             .lineLimit(1)
                     }
@@ -74,14 +94,26 @@ struct LibraryCell: View, Equatable {
         }
     }
 
-    private func artwork(_ item: LibraryGridItem) -> some View {
-        LibraryArtwork(url: imageURL, maxPixel: maxPixel, identity: item.id)
+    @ViewBuilder
+    private func artwork(_ item: LibraryGridItem, zoomSource: Bool) -> some View {
+        let art = LibraryArtwork(url: imageURL, maxPixel: maxPixel, identity: item.id)
             .frame(width: layout.art.width, height: layout.art.height)
             // nothing on the art or in the caption: started titles live in
             // continue watching, and watched state is on the title page and
             // in the watched filter. the cell's label still says it.
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .zoomSource(Self.zoomID(item), cornerRadius: radius)
+        if zoomSource {
+            art.zoomSource(Self.zoomID(item), cornerRadius: radius)
+        } else {
+            art
+        }
+    }
+
+    /// A list row's second line: "24 titles" for a collection, else the
+    /// year with the runtime or age rating.
+    static func listDetail(_ item: LibraryGridItem) -> String {
+        if item.isBoxSet { return item.titleCount.map(LibraryGrid.count) ?? "" }
+        return item.listDetail
     }
 
     private var radius: CGFloat { layout.kind == .list ? Radius.medium : Radius.large }
@@ -114,7 +146,7 @@ struct LibraryCell: View, Equatable {
     /// The loading cell: the art and bars where the text will be.
     private var skeleton: some View {
         let bars = VStack(alignment: .leading, spacing: Spacing.xxs) {
-            bar(width: layout.kind == .list ? 160 : layout.cellWidth * 0.8, height: 12, line: layout.titleLine)
+            bar(width: layout.kind == .list ? 160 : layout.cellWidth * 0.8, height: layout.kind == .list ? 14 : 12, line: layout.titleLine)
             if layout.detailLine > 0 {
                 bar(width: layout.kind == .list ? 72 : layout.cellWidth * 0.45, height: 10, line: layout.detailLine)
             }
@@ -148,10 +180,13 @@ struct LibraryCell: View, Equatable {
     }
 
     /// "The Matrix, 1999, Watched", or "…, In progress, 33 minutes left".
-    /// A collection says only its name and what it is: it has no watched
-    /// state of its own.
+    /// A collection says only its name, what it is and its title count: it
+    /// has no watched state of its own.
     static func spoken(_ item: LibraryGridItem) -> String {
-        if item.isBoxSet { return "\(item.name), Collection" }
+        if item.isBoxSet {
+            return (["\(item.name)", "Collection"] + [item.titleCount.map(LibraryGrid.count)].compactMap { $0 })
+                .joined(separator: ", ")
+        }
         var parts = [item.name]
         if let year = item.year { parts.append(String(year)) }
         if item.kind == .series { parts.append("TV show") }

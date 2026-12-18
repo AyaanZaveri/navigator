@@ -60,7 +60,7 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `NavigatorMark` | The Navigator logo mark. |
 | `Modifier.focusRing` | Focus ring for clickables that pass `indication = null`. |
 | `MediaCard`, `PosterCardSkeleton`, `ContinueCard` | Poster and Continue Watching cards: press scale, held card menu, TalkBack custom actions. |
-| `Modifier.titleCardMenu`, `rememberTitleCardMenu`, `TitleCardMenuHost` | The press and hold for every title card: Go to and Play, or Go to collection for a box set (`TitleCardTarget.collection`). `MediaCard` uses it, so do not build a second held menu for a title card. |
+| `Modifier.titleCardMenu`, `rememberTitleCardMenu`, `TitleCardMenuHost` | The press and hold for every title card: Go to and Play, or Go to collection for a box set (`TitleCardTarget.collection`). `MediaCard` and `LibraryCell` use it, so do not build a second held menu for a title card. |
 | `HorizontalRail`, `MediaSection` | Keyed `LazyRow` rails that start at the gutter and snap to cards. |
 
 Press feedback follows Material: buttons, menu items and the player's drawer

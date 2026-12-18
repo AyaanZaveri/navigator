@@ -160,23 +160,29 @@ private struct LibraryBrowser: View {
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .subheadline) private var titleLine: CGFloat = 20
     @ScaledMetric(relativeTo: .caption) private var detailLine: CGFloat = 16
+    // a list row's larger title (episodeTitle) and its facts line.
+    @ScaledMetric(relativeTo: .callout) private var listTitleLine: CGFloat = 20
+    @ScaledMetric(relativeTo: .footnote) private var listDetailLine: CGFloat = 18
 
     @State private var showsFilters = false
 
     var body: some View {
         GeometryReader { proxy in
+            let list = model.preferences.layout == .list
             let layout = LibraryGridLayout(
                 kind: model.preferences.layout,
                 metrics: LayoutMetrics(size: proxy.size),
                 textScale: dynamicTypeSize.isAccessibilitySize ? 1.5 : 1,
-                // collections have no year, so their rows keep no room for one: poster and title.
-                titleLine: titleLine, detailLine: model.content == .boxSets ? 0 : detailLine,
+                // collections have no year, so their grid rows keep no room for one: poster and title.
+                // a list row always has a second line: the year and runtime, or a collection's title count.
+                titleLine: list ? listTitleLine : titleLine,
+                detailLine: list ? listDetailLine : model.content == .boxSets ? 0 : detailLine,
                 letterLane: model.reservesLetterLane ? LibraryLetterScrubber.lane : 0
             )
             LibraryGrid(model: model, layout: layout, viewportHeight: proxy.size.height,
                         imagePixels: CGFloat(layout.artPixelWidth(scale: displayScale)),
                         maxPixel: max(layout.art.width, layout.art.height) * displayScale,
-                        open: open)
+                        open: open, menuTarget: menuTarget)
         }
         .background(Palette.background)
         .task { await model.start() }
@@ -207,6 +213,16 @@ private struct LibraryBrowser: View {
         }
         let entry = model.source.catalogEntry(for: item, libraryArtwork: app.metadataSettings.client.usesLibraryMetadata)
         router.open(.catalogTitle(entry), zoomSourceID: LibraryCell.zoomID(item), artwork: .catalog(entry.title))
+    }
+
+    /// What a held cell offers: the same Go to and Play as a Home or Search
+    /// poster, or Go to Collection. With no server (the sample library)
+    /// there is nothing to play, so cells only press.
+    private func menuTarget(_ item: LibraryGridItem) -> TitleCardTarget? {
+        if item.isBoxSet { return .collection }
+        guard app.service != nil else { return nil }
+        let entry = model.source.catalogEntry(for: item, libraryArtwork: app.metadataSettings.client.usesLibraryMetadata)
+        return TitleCardTarget(item: entry.homeItem, catalog: entry)
     }
 }
 

@@ -344,8 +344,8 @@ styles.
 - `.titleCardMenu(_:cornerRadius:onOpen:open:preview:)` is the press and hold
   for every title card. The card lifts onto the plate with Go to Movie or Go
   to Series and Play. A collection (`TitleCardTarget.collection`) has only Go
-  to Collection. `MediaCard` uses it, so do not add a second context menu to
-  a title card. Sets `poster-menu-details` and `poster-menu-play`.
+  to Collection. `MediaCard` and `LibraryCell` use it, so do not add a second
+  context menu to a title card. Sets `poster-menu-details` and `poster-menu-play`.
 - `ContinueCard(item:width:)` is a dark 16:9 resume card with a progress row
   and time left. Tapping it plays. Sets `continue-<id>`.
 - `HorizontalRail(items:metrics:card:)` lays out a horizontal rail.

@@ -28,6 +28,8 @@ struct LibraryGrid: View {
     /// The decoded image's long side in pixels.
     let maxPixel: CGFloat
     let open: (LibraryGridItem) -> Void
+    /// What a held cell offers: the same Go to and Play as a Home or Search poster.
+    var menuTarget: (LibraryGridItem) -> TitleCardTarget? = { _ in nil }
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -267,7 +269,8 @@ struct LibraryGrid: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: layout.rowSpacing) {
                 ForEach(0..<total, id: \.self) { index in
                     let item = store.item(at: index)
-                    LibraryCell(item: item, layout: layout, imageURL: imageURL(item), maxPixel: maxPixel, open: open)
+                    LibraryCell(item: item, layout: layout, imageURL: imageURL(item), maxPixel: maxPixel, open: open,
+                                menuTarget: menuTarget)
                         .equatable()
                 }
             }

@@ -111,6 +111,8 @@ private fun LibraryItemCell(
   val body = Modifier
     .fillMaxWidth()
     .fillMaxHeight()
+    // a list row lifts without its own air above and below, so the plate's padding is its only margin.
+    .then(if (layout.kind == LibraryLayout.list) Modifier.padding(vertical = Spacing.s) else Modifier)
     .then(press)
     .clearAndSetSemantics {
       contentDescription = spoken
@@ -129,7 +131,7 @@ private fun LibraryItemCell(
       }
     }
     // the text sits centered on the poster, as in Music and Files lists, so a short title never floats at the top.
-    LibraryLayout.list -> Row(body.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
+    LibraryLayout.list -> Row(body, horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
       LibraryArt(item, layout, imageURL)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         // the episode row's title role: a list row is art and text side by side, as an episode row is.
