@@ -123,7 +123,9 @@ fun AccountButton(
  * two 44pt ones: the 20dp mark in the leading slot, and the 32dp avatar
  * inset 4dp in the trailing one, so its circle is concentric with the
  * capsule's end (16 + 4 = 20). The visible shape ends where the old 40dp
- * circle ended: 4dp of touch space trails it. Each half is its own button
+ * circle ended: 4dp of touch space trails it, and 4dp leads it, so a
+ * button beside it (Library's view options) keeps the same 8dp gap two
+ * round buttons have. Each half is its own button
  * and shows its press on a circle, with the same tint and glass rules as
  * [AccountButton].
  */
@@ -152,18 +154,21 @@ fun AccountPill(
   val account = rememberAccount()
   val half = ControlMetrics.compactHeight
   val avatar = half - AvatarInset * 2
-  Box(modifier.height(ControlMetrics.minHeight).width(half * 2 + AvatarInset)) {
+  Box(modifier.height(ControlMetrics.minHeight).width(half * 2 + AvatarInset * 2)) {
     // the capsule is drawn once behind both halves, so the glass is one piece
     Box(
       Modifier
         .align(Alignment.CenterStart)
+        // the leading 4dp of touch space, as a lone round button has.
+        .padding(start = AvatarInset)
         .size(width = half * 2, height = half)
         .controlMaterial(CircleShape, blur, fill, palette.background),
     )
     Row {
       Box(
         Modifier
-          .size(width = half, height = ControlMetrics.minHeight)
+          // the target takes the leading 4dp too; the circle keeps its place in the capsule.
+          .size(width = half + AvatarInset, height = ControlMetrics.minHeight)
           .clickable(interactionSource = askInteraction, indication = null, role = Role.Button) {
             // the swell and tick match the beam lighting up as the panel opens
             haptics.play(HapticFeedback.summon)
@@ -171,7 +176,7 @@ fun AccountPill(
           }
           .semantics { contentDescription = askLabel }
           .testTag("ask-navigator"),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterEnd,
       ) {
         Box(
           Modifier

@@ -35,6 +35,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.layout.onSizeChanged
+import app.navigator.ui.components.BlurTarget
+import app.navigator.ui.components.HeaderSurface
+import app.navigator.ui.components.blurTarget
+import app.navigator.ui.components.rememberBlurTarget
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -57,6 +67,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
@@ -213,21 +225,19 @@ private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: 
   ) {
     val windowHeight = maxHeight
     val grid = remember(maxWidth) { app.navigator.ui.components.PosterGridMath(maxWidth) }
-    Column(Modifier.fillMaxSize()) {
-      LibraryTopBar(
-        title = title,
-        onBack = onBack,
-        gutter = grid.gutter,
-        showsOptions = !signedOut && state.selectedID != null,
-        preferences = state.preferences,
-        content = state.content,
-        onSort = model::setSort,
-        onOrder = model::setOrder,
-        onLayout = model::setLayout,
-        onFilters = { viewModel.showsFilters = true },
-        onClearFilters = model::clearFilters,
-      )
-      if (signedOut) {
+    val density = LocalDensity.current
+    // the grid runs under the bar and blurs there as it scrolls, as the ios bar's scroll edge does. before, the
+    // grid stopped at a hard line right under the title, so posters looked cut off with no room above them.
+    val headerBlur = rememberBlurTarget()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // the bar's measured height; the first frame uses its size at the default text size, so the grid starts in place.
+    var barHeight by remember { mutableStateOf(statusTop + (if (onBack == null) TabRootHeader.top else Spacing.xs * 2) + ControlMetrics.minHeight) }
+    val gridState = viewModel.gridState
+    val scrolled = remember(gridState) {
+      { if (gridState.firstVisibleItemIndex > 0) 1f else (gridState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
+    }
+    if (signedOut) {
+      Column(Modifier.fillMaxSize().padding(top = barHeight)) {
         LibraryMessage(
           title = stringResource(R.string.library_signed_out_title),
           hint = stringResource(R.string.library_signed_out_hint),
@@ -237,10 +247,39 @@ private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: 
             Text(stringResource(R.string.library_sign_in), maxLines = 1)
           }
         }
-      } else {
-        LibraryBrowser(viewModel, windowHeight, pushed = onBack != null)
       }
+    } else {
+      LibraryBrowser(viewModel, windowHeight, pushed = onBack != null, topInset = barHeight, blur = headerBlur)
     }
+    HeaderSurface(
+      modifier = Modifier.fillMaxWidth().height(barHeight + Spacing.l),
+      progress = scrolled,
+      fade = Spacing.l,
+      target = headerBlur,
+    )
+    LibraryTopBar(
+      title = title,
+      onBack = onBack,
+      gutter = grid.gutter,
+      showsOptions = !signedOut && state.selectedID != null,
+      preferences = state.preferences,
+      content = state.content,
+      onSort = model::setSort,
+      onOrder = model::setOrder,
+      onLayout = model::setLayout,
+      onFilters = { viewModel.showsFilters = true },
+      onClearFilters = model::clearFilters,
+      modifier = Modifier
+        .onSizeChanged { size ->
+          val height = with(density) { size.height.toDp() }
+          if (height > 0.dp && height != barHeight) barHeight = height
+        }
+        // the bar draws over the grid, so talkback is told to read it first.
+        .semantics {
+          isTraversalGroup = true
+          traversalIndex = -1f
+        },
+    )
   }
   if (showsSignIn && signedOut) SignInSheet(visible = true, onDismiss = { showsSignIn = false })
   if (viewModel.showsFilters && !signedOut && state.content.offersFilters) {
@@ -271,6 +310,7 @@ private fun LibraryTopBar(
   onLayout: (LibraryLayout) -> Unit,
   onFilters: () -> Unit,
   onClearFilters: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val options: @Composable () -> Unit = {
     if (showsOptions) ViewOptions(preferences, content, onSort, onOrder, onLayout, onFilters, onClearFilters)
@@ -278,7 +318,7 @@ private fun LibraryTopBar(
   if (onBack != null) {
     // a pushed page: Back, the name and the options, as Settings pages lay out their bar.
     Row(
-      Modifier
+      modifier
         .fillMaxWidth()
         .statusBarsPadding()
         .heightIn(min = ControlMetrics.minHeight)
@@ -300,7 +340,7 @@ private fun LibraryTopBar(
     return
   }
   Row(
-    Modifier
+    modifier
       .fillMaxWidth()
       .statusBarsPadding()
       .padding(start = gutter, end = gutter - Spacing.xs, top = TabRootHeader.top),
@@ -421,7 +461,7 @@ private fun ViewOptions(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed: Boolean) {
+private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed: Boolean, topInset: Dp, blur: BlurTarget) {
   val container = LocalAppContainer.current
   val router = LocalAppRouter.current
   val haptics = LocalHaptics.current
@@ -538,6 +578,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
     }
 
     var refreshing by remember { mutableStateOf(false) }
+    val refreshState = rememberPullToRefreshState()
     PullToRefreshBox(
       isRefreshing = refreshing,
       onRefresh = {
@@ -551,14 +592,28 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
         }
       },
       modifier = Modifier.fillMaxSize(),
+      state = refreshState,
+      // the grid starts under the bar, so the spinner comes down from the bar's foot, not from behind it.
+      indicator = {
+        PullToRefreshDefaults.Indicator(
+          state = refreshState,
+          isRefreshing = refreshing,
+          modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
+        )
+      },
     ) {
       LazyVerticalGrid(
         columns = GridCells.Fixed(layout.columns),
         state = gridState,
         cacheWindow = LibraryCacheWindow,
         flingBehavior = fling,
-        modifier = Modifier.fillMaxSize().testTag("library-grid"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = layout.gutter, end = layout.gutter + stripGutter, bottom = clearance + Spacing.xxl),
+        modifier = Modifier.fillMaxSize().blurTarget(blur).testTag("library-grid"),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+          start = layout.gutter,
+          top = topInset,
+          end = layout.gutter + stripGutter,
+          bottom = clearance + Spacing.xxl,
+        ),
         horizontalArrangement = Arrangement.spacedBy(layout.gap),
         verticalArrangement = Arrangement.spacedBy(layout.rowSpacing),
       ) {
@@ -566,7 +621,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
           // the header reaches over the grid's gutters, so the chips scroll edge to edge, and over the strip's:
           // the strip sits lower, beside the grid.
           Box(Modifier.bleed(start = layout.gutter, end = layout.gutter + stripGutter)) {
-            LibraryHeader(state, layout.rowSpacing, layout.gutter, titleGap = if (pushed) Spacing.m else Spacing.xxl, onSelect = model::select)
+            LibraryHeader(state, layout.rowSpacing, layout.gap, layout.gutter, onSelect = model::select)
           }
         }
         libraryContent(
@@ -621,6 +676,8 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
       exit = if (reduceMotion) ExitTransition.None else fadeOut(Motion.easeOut(100)),
     ) {
       LetterScrubber(
+        // the rail sits beside the grid, below the bar that now floats over it.
+        modifier = Modifier.padding(top = topInset),
         index = letters,
         order = order,
         current = { letters?.letter(at = gridState.firstFullyVisibleTitle(), order = order) },
@@ -668,25 +725,24 @@ private fun rememberLandingFling(onLand: (distance: Float) -> Unit): androidx.co
 // MARK: Header
 
 /**
- * The space under the title row, the chip row when there is one, and the gap before the grid. Both gaps
- * are Downloads' own title-to-content gap, [Spacing.xxl]. The grid adds its row spacing after this item,
- * so only the rest is added here, and the list view, which has no row spacing, gets all of it.
+ * The space under the title row, in three steps as on iOS: the chips one [Spacing.m] step under the title,
+ * then the grid twice the row gap under the chips ([chipsToGrid]), so the chips read as the grid's control
+ * and not as one more row. With no chips, the grid starts a [Spacing.s] step under the title. The grid adds
+ * its row spacing after this item, so only the rest is added here; the list view has no row spacing.
  */
 @Composable
-private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gutter: Dp, titleGap: Dp, onSelect: (String) -> Unit) {
+private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gap: Dp, gutter: Dp, onSelect: (String) -> Unit) {
   val palette = NavigatorTheme.palette
-  val rest = (titleGap - rowSpacing).coerceAtLeast(0.dp)
   val chips = when (val libraries = state.libraries) {
     is LibraryModel.Libraries.Idle, is LibraryModel.Libraries.Loading -> true
     is LibraryModel.Libraries.Loaded -> libraries.views.size > 1
     is LibraryModel.Libraries.Failed -> false
   }
   if (!chips) {
-    // no chips: the title row, one gap, then the grid.
-    Spacer(Modifier.height(rest))
+    Spacer(Modifier.height((Spacing.s - rowSpacing).coerceAtLeast(0.dp)))
     return
   }
-  Column(Modifier.padding(top = titleGap, bottom = rest)) {
+  Column(Modifier.padding(top = Spacing.m, bottom = (chipsToGrid(gap) - rowSpacing).coerceAtLeast(0.dp))) {
     when (val libraries = state.libraries) {
       is LibraryModel.Libraries.Loaded -> LibraryChips(libraries.views, state.selectedID, gutter, onSelect)
       else -> Row(
@@ -698,6 +754,9 @@ private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gutter: Dp,
     }
   }
 }
+
+/** The chips to the grid: twice the grid's gap, and never less than [Spacing.xxl] (ios `chipsToGrid`). */
+private fun chipsToGrid(gap: Dp): Dp = maxOf(Spacing.xxl, gap * 2)
 
 // MARK: Content
 
