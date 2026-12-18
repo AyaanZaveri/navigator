@@ -1,4 +1,5 @@
 #if os(iOS)
+import NavigatorKit
 import SwiftUI
 
 // parity: platform.page-headers
@@ -21,8 +22,9 @@ import SwiftUI
 /// On iPad the bar's row belongs to the floating tab bar, so the title
 /// leaves it: the page shows it as its first row (`TabRootLargeTitle`) on
 /// the content's leading edge, as iPadOS puts a title under the tab bar.
-/// The bar's buttons stay in the tab bar's row and move in to the same
-/// gutter as the content, so the page has one edge on both sides.
+/// The system bar is hidden there, and the page draws its buttons on the
+/// tab bar's row at the content's gutter (`tabBarRowControls`), so the
+/// page has one edge on both sides.
 struct TabRootTitleModifier: ViewModifier {
     let title: String
     /// Whether the content has scrolled away from the top.
@@ -40,6 +42,12 @@ struct TabRootTitleModifier: ViewModifier {
             // scrolled, so it never jumps to the middle of the bar.
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            // ipad: no system bar at all. a shown bar beside the floating tab
+            // bar sometimes lays itself out as a second row under it after a
+            // push or a dismiss, which drops the buttons a row lower. every
+            // page in the stack hides it on ipad, so it never toggles, and the
+            // page draws its buttons on the tab bar's row (`tabBarRowControls`).
+            .toolbar(sizeClass == .regular ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 if sizeClass != .regular {
                     if #available(iOS 26, *) {
@@ -51,8 +59,6 @@ struct TabRootTitleModifier: ViewModifier {
                 }
             }
             .environment(\.tabRootContentTitle, sizeClass == .regular ? title : nil)
-            // the bar's trailing buttons line up with the content's trailing edge.
-            .environment(\.tabRootTrailingInset, sizeClass == .regular ? max(0, gutter - barMargin) : 0)
             .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: showsInline)
     }
 
@@ -102,9 +108,6 @@ struct TabRootTitleModifier: ViewModifier {
 extension EnvironmentValues {
     /// The tab root's title when the page shows it as its first row (iPad).
     @Entry var tabRootContentTitle: String?
-    /// How far a tab root's trailing bar button moves in from the bar's own
-    /// margin, so it sits on the content's gutter (iPad). Zero on a phone.
-    @Entry var tabRootTrailingInset: CGFloat = 0
 }
 
 /// A tab root's title as the page's first row on iPad, on the content's
@@ -155,6 +158,88 @@ enum TabRootBar {
     }
 }
 
+extension View {
+    /// Puts `controls` on the iPad floating tab bar's row, at the trailing
+    /// edge, where the hidden navigation bar would put its trailing items.
+    /// The page's header draws them (`tabRootTitle` or `listPageHeader`),
+    /// above its own layers, so they stay on top and take taps. Nothing on
+    /// a phone, whose pages keep their buttons in the system bar.
+    func tabBarRowControls<Controls: View>(@ViewBuilder _ controls: () -> Controls) -> some View {
+        modifier(TabBarRowControls(controls: controls()))
+    }
+
+    /// Draws the `tabBarRowControls` of the page inside, on a row whose top
+    /// edge is `top` points from the top of the screen and `height` tall,
+    /// `trailing` points in from the trailing edge.
+    func tabBarRowControlsHost(top: CGFloat, height: CGFloat, trailing: CGFloat) -> some View {
+        overlayPreferenceValue(TabBarRowControlsKey.self, alignment: .topTrailing) { controls in
+            if let controls {
+                controls.view
+                    .frame(height: height)
+                    .padding(.trailing, trailing)
+                    .padding(.top, top)
+                    // measured from the top of the screen, as the tab bar is.
+                    .ignoresSafeArea(edges: .top)
+            }
+        }
+    }
+}
+
+/// A page's tab bar row controls, on their way up to its header.
+struct TabBarRowControlsBox {
+    let view: AnyView
+}
+
+private struct TabBarRowControlsKey: PreferenceKey {
+    static var defaultValue: TabBarRowControlsBox? { nil }
+    static func reduce(value: inout TabBarRowControlsBox?, nextValue: () -> TabBarRowControlsBox?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct TabBarRowControls<Controls: View>: ViewModifier {
+    let controls: Controls
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        content.preference(
+            key: TabBarRowControlsKey.self,
+            // the bar's gap between its glass items.
+            value: sizeClass == .regular ? TabBarRowControlsBox(view: AnyView(HStack(spacing: Spacing.m) { controls })) : nil
+        )
+    }
+}
+
+/// iPad: the soft scroll edge effect the hidden bar drew, so the grid
+/// fades under the status bar, the tab bar and the page's buttons instead
+/// of running into them. An empty bar is enough: the effect covers the
+/// safe area above it, which the tab bar already makes.
+private struct TabBarRowEdge: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *), sizeClass == .regular {
+            content
+                .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 0) }
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content
+        }
+    }
+}
+
+enum TabBarRow {
+    /// The row's top edge: the tab bar's, under the status bar.
+    @MainActor
+    static var top: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let window = scene?.keyWindow?.safeAreaInsets.top ?? 32
+        return CGFloat(ArtworkToolbar.tabBarTop(windowTopInset: Double(window)))
+    }
+}
+
 /// Reports from a tab root's scroll view whether it has left the top, for
 /// `TabRootTitleModifier` higher up.
 struct TabRootCollapsedKey: PreferenceKey {
@@ -189,6 +274,9 @@ private struct TabRootTitleHost: ViewModifier {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onPreferenceChange(TabRootCollapsedKey.self) { collapsed = $0 }
             .modifier(TabRootTitleModifier(title: title, collapsed: collapsed, gutter: gutter))
+            .modifier(TabBarRowEdge())
+            // ipad: the page's buttons on the tab bar's row, on the grid's gutter, so the page has one edge.
+            .tabBarRowControlsHost(top: TabBarRow.top, height: TabRootBar.rowHeight, trailing: gutter)
     }
 }
 #endif

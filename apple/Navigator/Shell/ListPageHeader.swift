@@ -47,6 +47,10 @@ struct ListPageHeaderModifier: ViewModifier {
                 }
                 .ignoresSafeArea(edges: .top)
                 .environment(\.listPageLargeTitle, large ? title : nil)
+                // ipad: a page's own buttons (a collection's view options) mirror back on its row,
+                // above the header so they take taps once it has filled in.
+                .tabBarRowControlsHost(top: geometry.toolbar.paddingTop, height: ControlMetrics.minHeight,
+                                       trailing: geometry.toolbar.backGutter)
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
         .toolbar(.hidden, for: .navigationBar)

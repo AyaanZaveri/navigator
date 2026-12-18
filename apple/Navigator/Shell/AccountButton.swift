@@ -167,12 +167,12 @@ struct AccountToolbarItem: ToolbarContent {
         #if os(iOS)
         if #available(iOS 26, *) {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountBarPill()
+                AccountPill()
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountBarPill()
+                AccountPill()
             }
         }
         #else
@@ -184,18 +184,6 @@ struct AccountToolbarItem: ToolbarContent {
 }
 
 #if os(iOS)
-/// The pill in the bar, moved in from the bar's margin to the page's
-/// gutter on iPad (`tabRootTrailingInset`), so it lines up with the
-/// content's trailing edge and with Home's and the title page's pill.
-private struct AccountBarPill: View {
-    @Environment(\.tabRootTrailingInset) private var trailingInset
-
-    var body: some View {
-        AccountPill()
-            .padding(.trailing, trailingInset)
-    }
-}
-
 extension View {
     /// Puts the account pill on Home where the bar puts it on Library and
     /// Downloads: the same row and trailing margin, so it stays still when

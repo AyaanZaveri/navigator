@@ -91,7 +91,10 @@ struct LibraryScreen: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { signedOutWidth = $0 }
         .background(Palette.background)
-        .toolbar { AccountToolbarItem() }
+        .toolbar {
+            if sizeClass != .regular { AccountToolbarItem() }
+        }
+        .tabBarRowControls { AccountPill() }
     }
 }
 
@@ -106,6 +109,7 @@ struct CollectionScreen: View {
     let name: String
 
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var model: LibraryBrowserModel?
     @State private var modelKey: String?
 
@@ -118,8 +122,7 @@ struct CollectionScreen: View {
                 Palette.background.ignoresSafeArea()
             }
         }
-        .navigationTitle(name)
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(CollectionHeader(name: name, regular: sizeClass == .regular))
         .task(id: sourceKey) { makeModel() }
         .accessibilityIdentifier("collection")
     }
@@ -150,6 +153,26 @@ struct CollectionScreen: View {
         }
         model = LibraryBrowserModel(source: service, userID: service.session.userID,
                                     server: service.session.server.absoluteString, only: only)
+    }
+}
+
+/// A collection's name and Back. A phone keeps the system bar. iPad hides
+/// it, as every page there does, and draws Back and the name on the tab
+/// bar's row, as Settings does, so the bar never toggles on a push.
+private struct CollectionHeader: ViewModifier {
+    let name: String
+    let regular: Bool
+
+    func body(content: Content) -> some View {
+        if regular {
+            content
+                .listPageHeader(name)
+                .navigationTitle(name)
+        } else {
+            content
+                .navigationTitle(name)
+                .navigationBarTitleDisplayMode(.inline)
+        }
     }
 }
 
@@ -194,17 +217,26 @@ private struct LibraryBrowser: View {
         .background(Palette.background)
         .task { await model.start() }
         .toolbar {
-            if model.selectedID != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    LibraryViewOptions(model: model, showsFilters: $showsFilters)
+            // ipad hides the bar; its buttons go on the tab bar's row below.
+            if sizeClass != .regular {
+                if model.selectedID != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        LibraryViewOptions(model: model, showsFilters: $showsFilters)
+                    }
+                    if #available(iOS 26, *), !model.isPushed {
+                        // its own glass circle, apart from the avatar's.
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    }
                 }
-                if #available(iOS 26, *), !model.isPushed {
-                    // its own glass circle, apart from the avatar's.
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
+                // the account button belongs to tab roots only.
+                if !model.isPushed { AccountToolbarItem() }
             }
-            // the account button belongs to tab roots only.
-            if !model.isPushed { AccountToolbarItem() }
+        }
+        .tabBarRowControls {
+            if model.selectedID != nil {
+                LibraryViewOptions(model: model, showsFilters: $showsFilters, ownGlass: true)
+            }
+            if !model.isPushed { AccountPill() }
         }
         // a sheet on a phone, a drawer from the trailing edge on ipad.
         .sheet(isPresented: Binding(get: { showsFilters && sizeClass != .regular }, set: { showsFilters = $0 })) {
@@ -244,6 +276,8 @@ private struct LibraryBrowser: View {
 private struct LibraryViewOptions: View {
     let model: LibraryBrowserModel
     @Binding var showsFilters: Bool
+    /// Draws its own glass circle, off the system bar (iPad).
+    var ownGlass = false
 
     @Environment(HapticsService.self) private var haptics
 
@@ -313,6 +347,7 @@ private struct LibraryViewOptions: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .modifier(OwnGlassCircle(enabled: ownGlass))
         }
         .accessibilityLabel("View options")
         .accessibilityValue(filtersActive
@@ -332,6 +367,22 @@ private struct LibraryViewOptions: View {
         case .posters: "square.grid.3x2"
         case .landscape: "rectangle.grid.1x2"
         case .list: "list.bullet"
+        }
+    }
+}
+/// The bar's round glass for a button drawn off the bar: as tall as the
+/// account pill beside it.
+private struct OwnGlassCircle: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .frame(width: AccountButton.size, height: AccountButton.size)
+                .contentShape(Circle())
+                .glassSurface(in: Circle(), interactive: true, fallback: .fill(Palette.secondary))
+        } else {
+            content
         }
     }
 }

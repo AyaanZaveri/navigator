@@ -36,8 +36,11 @@ struct DownloadsScreen: View {
                 }
             }
         }
-        // inside the title modifier, which tells the pill its ipad inset.
-        .toolbar { AccountToolbarItem() }
+        .toolbar {
+            // ipad hides the bar; the pill goes on the tab bar's row below.
+            if sizeClass != .regular { AccountToolbarItem() }
+        }
+        .tabBarRowControls { AccountPill() }
         // the title on the bar buttons' line, as on Library.
         .tabRootTitle("Downloads")
         .sheet(isPresented: $showsSignIn) {
