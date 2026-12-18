@@ -266,9 +266,10 @@ public object PlayerSubtitleStyle {
  *
  * A phone held in landscape pivots at its bottom corners, so the thumb
  * rests on the trailing side about a third of the height up. A tablet is
- * held by its sides, so the thumb rests higher, about 40 % up. The share
- * follows the window height between the two, so split screen and small
- * windows land in between. The anchor always clears the chrome (the title
+ * much taller, so the same share put the pill near the middle of the
+ * picture. On a tablet it sits low instead, about 20 % up, just above the
+ * chrome, where streaming apps put it. The share follows the window height
+ * between the two, so split screen and small windows land in between. The anchor always clears the chrome (the title
  * and utility row above the timeline) and never passes the vertical center.
  */
 public data class PlayerSkipAnchor(
@@ -291,7 +292,7 @@ public data class PlayerSkipAnchor(
     public const val shortShare: Double = 0.32
 
     /** The share on a tall (tablet) window, from 744 points. */
-    public const val tallShare: Double = 0.40
+    public const val tallShare: Double = 0.20
     public const val shortHeight: Double = 430.0
     public const val tallHeight: Double = 744.0
 
@@ -302,8 +303,9 @@ public data class PlayerSkipAnchor(
      *   title and utility row while it shows.
      */
     public operator fun invoke(height: Double, tablet: Boolean, trailing: Double, chromeTop: Double): PlayerSkipAnchor {
-      // a tablet scales by the transport's ratio (72 / 64 points).
-      val scale = if (tablet) 1.125 else 1.0
+      // a tablet is seen from farther away: scale by about the title's
+      // ratio (28 / 22 points), so the pill reads as a main control.
+      val scale = if (tablet) 1.2 else 1.0
       val pillHeight = swiftRound(40 * scale)
       val progress = min(1.0, max(0.0, (height - shortHeight) / (tallHeight - shortHeight)))
       val share = shortShare + (tallShare - shortShare) * progress

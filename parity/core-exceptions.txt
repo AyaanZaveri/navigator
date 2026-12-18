@@ -45,7 +45,7 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::th
 android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
 android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsHigher  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsLowAboveTheChrome  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::smallWindowsLandInBetween  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::bitmapCuesSitInThePicture  # todo

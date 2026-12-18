@@ -212,16 +212,17 @@ public enum PlayerSubtitleStyle {
 ///
 /// A phone held in landscape pivots at its bottom corners, so the thumb
 /// rests on the trailing side about a third of the height up. A tablet is
-/// held by its sides, so the thumb rests higher, about 40 % up. The share
-/// follows the window height between the two, so Split View, Stage Manager
-/// and small windows land in between. The anchor always clears the chrome
-/// (the title and utility row above the timeline) and never passes the
-/// vertical center.
+/// much taller, so the same share put the pill near the middle of the
+/// picture. On a tablet it sits low instead, about 20 % up, just above the
+/// chrome, where streaming apps put it. The share follows the window height
+/// between the two, so Split View, Stage Manager and small windows land in
+/// between. The anchor always clears the chrome (the title and utility row
+/// above the timeline) and never passes the vertical center.
 public struct PlayerSkipAnchor: Equatable, Sendable {
     /// The share of the height on a short (phone) window, up to 430 points.
     public static let shortShare: Double = 0.32
     /// The share on a tall (tablet) window, from 744 points.
-    public static let tallShare: Double = 0.40
+    public static let tallShare: Double = 0.20
     public static let shortHeight: Double = 430
     public static let tallHeight: Double = 744
 
@@ -245,8 +246,9 @@ public struct PlayerSkipAnchor: Equatable, Sendable {
     /// - Parameter chromeTop: from the window bottom to just above the
     ///   chrome's title and utility row while it shows.
     public init(height: Double, tablet: Bool, trailing: Double, chromeTop: Double) {
-        // A tablet scales by the transport's ratio (72 / 64 points).
-        let scale = tablet ? 1.125 : 1
+        // a tablet is seen from farther away: scale by about the title's
+        // ratio (28 / 22 points), so the pill reads as a main control.
+        let scale = tablet ? 1.2 : 1
         pillHeight = (40 * scale).rounded()
         touchHeight = max(48, pillHeight + 8)
         fontSize = (15 * scale).rounded()

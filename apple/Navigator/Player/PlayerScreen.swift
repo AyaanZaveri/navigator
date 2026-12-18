@@ -168,9 +168,15 @@ private struct PlayerContent: View {
         }
         #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
-            // brightness is the whole phone's; outside the player it goes back.
-            if phase != .active { adjustments.restoreBrightness() }
+            // brightness is the whole phone's; outside the player it goes back,
+            // and the viewer's level returns with the app.
+            if phase == .active {
+                adjustments.reapplyChosenBrightness()
+            } else {
+                adjustments.restoreBrightness()
+            }
         }
+        .onAppear { adjustments.reapplyChosenBrightness() }
         #endif
     }
 

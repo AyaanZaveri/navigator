@@ -68,7 +68,9 @@ object PlayerAdjustMath {
  *
  * Brightness is the activity window's own override, so it never needs
  * WRITE_SETTINGS and goes back to the value from before the first swipe
- * when the player leaves (see [rememberPlayerAdjustments]). Volume is the
+ * when the player leaves (see [rememberPlayerAdjustments]). The level the
+ * viewer chose comes back when a player opens again in the same app run,
+ * so the next swipe starts where the last one ended. Volume is the
  * system media volume and stays, like the hardware buttons. It is set
  * without the system panel, since the player draws its own level.
  */
@@ -92,6 +94,11 @@ class PlayerAdjustments(
 
   private var startLevel = 0.0
   private var originalBrightness: Float? = null
+
+  companion object {
+    /** The brightness the viewer chose in a player, for the rest of the app's run. */
+    private var chosenBrightness: Float? = null
+  }
   private var hideJob: Job? = null
   private var endStop = HapticEndStop()
 
@@ -133,6 +140,14 @@ class PlayerAdjustments(
     window.attributes = window.attributes.apply { screenBrightness = original }
   }
 
+  /** Puts back the brightness the viewer chose in an earlier player. */
+  fun reapplyChosenBrightness() {
+    val chosen = chosenBrightness ?: return
+    val window = activity?.window ?: return
+    if (originalBrightness == null) originalBrightness = window.attributes.screenBrightness
+    window.attributes = window.attributes.apply { screenBrightness = chosen }
+  }
+
   private fun currentLevel(kind: PlayerAdjustKind): Double = when (kind) {
     PlayerAdjustKind.brightness -> {
       val override = activity?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -156,7 +171,9 @@ class PlayerAdjustments(
       activity?.window?.let { window ->
         if (originalBrightness == null) originalBrightness = window.attributes.screenBrightness
         // some panels turn the backlight fully off at 0, so the darkest step stays just above it.
-        window.attributes = window.attributes.apply { screenBrightness = value.toFloat().coerceAtLeast(0.01f) }
+        val brightness = value.toFloat().coerceAtLeast(0.01f)
+        window.attributes = window.attributes.apply { screenBrightness = brightness }
+        chosenBrightness = brightness
       }
       value
     }
@@ -204,6 +221,7 @@ fun rememberPlayerAdjustments(activity: Activity?): PlayerAdjustments {
     )
   }
   DisposableEffect(adjustments) {
+    adjustments.reapplyChosenBrightness()
     onDispose { adjustments.restoreBrightness() }
   }
   return adjustments

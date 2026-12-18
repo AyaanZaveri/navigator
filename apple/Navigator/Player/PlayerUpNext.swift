@@ -9,7 +9,7 @@ import SwiftUI
 /// "Skip intro" in a glass capsule, which turns into "Undo" for 5 seconds
 /// after an auto-skip. It stays in the tree while its prompt exists and
 /// fades with `visible`, so it can leave with its label. Sized by the
-/// layout's thumb anchor: 40 points tall on a phone, 45 on a tablet.
+/// layout's thumb anchor: 40 points tall on a phone, 48 on a tablet.
 struct PlayerSkipPill: View {
     let prompt: SkipPrompt
     let visible: Bool

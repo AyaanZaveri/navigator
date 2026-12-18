@@ -1,6 +1,6 @@
 # Skip segments and next episode
 
-Status: built on 2026-12-10, steps 1 to 5 of section 6. Step 6 (later work) is open. The skip pill and Up Next card sit on a thumb anchor (`PlayerSkipAnchor` in `PlayerLayoutMetrics.swift`): 32 % of the window height up on phones in landscape, 40 % on tablets, between the two for other window sizes. They do not move when the chrome shows or hides.
+Status: built on 2026-12-10, steps 1 to 5 of section 6. Step 6 (later work) is open. The skip pill and Up Next card sit on a thumb anchor (`PlayerSkipAnchor` in `PlayerLayoutMetrics.swift`): 32 % of the window height up on phones in landscape, 20 % on tablets (just above the chrome), between the two for other window sizes. They do not move when the chrome shows or hides.
 
 This plan covers four things:
 
