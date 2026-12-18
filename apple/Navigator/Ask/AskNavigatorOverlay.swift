@@ -11,11 +11,25 @@ struct AskNavigatorOverlay: View {
     let close: (AskDestination?) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
+    /// The dim behind. It fades in at once, so the tap shows a result.
+    @State private var dimmed = false
+    /// The composer and the card over it. With a field, they wait for the
+    /// keyboard: shown before it, the composer sat at its resting place
+    /// for a few frames and then jumped onto the rising keyboard.
+    @State private var panelShown = false
+    /// A panel with no keyboard under it rises 16 points on its own. On a
+    /// keyboard it only fades, as the keyboard already carries it up.
+    @State private var panelLift: CGFloat = 16
+    @State private var keyboardShown = false
+    @State private var closing = false
+    @State private var destination: AskDestination?
+    @State private var waitingForFade = false
+    @State private var waitingForKeyboard = false
+    @State private var closed = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Color.black.opacity(shown ? 0.3 : 0)
+            Color.black.opacity(dimmed ? 0.3 : 0)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss(nil) }
@@ -26,8 +40,8 @@ struct AskNavigatorOverlay: View {
             GeometryReader { proxy in
                 let keyboard = proxy.safeAreaInsets.bottom > 0
                 Group {
-                    if #available(iOS 26, *), AskAvailability.current == .available {
-                        AskNavigatorPanel(actions: actions) { dismiss($0) }
+                    if #available(iOS 26, *), hasComposer {
+                        AskNavigatorPanel(actions: actions, closing: closing) { dismiss($0) }
                     } else {
                         AskUnavailableView(availability: AskAvailability.current)
                     }
@@ -35,19 +49,90 @@ struct AskNavigatorOverlay: View {
                 .padding(.horizontal, Spacing.m)
                 .padding(.bottom, keyboard ? Spacing.s : restingGap)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .opacity(shown ? 1 : 0)
-                // rises with the keyboard; a fade alone with reduce motion
-                .offset(y: shown || reduceMotion ? 0 : 16)
+                .opacity(panelShown ? 1 : 0)
+                // a fade alone with reduce motion
+                .offset(y: reduceMotion ? 0 : panelLift)
             }
             .ignoresSafeArea(.container, edges: .bottom)
         }
         // voiceover's two-finger scrub closes it, as the dim area does
         .accessibilityAction(.escape) { dismiss(nil) }
-        .onAppear { withAnimation(Motion.easeOut(0.3)) { shown = true } }
+        .onAppear {
+            withAnimation(Motion.reveal) { dimmed = true }
+            // the unavailable card has no field, so no keyboard comes
+            if !hasComposer { revealPanel(onKeyboard: false) }
+        }
+        .task {
+            // a hardware keyboard, or a field that did not take focus,
+            // brings no keyboard: the panel then rises on its own
+            guard (try? await Task.sleep(for: .seconds(0.4))) != nil else { return }
+            revealPanel(onKeyboard: false)
+        }
+        // posted as the keyboard starts to rise, before its first frame
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardShown = true
+            revealPanel(onKeyboard: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardShown = false
+            guard waitingForKeyboard else { return }
+            waitingForKeyboard = false
+            finishClosing()
+        }
+    }
+
+    private var hasComposer: Bool {
+        if #available(iOS 26, *) { return AskAvailability.current == .available }
+        return false
+    }
+
+    private func revealPanel(onKeyboard: Bool) {
+        guard !panelShown, !closing else { return }
+        if onKeyboard {
+            // the composer sits on the keyboard and rises with its own
+            // curve, so the glass only fades in on top of that motion
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { panelLift = 0 }
+            withAnimation(Motion.easeOut(0.25)) { panelShown = true }
+        } else {
+            withAnimation(Motion.reveal) {
+                panelShown = true
+                panelLift = 0
+            }
+        }
     }
 
     private func dismiss(_ destination: AskDestination?) {
-        withAnimation(Motion.easeOut(0.15)) { shown = false } completion: { close(destination) }
+        guard !closing else { return }
+        // closing drops the composer's focus, so the keyboard slides down
+        // and the composer sinks with it as it fades. the cover leaves
+        // only once the keyboard is down: removed while it was up, the
+        // keyboard vanished in one frame
+        closing = true
+        self.destination = destination
+        waitingForFade = true
+        waitingForKeyboard = keyboardShown
+        withAnimation(Motion.easeOut(0.15)) {
+            dimmed = false
+            panelShown = false
+        } completion: {
+            waitingForFade = false
+            finishClosing()
+        }
+        guard waitingForKeyboard else { return }
+        Task {
+            // in case the keyboard never reports itself hidden
+            try? await Task.sleep(for: .seconds(0.8))
+            waitingForKeyboard = false
+            finishClosing()
+        }
+    }
+
+    private func finishClosing() {
+        guard closing, !closed, !waitingForFade, !waitingForKeyboard else { return }
+        closed = true
+        close(destination)
     }
 }
 
@@ -69,6 +154,8 @@ private let askInset: CGFloat = 20
 @available(iOS 26, *)
 private struct AskNavigatorPanel: View {
     let actions: AskNavigatorActions
+    /// True once the overlay starts to close.
+    let closing: Bool
     let onDestination: (AskDestination) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -110,6 +197,11 @@ private struct AskNavigatorPanel: View {
         }
         .onChange(of: conversation?.destination) { _, destination in
             if let destination { onDestination(destination) }
+        }
+        // the keyboard slides down with the overlay's fade; the overlay
+        // waits for it before it leaves
+        .onChange(of: closing) { _, closing in
+            if closing { composerFocused = false }
         }
         .onChange(of: conversation?.isResponding) { was, now in
             // wakes the taptic engine while the model thinks, so the first

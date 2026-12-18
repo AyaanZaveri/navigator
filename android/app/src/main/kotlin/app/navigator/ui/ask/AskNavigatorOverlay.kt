@@ -127,8 +127,11 @@ import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The overlay's shared geometry, from `AskNavigatorOverlay.swift`. */
 internal object AskMetrics {
@@ -188,9 +191,10 @@ fun AskNavigatorOverlay(context: AskContext, blurTarget: BlurTarget?, onClosed: 
   val availability by engines.availability.collectAsStateWithLifecycle()
   // gemini nano may have finished downloading, or been removed, since launch.
   LaunchedEffect(engines) { engines.refresh() }
-  AskOverlayFrame(onClosed) { dismiss ->
-    val available = availability == AskAvailability.Available
-    val engine = remember(available) { if (available) engines.engine() else null }
+  val available = availability == AskAvailability.Available
+  val engine = remember(available) { if (available) engines.engine() else null }
+  // only the live panel has a text field, so only it has a keyboard to wait for
+  AskOverlayFrame(waitsForKeyboard = engine != null, onClosed = onClosed) { dismiss ->
     if (engine != null) {
       AskLivePanel(context, engine, blurTarget, onDestination = dismiss)
     } else {
@@ -203,11 +207,15 @@ fun AskNavigatorOverlay(context: AskContext, blurTarget: BlurTarget?, onClosed: 
 }
 
 /**
- * The scrim, the fade and rise in and out, the insets and Back. [content]
- * gets the dismiss call, which fades the overlay out and then closes it.
+ * The scrim, the fade in and out, the insets and Back. [content] gets the
+ * dismiss call, which fades the overlay out and then closes it. With
+ * [waitsForKeyboard], the panel stays hidden until the keyboard starts to
+ * rise and then fades in on it, so it never shows at its resting place first.
+ * Without it, the panel fades in and rises at once.
  */
 @Composable
 internal fun AskOverlayFrame(
+  waitsForKeyboard: Boolean,
   onClosed: (AskDestination?) -> Unit,
   content: @Composable ColumnScope.(dismiss: (AskDestination?) -> Unit) -> Unit,
 ) {
@@ -216,17 +224,41 @@ internal fun AskOverlayFrame(
   val keyboard = LocalSoftwareKeyboardController.current
   val density = LocalDensity.current
   val scope = rememberCoroutineScope()
-  val shown = remember { Animatable(if (inspection) 1f else 0f) }
+  // the scrim and the panel fade on their own clocks, so the panel can wait for the keyboard
+  val scrim = remember { Animatable(if (inspection) 1f else 0f) }
+  val panel = remember { Animatable(if (inspection) 1f else 0f) }
   var closing by remember { mutableStateOf(false) }
+  // the keyboard carries the panel up, so the 16dp rise is only for a panel that does not wait on it
+  var rises by remember { mutableStateOf(true) }
   val closed by rememberUpdatedState(onClosed)
-  LaunchedEffect(Unit) { shown.animateTo(1f, Motion.easeOut(300)) }
+  val ime = WindowInsets.ime
+  LaunchedEffect(Unit) {
+    if (inspection) return@LaunchedEffect
+    launch { scrim.animateTo(1f, Motion.easeOut(300)) }
+    if (waitsForKeyboard) {
+      // the inset grows from the first frame of the keyboard's slide
+      val rising = withTimeoutOrNull(400) { snapshotFlow { ime.getBottom(density) > 0 }.first { it } }
+      // a close that began while it waited must not bring the panel back
+      if (closing) return@LaunchedEffect
+      if (rising != null) {
+        rises = false
+        panel.animateTo(1f, Motion.easeOut(250))
+        return@LaunchedEffect
+      }
+      // no keyboard came (hardware keyboard, or focus failed): rise in as the card does
+    }
+    panel.animateTo(1f, Motion.easeOut(300))
+  }
   val dismiss: (AskDestination?) -> Unit = { destination ->
     if (!closing) {
       closing = true
       // the keyboard slides away with the fade instead of after it
       keyboard?.hide()
       scope.launch {
-        shown.animateTo(0f, Motion.easeOut(150))
+        coroutineScope {
+          launch { scrim.animateTo(0f, Motion.easeOut(150)) }
+          launch { panel.animateTo(0f, Motion.easeOut(150)) }
+        }
         closed(destination)
       }
     }
@@ -257,7 +289,7 @@ internal fun AskOverlayFrame(
     Box(
       Modifier
         .fillMaxSize()
-        .graphicsLayer { alpha = shown.value }
+        .graphicsLayer { alpha = scrim.value }
         .background(Color.Black.copy(alpha = AskMetrics.scrimAlpha))
         .clickable(interactionSource = null, indication = null, enabled = !closing, role = Role.Button) { dismiss(null) }
         // talkback reaches it after the panel, as the anchored menu's dismiss area.
@@ -282,9 +314,9 @@ internal fun AskOverlayFrame(
           .widthIn(max = AskMetrics.maxWidth)
           .fillMaxWidth()
           .graphicsLayer {
-            alpha = shown.value
-            // rises with the keyboard; a fade alone with reduce motion
-            if (!reduceMotion) translationY = (1f - shown.value) * 16.dp.toPx()
+            alpha = panel.value
+            // a fade alone with reduce motion, or when the keyboard carries it
+            if (!reduceMotion && rises) translationY = (1f - panel.value) * 16.dp.toPx()
           },
         verticalArrangement = Arrangement.Bottom,
       ) {
@@ -583,7 +615,7 @@ private fun AskSendButton(responding: Boolean, enabled: Boolean, onClick: () -> 
 private fun PanelPreview(messages: List<AskMessage>, responding: Boolean, activity: String? = null, dark: Boolean = true) {
   NavigatorTheme(darkTheme = dark) {
     Box(Modifier.fillMaxSize().background(NavigatorTheme.palette.background)) {
-      AskOverlayFrame(onClosed = {}) {
+      AskOverlayFrame(waitsForKeyboard = false, onClosed = {}) {
         AskPanel(
           messages = messages,
           responding = responding,
@@ -621,7 +653,7 @@ private fun AskReplyPreview() = PanelPreview(listOf(AskSamples.question, AskSamp
 private fun AskAvailabilityOverlayPreview() {
   NavigatorTheme(darkTheme = true) {
     Box(Modifier.fillMaxSize().background(NavigatorTheme.palette.background)) {
-      AskOverlayFrame(onClosed = {}) {
+      AskOverlayFrame(waitsForKeyboard = false, onClosed = {}) {
         AskAvailabilityCard(AskAvailability.Preparing, blurTarget = null)
       }
     }
