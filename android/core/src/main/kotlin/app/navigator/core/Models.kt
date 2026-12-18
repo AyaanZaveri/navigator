@@ -119,3 +119,22 @@ public data class StoredSession(
   val accessToken: String,
   val deviceID: String,
 )
+
+/**
+ * The signed-in user as the account button draws them: the name, and the
+ * tag of their Jellyfin profile picture when they set one. Kept with the
+ * session in memory, not in the Keychain, and read again each launch.
+ */
+public data class AccountProfile(
+  val userID: String,
+  val name: String,
+  val imageTag: String?,
+) {
+  public companion object {
+    /** The letter shown when there is no picture: the name's first letter or digit, upper case. */
+    public fun initial(of: String): String {
+      val first = of.firstOrNull { it.isLetterOrDigit() } ?: return "?"
+      return first.toString().uppercase()
+    }
+  }
+}

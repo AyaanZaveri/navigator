@@ -266,7 +266,7 @@ private fun MenuSurface(
   val blurs = target != null && blurAvailable
   Column(
     modifier
-      .outsetShadow(AnchoredMenuRadius, blur = 20.dp, offsetY = 6.dp, color = Color.Black.copy(alpha = 0.24f))
+      .menuShadow(AnchoredMenuRadius)
       .layeredMaterial(
         shape = shape,
         target = target,

@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
@@ -58,7 +60,9 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.Lucide
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.AccountButton
 import app.navigator.ui.components.HeaderSurface
+import app.navigator.ui.components.PosterGridMath
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.LucideIcon
@@ -72,8 +76,6 @@ import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
-import kotlin.math.max
-import kotlin.math.min
 import kotlinx.coroutines.launch
 
 // parity: downloads.screen
@@ -201,14 +203,21 @@ internal fun DownloadsContent(
       verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
     ) {
       item(key = "title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
-        Text(
-          stringResource(R.string.downloads_title),
-          modifier = Modifier
-            .padding(top = Spacing.l)
-            .semantics { heading() },
-          style = TypeRole.largeTitle.style,
-          color = palette.foreground,
-        )
+        // the account button ends the title row on this root screen only, never on a pushed page.
+        Row(
+          Modifier.fillMaxWidth().padding(top = Spacing.l),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            stringResource(R.string.downloads_title),
+            modifier = Modifier.semantics { heading() },
+            style = TypeRole.largeTitle.style,
+            color = palette.foreground,
+          )
+          // the 48dp target reaches past the gutter, so the circle itself lines up with the grid's edge.
+          AccountButton(Modifier.offset(x = Spacing.xs))
+        }
       }
       if (titles.isEmpty()) {
         item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
@@ -281,22 +290,11 @@ private fun DownloadsEmpty(signedIn: Boolean, onSignIn: () -> Unit, onBrowse: ()
  * everywhere else. Three columns on a phone.
  */
 internal class ShelfLayout(val width: Dp, val textScale: Float) {
-  val gutter: Dp = when {
-    width >= 1024.dp -> Spacing.xxxl
-    width >= 640.dp -> Spacing.xxl
-    else -> Spacing.l
-  }
-  val gap: Dp = if (width >= 640.dp) Spacing.l else Spacing.m
-  private val content: Dp = max(1f, (width - gutter * 2).value).dp
-
-  val columns: Int
-    get() {
-      val minimum = if (width >= 1024.dp) 144f else if (width >= 640.dp) 136f else 100f
-      val fit = ((content.value + gap.value) / (minimum * min(max(textScale, 1f), 1.5f) + gap.value)).toInt()
-      return max(1, if (width < 640.dp) min(3, fit) else fit)
-    }
-
-  val cardWidth: Dp get() = ((content.value - (columns - 1) * gap.value) / columns).dp
+  private val grid = PosterGridMath(width, textScale)
+  val gutter: Dp get() = grid.gutter
+  val gap: Dp get() = grid.gap
+  val columns: Int get() = grid.columns
+  val cardWidth: Dp get() = grid.cardWidth
 }
 
 /**

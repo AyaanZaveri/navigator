@@ -21,9 +21,9 @@ import kotlinx.coroutines.flow.update
 /** The top-level tabs, as in `Navigation.swift` and `mobile/app/(tabs)/_layout.tsx`. */
 enum class AppTab(@StringRes val title: Int, val icon: Lucide) {
   home(R.string.tab_home, Lucide.house),
-  search(R.string.tab_search, Lucide.search),
+  library(R.string.tab_library, Lucide.library),
   downloads(R.string.tab_downloads, Lucide.download),
-  settings(R.string.tab_settings, Lucide.settings),
+  search(R.string.tab_search, Lucide.search),
   ;
 
   /** Stable test tags, such as `tab-downloads`, shared with the Swift app's accessibility IDs. */
@@ -105,8 +105,8 @@ class PlaybackController {
  * open on the root stack in the Android mobile app. `Route.Player` presents
  * the player instead of pushing.
  *
- * Back follows mobile DESIGN.md: a pushed page pops; the root of Search,
- * Downloads or Settings returns to Home; the root of Home leaves the app.
+ * Back follows mobile DESIGN.md: a pushed page pops; the root of Library,
+ * Downloads or Search returns to Home; the root of Home leaves the app.
  *
  * It is a ViewModel so the stacks survive rotation on tablets. The routes
  * hold library models, so they are not saved across process death, as in

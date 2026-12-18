@@ -1,0 +1,748 @@
+package app.navigator.ui.library
+
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.navigator.BuildConfig
+import app.navigator.LocalAppContainer
+import app.navigator.R
+import app.navigator.appContainer
+import app.navigator.core.HapticFeedback
+import app.navigator.core.LibraryGridItem
+import app.navigator.core.LibraryLayout
+import app.navigator.core.LibraryPageStore
+import app.navigator.core.LibraryPreferences
+import app.navigator.core.LibrarySort
+import app.navigator.core.LibrarySortOrder
+import app.navigator.core.Lucide
+import app.navigator.core.Route
+import app.navigator.core.catalogEntry
+import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.AccountButton
+import app.navigator.ui.components.AnchoredMenu
+import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.MenuChoice
+import app.navigator.ui.components.MenuDivider
+import app.navigator.ui.components.MenuDrag
+import app.navigator.ui.components.MenuItem
+import app.navigator.ui.components.MenuNote
+import app.navigator.ui.components.PillButton
+import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.catalogTitleArtwork
+import app.navigator.ui.components.controlMaterial
+import app.navigator.ui.components.indicationFrom
+import app.navigator.ui.components.menuDragOnHold
+import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.navigation.LocalTabBarClearance
+import app.navigator.ui.signin.SignInSheet
+import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
+import app.navigator.ui.theme.Spacing
+import app.navigator.ui.theme.TypeRole
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
+
+/**
+ * The trailing room the A to Z strip needs: its 32dp, its 20dp inset from the edge, less the 16dp
+ * gutter the grid already has, and 4dp of air. The grid's width and its trailing padding both use it.
+ */
+private val LetterStripGutter = 40.dp
+
+/** Lets a child measure [extra] wider than its slot, so it spans the padding the strip reserved. */
+private fun Modifier.bleedEnd(extra: Dp): Modifier = layout { measurable, constraints ->
+  val wide = constraints.copy(maxWidth = constraints.maxWidth + extra.roundToPx(), minWidth = constraints.maxWidth + extra.roundToPx())
+  val placeable = measurable.measure(wide)
+  layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
+}
+
+private val LibraryCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
+
+// parity: browse.library-grid
+/**
+ * The Library tab, ported from `LibraryScreen.swift`: the user's movie and
+ * show libraries as a grid they can sort, filter and jump through by
+ * letter. Signed out, it offers sign-in.
+ *
+ * - A chip row picks the library (hidden with one), then the grid, which
+ *   ends with the title count. Each cell is a fixed size, so any title's offset is known
+ *   before its page arrives. Pages load around what is on screen
+ *   ([LibraryPageStore]), and a fling asks for the pages where it will stop.
+ * - The view options button holds sort, order, view and filters. A dot on it
+ *   means filters are on. Choices save per user and library.
+ * - The A to Z strip shows for the title sort on servers that count names.
+ * - The account button ends the title row. It belongs to this root screen
+ *   only.
+ *
+ * The model lives in a view model, so the library, filters and scroll
+ * position survive a switch to another tab.
+ */
+@Composable
+fun LibraryScreen() {
+  val container = LocalAppContainer.current
+  val viewModel: LibraryViewModel = viewModel { LibraryViewModel(appContainer) }
+  val model = viewModel.model
+  val service by container.appModel.service.collectAsStateWithLifecycle()
+  val demo = BuildConfig.DEBUG && LibraryDemo.count > 0
+  LaunchedEffect(service, demo) {
+    val (key, source) = viewModel.sourceFor(service)
+    model.attach(key, source, viewModel.userID(service))
+  }
+  val state by model.state.collectAsStateWithLifecycle()
+  val sheetTotal by model.store.total.collectAsStateWithLifecycle()
+  val signedOut = service == null && !demo
+
+  var showsSignIn by remember { mutableStateOf(false) }
+  LaunchedEffect(service) { if (service != null) showsSignIn = false }
+
+  BoxWithConstraints(
+    Modifier
+      .fillMaxSize()
+      .background(NavigatorTheme.palette.background)
+      .testTag("library"),
+  ) {
+    val windowHeight = maxHeight
+    val grid = remember(maxWidth) { app.navigator.ui.components.PosterGridMath(maxWidth) }
+    Column(Modifier.fillMaxSize()) {
+      LibraryTopBar(
+        gutter = grid.gutter,
+        showsOptions = !signedOut && state.selectedID != null,
+        preferences = state.preferences,
+        onSort = model::setSort,
+        onOrder = model::setOrder,
+        onLayout = model::setLayout,
+        onFilters = { viewModel.showsFilters = true },
+        onClearFilters = model::clearFilters,
+      )
+      if (signedOut) {
+        LibraryMessage(
+          title = stringResource(R.string.library_signed_out_title),
+          hint = stringResource(R.string.library_signed_out_hint),
+          modifier = Modifier.padding(horizontal = grid.gutter),
+        ) {
+          PillButton(onClick = { showsSignIn = true }, kind = PillKind.secondary, modifier = Modifier.testTag("library-sign-in")) {
+            Text(stringResource(R.string.library_sign_in), maxLines = 1)
+          }
+        }
+      } else {
+        LibraryBrowser(viewModel, windowHeight)
+      }
+    }
+  }
+  if (showsSignIn && signedOut) SignInSheet(visible = true, onDismiss = { showsSignIn = false })
+  if (viewModel.showsFilters && !signedOut) {
+    LibraryFiltersSheet(
+      filters = state.preferences.filters,
+      options = state.options,
+      optionsFailed = state.optionsFailed,
+      total = sheetTotal,
+      onChange = model::setFilters,
+      onLoadOptions = model::loadFilterOptions,
+      onDismiss = { viewModel.showsFilters = false },
+    )
+  }
+}
+
+// MARK: Top bar
+
+@Composable
+private fun LibraryTopBar(
+  gutter: Dp,
+  showsOptions: Boolean,
+  preferences: LibraryPreferences,
+  onSort: (LibrarySort) -> Unit,
+  onOrder: (LibrarySortOrder) -> Unit,
+  onLayout: (LibraryLayout) -> Unit,
+  onFilters: () -> Unit,
+  onClearFilters: () -> Unit,
+) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .statusBarsPadding()
+      .padding(start = gutter, end = gutter - Spacing.xs, top = Spacing.l),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      stringResource(R.string.tab_library),
+      Modifier.semantics { heading() },
+      style = TypeRole.largeTitle.style,
+      color = NavigatorTheme.palette.foreground,
+      maxLines = 1,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      if (showsOptions) {
+        ViewOptions(preferences, onSort, onOrder, onLayout, onFilters, onClearFilters)
+      }
+      // the account button belongs to root screens only: this one, Home and Downloads.
+      AccountButton()
+    }
+  }
+}
+
+/**
+ * The view options button and its menu: sort, order, view and filters. The
+ * menu is the shared anchored one, so a press that holds then slides onto a
+ * row picks it, as in the season menu. A dot on the button means filters
+ * are on.
+ */
+@Composable
+private fun ViewOptions(
+  preferences: LibraryPreferences,
+  onSort: (LibrarySort) -> Unit,
+  onOrder: (LibrarySortOrder) -> Unit,
+  onLayout: (LibraryLayout) -> Unit,
+  onFilters: () -> Unit,
+  onClearFilters: () -> Unit,
+) {
+  val palette = NavigatorTheme.palette
+  var expanded by remember { mutableStateOf(false) }
+  val drag = remember { MenuDrag() }
+  val interaction = remember { MutableInteractionSource() }
+  val active = preferences.filters.isActive
+  val label = stringResource(if (active) R.string.library_view_options_filtered else R.string.library_view_options)
+  Box {
+    Box(
+      Modifier
+        .size(ControlMetrics.minHeight)
+        .menuDragOnHold(drag) { expanded = true }
+        .clickable(interactionSource = interaction, indication = null, role = Role.Button) { expanded = true }
+        .semantics { contentDescription = label }
+        .testTag("library-view-options"),
+      contentAlignment = Alignment.Center,
+    ) {
+      // the account button's own material and press indication, so the two sit as a pair.
+      Box(
+        Modifier
+          .size(ControlMetrics.compactHeight)
+          .controlMaterial(CircleShape, null, palette.secondary, palette.background)
+          .indicationFrom(interaction, palette.foreground),
+        contentAlignment = Alignment.Center,
+      ) {
+        LucideIcon(Lucide.slidersHorizontal, size = 20.dp, tint = palette.foreground)
+        if (active) {
+          Box(
+            Modifier
+              .align(Alignment.TopEnd)
+              .padding(top = 6.dp, end = 6.dp)
+              .size(8.dp)
+              .background(palette.primary, CircleShape),
+          )
+        }
+      }
+    }
+    AnchoredMenu(expanded = expanded, onDismissRequest = { expanded = false }, title = stringResource(R.string.library_menu_title), drag = drag) {
+      MenuNote(stringResource(R.string.library_menu_sort_by))
+      LibrarySort.entries.forEach { sort ->
+        MenuChoice(sort.label, selected = sort == preferences.sort, onClick = { onSort(sort) }, modifier = Modifier.testTag("library-sort-${sort.rawValue}"))
+      }
+      MenuDivider()
+      MenuNote(stringResource(R.string.library_menu_order))
+      preferences.sort.orders.forEach { order ->
+        MenuChoice(
+          preferences.sort.orderLabel(order),
+          selected = order == preferences.order,
+          onClick = { onOrder(order) },
+          modifier = Modifier.testTag("library-order-${order.rawValue}"),
+        )
+      }
+      MenuDivider()
+      MenuNote(stringResource(R.string.library_menu_view))
+      LibraryLayout.entries.forEach { layout ->
+        MenuChoice(layout.label, selected = layout == preferences.layout, onClick = { onLayout(layout) }, modifier = Modifier.testTag("library-layout-${layout.rawValue}"))
+      }
+      MenuDivider()
+      MenuItem(
+        stringResource(R.string.library_menu_filters),
+        icon = Lucide.slidersHorizontal,
+        onClick = onFilters,
+        modifier = Modifier.testTag("library-open-filters"),
+      )
+      if (active) {
+        MenuItem(
+          stringResource(R.string.library_menu_clear_filters),
+          icon = Lucide.x,
+          onClick = onClearFilters,
+          modifier = Modifier.testTag("library-clear-filters"),
+        )
+      }
+    }
+  }
+}
+
+// MARK: Browser
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
+  val container = LocalAppContainer.current
+  val router = LocalAppRouter.current
+  val haptics = LocalHaptics.current
+  val density = LocalDensity.current
+  val scope = rememberCoroutineScope()
+  val model = viewModel.model
+  val store = model.store
+  val state by model.state.collectAsStateWithLifecycle()
+  val phase by store.phase.collectAsStateWithLifecycle()
+  val total by store.total.collectAsStateWithLifecycle()
+  val storeQuery by store.query.collectAsStateWithLifecycle()
+  val pages = store.pages.collectAsStateWithLifecycle()
+  val service by container.appModel.service.collectAsStateWithLifecycle()
+  val clearance = LocalTabBarClearance.current
+  val gridState = viewModel.gridState
+
+  androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val fontScale = density.fontScale
+    val titleLine = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }
+    val detailLine = with(density) { TypeRole.fact.style.lineHeight.toDp() }
+    // the A to Z strip takes a gutter of its own on the trailing side, so no letter sits on a poster.
+    val showsStrip = state.showsLetters && state.letters != null && (total ?: 0) > 0
+    val stripGutter = if (showsStrip) LetterStripGutter else 0.dp
+    val layout = remember(state.preferences.layout, maxWidth, fontScale, titleLine, detailLine, stripGutter) {
+      LibraryGridLayout.of(state.preferences.layout, maxWidth - stripGutter, if (fontScale >= 1.3f) 1.5f else 1f, titleLine, detailLine)
+    }
+    val viewportHeight = maxHeight
+    val screenItems = layout.columns * layout.rows(viewportHeight)
+    val pitchPx = with(density) { layout.rowPitch.toPx() }
+
+    val imageURL = remember(model, layout, density.density) {
+      { item: LibraryGridItem -> model.imageURL(item, layout.artPixelWidth(density.density)) }
+    }
+    val open = remember(service, router, haptics, container) {
+      { item: LibraryGridItem ->
+        val current = service
+        if (current != null) {
+          haptics.play(HapticFeedback.selection)
+          val library = container.metadataSettings.client.usesLibraryMetadata
+          val entry = current.catalogEntry(item, libraryArtwork = library)
+          router.open(Route.CatalogTitle(entry), zoomSourceID = "library-${item.id}", artwork = catalogTitleArtwork(entry.title))
+        }
+      }
+    }
+
+    // a new library, sort or filter set starts at the top; a change of view alone keeps the place.
+    val resultKey = storeQuery?.resultKey
+    LaunchedEffect(resultKey) {
+      if (resultKey != null && model.scrolledKey != resultKey) {
+        model.scrolledKey = resultKey
+        gridState.scrollToItem(0)
+        // scrollToItem does not report a scroll, so the anchor is set here.
+        model.anchorIndex = -1
+      }
+    }
+    // rotation and window changes keep the title where scrolling last came to rest.
+    val lastColumns = remember { mutableIntStateOf(layout.columns) }
+    LaunchedEffect(layout.columns) {
+      if (lastColumns.intValue != layout.columns) {
+        lastColumns.intValue = layout.columns
+        gridState.scrollToItem(if (model.anchorIndex < 0) 0 else layout.rowStart(model.anchorIndex) + 1)
+      }
+    }
+    LaunchedEffect(gridState) {
+      snapshotFlow { gridState.isScrollInProgress }.filter { !it }.collect {
+        // -1 means the header is still in view, so a layout change keeps it there.
+        model.anchorIndex = gridState.firstVisibleItemIndex - 1
+      }
+    }
+    // the pages around what is on screen. grid item 0 is the header, so titles start at 1.
+    LaunchedEffect(gridState, store, total) {
+      snapshotFlow {
+        val titles = gridState.layoutInfo.visibleItemsInfo.filter { it.key is Int }
+        if (titles.isEmpty()) null else (titles.first().index - 1)..(titles.last().index - 1)
+      }.distinctUntilChanged().collect { range -> if (range != null) store.show(range.first until range.last + 1) }
+    }
+
+    val fling = rememberLandingFling { distance ->
+      val count = total ?: return@rememberLandingFling
+      // a short fling stays inside the pages already asked for.
+      val rows = (distance / pitchPx).roundToInt()
+      if (abs(rows) < 3) return@rememberLandingFling
+      val first = max(0, gridState.firstVisibleItemIndex - 1)
+      val target = min(max(0, count - 1), max(0, first + rows * layout.columns))
+      store.land(on = target until min(count, target + screenItems))
+    }
+
+    var refreshing by remember { mutableStateOf(false) }
+    PullToRefreshBox(
+      isRefreshing = refreshing,
+      onRefresh = {
+        scope.launch {
+          refreshing = true
+          try {
+            model.refresh()
+          } finally {
+            refreshing = false
+          }
+        }
+      },
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      LazyVerticalGrid(
+        columns = GridCells.Fixed(layout.columns),
+        state = gridState,
+        cacheWindow = LibraryCacheWindow,
+        flingBehavior = fling,
+        modifier = Modifier.fillMaxSize().testTag("library-grid"),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = layout.gutter, end = layout.gutter + stripGutter, bottom = clearance + Spacing.xxl),
+        horizontalArrangement = Arrangement.spacedBy(layout.gap),
+        verticalArrangement = Arrangement.spacedBy(layout.rowSpacing),
+      ) {
+        item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+          // the header reaches over the strip's gutter: the strip sits lower, beside the grid.
+          Box(Modifier.bleedEnd(stripGutter)) { LibraryHeader(state, layout.rowSpacing, onSelect = model::select) }
+        }
+        libraryContent(
+          state = state,
+          phase = phase,
+          total = total,
+          pages = pages,
+          pageSize = store.pageSize,
+          layout = layout,
+          skeletons = screenItems,
+          imageURL = imageURL,
+          onOpen = open,
+          onRetry = model::retry,
+          onClearFilters = model::clearFilters,
+        )
+      }
+    }
+
+    CountAnnouncement(total, quiet = viewModel.showsFilters)
+
+    // the A to Z strip: title sort only, on servers that count names, once the counts are in.
+    val letters = state.letters
+    val count = total ?: 0
+    if (state.showsLetters && letters != null && count > 0) {
+      var pending by remember { mutableStateOf<String?>(null) }
+      val order = state.preferences.order
+      fun jump(letter: String) {
+        val target = layout.rowStart(letters.offset(letter, order))
+        scope.launch { gridState.scrollToItem(target + 1) }
+        store.land(on = target until min(count, target + screenItems))
+        model.anchorIndex = target
+      }
+      // a scrub moves through letters faster than pages load, so it waits a moment on each one.
+      LaunchedEffect(pending) {
+        val letter = pending ?: return@LaunchedEffect
+        delay(80)
+        jump(letter)
+        pending = null
+      }
+      LetterScrubber(
+        index = letters,
+        order = order,
+        current = { letters.letter(at = gridState.firstFullyVisibleTitle(), order = order) },
+        onJump = { letter, final ->
+          if (final) {
+            pending = null
+            jump(letter)
+          } else {
+            pending = letter
+          }
+        },
+      )
+    }
+  }
+}
+
+/**
+ * The first title whose whole top edge is on screen. `firstVisibleItemIndex` counts a row that is
+ * only partly in view, so the strip would name the letter of a title the reader cannot see in full.
+ */
+private fun LazyGridState.firstFullyVisibleTitle(): Int {
+  val first = layoutInfo.visibleItemsInfo.firstOrNull { it.key is Int && it.offset.y >= 0 }?.index
+  return max(0, (first ?: firstVisibleItemIndex) - 1)
+}
+
+/** Reports where a fling will stop, as `scrollViewWillEndDragging` does, without changing it. */
+@Composable
+private fun rememberLandingFling(onLand: (distance: Float) -> Unit): androidx.compose.foundation.gestures.FlingBehavior {
+  val inner = androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
+  val decay = androidx.compose.animation.rememberSplineBasedDecay<Float>()
+  val land by androidx.compose.runtime.rememberUpdatedState(onLand)
+  return remember(inner, decay) {
+    object : androidx.compose.foundation.gestures.FlingBehavior {
+      override suspend fun androidx.compose.foundation.gestures.ScrollScope.performFling(initialVelocity: Float): Float {
+        land(decay.calculateTargetValue(0f, initialVelocity))
+        return with(inner) { performFling(initialVelocity) }
+      }
+    }
+  }
+}
+
+// MARK: Header
+
+/**
+ * The space under the title row, the chip row when there is one, and the gap before the grid. Both gaps
+ * are Downloads' own title-to-content gap, [Spacing.xxl]. The grid adds its row spacing after this item,
+ * so only the rest is added here, and the list view, which has no row spacing, gets all of it.
+ */
+@Composable
+private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, onSelect: (String) -> Unit) {
+  val palette = NavigatorTheme.palette
+  val rest = (Spacing.xxl - rowSpacing).coerceAtLeast(0.dp)
+  val chips = when (val libraries = state.libraries) {
+    is LibraryModel.Libraries.Idle, is LibraryModel.Libraries.Loading -> true
+    is LibraryModel.Libraries.Loaded -> libraries.views.size > 1
+    is LibraryModel.Libraries.Failed -> false
+  }
+  if (!chips) {
+    // no chips: the title row, one gap, then the grid.
+    Spacer(Modifier.height(rest))
+    return
+  }
+  Column(Modifier.padding(top = Spacing.xxl, bottom = rest)) {
+    when (val libraries = state.libraries) {
+      is LibraryModel.Libraries.Loaded -> LibraryChips(libraries.views, state.selectedID, onSelect)
+      else -> Row(
+        Modifier.padding(vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+      ) {
+        repeat(3) { Box(Modifier.size(88.dp, ControlMetrics.compactHeight).background(palette.skeleton, CircleShape)) }
+      }
+    }
+  }
+}
+
+// MARK: Content
+
+private fun LazyGridScope.fullRow(key: String, content: @Composable () -> Unit) {
+  item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
+}
+
+private fun LazyGridScope.libraryContent(
+  state: LibraryModel.State,
+  phase: LibraryPageStore.Phase,
+  total: Int?,
+  pages: State<Map<Int, List<LibraryGridItem>>>,
+  pageSize: Int,
+  layout: LibraryGridLayout,
+  skeletons: Int,
+  imageURL: (LibraryGridItem) -> String?,
+  onOpen: (LibraryGridItem) -> Unit,
+  onRetry: () -> Unit,
+  onClearFilters: () -> Unit,
+) {
+  val skeleton = { loadingCells(skeletons, layout) }
+  when (val libraries = state.libraries) {
+    is LibraryModel.Libraries.Idle, is LibraryModel.Libraries.Loading -> skeleton()
+    is LibraryModel.Libraries.Failed -> fullRow("message") {
+      LibraryMessage(stringResource(R.string.library_failed_libraries_title), stringResource(R.string.library_failed_hint)) { RetryButton(onRetry) }
+    }
+    is LibraryModel.Libraries.Loaded -> when {
+      libraries.views.isEmpty() -> fullRow("message") {
+        LibraryMessage(stringResource(R.string.library_none_title), stringResource(R.string.library_none_hint)) {}
+      }
+      else -> {
+        val count = total ?: 0
+        when (phase) {
+          is LibraryPageStore.Phase.Idle, is LibraryPageStore.Phase.Loading -> if (count > 0) gridCells(count, pages, pageSize, layout, imageURL, onOpen) else skeleton()
+          is LibraryPageStore.Phase.Failed -> if (count > 0) {
+            gridCells(count, pages, pageSize, layout, imageURL, onOpen)
+          } else {
+            fullRow("message") {
+              LibraryMessage(
+                stringResource(R.string.library_failed_title),
+                phase.message.ifEmpty { stringResource(R.string.library_failed_hint) },
+              ) { RetryButton(onRetry) }
+            }
+          }
+          is LibraryPageStore.Phase.Loaded -> when {
+            count > 0 -> gridCells(count, pages, pageSize, layout, imageURL, onOpen)
+            state.preferences.filters.isActive -> fullRow("message") {
+              LibraryMessage(stringResource(R.string.library_no_matches_title), stringResource(R.string.library_no_matches_hint)) {
+                PillButton(onClick = onClearFilters, kind = PillKind.secondary, haptic = HapticFeedback.selection, modifier = Modifier.testTag("library-empty-clear-filters")) {
+                  Text(stringResource(R.string.library_menu_clear_filters), maxLines = 1)
+                }
+              }
+            }
+            else -> fullRow("message") {
+              LibraryMessage(stringResource(R.string.library_empty_title), stringResource(R.string.library_empty_hint)) {}
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** A screen of loading cells in the grid's own sizes, so the real cells land in place. */
+private fun LazyGridScope.loadingCells(count: Int, layout: LibraryGridLayout) {
+  items(count = count, key = { "skeleton-$it" }, contentType = { "cell" }) {
+    LibraryCell(item = null, layout = layout, imageURL = null, onOpen = {})
+  }
+}
+
+private fun LazyGridScope.gridCells(
+  total: Int,
+  pages: State<Map<Int, List<LibraryGridItem>>>,
+  pageSize: Int,
+  layout: LibraryGridLayout,
+  imageURL: (LibraryGridItem) -> String?,
+  onOpen: (LibraryGridItem) -> Unit,
+) {
+  // keys are the position, which cannot repeat; one content type, so cells recycle freely.
+  items(count = total, key = { it }, contentType = { "cell" }) { index ->
+    // each cell watches only its own slot, so a page landing redraws the cells it filled.
+    val item by remember(index, pages) { derivedStateOf { pages.value[index / pageSize]?.getOrNull(index % pageSize) } }
+    val url = remember(item, imageURL) { item?.let(imageURL) }
+    LibraryCell(item = item, layout = layout, imageURL = url, onOpen = onOpen)
+  }
+  // the count comes after the last title, so every title keeps its index-based offset.
+  fullRow("count") { LibraryCount(total) }
+}
+
+/**
+ * Says the new count to TalkBack when a filter or a library changes it. The count line at the grid's
+ * end is often off screen, and a lazy item that is not composed cannot announce, so this node stays
+ * outside the grid. It says nothing for the first count, and nothing while the filters sheet is up,
+ * where the sheet's own button says it.
+ */
+@Composable
+private fun CountAnnouncement(total: Int?, quiet: Boolean) {
+  val text = total?.let { pluralStringResource(R.plurals.library_count, it, NumberFormat.getInstance().format(it)) }
+  var spoken by remember { mutableStateOf<String?>(null) }
+  var last by remember { mutableStateOf<Int?>(null) }
+  LaunchedEffect(total) {
+    val now = total ?: return@LaunchedEffect
+    if (last != null && last != now) spoken = text
+    last = now
+  }
+  val line = spoken
+  if (line != null && !quiet) {
+    // 1dp tall: TalkBack skips nodes without bounds.
+    Box(
+      Modifier
+        .size(1.dp)
+        .semantics {
+          contentDescription = line
+          liveRegion = LiveRegionMode.Polite
+        },
+    )
+  }
+}
+
+/** "1,284 titles", once, at the end of the grid. */
+@Composable
+private fun LibraryCount(total: Int) {
+  Text(
+    pluralStringResource(R.plurals.library_count, total, NumberFormat.getInstance().format(total)),
+    modifier = Modifier.fillMaxWidth().padding(top = Spacing.xl).testTag("library-count"),
+    style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"),
+    color = NavigatorTheme.palette.mutedForeground,
+    textAlign = TextAlign.Center,
+  )
+}
+
+@Composable
+private fun RetryButton(onRetry: () -> Unit) {
+  PillButton(onClick = onRetry, kind = PillKind.secondary, haptic = HapticFeedback.selection, modifier = Modifier.testTag("library-retry")) {
+    Text(stringResource(R.string.library_try_again), maxLines = 1)
+  }
+}
+
+/** An empty or error state: an icon, a title, a hint and actions. */
+@Composable
+private fun LibraryMessage(title: String, hint: String, modifier: Modifier = Modifier, actions: @Composable () -> Unit) {
+  val palette = NavigatorTheme.palette
+  Column(
+    modifier
+      .fillMaxWidth()
+      .heightIn(min = 300.dp)
+      .padding(vertical = Spacing.xxxl)
+      .testTag("library-message"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterVertically),
+  ) {
+    Box(
+      Modifier.size(48.dp).background(palette.muted, RoundedCornerShape(Radius.largeButton)),
+      contentAlignment = Alignment.Center,
+    ) {
+      LucideIcon(Lucide.clapperboard, size = 24.dp, tint = palette.mutedForeground)
+    }
+    Text(
+      title,
+      modifier = Modifier.semantics { heading() },
+      // balanced lines, so a two-line heading does not leave one word alone.
+      style = TypeRole.sectionTitle.style.copy(lineBreak = LineBreak.Heading),
+      color = palette.foreground,
+      textAlign = TextAlign.Center,
+    )
+    Text(
+      hint,
+      modifier = Modifier.widthIn(max = 320.dp),
+      style = TypeRole.caption.style.copy(lineBreak = LineBreak.Paragraph),
+      color = palette.mutedForeground,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(Spacing.xs))
+    actions()
+  }
+}

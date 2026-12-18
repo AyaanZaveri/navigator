@@ -712,19 +712,7 @@ private fun ResumeStatus(entry: ContinueWatchingEntry, modifier: Modifier = Modi
         ) {
           LucideIcon(Lucide.play, size = 12.dp, filled = true, tint = text)
           entry.progress?.let { progress ->
-            Box(
-              Modifier
-                .size(36.dp, 4.dp)
-                .clip(CircleShape)
-                .background(FixedPalette.Resume.track),
-            ) {
-              Box(
-                Modifier
-                  .fillMaxHeight()
-                  .width(36.dp * progress.coerceIn(0.0, 1.0).toFloat())
-                  .background(FixedPalette.Resume.fill, CircleShape),
-              )
-            }
+            ProgressCapsule(progress.toFloat(), fill = FixedPalette.Resume.fill, track = FixedPalette.Resume.track)
           }
           entry.caption?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }

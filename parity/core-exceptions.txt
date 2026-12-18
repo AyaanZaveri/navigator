@@ -3,11 +3,7 @@
 # scripts/parity.py check fails on a gap that is not listed here, and on a listed line
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
-apple/Packages/NavigatorKit/Sources/NavigatorKit/AccountAvatar.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/JellyfinService+LibraryBrowse.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/LibraryBrowse.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/LibraryPageStore.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
@@ -17,7 +13,6 @@ android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/MatroskaChapters.kt  # skip: Media3 does not read Matroska chapters; AetherEngine does
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/AccountAvatarTests.swift  # todo
 android/core/src/test/kotlin/app/navigator/core/ArtworkURLTests.kt::card logos load tmdb originals at 500 pixels and keep other hosts  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::aFailedLookupIsNotKeptAndOneLookupServesEveryCaller  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::foundArtworkSurvivesARestart  # todo
@@ -38,13 +33,14 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.sw
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::unreachableProviderFallsBackToJellyfinWithoutFailingDownload  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::download plan merges selected provider metadata and credential free artwork  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::sidecar artwork policy allows credential free https and blocks off origin auth  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryPageStoreTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrickplaySourceTests.swift  # todo
 android/core/src/test/kotlin/app/navigator/core/HomeStartupDetailsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # skip: Kotlin tests of the Jellyfin requests and extra store cases that Swift covers with no stub server
+android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
+android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsHigher  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo

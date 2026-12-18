@@ -89,17 +89,34 @@ class AppRouterTest {
   @Test
   fun backPopsThenReturnsHomeThenLeaves() {
     val router = AppRouter()
-    router.select(AppTab.settings)
+    router.select(AppTab.library)
     router.open(Route.Licenses)
 
     assertTrue(router.goBack())
-    assertEquals(AppTab.settings, router.tab.value)
-    assertTrue(router.stack(AppTab.settings).isEmpty())
+    assertEquals(AppTab.library, router.tab.value)
+    assertTrue(router.stack(AppTab.library).isEmpty())
 
     assertTrue(router.goBack())
     assertEquals(AppTab.home, router.tab.value)
 
     assertFalse(router.goBack())
+  }
+
+  @Test
+  fun theTabsAreHomeLibraryDownloadsAndSearch() {
+    assertEquals(listOf(AppTab.home, AppTab.library, AppTab.downloads, AppTab.search), AppTab.entries)
+  }
+
+  @Test
+  fun settingsOpensOnTheCurrentTabAndBackReturnsToIt() {
+    val router = AppRouter()
+    router.select(AppTab.downloads)
+    router.open(Route.Settings)
+
+    assertEquals(listOf(Route.Settings), router.stack(AppTab.downloads).map { it.route })
+    assertTrue(router.stack(AppTab.home).isEmpty())
+    assertTrue(router.pop())
+    assertEquals(AppTab.downloads, router.tab.value)
   }
 
   @Test

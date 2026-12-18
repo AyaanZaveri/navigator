@@ -53,6 +53,14 @@ public class AppModel(
   private val _service = MutableStateFlow<JellyfinService?>(null)
   public val service: StateFlow<JellyfinService?> = _service.asStateFlow()
 
+  private val _account = MutableStateFlow<AccountProfile?>(null)
+
+  /**
+   * The signed-in user's name and picture tag, read once per session.
+   * Null while it loads, when signed out, or when the server did not answer.
+   */
+  public val account: StateFlow<AccountProfile?> = _account.asStateFlow()
+
   private val _watchProgressRevision = MutableStateFlow(0)
 
   /**
@@ -178,11 +186,24 @@ public class AppModel(
     adopt(session)
   }
 
+  /**
+   * Reads the user's picture tag once for this session. A failure keeps
+   * the letter avatar; the next launch tries again. Swift starts this in
+   * a task; Android has no model scope, so the account button calls it.
+   */
+  public suspend fun loadAccount() {
+    val service = _service.value ?: return
+    if (_account.value?.userID == service.session.userID) return
+    val profile = runCatchingCancellable { service.loadAccountProfile() }.getOrNull() ?: return
+    if (_service.value === service) _account.value = profile
+  }
+
   /** Saves a new session and opens it. */
   private fun adopt(session: StoredSession) {
     keychain.save(session)
     val service = JellyfinService(session = session, clientInfo = clientInfo, http = http)
     _service.value = service
+    _account.value = null
     _homeStore.value = makeHomeStore(library = service)
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedIn
@@ -201,6 +222,7 @@ public class AppModel(
     keychain.delete()
     val previousHome = _homeStore.value
     _service.value = null
+    _account.value = null
     _homeStore.value = makeHomeStore(library = null)
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedOut

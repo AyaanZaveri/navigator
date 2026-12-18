@@ -535,7 +535,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
           Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = if (prepared()) 0f else alphas().chrome }
-            .outsetShadow(radius, blur = 30.dp, offsetY = 10.dp, color = Color.Black.copy(alpha = 0.32f))
+            .menuShadow(radius, darkBlur = 30.dp, darkOffsetY = 10.dp, darkAlpha = 0.32f)
             .background(plate, shape)
             .border(HairlineWidth, hairline, shape),
         )
@@ -564,7 +564,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
               transformOrigin = TransformOrigin(if (g.alignEnd) 1f else 0f, if (g.opensBelow) 0f else 1f)
             }
           }
-          .outsetShadow(radius, blur = 32.dp, offsetY = 12.dp, color = Color.Black.copy(alpha = 0.30f))
+          .menuShadow(radius, darkBlur = 32.dp, darkOffsetY = 12.dp, darkAlpha = 0.30f)
           .background(plate, shape)
           .border(HairlineWidth, hairline, shape)
           .verticalScroll(rememberScrollState())
@@ -614,6 +614,26 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
     }
   }
 }
+
+/**
+ * The floating shadow of every menu (DESIGN.md "Elevation & Depth", `--shadow-floating`). Light mode
+ * is wide and faint, `0 20px 48px` at 10.5% black over a tight `0 3px 10px` at 4.5%, so a menu lifts
+ * off a white page without a grey halo. Dark mode keeps its deeper single shadow, because a faint one
+ * cannot be seen on a dark page.
+ */
+@Composable
+internal fun Modifier.menuShadow(
+  corner: Dp,
+  darkBlur: Dp = 20.dp,
+  darkOffsetY: Dp = 6.dp,
+  darkAlpha: Float = 0.24f,
+): Modifier =
+  if (NavigatorTheme.isDark) {
+    outsetShadow(corner, blur = darkBlur, offsetY = darkOffsetY, color = Color.Black.copy(alpha = darkAlpha))
+  } else {
+    outsetShadow(corner, blur = 48.dp, offsetY = 20.dp, color = Color.Black.copy(alpha = 0.105f))
+      .outsetShadow(corner, blur = 10.dp, offsetY = 3.dp, color = Color.Black.copy(alpha = 0.045f))
+  }
 
 /**
  * A CSS-style outset shadow: drawn only outside the rounded shape, so it

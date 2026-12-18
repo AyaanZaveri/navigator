@@ -19,7 +19,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `account.quick-connect` | Sign in with a Quick Connect code | yes | yes | |
 | `account.authorize-device` | Approve another device's Quick Connect code | yes | yes | |
 | `account.sign-out` | Sign out | yes | yes | |
-| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | no | Top trailing on Home, Library and Downloads. Without a picture, a gradient picked from the user ID (FNV-1a, 8 colors) with the first letter of the name. Account switching and sources will open from it later. |
+| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | yes | Top trailing on Home, Library and Downloads. Without a picture, a gradient picked from the user ID (FNV-1a, 8 colors) with the first letter of the name. Account switching and sources will open from it later. |
 | `account.multiple-servers` | Saved accounts and servers, with a switcher | no | no | Streamyfin has this, with PIN protection. |
 | `account.custom-headers` | Custom request headers for a reverse proxy | no | no | For Cloudflare Zero Trust and similar. Streamyfin has this. |
 | `account.local-address` | Switch to the server's local address on the home network | no | no | Streamyfin has this. |
@@ -54,7 +54,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `search.titles` | Search with All, Movies and TV shows filters | yes | yes | Lists the Jellyfin library's matches first, including titles with no IMDb ID. |
-| `browse.library-grid` | Library page with a grid, sort and filters | yes | no | Library tab: movie and TV libraries, posters, landscape or list, six sorts, watched, favorites, genre, decade and rating filters, and an A to Z index for title sort. Saved per user and library. Pages load sparsely, so 10,000 titles scroll smoothly. Core: `LibraryBrowse`, `LibraryPageStore`. |
+| `browse.library-grid` | Library page with a grid, sort and filters | yes | yes | Library tab: movie and TV libraries, posters, landscape or list, six sorts, watched, favorites, genre, decade and rating filters, and an A to Z index for title sort. Saved per user and library. Pages load sparsely, so 10,000 titles scroll smoothly. Core: `LibraryBrowse`, `LibraryPageStore`. |
 | `browse.genres` | Browse by genre | no | no | |
 | `browse.collections` | Collections (box sets) | no | no | |
 | `browse.playlists` | Playlists: view, add to, reorder | no | no | |

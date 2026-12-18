@@ -148,6 +148,9 @@ data class TypeRole(
     /** Continue Watching captions and other small facts. 13/18 `font-nav`. */
     val footnote = TypeRole(NavigatorFace.regular, 13f, 18f)
 
+    /** Facts in one line: the episode facts, and a library cell's year and progress. Medium at 13sp. */
+    val fact = TypeRole(NavigatorFace.medium, 13f, 18f)
+
     /** Muted helper text. `variant="muted"`: `text-sm`. */
     val caption = TypeRole(NavigatorFace.regular, 14f, 20f)
 

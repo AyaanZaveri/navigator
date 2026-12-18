@@ -27,6 +27,16 @@ NAVIGATOR_LIVE_DEMO=1 ./gradlew :core:test      # also runs live tests against t
 ./gradlew :app:installDebug                     # installs it on a connected device or emulator
 ```
 
+## Debug library
+
+The debug build can show a fake library of 10,000 titles, to test scrolling, the letter scrubber and filters. Start the app with an intent extra. Release builds ignore it.
+
+```sh
+adb shell am start -n app.navigator.android.debug/app.navigator.MainActivity --ei app.navigator.FAKE_LIBRARY 10000
+```
+
+The titles, years, genres and watch states are the same on every run. The images are flat colours.
+
 ## Porting rules
 
 - Port concepts and behavior, not Swift syntax. Keep the Swift type and member names so the two apps stay easy to compare.

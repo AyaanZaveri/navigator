@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -75,6 +78,7 @@ import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardArtWarmer
+import app.navigator.ui.components.AccountButton
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ContinueCard
 import app.navigator.ui.components.ImagePipeline
@@ -507,6 +511,21 @@ internal fun HomeFeed(
       resume = loadingResume,
       firstRailGap = firstRailGap,
       modifier = Modifier.elasticContent(overscroll),
+    )
+  }
+  // the account button rides on the hero's top corner and scrolls away with it, so it never sits over the rails.
+  // it is a sibling of the list, outside every elasticContent layer, so a pull past the top moves the hero and rails but never this button.
+  val overHero by remember(listState, heroArtworkHeight) {
+    derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 160 }
+  }
+  if (overHero) {
+    AccountButton(
+      overArtwork = true,
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .statusBarsPadding()
+        .padding(top = Spacing.xs, end = metrics.gutter - Spacing.xs)
+        .graphicsLayer { translationY = -scrolled() },
     )
   }
   }

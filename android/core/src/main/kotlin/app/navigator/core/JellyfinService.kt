@@ -24,6 +24,7 @@ import org.jellyfin.sdk.api.client.extensions.authenticationApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
+import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
 import org.jellyfin.sdk.JellyfinOptions
 import org.jellyfin.sdk.createJellyfin
@@ -93,6 +94,28 @@ public class JellyfinService internal constructor(
   /** Ends the session on the server. The caller clears the Keychain either way. */
   public suspend fun signOut() {
     runCatchingCancellable { client.sessionApi.reportSessionEnded() }
+  }
+
+  // MARK: Account
+
+  /** The signed-in user's name and picture tag, read once after sign-in. */
+  public suspend fun loadAccountProfile(): AccountProfile {
+    val user = client.userApi.getCurrentUser().content
+    return AccountProfile(
+      userID = user.id.jellyfinId(),
+      name = user.name?.nonBlank ?: session.userName,
+      imageTag = user.primaryImageTag?.nonBlank,
+    )
+  }
+
+  /** The signed-in user's profile picture, or null when they have none. */
+  public fun userImageURL(tag: String?, maxWidth: Int): String? {
+    val picture = tag?.nonBlank ?: return null
+    return jellyfinURL(
+      session.server,
+      "Users/${session.userID}/Images/Primary",
+      listOf("tag" to picture, "maxWidth" to maxWidth.toString(), "quality" to "90"),
+    )
   }
 
   // MARK: Home
@@ -207,12 +230,16 @@ public class JellyfinService internal constructor(
 
   // MARK: Images
 
-  /** A sized image URL. Image requests need no token. */
-  public fun imageURL(image: ImageRef, maxWidth: Int): String? =
+  /**
+   * A sized image URL. Image requests need no token. [quality] is the
+   * server's JPEG quality: 90 for large art, about 75 for small grid
+   * cells, where it saves a third of the bytes with no visible loss.
+   */
+  public fun imageURL(image: ImageRef, maxWidth: Int, quality: Int = 90): String? =
     jellyfinURL(
       session.server,
       "Items/${image.itemID}/Images/${image.kind.rawValue}",
-      listOf("tag" to image.tag, "maxWidth" to maxWidth.toString(), "quality" to "90"),
+      listOf("tag" to image.tag, "maxWidth" to maxWidth.toString(), "quality" to quality.toString()),
     )
 
   // MARK: Library artwork

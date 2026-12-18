@@ -51,6 +51,9 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.Segment
+import app.navigator.ui.components.SegmentedControl
+import app.navigator.ui.components.SegmentedControlMetrics
 import app.navigator.ui.components.focusRing
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
@@ -61,23 +64,17 @@ import kotlin.math.roundToInt
 
 internal object SearchFilterMetrics {
   /** The track is the touch target: 48dp. */
-  val height = ControlMetrics.minHeight
+  val height = SegmentedControlMetrics.height
 
   /** Room between the track and the indicator. */
-  val inset = 4.dp
+  val inset = SegmentedControlMetrics.inset
 }
 
 /**
  * The result type filter: All, Movies and TV shows on one capsule track,
- * the Android form of the Swift segmented picker (mobile DESIGN.md: "retain
- * the sliding three-segment filter on Android").
- *
- * - One indicator glides to the selected segment on `Motion.segment()`
- *   (240ms, critically damped), the spring the tab bar shares. Under reduce
- *   motion it moves without the glide.
- * - No ripple: the indicator is the selection feedback. A pressed segment
- *   dims to 70%, as a pressed tab does. Choosing a new type ticks.
- * - TalkBack reads each segment as a tab with its count ("Movies, 12 titles").
+ * the Android form of the Swift segmented picker. It is the shared
+ * [SegmentedControl], which the library chips use too. TalkBack reads each
+ * segment with its count ("Movies, 12 titles").
  */
 @Composable
 internal fun SearchFilterControl(
@@ -86,94 +83,23 @@ internal fun SearchFilterControl(
   onSelect: (SearchFilter) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val palette = NavigatorTheme.palette
-  val haptics = LocalHaptics.current
-  val density = LocalDensity.current
-  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-  val reduceMotion = NavigatorTheme.reduceMotion
-  val index = labels.indexOfFirst { it.filter == selected }.coerceAtLeast(0)
-  // placed at the selection without motion when the filter first appears.
-  val position = remember { Animatable(index.toFloat()) }
-  LaunchedEffect(index, reduceMotion) {
-    if (reduceMotion) position.snapTo(index.toFloat()) else position.animateTo(index.toFloat(), Motion.segment())
-  }
-  val accessibilityLabel = stringResource(R.string.search_filters_label)
-
-  BoxWithConstraints(
-    modifier
-      .height(SearchFilterMetrics.height)
-      .background(palette.muted, CircleShape)
-      .padding(SearchFilterMetrics.inset)
-      .semantics { contentDescription = accessibilityLabel }
-      .testTag("search-filters"),
-  ) {
-    val segment = maxWidth / labels.size.coerceAtLeast(1)
-    // its own layer apart from the labels, so a quick second tap retargets the spring without relayout.
-    Box(
-      Modifier
-        .offset {
-          val x = with(density) { (segment * position.value).toPx() }.roundToInt()
-          IntOffset(if (rtl) -x else x, 0)
-        }
-        .width(segment)
-        .fillMaxHeight()
-        .then(
-          // light mode lifts a white segment off the gray track, as the ios control does.
-          if (palette.isDark) {
-            Modifier.background(palette.tabBarIndicator, CircleShape)
-          } else {
-            Modifier
-              .background(palette.background, CircleShape)
-              .border(0.5.dp, palette.border, CircleShape)
-          },
-        ),
-    )
-    Row(Modifier.fillMaxSize().selectableGroup()) {
-      labels.forEach { label ->
-        FilterSegment(
-          label = label,
-          selected = label.filter == selected,
-          modifier = Modifier.weight(1f),
-          onClick = {
-            if (label.filter != selected) {
-              haptics.play(HapticFeedback.selection)
-              onSelect(label.filter)
-            }
-          },
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun FilterSegment(label: FilterLabel, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-  val palette = NavigatorTheme.palette
-  val interaction = remember { MutableInteractionSource() }
-  val pressed by interaction.collectIsPressedAsState()
-  val text = stringResource(label.label)
-  val spoken = pluralStringResource(R.plurals.search_filter_spoken, label.count, text, label.count)
-  Box(
-    modifier
-      .fillMaxHeight()
-      .alpha(if (pressed && !selected) Motion.pressedOpacity else 1f)
-      .focusRing(interaction, CircleShape)
-      .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-      .semantics { contentDescription = spoken }
-      .testTag("search-filter-${label.filter.rawValue}"),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      text,
-      modifier = Modifier
-        .padding(horizontal = Spacing.s)
-        .clearAndSetSemantics { },
-      style = TypeRole.control.style,
-      color = if (selected) palette.foreground else palette.mutedForeground,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
+  val segments = labels.map { label ->
+    val text = stringResource(label.label)
+    Segment(
+      id = label.filter,
+      label = text,
+      spoken = pluralStringResource(R.plurals.search_filter_spoken, label.count, text, label.count),
+      tag = "search-filter-${label.filter.rawValue}",
     )
   }
+  SegmentedControl(
+    segments = segments,
+    selected = selected,
+    onSelect = onSelect,
+    accessibilityLabel = stringResource(R.string.search_filters_label),
+    modifier = modifier,
+    tag = "search-filters",
+  )
 }
 
 @Preview

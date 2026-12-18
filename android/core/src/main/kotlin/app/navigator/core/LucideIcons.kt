@@ -140,6 +140,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `face-grinning` (`Laugh` in the Apple app only). */
   @SerialName("laugh")
   laugh("laugh"),
+  /** Lucide `library` (`Library` in the Android Library tab). */
+  @SerialName("library")
+  library("library"),
   /** Lucide `list` (`List` in the Android hold menus, after the iOS symbol). */
   @SerialName("list")
   list("list"),
@@ -522,6 +525,13 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M7.084 14.302a5.12 5.12 0 009.833 0 .24.24 0 00-.235-.302H7.32a.24.24 0 00-.235.302"),
             IconElement.Path("M9 10V9"),
             IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+          )
+        library ->
+          listOf(
+            IconElement.Path("m16 6 4 14"),
+            IconElement.Path("M12 6v14"),
+            IconElement.Path("M8 8v12"),
+            IconElement.Path("M4 4v16"),
           )
         list ->
           listOf(
