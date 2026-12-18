@@ -86,14 +86,14 @@ private fun LibraryItemCell(item: LibraryGridItem, layout: LibraryGridLayout, im
       Column(Modifier.padding(top = LibraryGridLayout.captionGap), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         val lines = if (layout.kind == LibraryLayout.posters) 2 else 1
         Text(item.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = lines, overflow = TextOverflow.Ellipsis)
-        LibraryDetailLine(item.year?.toString().orEmpty())
+        if (layout.showsDetail) LibraryDetailLine(item.year?.toString().orEmpty())
       }
     }
     LibraryLayout.list -> Row(body.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.Top) {
       LibraryArt(item, layout, imageURL)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Text(item.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        LibraryDetailLine(item.listDetail)
+        if (layout.showsDetail) LibraryDetailLine(item.listDetail)
       }
     }
   }
@@ -152,7 +152,7 @@ private fun LibrarySkeletonCell(layout: LibraryGridLayout) {
         Box(art)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
           SkeletonBar(160.dp, 12.dp, layout.titleLine)
-          SkeletonBar(72.dp, 10.dp, layout.detailLine)
+          if (layout.showsDetail) SkeletonBar(72.dp, 10.dp, layout.detailLine)
         }
       }
     } else {
@@ -160,7 +160,7 @@ private fun LibrarySkeletonCell(layout: LibraryGridLayout) {
         Box(art)
         Column(Modifier.padding(top = LibraryGridLayout.captionGap), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
           SkeletonBar(layout.cellWidth * 0.8f, 12.dp, layout.titleLine)
-          SkeletonBar(layout.cellWidth * 0.45f, 10.dp, layout.detailLine)
+          if (layout.showsDetail) SkeletonBar(layout.cellWidth * 0.45f, 10.dp, layout.detailLine)
         }
       }
     }

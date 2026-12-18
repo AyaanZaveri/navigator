@@ -443,8 +443,10 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
       (state.libraries as? LibraryModel.Libraries.Loaded)?.views?.isNotEmpty() != false &&
       state.libraries !is LibraryModel.Libraries.Failed
     val stripGutter = if (showsStrip) LetterStripGutter else 0.dp
-    val layout = remember(state.preferences.layout, maxWidth, fontScale, titleLine, detailLine, stripGutter) {
-      LibraryGridLayout.of(state.preferences.layout, maxWidth - stripGutter, if (fontScale >= 1.3f) 1.5f else 1f, titleLine, detailLine)
+    // collections have no year, so their cells leave out the year line; a collection page's movies and shows keep it.
+    val showsDetail = state.content != LibraryContent.boxSets
+    val layout = remember(state.preferences.layout, maxWidth, fontScale, titleLine, detailLine, stripGutter, showsDetail) {
+      LibraryGridLayout.of(state.preferences.layout, maxWidth - stripGutter, if (fontScale >= 1.3f) 1.5f else 1f, titleLine, detailLine, showsDetail)
     }
     val viewportHeight = maxHeight
     val screenItems = layout.columns * layout.rows(viewportHeight)
