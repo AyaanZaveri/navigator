@@ -550,8 +550,11 @@ internal class TitlePageGeometry(val metrics: LayoutMetrics, val topInset: Dp, l
   val artworkHeight: Dp = TitleLayout.artworkHeight(width = width, height = height, roomy = roomy).dp
   val overlap: Dp = TitleLayout.artworkOverlap(roomy = roomy, height = height).dp
   val identityGap: Dp = TitleLayout.identityGap(roomy = roomy).dp
-  private val layoutGutter = TitleLayout.gutter(roomy = roomy)
+  private val layoutGutter = TitleLayout.gutter(width = width)
   val bodyWidth: Dp = maxOf(1.0, width - 2 * layoutGutter).dp
+
+  /** The page gutter. Back and the account pill sit on it, so Back lines up with the content's leading edge. */
+  val gutter: Dp = layoutGutter.dp
 
   // android has no ipad floating tab bar at the top, so back never shares its row.
   val toolbar: ArtworkToolbar = ArtworkToolbar(topInset = topInset.value.toDouble(), fontScale = 1.0, gutter = layoutGutter, tablet = tablet)
@@ -817,7 +820,7 @@ private fun TitleToolbar(
       blur = blur,
       // the 48dp target overhangs the 40dp circle, so the circle lines up with the gutter.
       modifier = Modifier.padding(
-        start = (toolbar.backGutter.dp - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),
+        start = (page.gutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),
         top = toolbar.paddingTop.dp,
       ),
     )
@@ -829,7 +832,7 @@ private fun TitleToolbar(
       modifier = Modifier
         .align(Alignment.TopEnd)
         .padding(
-          end = (toolbar.backGutter.dp - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),
+          end = (page.gutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),
           top = toolbar.paddingTop.dp,
         ),
     )

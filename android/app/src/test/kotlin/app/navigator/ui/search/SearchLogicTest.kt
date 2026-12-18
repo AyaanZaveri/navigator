@@ -95,7 +95,7 @@ class SearchLogicTest {
     assertEquals(358.dp, phone.fieldWidth)
 
     val tablet = SearchLayout(1194.dp, 834.dp)
-    assertEquals(32.dp, tablet.gutter)
+    assertEquals(40.dp, tablet.gutter)
     assertEquals(7, tablet.columns)
     assertTrue(tablet.horizontalToolbar)
     assertEquals(320.dp, tablet.filterWidth)

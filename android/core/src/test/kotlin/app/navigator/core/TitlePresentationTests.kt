@@ -269,6 +269,19 @@ class SVGDrawingTests {
   }
 }
 
+class TitleLayoutGutterTests {
+  @Test
+  fun `gutter widens on big windows`() {
+    assertEquals(16.0, TitleLayout.gutter(width = 402.0))
+    assertEquals(16.0, TitleLayout.gutter(width = 719.0))
+    assertEquals(32.0, TitleLayout.gutter(width = 720.0))
+    assertEquals(32.0, TitleLayout.gutter(width = 999.0))
+    assertEquals(40.0, TitleLayout.gutter(width = 1000.0))
+    assertEquals(40.0, TitleLayout.gutter(width = 1279.0))
+    assertEquals(48.0, TitleLayout.gutter(width = 1280.0))
+  }
+}
+
 class StreamLayoutTests {
   @Test
   fun `single column matches mobile`() {

@@ -37,7 +37,13 @@ public object TitleLayout {
    */
   public fun isTablet(width: Double, height: Double): Boolean = width >= 720 && height >= 600
 
-  public fun gutter(roomy: Boolean): Double = if (roomy) 32.0 else 16.0
+  /** The page gutter: 16 below 720 points, 32 from 720, 40 from 1000 and 48 from 1280. */
+  public fun gutter(width: Double): Double = when {
+    width >= 1280 -> 48.0
+    width >= 1000 -> 40.0
+    width >= 720 -> 32.0
+    else -> 16.0
+  }
 
   /**
    * The backdrop height above the identity (wordmark) gap. Tall compact

@@ -10,7 +10,7 @@ import app.navigator.ui.theme.Spacing
  * The column maths every poster grid shares: Search, Downloads and the
  * library browser. A card is the size it is everywhere else.
  *
- * - The gutter is 16dp, 24dp from 640dp and 32dp from 1024dp. The gap is
+ * - The gutter is 16dp, 24dp from 640dp, 40dp from 1000dp and 48dp from 1280dp. The gap is
  *   16dp on every width.
  * - A column needs at least [phoneMinimum], [roomyMinimum] or
  *   [wideMinimum] dp by window width, scaled by the font size up to 1.5.
@@ -34,7 +34,8 @@ internal class PosterGridMath(
 ) {
   val gutter: Dp
     get() = when {
-      windowWidth >= 1024.dp -> Spacing.xxxl
+      windowWidth >= 1280.dp -> Spacing.huge
+      windowWidth >= 1000.dp -> 40.dp
       windowWidth >= 640.dp -> Spacing.xxl
       else -> Spacing.l
     }

@@ -26,18 +26,31 @@ data class LayoutMetrics(val size: DpSize) {
   val width: Dp get() = size.width
   val height: Dp get() = size.height
 
-  /** 16dp on phones, 24 on medium windows, 32 on wide ones (mobile DESIGN.md). */
+  /**
+   * 16dp on phones, 24 on medium windows, and 40 or 48 on big tablets
+   * ([wideGutter]), so content does not crowd the corner.
+   */
   val gutter: Dp
-    get() = when {
+    get() = wideGutter ?: when {
       width < 600.dp -> 16.dp
-      width < 1000.dp -> 24.dp
-      else -> 32.dp
+      else -> 24.dp
+    }
+
+  /** The shared margin of a big window, or null below 1000dp: 40dp from 1000dp and 48dp from 1280dp. */
+  val wideGutter: Dp?
+    get() = when {
+      width >= 1280.dp -> 48.dp
+      width >= 1000.dp -> 40.dp
+      else -> null
     }
 
   val isLandscape: Boolean get() = width > height
 
   /** Rails, cards and detail columns switch to their roomy sizes at 720dp. */
   val isRoomy: Boolean get() = width >= 720.dp
+
+  /** A roomy window that is also tall: a tablet in either orientation, not a phone turned sideways. */
+  val isTablet: Boolean get() = width >= 720.dp && height >= 600.dp
 
   /** The hero puts its copy on the leading edge from 768dp, or from 720dp in landscape. */
   val isWide: Boolean get() = width >= 768.dp || (isLandscape && width >= 720.dp)
@@ -78,8 +91,8 @@ data class LayoutMetrics(val size: DpSize) {
       return DpSize(logoWidth, logoHeight)
     }
 
-  /** Side padding of the hero copy: 32dp when wide, 16 when centered. */
-  val heroPadding: Dp get() = if (isWide) 32.dp else 16.dp
+  /** Side padding of the hero copy: 32dp when wide (more on a big tablet), 16 when centered. */
+  val heroPadding: Dp get() = if (isWide) wideGutter ?: 32.dp else 16.dp
 
   /** Space under the dot rail at the bottom of the hero. */
   val heroBottomGap: Dp get() = if (isWide) 20.dp else 16.dp
@@ -88,11 +101,7 @@ data class LayoutMetrics(val size: DpSize) {
   val heroIdentityGap: Dp get() = if (isWide) 16.dp else 12.dp
 
   val homeRailGutter: Dp
-    get() = when {
-      width >= 1024.dp -> 32.dp
-      isRoomy -> 24.dp
-      else -> 16.dp
-    }
+    get() = wideGutter ?: if (isRoomy) 24.dp else 16.dp
 
   // MARK: Rails
 
