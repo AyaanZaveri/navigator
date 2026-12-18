@@ -150,8 +150,10 @@ fun Modifier.liquidGlass(
  * flat color and change nothing you could see; the rim is the part that
  * reads as glass, and it costs a stroke, not a page recording.
  */
-fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier =
-  then(HighlightElement(shapeProvider = ShapeProvider { shape }, highlight = { Highlight.Default }))
+fun Modifier.liquidGlassRim(shape: CornerBasedShape, alpha: Float = 1f): Modifier {
+  val highlight = if (alpha >= 1f) Highlight.Default else Highlight(alpha = alpha)
+  return then(HighlightElement(shapeProvider = ShapeProvider { shape }, highlight = { highlight }))
+}
 
 /**
  * The glass rim when the Liquid glass setting is on, for pills and round
@@ -159,11 +161,12 @@ fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier =
  * app draws all of them on glass. They scroll with the content, so a lens
  * would have to record the page around itself; and they sit on the page
  * fill or the artwork's fade to it, where a lens shows nothing. The rim is
- * the part that reads as glass there.
+ * the part that reads as glass there. Large surfaces pass a lower [alpha]:
+ * at full strength the rim along a whole card reads as a bright outline.
  */
 @Composable
-internal fun Modifier.glassRim(shape: CornerBasedShape): Modifier =
-  if (rememberUsesLiquidGlass()) liquidGlassRim(shape) else this
+internal fun Modifier.glassRim(shape: CornerBasedShape, alpha: Float = 1f): Modifier =
+  if (rememberUsesLiquidGlass()) liquidGlassRim(shape, alpha) else this
 
 /**
  * The page under a header's controls (Back, the account pill, the stream

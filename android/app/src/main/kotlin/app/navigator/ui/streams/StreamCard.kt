@@ -167,7 +167,8 @@ fun StreamCard(
         )
         .background(if (palette.isDark) palette.card else palette.muted, shape)
         // swift draws stream cards on glass; inside the scrolling list, the rim is the part android can show.
-        .glassRim(shape)
+        // at half strength: at full, a list of large cards read as bright outlines and pulled focus from the text.
+        .glassRim(shape, alpha = StreamCardRimAlpha)
         .padding(Spacing.l)
         .semantics {
           contentDescription = spoken
@@ -256,8 +257,8 @@ private fun StreamBadge(text: String) {
   Box(
     Modifier
       .defaultMinSize(minHeight = ControlMetrics.chipHeight)
+      // no glass rim: a card holds up to six badges, and a rim on each made the row busy and read as buttons.
       .background(if (palette.isDark) palette.secondary else palette.background, RoundedCornerShape(Radius.small))
-      .glassRim(RoundedCornerShape(Radius.small))
       .padding(horizontal = 7.dp, vertical = Spacing.xs),
     contentAlignment = Alignment.Center,
   ) {
@@ -268,6 +269,9 @@ private fun StreamBadge(text: String) {
     }
   }
 }
+
+/** How strong the glass rim is on a stream card, against the rim's full strength on small controls. */
+private const val StreamCardRimAlpha = 0.5f
 
 // MARK: previews
 
