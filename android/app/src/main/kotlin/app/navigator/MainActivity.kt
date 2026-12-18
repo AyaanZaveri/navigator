@@ -43,12 +43,12 @@ class MainActivity : ComponentActivity() {
     }
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    val container = appContainer
     // the splash mark opens into the app through its play cutout instead of fading out.
-    SplashReveal.install(this)
+    SplashReveal.install(this, restoring = savedInstanceState != null, appearance = container.appSettings.appearance.value)
     // the floating tab bar draws over content; the system must not add its own scrim.
     window.isNavigationBarContrastEnforced = false
 
-    val container = appContainer
     // debug builds can show sample downloads for design review, as swift's -NavigatorDemoDownloads.
     if (BuildConfig.DEBUG && intent.getBooleanExtra(DownloadDemo.EXTRA, false)) {
       downloadManagerOrNull()?.showPreview(DownloadDemo.samples)
