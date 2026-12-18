@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerBasedShape
+import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.backdrop.backdrops.LayerBackdrop
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
@@ -109,6 +112,13 @@ class MenuOverlayState internal constructor(internal val blurTarget: BlurTarget)
   internal val card = CardMenuController(this)
   internal var coordinates: LayoutCoordinates? = null
 
+  /**
+   * The pages recorded for the anchored menus' liquid glass, while one is
+   * open and the Liquid glass setting is on. Null otherwise: they keep the
+   * frosted material over [blurTarget].
+   */
+  internal var glass by mutableStateOf<LayerBackdrop?>(null)
+
   /** Bumps on a rotation or resize: a measured anchor is stale then, so open menus close (as expo). */
   internal var sizeVersion by mutableIntStateOf(0)
   internal var size: IntSize = IntSize.Zero
@@ -142,6 +152,10 @@ fun MenuOverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Un
   val host = remember(target) { MenuOverlayState(target) }
   val request = host.card.request
   val anchoredOpen = host.entries.isNotEmpty()
+  // anchored menus bend and blur the page as liquid glass when the setting is on.
+  val usesGlass = rememberUsesLiquidGlass()
+  val pageGlass = if (usesGlass) rememberGlassBackdrop(NavigatorTheme.palette.background) else null
+  SideEffect { host.glass = pageGlass }
   // talkback stays in the menu while it is up, as accessibilityViewIsModal does on mobile.
   val modal = request?.shown == true || anchoredOpen
   Box(
@@ -159,11 +173,15 @@ fun MenuOverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Un
     Box(
       Modifier
         .fillMaxSize()
-        // the menus sample this content; it records only while one is mounted.
-        .then(if (request != null || anchoredOpen) Modifier.blurTarget(target) else Modifier)
+        // the menus sample this content; it records only while one is mounted. held menus always
+        // blur it; anchored menus blur it only without liquid glass, which records it below instead.
+        .then(if (request != null || (anchoredOpen && pageGlass == null)) Modifier.blurTarget(target) else Modifier)
         .then(if (modal) Modifier.semantics { hideFromAccessibility() } else Modifier),
     ) {
-      CompositionLocalProvider(LocalMenuOverlay provides host) { content() }
+      // a wrapper of its own, so the recording never shares a modifier chain with the blur source.
+      Box(Modifier.fillMaxSize().then(if (anchoredOpen && pageGlass != null) Modifier.layerBackdrop(pageGlass) else Modifier)) {
+        CompositionLocalProvider(LocalMenuOverlay provides host) { content() }
+      }
     }
     request?.let { shown -> key(shown.id) { CardMenuOverlay(shown, host) } }
     host.entries.forEach { entry -> key(entry) { entry.content() } }
@@ -440,6 +458,10 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
   val shape = RoundedCornerShape(radius)
   val label = source.label
   val liftedLabel = source.liftedLabel?.let { "$it, $label" } ?: label
+  // with liquid glass, the menu and the card's plate bend the blurred, dimmed page they float over.
+  // the recording is of that backdrop, not the page, so the glass matches what shows around it.
+  val glass = if (rememberUsesLiquidGlass() && canBlur) rememberGlassBackdrop(Color.Transparent) else null
+  val glassShape = RoundedCornerShape(radius)
 
   LaunchedEffect(shown) {
     if (!shown) return@LaunchedEffect
@@ -497,8 +519,11 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
     content = {
       // the page blur and scrim, faded with one opacity, never an animated radius.
       Box(Modifier.graphicsLayer { alpha = if (prepared()) PREPARE_ALPHA else alphas().backdrop }) {
-        if (canBlur) Box(Modifier.fillMaxSize().backdropMaterial(host.blurTarget, veil))
-        Box(Modifier.fillMaxSize().background(scrim))
+        // recorded inside the fade, so the glass keeps the full backdrop while it fades in with the menu.
+        Box(Modifier.fillMaxSize().then(if (glass != null) Modifier.layerBackdrop(glass) else Modifier)) {
+          if (canBlur) Box(Modifier.fillMaxSize().backdropMaterial(host.blurTarget, veil))
+          Box(Modifier.fillMaxSize().background(scrim))
+        }
       }
       Box(
         if (shown) {
@@ -542,8 +567,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
             // the shadow fades on its own, outside the alpha layer, which would clip it to the plate.
             .menuShadow(radius, darkBlur = 30.dp, darkOffsetY = 10.dp, darkAlpha = 0.32f, alpha = { if (prepared()) 0f else alphas().chrome })
             .graphicsLayer { alpha = if (prepared()) 0f else alphas().chrome }
-            .background(plate, shape)
-            .border(HairlineWidth, hairline, shape),
+            .menuPlate(glass, glassShape, plate, hairline),
         )
         // the copy keeps the card's own corners; a rounded clip would cut into a caption.
         Box(
@@ -573,8 +597,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
           // inner layer, because a layer below full opacity renders offscreen at its own size and clipped the shadow.
           .menuShadow(radius, darkBlur = 32.dp, darkOffsetY = 12.dp, darkAlpha = 0.30f, alpha = menuAlpha)
           .graphicsLayer { alpha = menuAlpha() }
-          .background(plate, shape)
-          .border(HairlineWidth, hairline, shape)
+          .menuPlate(glass, glassShape, plate, hairline)
           .verticalScroll(rememberScrollState())
           .padding(vertical = CardMenuGeometry.MENU_PADDING.dp)
           .semantics { paneTitle = menuTitle },
@@ -622,6 +645,20 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
     }
   }
 }
+
+/**
+ * A held menu's plate: liquid glass over the recorded backdrop under the
+ * [plate] veil when [glass] is set, with the glass rim in place of the
+ * hairline; the plate fill and hairline otherwise. No glass shadow: the
+ * menu draws [menuShadow] itself, faded on its own.
+ */
+@Composable
+private fun Modifier.menuPlate(glass: LayerBackdrop?, shape: CornerBasedShape, plate: Color, hairline: Color): Modifier =
+  if (glass != null) {
+    liquidGlass(glass, shape, tint = plate, shadow = false, blurRadius = MenuGlassBlur)
+  } else {
+    background(plate, shape).border(HairlineWidth, hairline, shape)
+  }
 
 /**
  * The floating shadow of every menu (DESIGN.md "Elevation & Depth", `--shadow-floating`). Light mode

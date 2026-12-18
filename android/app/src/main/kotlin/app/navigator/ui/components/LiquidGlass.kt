@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
@@ -78,6 +79,12 @@ fun rememberGlassBackdrop(background: Color): LayerBackdrop {
 // apple-matched values from echo's GlassEffectConfig: fixed, not settings.
 private const val Saturation = 1.5f
 private const val BlurRadiusDp = 8f
+
+/**
+ * The blur under glass that holds a list of text (the menus): heavy enough
+ * that what is behind reads as color, not shapes, as iOS menus do.
+ */
+internal val MenuGlassBlur = 24.dp
 private const val LensHeightDp = 24f
 private const val LensAmountDp = 24f
 
@@ -95,13 +102,23 @@ private const val ResolutionScale = 0.33f
  * lens shader only knows rounded rectangles. With [exported], the glass it
  * draws (without its rim or shadow) is also recorded there, so a lens above
  * it (the tab bar's selection pill) can bend the glass, not the page.
+ * Pass [shadow] false for a surface that draws its own (the menus), and a
+ * larger [blurRadius] where text sits on the glass (the menus again), so
+ * the shapes behind it do not read through.
  *
  * Only call it where [liquidGlassAvailable] is true.
  */
 @Composable
-fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Color, exported: LayerBackdrop? = null): Modifier {
+fun Modifier.liquidGlass(
+  backdrop: Backdrop,
+  shape: CornerBasedShape,
+  tint: Color,
+  exported: LayerBackdrop? = null,
+  shadow: Boolean = true,
+  blurRadius: Dp = BlurRadiusDp.dp,
+): Modifier {
   val density = LocalDensity.current
-  val blurPx = with(density) { BlurRadiusDp.dp.toPx() } * ResolutionScale
+  val blurPx = with(density) { blurRadius.toPx() } * ResolutionScale
   val lensHeightPx = with(density) { LensHeightDp.dp.toPx() } * ResolutionScale
   val lensAmountPx = with(density) { LensAmountDp.dp.toPx() } * ResolutionScale
   return drawBackdrop(
@@ -120,7 +137,7 @@ fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Colo
       }
     },
     highlight = { Highlight.Default },
-    shadow = { Shadow.Default },
+    shadow = { if (shadow) Shadow.Default else null },
     onDrawSurface = { drawRect(color = tint, size = size) },
     exportedBackdrop = exported,
     backdropScale = ResolutionScale,

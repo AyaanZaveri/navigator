@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.navigator.ui.components.backdrop.Backdrop
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -219,6 +220,7 @@ private fun AnchoredMenuOverlay(
           }
         },
         target = host.blurTarget,
+        glass = host.glass,
         title = title,
         rows = rows,
         menuModifier = modifier,
@@ -263,6 +265,7 @@ private fun AnchoredMenuOverlay(
 private fun MenuSurface(
   modifier: Modifier,
   target: BlurTarget?,
+  glass: Backdrop? = null,
   title: String,
   rows: MenuRowContext,
   menuModifier: Modifier,
@@ -276,17 +279,25 @@ private fun MenuSurface(
     modifier
       .menuShadow(AnchoredMenuRadius, alpha = alpha)
       .graphicsLayer { this.alpha = alpha() }
-      .layeredMaterial(
-        shape = shape,
-        target = target,
-        materialTint = palette.materialTint,
-        tint = null,
-        fallback = GlassFallback.Surface,
-        fallbackSurface = palette.popover,
-        fallbackBorder = palette.border,
+      .then(
+        if (glass != null) {
+          // liquid glass over the recorded page, under the same theme tint; its rim replaces the hairline.
+          Modifier.liquidGlass(glass, RoundedCornerShape(AnchoredMenuRadius), tint = palette.materialTint, shadow = false, blurRadius = MenuGlassBlur)
+        } else {
+          Modifier
+            .layeredMaterial(
+              shape = shape,
+              target = target,
+              materialTint = palette.materialTint,
+              tint = null,
+              fallback = GlassFallback.Surface,
+              fallbackSurface = palette.popover,
+              fallbackBorder = palette.border,
+            )
+            // the hairline also rims the blurred material, as expo's solidOutline.
+            .then(if (blurs) Modifier.border(HairlineWidth, palette.border, shape) else Modifier)
+        },
       )
-      // the hairline also rims the blurred material, as expo's solidOutline.
-      .then(if (blurs) Modifier.border(HairlineWidth, palette.border, shape) else Modifier)
       .verticalScroll(rememberScrollState())
       .padding(6.dp)
       .semantics { paneTitle = title }
