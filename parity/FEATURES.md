@@ -54,7 +54,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `search.titles` | Search with All, Movies and TV shows filters | yes | yes | Lists the Jellyfin library's matches first, including titles with no IMDb ID. |
-| `browse.library-grid` | Library page with a grid, sort and filters | yes | no | Library tab: movie and TV libraries, posters, landscape or list, six sorts, watched, favorites, genre, decade and rating filters, an A to Z index for title sort, and status captions. Saved per user and library. Pages load sparsely, so 10,000 titles scroll smoothly. Core: `LibraryBrowse`, `LibraryPageStore`. |
+| `browse.library-grid` | Library page with a grid, sort and filters | yes | no | Library tab: movie and TV libraries, posters, landscape or list, six sorts, watched, favorites, genre, decade and rating filters, and an A to Z index for title sort. Saved per user and library. Pages load sparsely, so 10,000 titles scroll smoothly. Core: `LibraryBrowse`, `LibraryPageStore`. |
 | `browse.genres` | Browse by genre | no | no | |
 | `browse.collections` | Collections (box sets) | no | no | |
 | `browse.playlists` | Playlists: view, add to, reorder | no | no | |

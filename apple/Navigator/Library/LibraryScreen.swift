@@ -94,7 +94,7 @@ private struct LibraryBrowser: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .subheadline) private var titleLine: CGFloat = 20
-    @ScaledMetric(relativeTo: .footnote) private var detailLine: CGFloat = 18
+    @ScaledMetric(relativeTo: .caption) private var detailLine: CGFloat = 16
 
     @State private var showsFilters = false
 

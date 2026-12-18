@@ -57,7 +57,13 @@ struct LibraryCell: View, Equatable {
                         .navigatorFont(.cardTitle)
                         .foregroundStyle(Palette.foreground)
                         .lineLimit(2)
-                    LibraryStatusLine(item: item, detail: item.listDetail)
+                    let detail = item.listDetail
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .navigatorFont(.cardSubtitle)
+                            .foregroundStyle(Palette.mutedForeground)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -69,26 +75,37 @@ struct LibraryCell: View, Equatable {
     private func artwork(_ item: LibraryGridItem) -> some View {
         LibraryArtwork(url: imageURL, maxPixel: maxPixel, identity: item.id)
             .frame(width: layout.art.width, height: layout.art.height)
-            // nothing on the art: posters keep their corners clear, and the
-            // watched state lives in the caption, as on episode cards.
+            // nothing on the art or in the caption: started titles live in
+            // continue watching, and watched state is on the title page and
+            // in the watched filter. the cell's label still says it.
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .zoomSource(Self.zoomID(item), cornerRadius: radius)
     }
 
     private var radius: CGFloat { layout.kind == .list ? Radius.medium : Radius.large }
 
+    /// The title, then the year right under its last line. The caption
+    /// keeps a fixed height so every row is the same, with the spare room
+    /// below the year rather than between the two.
     private func caption(_ item: LibraryGridItem) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(item.name)
                 .navigatorFont(.cardTitle)
                 .foregroundStyle(Palette.foreground)
                 .lineLimit(layout.kind == .posters ? 2 : 1)
-                // the lines stay reserved, so a one-line title keeps the row's height.
-                .frame(height: layout.titleLine * (layout.kind == .posters ? 2 : 1), alignment: .topLeading)
-            LibraryStatusLine(item: item, detail: item.year.map(String.init) ?? "")
-                .frame(height: layout.detailLine, alignment: .leading)
+                // its own height: the slot is sized from the scaled line height,
+                // and a squeezed proposal would cut a two-line title to one.
+                .fixedSize(horizontal: false, vertical: true)
+            if let year = item.year {
+                Text(String(year))
+                    .navigatorFont(.cardSubtitle)
+                    .foregroundStyle(Palette.mutedForeground)
+                    .lineLimit(1)
+            }
         }
-        .frame(width: layout.cellWidth, alignment: .leading)
+        .frame(width: layout.cellWidth,
+               height: layout.titleLine * (layout.kind == .posters ? 2 : 1) + Spacing.xxs + layout.detailLine,
+               alignment: .topLeading)
     }
 
     /// The loading cell: the art and bars where the text will be.
@@ -125,16 +142,17 @@ struct LibraryCell: View, Equatable {
             .frame(height: line)
     }
 
-    /// "The Matrix, 1999, watched", or "…, 40 percent watched".
+    /// "The Matrix, 1999, Watched", or "…, In progress, 33 minutes left".
     static func spoken(_ item: LibraryGridItem) -> String {
         var parts = [item.name]
         if let year = item.year { parts.append(String(year)) }
         if item.kind == .series { parts.append("TV show") }
+        // nothing on screen shows these, so the label carries them.
         if item.isPlayed {
             parts.append("Watched")
         } else if let progress = item.progress {
-            parts.append("\(Int((progress * 100).rounded())) percent watched")
-            if let left = item.timeLeft { parts.append(left.spoken) }
+            parts.append("In progress")
+            parts.append(item.timeLeft?.spoken ?? "\(Int((progress * 100).rounded())) percent watched")
         }
         return parts.joined(separator: ", ")
     }
@@ -192,39 +210,5 @@ private struct LibraryArtwork: View {
         } else {
             failed = true
         }
-    }
-}
-
-/// The line under a title: the progress capsule and time left while a
-/// title is started, a check before `detail` once it is watched, or just
-/// `detail`. The same capsule, type and spacing as the episode facts line,
-/// in the page's own colors, since it sits on the page and not on art.
-private struct LibraryStatusLine: View {
-    let item: LibraryGridItem
-    let detail: String
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if let progress = item.progress {
-                ProgressCapsule(progress: progress, track: Palette.mutedForeground.opacity(0.3), fill: Palette.mutedForeground)
-                    .padding(.trailing, ProgressCapsule.gap)
-                Text(item.timeLeft?.label ?? detail)
-            } else if item.isPlayed {
-                // the title page's watched teal, at the text's cap height, with
-                // a 1.5 point stroke to match the 13 point medium text.
-                LucideIcon(.check, size: 12, strokeWidth: 3)
-                    .foregroundStyle(Palette.primary)
-                    .padding(.trailing, Spacing.xs)
-                Text(detail)
-            } else {
-                Text(detail)
-            }
-        }
-        .navigatorFont(.facts)
-        .monospacedDigit()
-        .foregroundStyle(Palette.mutedForeground)
-        .lineLimit(1)
-        // the cell's label already says watched or how far in.
-        .accessibilityHidden(true)
     }
 }
