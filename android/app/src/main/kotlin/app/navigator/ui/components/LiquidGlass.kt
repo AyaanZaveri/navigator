@@ -73,12 +73,14 @@ private const val ResolutionScale = 0.33f
  * Liquid glass, as iOS 26 draws it: the page under the surface is saturated,
  * blurred and bent at the rim like a lens, under a [tint] veil, with a light
  * rim and a soft shadow. [shape] must be a [CornerBasedShape], because the
- * lens shader only knows rounded rectangles.
+ * lens shader only knows rounded rectangles. With [exported], the glass it
+ * draws (without its rim or shadow) is also recorded there, so a lens above
+ * it (the tab bar's selection pill) can bend the glass, not the page.
  *
  * Only call it where [liquidGlassAvailable] is true.
  */
 @Composable
-fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Color): Modifier {
+fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Color, exported: LayerBackdrop? = null): Modifier {
   val density = LocalDensity.current
   val blurPx = with(density) { BlurRadiusDp.dp.toPx() } * ResolutionScale
   val lensHeightPx = with(density) { LensHeightDp.dp.toPx() } * ResolutionScale
@@ -101,6 +103,7 @@ fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Colo
     highlight = { Highlight.Default },
     shadow = { Shadow.Default },
     onDrawSurface = { drawRect(color = tint, size = size) },
+    exportedBackdrop = exported,
     backdropScale = ResolutionScale,
   )
 }
