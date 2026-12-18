@@ -89,20 +89,22 @@ struct MediaCard: View {
     private var poster: some View {
         Group {
             if landscape, let wide = landscapeComposed {
+                // the poster card's treatment turned 16:9: the logo near the foot over the
+                // lower blur and dark shade. a centered logo sat on the brightest part of a
+                // sunlit backdrop and lost its contrast.
                 ProgressiveArtwork(sources: ArtworkURL.candidates([wide.backdrop], usage: .episode, pixelWidth: width * displayScale),
-                                   quality: .resume, identity: item.id)
-                    .overlay {
-                        // continue watching's wordmark slot, so both 16:9 cards read alike.
+                                   quality: .poster, identity: item.id)
+                    .overlay(alignment: .bottom) {
                         TitleWordmark(
                             url: wide.logo,
                             title: item.name,
-                            slot: CGSize(width: (width * 0.78).rounded(), height: (width * 0.2025).rounded()),
-                            alignment: .center,
+                            slot: CGSize(width: (width * 0.56).rounded(), height: (width * 0.15).rounded()),
+                            alignment: .bottom,
                             fallbackRole: .resumeWordmarkFallback,
                             fallbackColor: .white
                         )
-                        .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
-                        .padding(.horizontal, Spacing.l)
+                        .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                        .padding(.bottom, (width * 0.05).rounded())
                     }
                     .environment(\.colorScheme, .dark)
             } else if landscape {

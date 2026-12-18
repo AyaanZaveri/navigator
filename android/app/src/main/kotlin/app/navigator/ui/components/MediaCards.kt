@@ -224,8 +224,9 @@ fun MediaCard(
         val wideBackdrop = catalog?.title?.textlessBackdrop
         val wideLogo = catalog?.title?.logo
         if (wideBackdrop != null && wideLogo != null) {
-          // a textless backdrop with the logo centered, as a continue watching card draws it,
-          // so the collection's cards read alike; the lettered backdrop is the fallback.
+          // the poster card's treatment turned 16:9: the logo near the foot over the lower
+          // blur and dark shade, since a centered logo lost its contrast on a sunlit backdrop.
+          // the lettered backdrop is the fallback.
           val pixels = width.value * LocalDensity.current.density
           CompositionLocalProvider(LocalPalette provides Palette.dark) {
             Box(size.clip(shape).clearAndSetSemantics {}) {
@@ -233,20 +234,20 @@ fun MediaCard(
                 sources = remember(wideBackdrop, pixels) {
                   ArtworkURL.candidates(listOf(wideBackdrop), ArtworkURL.Usage.episode, pixelWidth = pixels.toDouble())
                 },
-                quality = ArtworkQuality.resume,
+                quality = ArtworkQuality.poster,
                 identity = item.id,
                 modifier = Modifier.matchParentSize(),
               )
               TitleWordmark(
                 url = wideLogo,
                 title = item.name,
-                slot = DpSize((width.value * 0.78f).roundToInt().dp, (width.value * 0.2025f).roundToInt().dp),
-                alignment = Alignment.Center,
+                slot = DpSize((width.value * 0.56f).roundToInt().dp, (width.value * 0.15f).roundToInt().dp),
+                alignment = Alignment.BottomCenter,
                 fallbackRole = TypeRole.resumeWordmarkFallback,
                 fallbackColor = Color.White,
                 modifier = Modifier
-                  .align(Alignment.Center)
-                  .padding(horizontal = Spacing.l),
+                  .align(Alignment.BottomCenter)
+                  .padding(bottom = (width.value * 0.05f).roundToInt().dp),
               )
             }
           }
