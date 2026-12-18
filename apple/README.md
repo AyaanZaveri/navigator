@@ -14,7 +14,8 @@ The Kotlin app in [`../android`](../android) ports this app. Feature parity betw
 | `Packages/NavigatorKit/` | Swift package: Jellyfin sign-in (jellyfin-sdk-swift 3.4.0), Keychain session, Home data, playback sessions and reporting |
 | `Packages/NavigatorPlayer/` | Swift package: the `PlayerEngine` protocol, the AetherEngine and AVPlayer adapters, preview loaders, and `NavigatorPlayerCore` (clock, timeline, layout, track names, subtitle rules) |
 | `NavigatorUITests/` | XCUITest target with `WindowResizeUITests` and `PlayerUITests` |
-| `maestro/` | Maestro flows: `sign-in-demo`, `rotate-home`, `rotate-hero-page`, `title-rotate`, `play-title`, `player-controls`, `skip-intro`, `up-next` |
+| `Navigator/Library/` | The Library tab: the paged grid, its cells and image loader, the letter index, view options and filters, and the debug fake library |
+| `maestro/` | Maestro flows: `sign-in-demo`, `rotate-home`, `rotate-hero-page`, `title-rotate`, `play-title`, `player-controls`, `skip-intro`, `up-next`. Settings flows open Settings with `account-button` |
 
 ## Requirements
 
@@ -153,6 +154,16 @@ xcrun simctl launch <udid> app.navigator.apple.prototype -NavigatorOpenTitle ser
 
 `movie:<item id>` and `episode:<series item id>:<season>:<episode>` work too.
 
+## Fake library in debug builds
+
+Debug builds can replace the library browser's server with a generated library, to check scrolling, letter jumps and paging at a size the demo server does not have:
+
+```sh
+xcrun simctl launch <udid> app.navigator.apple.prototype -NavigatorFakeLibrary 10000
+```
+
+The number is the title count. The titles, years, watched states and art are generated the same way on every launch, and each page, letter count and image arrives after a short delay, as from a server. The source is `Navigator/Library/LibraryFakeSource.swift`. A fake title opens a placeholder title page. Release builds ignore the argument.
+
 ## Accessibility identifiers
 
 Tests and flows find views by these identifiers.
@@ -161,6 +172,9 @@ Tests and flows find views by these identifiers.
 - Quick Connect sign-in: `quick-connect-code`, `quick-connect-status`, `quick-connect-back`, `quick-connect-error`, `quick-connect-retry`
 - Settings: `settings-authorize-device`; on the Authorize a device page `authorize-code`, `authorize-submit`, `authorize-success`, `authorize-error`
 - Home: `home`, `home-hero`, `hero-dots`, `hero-view-<id>`, `hero-play-<id>`, `rail-<id>`, `poster-<id>`, `continue-<id>`
+- Tabs: `tab-home`, `tab-library`, `tab-downloads`, `tab-search` (on Apple TV also `tab-settings`). `account-button` opens Settings from the Home, Library and Downloads roots.
+- Library: `library`, `library-grid`, `library-views` (the library picker), `library-view-<library id>`, `library-count`, `library-item-<item id>`, `library-letter-index` (one adjustable element), `library-view-options`, `library-open-filters`, `library-clear-filters`, `library-loading`, `library-message`, `library-retry`, `library-empty-clear-filters`, `library-sign-in`
+- Library filters: `library-filters`, `library-filter-watch`, `library-filter-favorites`, `library-filter-genre-<genre>`, `library-filter-decade-<year>`, `library-filter-rating-<rating>`, `library-filters-clear`, `library-filters-done`, `library-filters-retry`
 - Title: `title-<id>`, `title-scroll`, `title-content`, `title-name`, `title-compact-name`, `title-back`, `title-facts`, `title-actions`, `title-play`, `title-shuffle`, `title-like`, `title-overview`, `title-credits`, `title-cast`, `title-recommendations`, `title-networks`
 - Episodes: `season-heading`, `season-picker` (tap its items by season name), `episode-carousel`, `episode-card-<season>-<episode>`
 - Streams: `stream-selector`, `stream-selector-close`, `stream-selector-title`, `stream-results`, `stream-overview`, `stream-refresh`, `stream-quality-filter`, `stream-filter-<option>`, `stream-show-results`, `stream-clear-filters`, `stream-card-<media source id>`; on iPad also `stream-ipad-backdrop`, `stream-tablet-identity`, `stream-tablet-results`

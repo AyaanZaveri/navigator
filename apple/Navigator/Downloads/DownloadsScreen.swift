@@ -158,27 +158,7 @@ struct DownloadsScreen: View {
 
 /// The poster grid: the Search grid's columns, so a card is the size it
 /// is everywhere else. Three columns on a phone.
-private struct ShelfLayout {
-    let metrics: LayoutMetrics
-    let textScale: CGFloat
-
-    var gutter: CGFloat {
-        if metrics.width >= 1024 { return Spacing.xxxl }
-        if metrics.width >= 640 { return Spacing.xxl }
-        return Spacing.l
-    }
-
-    var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
-    var width: CGFloat { max(1, metrics.width - gutter * 2) }
-
-    var columns: Int {
-        let minimum: CGFloat = metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100
-        let fit = Int((width + gap) / (minimum * min(max(textScale, 1), 1.5) + gap))
-        return max(1, metrics.width < 640 ? min(3, fit) : fit)
-    }
-
-    var cardWidth: CGFloat { (width - CGFloat(columns - 1) * gap) / CGFloat(columns) }
-}
+private typealias ShelfLayout = PosterGridLayout
 
 /// The words for removing a title's files, shared by the shelf and the
 /// offline title page.

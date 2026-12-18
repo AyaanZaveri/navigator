@@ -118,6 +118,10 @@ extension TypeRole {
     static let metadataWide = TypeRole(face: .medium, size: 15, lineHeight: 20, textStyle: .subheadline)
     /// Continue Watching captions and other small facts. 13/18 `font-nav`.
     static let footnote = TypeRole(face: .regular, size: 13, lineHeight: 18, textStyle: .footnote)
+    /// A status line of short facts beside a progress capsule: episode
+    /// facts and library captions. 13/18 `font-nav-medium`, with
+    /// monospaced digits at the call site.
+    static let facts = TypeRole(face: .medium, size: 13, lineHeight: 18, textStyle: .footnote)
     /// Muted helper text. `variant="muted"`: `text-sm`.
     static let caption = TypeRole(face: .regular, size: 14, lineHeight: 20, textStyle: .subheadline)
     /// The "EPISODE 3" eyebrow on episode cards. 12/15 `font-nav-medium`, 0.4 letter spacing.

@@ -1,0 +1,120 @@
+import NavigatorKit
+import SwiftUI
+
+/// The A to Z index on the grid's trailing edge. Touching or dragging a
+/// letter jumps straight to it, with a tick on each new letter and a large
+/// letter beside the finger. Letters with no titles are dimmed. VoiceOver
+/// reads one adjustable element whose value is the current letter.
+///
+/// A custom index, not the system's `indexTitles(for:)`: that belongs to
+/// `UICollectionView` and `UITableView`, and the grid is a SwiftUI lazy grid.
+struct LibraryLetterScrubber: View {
+    let index: LibraryLetterIndex
+    let order: LibrarySortOrder
+    /// The letter of the first title on screen.
+    let current: String
+    let jump: (String) -> Void
+
+    /// How far from the trailing edge the grid's cells stay, so the
+    /// letters never sit on art: the letters' centre plus half a letter and
+    /// some air.
+    static let lane: CGFloat = 28
+
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dragging: String?
+    @State private var fingerY: CGFloat = 0
+
+    /// The order the letters run down the screen: Z first when descending.
+    private var letters: [String] {
+        order == .ascending ? LibraryLetterIndex.letters : LibraryLetterIndex.letters.reversed()
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            // at most 18 points a letter, smaller on a short window, so all 27 fit.
+            let pitch = max(8, min(18, (proxy.size.height - Spacing.l * 2) / CGFloat(letters.count)))
+            let height = pitch * CGFloat(letters.count)
+            ZStack(alignment: .trailing) {
+                column(pitch: pitch)
+                    .frame(height: height)
+                if let dragging {
+                    callout(dragging)
+                        .offset(x: -48, y: min(max(fingerY - height / 2, -height / 2 + 36), height / 2 - 36))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .trailing)
+            .animation(Motion.easeOut(0.15), value: dragging == nil)
+        }
+        .frame(width: 140)
+    }
+
+    private func column(pitch: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(letters, id: \.self) { letter in
+                Text(letter)
+                    // a fixed size: the column must fit the window at any text size.
+                    .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: min(11, pitch * 0.72)))
+                    .foregroundStyle(color(letter))
+                    .frame(width: 20, height: pitch)
+            }
+        }
+        // a wider strip than the letters, so the thumb finds it.
+        .padding(.horizontal, 6)
+        .frame(width: 32)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { value in
+                    fingerY = value.location.y
+                    let position = min(letters.count - 1, max(0, Int(value.location.y / pitch)))
+                    select(letters[position])
+                }
+                .onEnded { _ in dragging = nil }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Title index")
+        .accessibilityValue(current == "#" ? "Number" : current)
+        .accessibilityHint("Swipe up or down to jump to another letter")
+        .accessibilityAdjustableAction { direction in
+            step(direction == .increment ? 1 : -1)
+        }
+        .accessibilityIdentifier("library-letter-index")
+    }
+
+    private func color(_ letter: String) -> Color {
+        if letter == (dragging ?? current) { return Palette.primary }
+        return index.hasTitles(letter) ? Palette.foreground : Palette.mutedForeground.opacity(0.45)
+    }
+
+    private func callout(_ letter: String) -> some View {
+        Text(letter)
+            .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: 34))
+            .foregroundStyle(Palette.foreground)
+            .frame(width: 64, height: 64)
+            .glassSurface(in: RoundedRectangle(cornerRadius: Radius.surface, style: .continuous), fallback: .surface)
+            .accessibilityHidden(true)
+    }
+
+    private func select(_ letter: String) {
+        guard letter != dragging else { return }
+        dragging = letter
+        // a dimmed letter still moves the finger's place, without a tick.
+        if index.hasTitles(letter) { haptics.play(.railDot) }
+        jump(letter)
+    }
+
+    /// VoiceOver's swipe: the next or previous letter that has titles.
+    private func step(_ direction: Int) {
+        guard var position = letters.firstIndex(of: current) else { return }
+        repeat {
+            position += direction
+        } while letters.indices.contains(position) && !index.hasTitles(letters[position])
+        guard letters.indices.contains(position) else { return }
+        let letter = letters[position]
+        jump(letter)
+        AccessibilityNotification.Announcement(letter == "#" ? "Number" : letter).post()
+    }
+}

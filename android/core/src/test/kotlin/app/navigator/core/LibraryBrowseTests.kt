@@ -232,6 +232,19 @@ class LibraryBrowseTests {
   private val index = LibraryLetterIndex(total = 100, before = listOf(3, 5, 5) + List(23) { 10 })
 
   @Test
+  fun `a started title shows the time left rounded up`() {
+    val minute = 600_000_000L
+    val started = LibraryGridItem(
+      id = "a", kind = CatalogKind.movie, name = "A", progress = 0.5,
+      runTimeTicks = 120 * minute, positionTicks = 86 * minute + minute / 2,
+    )
+    assertEquals("34m left", started.timeLeft?.label)
+    assertEquals("34 minutes left", started.timeLeft?.spoken)
+    assertNull(LibraryGridItem(id = "a", kind = CatalogKind.movie, name = "A", runTimeTicks = 120 * minute, positionTicks = 0).timeLeft)
+    assertNull(LibraryGridItem(id = "a", kind = CatalogKind.movie, name = "A", progress = 0.5, positionTicks = minute).timeLeft)
+  }
+
+  @Test
   fun `ascending offsets count the titles before each letter`() {
     assertEquals(0, index.offset(of = "#", order = LibrarySortOrder.ascending))
     assertEquals(3, index.offset(of = "A", order = LibrarySortOrder.ascending))

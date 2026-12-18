@@ -141,6 +141,8 @@ internal fun JellyfinService.Companion.gridItem(dto: BaseItemDto, layout: Librar
     isPlayed = user?.played ?: false,
     // a show reports how much of it is watched; only a started movie shows a bar.
     progress = if (kind == CatalogKind.movie && position > 0) user?.playedPercentage?.let { it / 100 } else null,
+    runTimeTicks = dto.runTimeTicks,
+    positionTicks = if (position > 0) position else null,
   )
 }
 

@@ -109,6 +109,24 @@ public final class LibraryPageStore {
         await loadFirstPage()
     }
 
+    /// The same titles in another view. The count and place stay, so the
+    /// grid keeps its scroll position. Pages load again only when the new
+    /// view asks for other art (landscape uses thumbs); posters and list
+    /// share the poster and keep what is loaded.
+    public func restyle(_ query: LibraryQuery) {
+        guard let current = self.query, current.resultKey == query.resultKey, total != nil else {
+            Task { await reset(query) }
+            return
+        }
+        self.query = query
+        guard current.layout.imageTypes != query.layout.imageTypes else { return }
+        cancelAll()
+        generation += 1
+        pages = [:]
+        // the grid reports its new visible rows next; load around the old ones meanwhile.
+        if !visible.isEmpty { show(visible: visible) }
+    }
+
     /// Loads the current query again, keeping the rows on screen until the
     /// new first page arrives (pull to refresh).
     public func reload() async {

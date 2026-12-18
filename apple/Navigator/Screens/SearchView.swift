@@ -369,23 +369,12 @@ private struct SearchLayout {
     let metrics: LayoutMetrics
     let textScale: CGFloat
 
-    var gutter: CGFloat {
-        if LayoutMetrics.isTV { return metrics.gutter }
-        if metrics.width >= 1024 { return Spacing.xxxl }
-        if metrics.width >= 640 { return Spacing.xxl }
-        return Spacing.l
-    }
-
-    var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
-    var width: CGFloat { max(1, metrics.width - gutter * 2) }
-
-    var columns: Int {
-        let minimum: CGFloat = LayoutMetrics.isTV ? 220 : metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100
-        let fit = Int((width + gap) / (minimum * min(max(textScale, 1), 1.5) + gap))
-        return max(1, metrics.width < 640 ? min(3, fit) : fit)
-    }
-
-    var cardWidth: CGFloat { (width - CGFloat(columns - 1) * gap) / CGFloat(columns) }
+    private var grid: PosterGridLayout { PosterGridLayout(metrics: metrics, textScale: textScale) }
+    var gutter: CGFloat { grid.gutter }
+    var gap: CGFloat { grid.gap }
+    var width: CGFloat { grid.width }
+    var columns: Int { grid.columns }
+    var cardWidth: CGFloat { grid.cardWidth }
 
     /// Rows of skeleton cards that fill a screen below the search field.
     var skeletonRows: Int {

@@ -174,8 +174,8 @@ struct RootView: View {
             #if os(tvOS)
             router.reset()
             #else
-            // Mobile stays on the current tab (Settings, where Sign out is)
-            // and shows its sign-in form there.
+            // stays on the current tab and returns to its root, which
+            // offers sign-in; the pushed settings page closes with the rest.
             for tab in AppTab.allCases { router.popToRoot(tab) }
             #endif
         }

@@ -566,12 +566,32 @@ public class LibraryGridItem(
   public val image: ImageRef? = null,
   public val isPlayed: Boolean = false,
   progress: Double? = null,
+  /**
+   * The server's run time and resume point, in 100 ns ticks, for the
+   * time left of a started title.
+   */
+  public val runTimeTicks: Long? = null,
+  public val positionTicks: Long? = null,
 ) {
   public val sortName: String = sortName?.nonBlank ?: name
   public val officialRating: String? = officialRating?.nonBlank
 
   /** How far a started title is, from 0 to 1, or null when not started. */
   public val progress: Double? = progress?.takeIf { it > 0 && it < 1 }
+
+  /**
+   * "33m left" and "33 minutes left" for a started title, rounded up to
+   * the minute as Continue Watching does, or null when it is not started
+   * or its length is unknown.
+   */
+  public val timeLeft: TimeLeft.Label?
+    get() {
+      val total = runTimeTicks
+      val position = positionTicks
+      if (progress == null || total == null || position == null || total <= position) return null
+      val seconds = (total - position) / 10_000_000.0
+      return TimeLeft.format(maxOf(1, kotlin.math.ceil(seconds / 60).toInt()))
+    }
 
   /**
    * The list row's second line: the year, then the runtime for a movie
@@ -595,10 +615,11 @@ public class LibraryGridItem(
     other is LibraryGridItem && id == other.id && kind == other.kind && name == other.name &&
       sortName == other.sortName && year == other.year && runtimeMinutes == other.runtimeMinutes &&
       communityRating == other.communityRating && officialRating == other.officialRating &&
-      imdbID == other.imdbID && image == other.image && isPlayed == other.isPlayed && progress == other.progress
+      imdbID == other.imdbID && image == other.image && isPlayed == other.isPlayed && progress == other.progress &&
+      runTimeTicks == other.runTimeTicks && positionTicks == other.positionTicks
 
   override fun hashCode(): Int =
-    listOf(id, kind, name, sortName, year, runtimeMinutes, communityRating, officialRating, imdbID, image, isPlayed, progress).hashCode()
+    listOf(id, kind, name, sortName, year, runtimeMinutes, communityRating, officialRating, imdbID, image, isPlayed, progress, runTimeTicks, positionTicks).hashCode()
 
   override fun toString(): String = "LibraryGridItem(id=$id, name=$name, kind=$kind)"
 

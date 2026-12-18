@@ -99,6 +99,33 @@ struct LibraryPageStoreTests {
         #expect(store.item(at: 8000)?.id == "lib-8000")
     }
 
+    @Test func aViewChangeKeepsTheCountAndReloadsOnlyForOtherArt() async {
+        let server = FakeLibrary(total: 10_000)
+        let store = LibraryPageStore(maxConcurrentPages: 8) { query, start, limit in try await server.page(query, start: start, limit: limit) }
+        var query = LibraryQuery(libraryID: "lib")
+        await store.reset(query)
+        store.show(visible: 5000..<5030)
+        await settle()
+        let loaded = await server.starts.count
+        // posters to list: the same art, so nothing reloads.
+        query.layout = .list
+        store.restyle(query)
+        await settle()
+        #expect(store.total == 10_000)
+        #expect(store.item(at: 5000)?.id == "lib-5000")
+        #expect(await server.starts.count == loaded)
+        // list to landscape: other art, so the pages around the place reload.
+        query.layout = .landscape
+        store.restyle(query)
+        #expect(store.total == 10_000)
+        #expect(store.phase == .loaded)
+        await settle()
+        let reloaded = await server.requests.dropFirst(loaded)
+        #expect(reloaded.allSatisfy { $0.query.layout == .landscape })
+        #expect(Set(reloaded.map(\.start)) == [4920, 4980, 5040])
+        #expect(store.item(at: 5000)?.id == "lib-5000")
+    }
+
     @Test func pagesFarFromViewAreCancelled() async {
         let server = FakeLibrary(total: 10_000)
         await server.hold(3000)

@@ -141,6 +141,27 @@ public class LibraryPageStore(
   }
 
   /**
+   * The same titles in another view. The count and place stay, so the
+   * grid keeps its scroll position. Pages load again only when the new
+   * view asks for other art (landscape uses thumbs); posters and list
+   * share the poster and keep what is loaded.
+   */
+  public suspend fun restyle(query: LibraryQuery) {
+    val current = _query.value
+    if (current == null || current.resultKey != query.resultKey || _total.value == null) {
+      reset(query)
+      return
+    }
+    _query.value = query
+    if (current.layout.imageTypes == query.layout.imageTypes) return
+    cancelAll()
+    _generation.value += 1
+    _pages.value = emptyMap()
+    // the grid reports its new visible rows next; load around the old ones meanwhile.
+    if (!visible.isEmpty()) show(visible)
+  }
+
+  /**
    * Loads the current query again, keeping the rows on screen until the
    * new first page arrives (pull to refresh).
    */

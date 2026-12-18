@@ -121,7 +121,9 @@ extension JellyfinService: LibraryBrowseSource {
             image: image,
             isPlayed: user?.isPlayed ?? false,
             // a show reports how much of it is watched; only a started movie shows a bar.
-            progress: kind == .movie && position > 0 ? user?.playedPercentage.map { $0 / 100 } : nil
+            progress: kind == .movie && position > 0 ? user?.playedPercentage.map { $0 / 100 } : nil,
+            runTimeTicks: dto.runTimeTicks.map(Int64.init),
+            positionTicks: position > 0 ? Int64(position) : nil
         )
     }
 

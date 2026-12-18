@@ -129,6 +129,34 @@ class LibraryPageStoreTests {
   }
 
   @Test
+  fun `a view change keeps the count and reloads only for other art`() = runTest {
+    val server = FakeLibrary(total = 10_000)
+    val store = store(server, maxConcurrentPages = 8)
+    var query = LibraryQuery(libraryID = "lib")
+    store.reset(query)
+    store.show(visible = 5000 until 5030)
+    advanceUntilIdle()
+    val loaded = server.requests.size
+    // posters to list: the same art, so nothing reloads.
+    query = query.copy(layout = LibraryLayout.list)
+    store.restyle(query)
+    advanceUntilIdle()
+    assertEquals(10_000, store.total.value)
+    assertEquals("lib-5000", store.item(at = 5000)?.id)
+    assertEquals(loaded, server.requests.size)
+    // list to landscape: other art, so the pages around the place reload.
+    query = query.copy(layout = LibraryLayout.landscape)
+    store.restyle(query)
+    assertEquals(10_000, store.total.value)
+    assertEquals(LibraryPageStore.Phase.Loaded, store.phase.value)
+    advanceUntilIdle()
+    val reloaded = server.requests.drop(loaded)
+    assertTrue(reloaded.all { it.first.layout == LibraryLayout.landscape })
+    assertEquals(setOf(4920, 4980, 5040), reloaded.map { it.second }.toSet())
+    assertEquals("lib-5000", store.item(at = 5000)?.id)
+  }
+
+  @Test
   fun `a page from an older query is dropped`() = runTest {
     val server = FakeLibrary(total = 1000)
     server.hold(300)

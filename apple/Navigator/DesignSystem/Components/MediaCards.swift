@@ -535,14 +535,7 @@ struct ContinueCard: View {
             HStack(spacing: 6) {
                 LucideIcon(.play, size: 12, filled: true)
                 if let progress = entry.progress {
-                    Capsule()
-                        .fill(Palette.Resume.track)
-                        .frame(width: 36, height: 4)
-                        .overlay(alignment: .leading) {
-                            Capsule()
-                                .fill(Palette.Resume.fill)
-                                .frame(width: 36 * min(1, max(0, progress)), height: 4)
-                        }
+                    ProgressCapsule(progress: progress, track: Palette.Resume.track, fill: Palette.Resume.fill)
                 }
                 if let code = entry.caption {
                     Text(code)
