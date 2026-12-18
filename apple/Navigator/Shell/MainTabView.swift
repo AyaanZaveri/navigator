@@ -21,8 +21,6 @@ struct MainTabView: View {
     /// This keeps the empty page behind the action off screen.
     @State private var selection = ShellTab.app(.home)
     #if os(iOS)
-    @Environment(AppModel.self) private var app
-    @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
     @Environment(AppSettings.self) private var settings
     @State private var askContexts = AskContextTracker()
@@ -55,8 +53,9 @@ struct MainTabView: View {
             } label: {
                 TabLabel(tab: .downloads, selected: router.tab == .downloads)
             }
-            // How many files are still on their way.
-            .badge(downloads.records(for: app.downloadAccount).filter { $0.state != .ready }.count)
+            // no badge: a transfer in progress is not critical news, and the
+            // red oval was the loudest thing in the bar. the downloads page
+            // and the title's ring already show progress.
             .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
             #endif
 

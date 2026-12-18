@@ -30,14 +30,15 @@ enum AppTab: String, Hashable, CaseIterable {
     }
 
     /// The SF Symbol for each state. The tab bar is the one place besides
-    /// native menus that uses SF Symbols, as mobile's native tabs do. Only
-    /// Home fills when selected.
+    /// native menus that uses SF Symbols, as mobile's native tabs do. Every
+    /// tab fills when selected; magnifyingglass has no fill.
     func systemImage(selected: Bool) -> String {
         switch self {
         case .home: selected ? "house.fill" : "house"
         #if os(iOS)
-        case .library: "rectangle.stack"
-        case .downloads: "arrow.down.circle"
+        // one rule for every tab, so the selected state reads the same on each.
+        case .library: selected ? "rectangle.stack.fill" : "rectangle.stack"
+        case .downloads: selected ? "arrow.down.circle.fill" : "arrow.down.circle"
         #endif
         case .search: "magnifyingglass"
         #if os(tvOS)
