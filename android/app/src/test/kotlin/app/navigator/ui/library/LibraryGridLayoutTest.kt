@@ -21,6 +21,19 @@ class LibraryGridLayoutTest {
   }
 
   @Test
+  fun `collection cells leave out the year line and keep one fixed row height`() {
+    for (kind in listOf(LibraryLayout.posters, LibraryLayout.landscape)) {
+      val titles = layout(kind)
+      val sets = LibraryGridLayout.of(kind, 411.dp, textScale = 1f, titleLine = 20.dp, detailLine = 18.dp, showsDetail = false)
+      // the year line (18dp) and the 2dp above it are gone; the art and columns do not change.
+      assertEquals(titles.cellHeight.value - 20f, sets.cellHeight.value, 0.01f)
+      assertEquals(titles.columns, sets.columns)
+      assertEquals(titles.artHeight, sets.artHeight)
+      assertEquals(sets.cellHeight + sets.rowSpacing, sets.rowPitch)
+    }
+  }
+
+  @Test
   fun `landscape is 16 to 9 with two columns on a phone`() {
     val grid = layout(LibraryLayout.landscape)
     assertEquals(2, grid.columns)

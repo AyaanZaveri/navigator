@@ -39,6 +39,8 @@ internal data class LibraryGridLayout(
   /** Line heights at the current text size, so captions keep their lines whether or not a title wraps. */
   val titleLine: Dp,
   val detailLine: Dp,
+  /** False for collections, which have no year: the caption is the title lines only, so no empty band sits under them. */
+  val showsDetail: Boolean = true,
 ) {
   /** From one row's top to the next. */
   val rowPitch: Dp get() = cellHeight + rowSpacing
@@ -66,7 +68,9 @@ internal data class LibraryGridLayout(
     /** The caption sits this far under the art (posters and landscape). */
     val captionGap: Dp = Spacing.s
 
-    fun of(kind: LibraryLayout, windowWidth: Dp, textScale: Float, titleLine: Dp, detailLine: Dp): LibraryGridLayout {
+    fun of(kind: LibraryLayout, windowWidth: Dp, textScale: Float, titleLine: Dp, detailLine: Dp, showsDetail: Boolean = true): LibraryGridLayout {
+      // the year line and the gap above it, when there is a year to show.
+      val detail = if (showsDetail) Spacing.xxs + detailLine else 0.dp
       val grid = PosterGridMath(windowWidth, textScale)
       when (kind) {
         LibraryLayout.posters -> {
@@ -81,10 +85,11 @@ internal data class LibraryGridLayout(
             artWidth = cellWidth,
             artHeight = artHeight,
             // two title lines and the year.
-            cellHeight = artHeight + captionGap + titleLine * 2 + Spacing.xxs + detailLine,
+            cellHeight = artHeight + captionGap + titleLine * 2 + detail,
             rowSpacing = Spacing.xxl,
             titleLine = titleLine,
             detailLine = detailLine,
+            showsDetail = showsDetail,
           )
         }
         LibraryLayout.landscape -> {
@@ -106,10 +111,11 @@ internal data class LibraryGridLayout(
             cellWidth = cellWidth,
             artWidth = cellWidth,
             artHeight = artHeight,
-            cellHeight = artHeight + captionGap + titleLine + Spacing.xxs + detailLine,
+            cellHeight = artHeight + captionGap + titleLine + detail,
             rowSpacing = Spacing.xl,
             titleLine = titleLine,
             detailLine = detailLine,
+            showsDetail = showsDetail,
           )
         }
         LibraryLayout.list -> {
@@ -130,6 +136,7 @@ internal data class LibraryGridLayout(
             rowSpacing = 0.dp,
             titleLine = titleLine,
             detailLine = detailLine,
+            showsDetail = showsDetail,
           )
         }
       }
