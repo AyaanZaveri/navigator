@@ -42,6 +42,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
 import app.navigator.core.Route
 import app.navigator.platform.LocalHaptics
+import kotlinx.coroutines.delay
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.NavigatorTheme
@@ -199,8 +200,15 @@ private fun rememberAccount(): AccountState {
   val model = LocalAppContainer.current.appModel
   val service by model.service.collectAsStateWithLifecycle()
   val profile by model.account.collectAsStateWithLifecycle()
-  // one fetch per sign in; the model keeps what it has.
-  LaunchedEffect(service) { model.loadAccount() }
+  // one fetch per sign in; the model keeps what it has. a failed fetch tries twice more, a few seconds apart,
+  // so a slow first request on a bad network does not leave the letter until the next launch.
+  LaunchedEffect(service) {
+    for (wait in listOf(0L, 3_000L, 9_000L)) {
+      delay(wait)
+      model.loadAccount()
+      if (model.account.value != null) break
+    }
+  }
   val density = LocalDensity.current.density
   val current = service ?: return AccountState(signedIn = false, userID = "", profile = null, userName = "", pictureURL = null)
   val shown = profile?.takeIf { it.userID == current.session.userID }
