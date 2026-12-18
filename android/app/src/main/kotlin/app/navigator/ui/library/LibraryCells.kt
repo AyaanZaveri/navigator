@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,10 +32,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.LibraryGridItem
 import app.navigator.core.LibraryLayout
 import app.navigator.core.TimeLeft
-import app.navigator.core.Lucide
 import app.navigator.ui.components.ArtworkImage
-import app.navigator.ui.components.LucideIcon
-import app.navigator.ui.components.ProgressCapsule
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
@@ -55,7 +51,7 @@ import kotlin.math.roundToInt
  * - Posters show two title lines and the year; landscape shows one title
  *   line and the year; list shows a small poster, the title and the year
  *   with the runtime or age rating.
- * - Status sits in the caption line, not on the art: see [LibraryStatusLine].
+ * - Nothing sits on the art, and the caption shows no watch status: see [LibraryDetailLine].
  * - [imageURL] is the server URL, or a `fake://` URL in the debug sample
  *   library, which draws a flat color.
  */
@@ -89,56 +85,39 @@ private fun LibraryItemCell(item: LibraryGridItem, layout: LibraryGridLayout, im
   when (layout.kind) {
     LibraryLayout.posters, LibraryLayout.landscape -> Column(body) {
       LibraryArt(item, layout, imageURL)
+      // top-aligned: the cell keeps its fixed height, so spare room falls under the year and never between it and the title.
       Column(Modifier.padding(top = LibraryGridLayout.captionGap), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         val lines = if (layout.kind == LibraryLayout.posters) 2 else 1
-        // the lines stay reserved, so a one-line title keeps the row's height.
-        Box(Modifier.height(layout.titleLine * lines)) {
-          Text(item.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = lines, overflow = TextOverflow.Ellipsis)
-        }
-        Box(Modifier.height(layout.detailLine), contentAlignment = Alignment.CenterStart) {
-          LibraryStatusLine(item, detail = item.year?.toString().orEmpty())
-        }
+        Text(item.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        LibraryDetailLine(item.year?.toString().orEmpty())
       }
     }
-    LibraryLayout.list -> Row(body.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
+    LibraryLayout.list -> Row(body.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.Top) {
       LibraryArt(item, layout, imageURL)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Text(item.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        LibraryStatusLine(item, detail = item.listDetail)
+        LibraryDetailLine(item.listDetail)
       }
     }
   }
 }
 
 /**
- * The line under a title, as the episode facts line and the Continue
- * Watching row draw status: a started title shows the shared progress
- * capsule and the time left; a watched title shows a check in the title
- * page's watched color, then [detail] (the year); any other shows [detail].
- * Medium 13sp text with tabular digits.
+ * The line under a title: the year (a list row adds the runtime or age
+ * rating). Medium 13sp text with tabular digits. Library cells show no
+ * watch status here: started titles live in Continue Watching and watched
+ * state lives on the title page and in the Watched filter. TalkBack still
+ * hears it, in [spokenLabel].
  */
 @Composable
-private fun LibraryStatusLine(item: LibraryGridItem, detail: String) {
-  val palette = NavigatorTheme.palette
-  val style = TypeRole.fact.style.copy(fontFeatureSettings = "tnum")
-  val progress = item.progress
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    if (progress != null) {
-      ProgressCapsule(
-        progress.toFloat(),
-        fill = palette.mutedForeground,
-        track = palette.mutedForeground.copy(alpha = 0.3f),
-        modifier = Modifier.padding(end = 6.dp),
-      )
-      Text(timeLeft(item)?.label ?: detail, style = style, color = palette.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    } else {
-      if (item.isPlayed) {
-        // the check stands for "watched" and the title page's watched button is this teal.
-        LucideIcon(Lucide.check, size = 13.dp, strokeWidth = 2.5f, tint = palette.primary, modifier = Modifier.padding(end = Spacing.xs))
-      }
-      Text(detail, style = style, color = palette.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-  }
+private fun LibraryDetailLine(detail: String) {
+  Text(
+    detail,
+    style = TypeRole.fact.style.copy(fontFeatureSettings = "tnum"),
+    color = NavigatorTheme.palette.mutedForeground,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+  )
 }
 
 /** The time left on a started title, from its runtime, or null without a runtime. */
@@ -178,7 +157,7 @@ private fun LibrarySkeletonCell(layout: LibraryGridLayout) {
       Row(
         Modifier.fillMaxWidth().fillMaxHeight().padding(vertical = Spacing.s),
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
       ) {
         Box(art)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
