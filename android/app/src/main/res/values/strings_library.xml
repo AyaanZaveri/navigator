@@ -38,6 +38,7 @@
     <string name="library_cell_watched">Watched</string>
     <string name="library_cell_in_progress">In progress</string>
     <string name="library_cell_loading">Loading title</string>
+    <string name="library_cell_collection">Collection</string>
 
     <!-- the letter strip -->
     <string name="library_letters_label">Jump to letter</string>

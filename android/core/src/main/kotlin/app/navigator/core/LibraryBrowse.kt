@@ -26,6 +26,10 @@ public enum class LibraryKind(public val rawValue: String) {
    */
   @SerialName("mixed")
   mixed("mixed"),
+
+  /** A library of box sets (collections), which the browser lists as posters of their own. */
+  @SerialName("boxsets")
+  boxsets("boxsets"),
   ;
 
   public companion object {
@@ -34,7 +38,7 @@ public enum class LibraryKind(public val rawValue: String) {
     /**
      * The kind for a `/UserViews` collection type, or null for a library the
      * browser does not show yet (music, books, photos, Live TV, playlists,
-     * collections, home videos).
+     * home videos). A box set library is not one of these: [LibraryView.collections] lists it.
      */
     public fun fromCollectionType(collectionType: String?): LibraryKind? =
       when (collectionType?.trim()?.lowercase() ?: "") {
@@ -58,7 +62,56 @@ public data class LibraryView(
   /** One `/UserViews` row, before it is checked. */
   public data class Row(val id: String?, val name: String?, val collectionType: String?)
 
+  /** True for the chips that gather every movie or show across libraries. They have no `parentId`. */
+  public val isMerged: Boolean get() = isMergedID(id)
+
+  /** What this chip lists: titles, all movies, all shows, or box sets. */
+  public val content: LibraryContent
+    get() = when {
+      id == allMoviesID -> LibraryContent.movies
+      id == allShowsID -> LibraryContent.shows
+      kind == LibraryKind.boxsets -> LibraryContent.boxSets
+      else -> LibraryContent.titles
+    }
+
   public companion object {
+    /** The saved ID of the "Movies" chip, which lists every movie on the server. */
+    public const val allMoviesID: String = "all-movies"
+
+    /** The saved ID of the "TV shows" chip, which lists every show on the server. */
+    public const val allShowsID: String = "all-shows"
+
+    public fun isMergedID(id: String): Boolean = id == allMoviesID || id == allShowsID
+
+    /**
+     * The box set libraries, after [browsable]'s libraries: `/UserViews` rows with the "boxsets"
+     * collection type, in the server's order, under the names the server gives them.
+     */
+    public fun collections(views: List<Row>): List<LibraryView> {
+      val seen = mutableSetOf<String>()
+      return views.mapNotNull { view ->
+        if (view.collectionType?.trim()?.lowercase() != "boxsets") return@mapNotNull null
+        val id = view.id?.nonBlank ?: return@mapNotNull null
+        val name = view.name?.nonBlank ?: return@mapNotNull null
+        if (!seen.add(id)) return@mapNotNull null
+        LibraryView(id = id, name = name, kind = LibraryKind.boxsets)
+      }
+    }
+
+    /**
+     * Every chip the Library tab offers, in order: "Movies" and "TV shows" for all titles across libraries,
+     * each only when the server has two or more libraries of that kind (one would repeat it), then the
+     * libraries in the server's order, then the box set libraries.
+     */
+    public fun chips(views: List<Row>): List<LibraryView> {
+      val libraries = browsable(views)
+      val merged = buildList {
+        if (libraries.count { it.kind == LibraryKind.movies } >= 2) add(LibraryView(allMoviesID, "Movies", LibraryKind.movies))
+        if (libraries.count { it.kind == LibraryKind.tvshows } >= 2) add(LibraryView(allShowsID, "TV shows", LibraryKind.tvshows))
+      }
+      return merged + libraries + collections(views)
+    }
+
     /**
      * The libraries to offer, in the server's order: movie, show and mixed
      * video libraries with an ID and a name.
@@ -72,6 +125,40 @@ public data class LibraryView(
         if (!seen.add(id)) return@mapNotNull null
         LibraryView(id = id, name = name, kind = kind)
       }
+    }
+  }
+}
+
+// MARK: Content
+
+/** What a query lists, which decides its item types and the choices that make sense for it. */
+public enum class LibraryContent(public val itemTypes: String) {
+  /** Movies and shows, in one library or in a box set. */
+  titles("Movie,Series"),
+
+  /** Every movie on the server: the "Movies" chip. */
+  movies("Movie"),
+
+  /** Every show on the server: the "TV shows" chip. */
+  shows("Series"),
+
+  /** The box sets of a box set library. */
+  boxSets("BoxSet"),
+  ;
+
+  /** The sorts that fit: box sets have a name and a date added, nothing else. */
+  public val sorts: List<LibrarySort>
+    get() = if (this == boxSets) listOf(LibrarySort.title, LibrarySort.dateAdded) else LibrarySort.entries
+
+  /** False for box sets, where watched state, genre, decade and rating filters say nothing. */
+  public val offersFilters: Boolean get() = this != boxSets
+
+  public companion object {
+    /** The content a saved library ID lists when nothing says otherwise: the merged chips list one kind. */
+    public fun of(libraryID: String): LibraryContent = when (libraryID) {
+      LibraryView.allMoviesID -> movies
+      LibraryView.allShowsID -> shows
+      else -> titles
     }
   }
 }
@@ -419,14 +506,24 @@ public data class LibraryQuery(
   val order: LibrarySortOrder = LibrarySortOrder.ascending,
   val filters: LibraryFilters = LibraryFilters.none,
   val layout: LibraryLayout = LibraryLayout.posters,
+  val content: LibraryContent = LibraryContent.of(libraryID),
 ) {
-  public constructor(libraryID: String, preferences: LibraryPreferences) : this(
+  public constructor(libraryID: String, preferences: LibraryPreferences, content: LibraryContent = LibraryContent.of(libraryID)) : this(
     libraryID = libraryID,
     sort = preferences.sort,
     order = preferences.order,
     filters = preferences.filters,
     layout = preferences.layout,
+    content = content,
   )
+
+  public constructor(view: LibraryView, preferences: LibraryPreferences) : this(view.id, preferences, view.content)
+
+  /**
+   * The parent the server lists under: the library, or the box set whose titles this is. The merged
+   * chips have none, so the server lists every library at once.
+   */
+  public val parentID: String? get() = libraryID.takeUnless { LibraryView.isMergedID(it) }
 
   /**
    * The part of the query that decides which titles match and in what
@@ -463,17 +560,19 @@ public data class LibraryQuery(
   }
 
   private fun common(userID: String): List<Pair<String, String>> {
-    val items = mutableListOf(
-      "userId" to userID,
-      "parentId" to libraryID,
+    val items = mutableListOf("userId" to userID)
+    parentID?.let { items.add("parentId" to it) }
+    items += listOf(
       "recursive" to "true",
-      "includeItemTypes" to itemTypes,
+      "includeItemTypes" to content.itemTypes,
       // a movie library can group films into their collections; the
       // grid lists every film.
       "collapseBoxSetItems" to "false",
       "sortBy" to sort.serverValues.joinToString(","),
       "sortOrder" to order.serverValue,
     )
+    // box sets have no watched state, genres, years or ratings of their own, so no saved filter reaches the server.
+    if (!content.offersFilters) return items
     val filterValues = mutableListOf<String>()
     filters.watch.serverValue?.let { filterValues.add(it) }
     if (filters.favoritesOnly) filterValues.add("IsFavorite")
@@ -594,6 +693,8 @@ public class LibraryGridItem(
    */
   public val runTimeTicks: Long? = null,
   public val positionTicks: Long? = null,
+  /** True for a box set: the cell opens a page of its titles, not a title page. */
+  public val isBoxSet: Boolean = false,
 ) {
   public val sortName: String = sortName?.nonBlank ?: name
   public val officialRating: String? = officialRating?.nonBlank
@@ -638,10 +739,10 @@ public class LibraryGridItem(
       sortName == other.sortName && year == other.year && runtimeMinutes == other.runtimeMinutes &&
       communityRating == other.communityRating && officialRating == other.officialRating &&
       imdbID == other.imdbID && image == other.image && isPlayed == other.isPlayed && progress == other.progress &&
-      runTimeTicks == other.runTimeTicks && positionTicks == other.positionTicks
+      runTimeTicks == other.runTimeTicks && positionTicks == other.positionTicks && isBoxSet == other.isBoxSet
 
   override fun hashCode(): Int =
-    listOf(id, kind, name, sortName, year, runtimeMinutes, communityRating, officialRating, imdbID, image, isPlayed, progress, runTimeTicks, positionTicks).hashCode()
+    listOf(id, kind, name, sortName, year, runtimeMinutes, communityRating, officialRating, imdbID, image, isPlayed, progress, runTimeTicks, positionTicks, isBoxSet).hashCode()
 
   override fun toString(): String = "LibraryGridItem(id=$id, name=$name, kind=$kind)"
 
@@ -808,8 +909,8 @@ public interface LibraryBrowseSource {
    */
   public suspend fun libraryLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = libraryLetterIndex(query)
 
-  /** The genres, years and ratings one library offers. */
-  public suspend fun libraryFilterOptions(libraryID: String): LibraryFilterOptions
+  /** The genres, years and ratings one library offers. A merged chip has no library: it asks for its [content] everywhere. */
+  public suspend fun libraryFilterOptions(libraryID: String, content: LibraryContent = LibraryContent.of(libraryID)): LibraryFilterOptions
 
   /** The server's version, such as "10.11.3". */
   public suspend fun libraryServerVersion(): String?

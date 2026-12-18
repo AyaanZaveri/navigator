@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
@@ -71,19 +72,23 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.appContainer
 import app.navigator.core.HapticFeedback
+import app.navigator.core.LibraryContent
 import app.navigator.core.LibraryGridItem
+import app.navigator.core.LibraryKind
 import app.navigator.core.LibraryLetterIndex
 import app.navigator.core.LibraryLayout
 import app.navigator.core.LibraryPageStore
 import app.navigator.core.LibraryPreferences
 import app.navigator.core.LibrarySort
 import app.navigator.core.LibrarySortOrder
+import app.navigator.core.LibraryView
 import app.navigator.core.Lucide
 import app.navigator.core.Route
 import app.navigator.core.catalogEntry
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.AnchoredMenu
+import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MenuChoice
 import app.navigator.ui.components.MenuDivider
@@ -154,33 +159,63 @@ private val LibraryCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behin
 fun LibraryScreen() {
   val container = LocalAppContainer.current
   val viewModel: LibraryViewModel = viewModel { LibraryViewModel(appContainer) }
-  val model = viewModel.model
   val service by container.appModel.service.collectAsStateWithLifecycle()
   val demo = BuildConfig.DEBUG && LibraryDemo.count > 0
   LaunchedEffect(service, demo) {
     val (key, source) = viewModel.sourceFor(service)
-    model.attach(key, source, viewModel.userID(service), viewModel.server(service))
+    viewModel.model.attach(key, source, viewModel.userID(service), viewModel.server(service))
   }
+  LibraryPage(viewModel, signedOut = service == null && !demo, title = stringResource(R.string.tab_library), onBack = null)
+}
+
+// parity: browse.collections
+/**
+ * A box set opened from a Collections chip: the same grid screen for its movies and shows, with its name in
+ * the top bar and a Back button. Sort and filters work as in a library and the A to Z rail follows the same
+ * rules. It has no chips, since it is one box set, and no account button, which belongs to root screens.
+ * It is a pushed page, so Back is the normal predictive pop.
+ */
+@Composable
+fun CollectionScreen(route: Route.Collection) {
+  val container = LocalAppContainer.current
+  val router = LocalAppRouter.current
+  val viewModel: LibraryViewModel = viewModel(key = "collection-${route.id}") { LibraryViewModel(appContainer) }
+  val service by container.appModel.service.collectAsStateWithLifecycle()
+  LaunchedEffect(service, route.id) {
+    val (key, source) = viewModel.sourceFor(service)
+    viewModel.model.attach(key, source, viewModel.userID(service), viewModel.server(service), only = LibraryView(route.id, route.name, LibraryKind.mixed))
+  }
+  LibraryPage(viewModel, signedOut = service == null, title = route.name, onBack = { router.pop() })
+}
+
+/** The page both screens share: a top bar, the grid and the filters sheet. */
+@Composable
+private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: String, onBack: (() -> Unit)?) {
+  val model = viewModel.model
   val state by model.state.collectAsStateWithLifecycle()
   val sheetTotal by model.store.total.collectAsStateWithLifecycle()
-  val signedOut = service == null && !demo
 
   var showsSignIn by remember { mutableStateOf(false) }
+  val container = LocalAppContainer.current
+  val service by container.appModel.service.collectAsStateWithLifecycle()
   LaunchedEffect(service) { if (service != null) showsSignIn = false }
 
   BoxWithConstraints(
     Modifier
       .fillMaxSize()
       .background(NavigatorTheme.palette.background)
-      .testTag("library"),
+      .testTag(if (onBack == null) "library" else "collection"),
   ) {
     val windowHeight = maxHeight
     val grid = remember(maxWidth) { app.navigator.ui.components.PosterGridMath(maxWidth) }
     Column(Modifier.fillMaxSize()) {
       LibraryTopBar(
+        title = title,
+        onBack = onBack,
         gutter = grid.gutter,
         showsOptions = !signedOut && state.selectedID != null,
         preferences = state.preferences,
+        content = state.content,
         onSort = model::setSort,
         onOrder = model::setOrder,
         onLayout = model::setLayout,
@@ -198,12 +233,12 @@ fun LibraryScreen() {
           }
         }
       } else {
-        LibraryBrowser(viewModel, windowHeight)
+        LibraryBrowser(viewModel, windowHeight, pushed = onBack != null)
       }
     }
   }
   if (showsSignIn && signedOut) SignInSheet(visible = true, onDismiss = { showsSignIn = false })
-  if (viewModel.showsFilters && !signedOut) {
+  if (viewModel.showsFilters && !signedOut && state.content.offersFilters) {
     LibraryFiltersSheet(
       filters = state.preferences.filters,
       options = state.options,
@@ -220,15 +255,45 @@ fun LibraryScreen() {
 
 @Composable
 private fun LibraryTopBar(
+  title: String,
+  onBack: (() -> Unit)?,
   gutter: Dp,
   showsOptions: Boolean,
   preferences: LibraryPreferences,
+  content: LibraryContent,
   onSort: (LibrarySort) -> Unit,
   onOrder: (LibrarySortOrder) -> Unit,
   onLayout: (LibraryLayout) -> Unit,
   onFilters: () -> Unit,
   onClearFilters: () -> Unit,
 ) {
+  val options: @Composable () -> Unit = {
+    if (showsOptions) ViewOptions(preferences, content, onSort, onOrder, onLayout, onFilters, onClearFilters)
+  }
+  if (onBack != null) {
+    // a pushed page: Back, the name and the options, as Settings pages lay out their bar.
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .heightIn(min = ControlMetrics.minHeight)
+        .padding(start = gutter - Spacing.xs, end = gutter - Spacing.xs, top = Spacing.xs, bottom = Spacing.xs),
+      horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      BackControl(onBack = onBack, collapsed = true)
+      Text(
+        title,
+        Modifier.weight(1f).semantics { heading() },
+        style = TypeRole.navigationTitle.style,
+        color = NavigatorTheme.palette.foreground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      options()
+    }
+    return
+  }
   Row(
     Modifier
       .fillMaxWidth()
@@ -238,16 +303,14 @@ private fun LibraryTopBar(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
-      stringResource(R.string.tab_library),
+      title,
       Modifier.semantics { heading() },
       style = TypeRole.largeTitle.style,
       color = NavigatorTheme.palette.foreground,
       maxLines = 1,
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
-      if (showsOptions) {
-        ViewOptions(preferences, onSort, onOrder, onLayout, onFilters, onClearFilters)
-      }
+      options()
       // the account button belongs to root screens only: this one, Home and Downloads.
       AccountPill()
     }
@@ -263,6 +326,7 @@ private fun LibraryTopBar(
 @Composable
 private fun ViewOptions(
   preferences: LibraryPreferences,
+  content: LibraryContent,
   onSort: (LibrarySort) -> Unit,
   onOrder: (LibrarySortOrder) -> Unit,
   onLayout: (LibraryLayout) -> Unit,
@@ -273,7 +337,7 @@ private fun ViewOptions(
   var expanded by remember { mutableStateOf(false) }
   val drag = remember { MenuDrag() }
   val interaction = remember { MutableInteractionSource() }
-  val active = preferences.filters.isActive
+  val active = content.offersFilters && preferences.filters.isActive
   val label = stringResource(if (active) R.string.library_view_options_filtered else R.string.library_view_options)
   Box {
     Box(
@@ -307,7 +371,7 @@ private fun ViewOptions(
     }
     AnchoredMenu(expanded = expanded, onDismissRequest = { expanded = false }, title = stringResource(R.string.library_menu_title), drag = drag) {
       MenuNote(stringResource(R.string.library_menu_sort_by))
-      LibrarySort.entries.forEach { sort ->
+      content.sorts.forEach { sort ->
         MenuChoice(sort.label, selected = sort == preferences.sort, onClick = { onSort(sort) }, modifier = Modifier.testTag("library-sort-${sort.rawValue}"))
       }
       MenuDivider()
@@ -325,13 +389,16 @@ private fun ViewOptions(
       LibraryLayout.entries.forEach { layout ->
         MenuChoice(layout.label, selected = layout == preferences.layout, onClick = { onLayout(layout) }, modifier = Modifier.testTag("library-layout-${layout.rawValue}"))
       }
-      MenuDivider()
-      MenuItem(
-        stringResource(R.string.library_menu_filters),
-        icon = Lucide.slidersHorizontal,
-        onClick = onFilters,
-        modifier = Modifier.testTag("library-open-filters"),
-      )
+      // box sets have no filters that mean anything, so the menu leaves them out.
+      if (content.offersFilters) {
+        MenuDivider()
+        MenuItem(
+          stringResource(R.string.library_menu_filters),
+          icon = Lucide.slidersHorizontal,
+          onClick = onFilters,
+          modifier = Modifier.testTag("library-open-filters"),
+        )
+      }
       if (active) {
         MenuItem(
           stringResource(R.string.library_menu_clear_filters),
@@ -348,7 +415,7 @@ private fun ViewOptions(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
+private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed: Boolean) {
   val container = LocalAppContainer.current
   val router = LocalAppRouter.current
   val haptics = LocalHaptics.current
@@ -389,7 +456,11 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
     val open = remember(service, router, haptics, container) {
       { item: LibraryGridItem ->
         val current = service
-        if (current != null) {
+        if (item.isBoxSet) {
+          // a box set opens a page of its titles; the page's own model loads them.
+          haptics.play(HapticFeedback.selection)
+          router.open(Route.Collection(item.id, item.name), zoomSourceID = "library-${item.id}")
+        } else if (current != null) {
           haptics.play(HapticFeedback.selection)
           val library = container.metadataSettings.client.usesLibraryMetadata
           val entry = current.catalogEntry(item, libraryArtwork = library)
@@ -469,7 +540,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
           // the header reaches over the grid's gutters, so the chips scroll edge to edge, and over the strip's:
           // the strip sits lower, beside the grid.
           Box(Modifier.bleed(start = layout.gutter, end = layout.gutter + stripGutter)) {
-            LibraryHeader(state, layout.rowSpacing, layout.gutter, onSelect = model::select)
+            LibraryHeader(state, layout.rowSpacing, layout.gutter, titleGap = if (pushed) Spacing.m else Spacing.xxl, onSelect = model::select)
           }
         }
         libraryContent(
@@ -574,9 +645,9 @@ private fun rememberLandingFling(onLand: (distance: Float) -> Unit): androidx.co
  * so only the rest is added here, and the list view, which has no row spacing, gets all of it.
  */
 @Composable
-private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gutter: Dp, onSelect: (String) -> Unit) {
+private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gutter: Dp, titleGap: Dp, onSelect: (String) -> Unit) {
   val palette = NavigatorTheme.palette
-  val rest = (Spacing.xxl - rowSpacing).coerceAtLeast(0.dp)
+  val rest = (titleGap - rowSpacing).coerceAtLeast(0.dp)
   val chips = when (val libraries = state.libraries) {
     is LibraryModel.Libraries.Idle, is LibraryModel.Libraries.Loading -> true
     is LibraryModel.Libraries.Loaded -> libraries.views.size > 1
@@ -587,7 +658,7 @@ private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gutter: Dp,
     Spacer(Modifier.height(rest))
     return
   }
-  Column(Modifier.padding(top = Spacing.xxl, bottom = rest)) {
+  Column(Modifier.padding(top = titleGap, bottom = rest)) {
     when (val libraries = state.libraries) {
       is LibraryModel.Libraries.Loaded -> LibraryChips(libraries.views, state.selectedID, gutter, onSelect)
       else -> Row(

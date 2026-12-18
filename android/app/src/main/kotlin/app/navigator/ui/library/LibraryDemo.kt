@@ -3,9 +3,9 @@ package app.navigator.ui.library
 import app.navigator.core.CatalogKind
 import app.navigator.core.ImageRef
 import app.navigator.core.LibraryBrowseSource
+import app.navigator.core.LibraryContent
 import app.navigator.core.LibraryFilterOptions
 import app.navigator.core.LibraryGridItem
-import app.navigator.core.LibraryKind
 import app.navigator.core.LibraryLetterIndex
 import app.navigator.core.LibraryPage
 import app.navigator.core.LibraryQuery
@@ -48,8 +48,10 @@ private class FakeTitle(
   val genre: String,
   val rating: String,
   val series: Boolean,
+  /** A box set: its id starts with "fake-box-", and the titles under it are those whose number leaves its number mod 400. */
+  val box: Boolean = false,
 ) {
-  val id: String get() = "fake-$number"
+  val id: String get() = if (box) "fake-box-${number - 100_000}" else "fake-$number"
   val played: Boolean get() = number % 7 == 0
   val favorite: Boolean get() = number % 13 == 0
   val progress: Double? get() = if (number % 11 == 0) 0.2 + (number % 5) * 0.15 else null
@@ -87,11 +89,39 @@ private class FakeLibrarySource(count: Int) : LibraryBrowseSource {
     }.sortedBy { sortName(it.name) }
   }
 
+  /** Box sets for the collections chip, in title order: 40 of them, named after their number's words. */
+  private val boxes: List<FakeTitle> = List(40) { index ->
+    FakeTitle(
+      number = 100_000 + index,
+      name = "${first[index % first.size]} ${second[(index * 7) % second.size]} Collection",
+      year = 2000 + index % 20,
+      genre = "Drama",
+      rating = "PG",
+      series = false,
+      box = true,
+    )
+  }.sortedBy { sortName(it.name) }
+
   private fun sortName(name: String) = name.removePrefix("The ").lowercase()
 
   private fun matches(query: LibraryQuery): List<FakeTitle> {
+    if (query.content == LibraryContent.boxSets) {
+      val ordered = if (query.sort == LibrarySort.title) boxes else boxes.sortedBy { it.number }
+      return if (query.order == LibrarySortOrder.ascending) ordered else ordered.reversed()
+    }
     val filters = query.filters
-    val kept = titles.filter { title ->
+    // a library, a merged chip or a box set holds its own slice of the titles, so the chips differ.
+    val scope = when {
+      query.libraryID == "fake-movies" || query.content == LibraryContent.movies -> titles.filter { !it.series }
+      query.libraryID == "fake-movies-4k" -> titles.filter { !it.series && it.number % 9 == 0 }
+      query.libraryID == "fake-shows" || query.content == LibraryContent.shows -> titles.filter { it.series }
+      query.libraryID.startsWith("fake-box-") -> {
+        val box = query.libraryID.removePrefix("fake-box-").toIntOrNull() ?: 0
+        titles.filter { it.number % 400 == box }
+      }
+      else -> titles
+    }
+    val kept = scope.filter { title ->
       when (filters.watch) {
         LibraryWatchFilter.all -> true
         LibraryWatchFilter.unwatched -> !title.played
@@ -116,8 +146,15 @@ private class FakeLibrarySource(count: Int) : LibraryBrowseSource {
 
   private fun runtime(title: FakeTitle) = 70 + (title.number * 31) % 90
 
-  override suspend fun libraryViews(): List<LibraryView> =
-    listOf(LibraryView("fake-movies", "Movies", LibraryKind.movies), LibraryView("fake-shows", "Shows", LibraryKind.tvshows))
+  // two movie libraries, so the merged "Movies" chip shows; one show library, so "TV shows" does not.
+  override suspend fun libraryViews(): List<LibraryView> = LibraryView.chips(
+    listOf(
+      LibraryView.Row("fake-movies", "Movies", "movies"),
+      LibraryView.Row("fake-movies-4k", "4K movies", "movies"),
+      LibraryView.Row("fake-shows", "Shows", "tvshows"),
+      LibraryView.Row("fake-collections", "Collections", "boxsets"),
+    ),
+  )
 
   override suspend fun libraryPage(query: LibraryQuery, startIndex: Int, limit: Int): LibraryPage {
     delay(120)
@@ -134,6 +171,7 @@ private class FakeLibrarySource(count: Int) : LibraryBrowseSource {
         image = ImageRef(itemID = title.id, kind = ImageRef.Kind.primary, tag = "fake"),
         isPlayed = title.played,
         progress = title.progress,
+        isBoxSet = title.box,
       )
     }
     return LibraryPage(items = page, total = all.size)
@@ -147,7 +185,7 @@ private class FakeLibrarySource(count: Int) : LibraryBrowseSource {
     return LibraryLetterIndex(total = names.size, before = before)
   }
 
-  override suspend fun libraryFilterOptions(libraryID: String): LibraryFilterOptions =
+  override suspend fun libraryFilterOptions(libraryID: String, content: LibraryContent): LibraryFilterOptions =
     LibraryFilterOptions(genres = genres, years = (1950..2024).toList(), officialRatings = ratings)
 
   override suspend fun libraryServerVersion(): String? = "10.11.8"

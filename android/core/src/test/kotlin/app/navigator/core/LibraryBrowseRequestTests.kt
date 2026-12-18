@@ -506,6 +506,60 @@ class LibraryBrowseRequestTests {
   }
 
   @Test
+  fun `the chip list asks for the user views and adds merged and box set chips`() = runTest {
+    val http = StubHttp { request ->
+      if (request.path != "/UserViews") return@StubHttp null
+      StubResponse(
+        200,
+        """{"Items":[
+          {"Id":"m1","Name":"Movies","CollectionType":"movies"},
+          {"Id":"sets","Name":"Genres","CollectionType":"boxsets"},
+          {"Id":"m2","Name":"Kids","CollectionType":"movies"},
+          {"Id":"t","Name":"Shows","CollectionType":"tvshows"}
+        ]}""",
+      )
+    }
+    val views = service(http).libraryViews()
+    assertEquals(listOf("all-movies", "m1", "m2", "t", "sets"), views.map { it.id })
+    assertEquals("Genres", views.last().name)
+  }
+
+  @Test
+  fun `a box set row becomes a collection cell and a movie row does not`() = runTest {
+    val http = StubHttp { request ->
+      if (request.path != "/Items") return@StubHttp null
+      StubResponse(
+        200,
+        JellyfinSdkFixtures.complete(
+          """{"TotalRecordCount":2,"StartIndex":0,"Items":[
+            {"Id":"${jf("box")}","Type":"BoxSet","Name":"Netflix","SortName":"netflix","ImageTags":{"Primary":"p"},"UserData":{"Key":"k","Played":false}},
+            {"Id":"${jf("film")}","Type":"Movie","Name":"Heat","ImageTags":{},"UserData":{"Key":"k","Played":false}}
+          ]}""",
+          BaseItemDtoQueryResult.serializer(),
+        ),
+      )
+    }
+    val query = LibraryQuery(LibraryView(jf("sets"), "Collections", LibraryKind.boxsets), LibraryPreferences.defaults)
+    val page = service(http).libraryPage(query, startIndex = 0, limit = 60)
+    assertEquals(listOf(true, false), page.items.map { it.isBoxSet })
+    assertEquals("Netflix", page.items.first().name)
+    assertEquals("BoxSet", http.requests.single().query("includeItemTypes"))
+    assertEquals(jf("sets"), http.requests.single().query("parentId")?.replace("-", ""))
+  }
+
+  @Test
+  fun `filter options for a merged chip come from every library`() = runTest {
+    val http = StubHttp { request ->
+      if (request.path != "/Items/Filters") return@StubHttp null
+      StubResponse(200, """{"Genres":["Drama"],"Years":[1994],"OfficialRatings":["R"],"Tags":[]}""")
+    }
+    service(http).libraryFilterOptions(LibraryView.allMoviesID)
+    val request = http.requests.single()
+    assertNull(request.query("parentId"))
+    assertEquals("Movie", request.query("includeItemTypes"))
+  }
+
+  @Test
   fun `filter options come from the legacy filters call`() = runTest {
     val http = StubHttp { request ->
       if (request.path != "/Items/Filters") return@StubHttp null

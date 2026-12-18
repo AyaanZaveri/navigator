@@ -10,6 +10,7 @@ import app.navigator.BuildConfig
 import app.navigator.core.JellyfinLibraryBrowseSource
 import app.navigator.core.JellyfinService
 import app.navigator.core.LibraryBrowseSource
+import app.navigator.core.LibraryContent
 import app.navigator.core.LibraryFilterOptions
 import app.navigator.core.LibraryFilters
 import app.navigator.core.LibraryLayout
@@ -79,7 +80,13 @@ internal class LibraryModel(
     /** The server ignores name bounds or the title sort, as found on an earlier visit or just now. No rail for it. */
     val lettersRefused: Boolean = false,
   ) {
-    val query: LibraryQuery? get() = selectedID?.let { LibraryQuery(it, preferences) }
+    /** The chip that is chosen, once the libraries are in. */
+    val selectedView: LibraryView? get() = (libraries as? Libraries.Loaded)?.views?.firstOrNull { it.id == selectedID }
+
+    /** What the chosen chip lists. A box set page has no chip row, so its one view says. */
+    val content: LibraryContent get() = selectedView?.content ?: selectedID?.let(LibraryContent::of) ?: LibraryContent.titles
+
+    val query: LibraryQuery? get() = selectedID?.let { LibraryQuery(it, preferences, content) }
 
     /**
      * The A to Z rail takes its place from the first frame: the title sort on a server that counts names.
@@ -94,6 +101,9 @@ internal class LibraryModel(
   private var source: LibraryBrowseSource? = null
   private var userID: String = ""
   private var server: String = ""
+
+  /** True for a box set page: it keeps no tab choice and judges no server, as a few titles say too little. */
+  private var pushed = false
   private var attachedTo: Any? = null
   private var attached = false
   private var applyJob: Job? = null
@@ -121,7 +131,7 @@ internal class LibraryModel(
    * already bound (a service object), so a recomposition does nothing.
    * A null source clears the screen for the signed-out state.
    */
-  fun attach(key: Any?, source: LibraryBrowseSource?, userID: String, server: String = userID) {
+  fun attach(key: Any?, source: LibraryBrowseSource?, userID: String, server: String = userID, only: LibraryView? = null) {
     if (attached && key === attachedTo) return
     attached = true
     attachedTo = key
@@ -132,8 +142,9 @@ internal class LibraryModel(
     this.source = source
     this.userID = userID
     this.server = server
+    this.pushed = only != null
     // the saved sort and the last server version are known before any request, so the rail can hold its place at once.
-    val savedLibrary = this.preferences.selectedLibraryID(userID)
+    val savedLibrary = if (only == null) this.preferences.selectedLibraryID(userID) else null
     _state.value = State(
       preferences = savedLibrary?.let { this.preferences.preferences(userID, it) } ?: LibraryPreferences.defaults,
       supportsLetters = LibraryLetterIndex.supportsNameBounds(this.preferences.serverVersion(userID)),
@@ -143,6 +154,12 @@ internal class LibraryModel(
     scrolledKey = null
     anchorIndex = -1
     if (source == null) return
+    if (only != null) {
+      // a box set page: one fixed view, no chips and no library request.
+      _state.update { it.copy(libraries = Libraries.Loaded(listOf(only))) }
+      select(only.id)
+      return
+    }
     loadLibraries()
   }
 
@@ -162,7 +179,8 @@ internal class LibraryModel(
         preferences.setServerVersion(version, userID)
         _state.update { it.copy(libraries = Libraries.Loaded(views), supportsLetters = if (version == null) it.supportsLetters else LibraryLetterIndex.supportsNameBounds(version)) }
         val saved = preferences.selectedLibraryID(userID)
-        views.firstOrNull { it.id == saved }?.let { select(it.id) } ?: views.firstOrNull()?.let { select(it.id) }
+        // with nothing saved the first real library opens, not a merged chip, as before the chips existed.
+        views.firstOrNull { it.id == saved }?.let { select(it.id) } ?: (views.firstOrNull { !it.isMerged } ?: views.firstOrNull())?.let { select(it.id) }
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (error: Exception) {
@@ -173,8 +191,11 @@ internal class LibraryModel(
 
   fun select(libraryID: String) {
     if (libraryID == _state.value.selectedID && store.query.value != null) return
-    preferences.setSelectedLibraryID(libraryID, userID)
-    val saved = preferences.preferences(userID, libraryID)
+    if (!pushed) preferences.setSelectedLibraryID(libraryID, userID)
+    val content = _state.value.libraries.let { (it as? Libraries.Loaded)?.views?.firstOrNull { view -> view.id == libraryID }?.content } ?: LibraryContent.of(libraryID)
+    var saved = preferences.preferences(userID, libraryID)
+    // a saved sort the content has no use for (box sets sort two ways) falls back to the title sort.
+    if (saved.sort !in content.sorts) saved = saved.select(LibrarySort.title)
     lettersKey = null
     _state.update { it.copy(selectedID = libraryID, preferences = saved, options = null, optionsFailed = false, letters = null, pendingLetter = null) }
     loadFilterOptions()
@@ -185,11 +206,14 @@ internal class LibraryModel(
   fun loadFilterOptions() {
     val source = source ?: return
     val libraryID = _state.value.selectedID ?: return
+    val content = _state.value.content
+    // box sets have no filters, so there is nothing to ask for.
+    if (!content.offersFilters) return
     optionsJob?.cancel()
     _state.update { it.copy(optionsFailed = false) }
     optionsJob = scope.launch {
       val options = try {
-        source.libraryFilterOptions(libraryID)
+        source.libraryFilterOptions(libraryID, content)
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (_: Exception) {
@@ -255,7 +279,7 @@ internal class LibraryModel(
         // the server answers, but not in a way that places a letter. Remember it for an unfiltered check, so the
         // next visit never reserves the gutter; the rail fades out now. A pull to refresh asks again.
         lettersKey = null
-        if (query.filters == LibraryFilters.none) {
+        if (query.filters == LibraryFilters.none && !pushed) {
           preferences.setHonorsLetters(false, server)
           _state.update { it.copy(lettersRefused = true, pendingLetter = null) }
         } else {
@@ -270,7 +294,7 @@ internal class LibraryModel(
       }
       if (lettersKey == key) {
         _state.update { it.copy(letters = index) }
-        preferences.setHonorsLetters(true, server)
+        if (!pushed) preferences.setHonorsLetters(true, server)
         _state.update { it.copy(lettersRefused = false) }
       }
     }
