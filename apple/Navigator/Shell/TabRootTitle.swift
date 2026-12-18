@@ -28,18 +28,16 @@ struct TabRootTitleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // the title still names the screen for VoiceOver and the back button of pushed pages.
-            .navigationTitle(title)
+            // the system's own inline title once scrolled: a principal item
+            // stays squeezed by the leading item's old width.
+            .navigationTitle(showsInline ? title : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if #available(iOS 26, *) {
                     ToolbarItem(placement: .topBarLeading) { large }
                         .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .principal) { inline }
-                        .sharedBackgroundVisibility(.hidden)
                 } else {
                     ToolbarItem(placement: .topBarLeading) { large }
-                    ToolbarItem(placement: .principal) { inline }
                 }
             }
             .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: showsInline)
@@ -62,18 +60,8 @@ struct TabRootTitleModifier: ViewModifier {
             .padding(.leading, max(0, gutter - barMargin))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { barMargin = $0 }
             .opacity(showsInline ? 0 : 1)
-            .accessibilityAddTraits(.isHeader)
             .accessibilityHidden(showsInline)
-    }
-
-    private var inline: some View {
-        Text(title)
-            .navigatorFont(.navigationTitle)
-            .foregroundStyle(Palette.foreground)
-            .lineLimit(1)
-            .opacity(showsInline ? 1 : 0)
             .accessibilityAddTraits(.isHeader)
-            .accessibilityHidden(!showsInline)
     }
 }
 
