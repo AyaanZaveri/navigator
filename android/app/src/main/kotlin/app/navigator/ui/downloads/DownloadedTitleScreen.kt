@@ -1,5 +1,10 @@
 package app.navigator.ui.downloads
 
+import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.rememberUsesLiquidGlass
+import app.navigator.ui.components.rememberGlassBackdrop
+import app.navigator.ui.components.LocalControlGlass
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -415,6 +420,9 @@ internal fun DownloadedTitleContent(
   // Haze does not re-record the whole scrollable column and re-blur controls on every slide frame.
   val headerBlur = rememberBlurTarget()
   val activeHeaderBlur = if (LocalPageTransitioning.current) null else headerBlur
+  // the page under back, for its liquid glass; like the header blur it waits for the slide to settle.
+  val controlGlass = if (rememberUsesLiquidGlass()) rememberGlassBackdrop(NavigatorTheme.palette.background) else null
+  val activeControlGlass = if (LocalPageTransitioning.current) null else controlGlass
 
   Box(
     Modifier
@@ -426,6 +434,7 @@ internal fun DownloadedTitleContent(
       Modifier
         .fillMaxSize()
         .then(if (activeHeaderBlur != null) Modifier.blurTarget(activeHeaderBlur) else Modifier)
+        .then(if (activeControlGlass != null) Modifier.layerBackdrop(activeControlGlass) else Modifier)
         .verticalScroll(scroll, overscrollEffect = overscroll)
         .onPlaced { header.placeContent(it, density.density) },
     ) {
@@ -449,7 +458,9 @@ internal fun DownloadedTitleContent(
           .padding(bottom = metrics.endClearance(bottomInset) + Spacing.l),
       )
     }
-    DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack, blur = activeHeaderBlur)
+    CompositionLocalProvider(LocalControlGlass provides activeControlGlass) {
+      DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack, blur = activeHeaderBlur)
+    }
   }
 }
 

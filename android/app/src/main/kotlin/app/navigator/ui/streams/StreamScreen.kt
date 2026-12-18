@@ -1,5 +1,12 @@
 package app.navigator.ui.streams
 
+import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.rememberGlassBackdrop
+import app.navigator.ui.components.LocalControlGlass
+import androidx.compose.runtime.CompositionLocalProvider
+import app.navigator.ui.components.rememberUsesLiquidGlass
+import app.navigator.ui.components.controlGlass
+import androidx.compose.runtime.key
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
@@ -142,7 +149,6 @@ import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.blurAvailable
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.controlFill
-import app.navigator.ui.components.controlMaterial
 import app.navigator.ui.components.elasticBackdrop
 import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.rememberBlurTarget
@@ -623,6 +629,8 @@ private fun PhonePage(
   val itemOverscroll = if (showsArtwork) overscroll else null
   // the header blurs only the list under it, never itself.
   val headerBlur = rememberBlurTarget()
+  // the list under back and the stream controls, for their liquid glass.
+  val controlGlass = if (rememberUsesLiquidGlass()) rememberGlassBackdrop(NavigatorTheme.palette.background) else null
 
   Box(Modifier.fillMaxSize()) {
     LazyColumn(
@@ -631,6 +639,7 @@ private fun PhonePage(
       modifier = Modifier
         .fillMaxSize()
         .blurTarget(headerBlur)
+        .then(if (controlGlass != null) Modifier.layerBackdrop(controlGlass) else Modifier)
         .testTag("stream-results"),
       contentPadding = PaddingValues(bottom = page.insets.bottom + 20.dp),
     ) {
@@ -662,6 +671,7 @@ private fun PhonePage(
       }
       streamResults(results, model, page.sidePadding, actions, findingStreams = findingStreams, overscroll = itemOverscroll)
     }
+    CompositionLocalProvider(LocalControlGlass provides controlGlass) {
     StreamToolbar(
       request = request,
       page = page,
@@ -681,6 +691,7 @@ private fun PhonePage(
       controlsWidth = StreamControlGroup.width(model.filters.size),
       blur = headerBlur,
     )
+    }
   }
 }
 
@@ -1298,14 +1309,19 @@ private fun StreamControlGroup(
   val palette = NavigatorTheme.palette
   val fill by animateColorAsState(controlFill(collapsed, glass = blur != null && blurAvailable), Motion.select(), label = "controls fill")
   val tint by animateColorAsState(if (collapsed) palette.foreground else Color.White, Motion.select(), label = "controls tint")
+  // over artwork the glass takes back's full dark veil, so the white glyphs keep their contrast.
+  val veil by animateColorAsState(if (collapsed) controlFill(collapsed = true, glass = true) else FixedPalette.detailControlTint, Motion.select(), label = "controls veil")
   Box(Modifier.height(ControlMetrics.minHeight).testTag("stream-controls"), contentAlignment = Alignment.Center) {
+  // a new capsule when liquid glass turns on or off: haze swapped into a live chain hangs.
+  key(rememberUsesLiquidGlass()) {
   // the visible capsule is 40dp tall; each half keeps the full 48dp row as its touch target.
   Box(
     Modifier
       .matchParentSize()
       .padding(vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
-      .controlMaterial(CircleShape, blur, fill, palette.background),
+      .controlGlass(CircleShape, blur, fill, veil = veil),
   )
+  }
   Row(
     Modifier.padding(horizontal = StreamControlGroup.inset.dp),
     verticalAlignment = Alignment.CenterVertically,

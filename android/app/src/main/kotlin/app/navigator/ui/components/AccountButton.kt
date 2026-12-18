@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -72,7 +73,7 @@ fun AccountButton(
   modifier: Modifier = Modifier,
   overArtwork: Boolean = false,
   blur: BlurTarget? = null,
-  glass: Backdrop? = null,
+  glass: Backdrop? = LocalControlGlass.current,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
@@ -83,6 +84,8 @@ fun AccountButton(
   val fill = if (overArtwork) controlFill(collapsed = false, glass = frosted) else if (frosted) palette.secondary.copy(alpha = 0.6f) else palette.secondary
   val label = stringResource(R.string.account_button_label)
   val account = rememberAccount()
+  // a new control when liquid glass turns on or off: haze swapped into a live chain hangs.
+  key(rememberUsesLiquidGlass()) {
   Box(
     modifier
       .size(ControlMetrics.minHeight)
@@ -111,6 +114,7 @@ fun AccountButton(
       )
     }
   }
+  }
 }
 
 // parity: account.avatar-button
@@ -137,7 +141,7 @@ fun AccountPill(
   modifier: Modifier = Modifier,
   overArtwork: Boolean = false,
   blur: BlurTarget? = null,
-  glass: Backdrop? = null,
+  glass: Backdrop? = LocalControlGlass.current,
 ) {
   if (!showsAskLauncher()) {
     AccountButton(modifier, overArtwork, blur, glass)
@@ -158,6 +162,7 @@ fun AccountPill(
   val account = rememberAccount()
   val half = ControlMetrics.compactHeight
   val avatar = half - AvatarInset * 2
+  key(rememberUsesLiquidGlass()) {
   Box(modifier.height(ControlMetrics.minHeight).width(half * 2 + AvatarInset * 2)) {
     // the capsule is drawn once behind both halves, so the glass is one piece
     Box(
@@ -225,28 +230,18 @@ fun AccountPill(
       }
     }
   }
+  }
 }
 
 /**
- * The account control's capsule. With liquid glass on and a [glass] page
- * recording (Home's hero), it is the tab bar's liquid glass: over artwork
- * under the title page's dark veil with white glyphs in both themes, so it
- * reads on any image, else under the theme veil. With glass on and no
- * recording (Library, Downloads, title pages), the pill sits on a plain page
- * or a frosted header, so it keeps its fill and gains the glass rim.
+ * The account control's capsule ([controlGlass]). Over artwork, its glass
+ * takes the title page's dark veil with white glyphs in both themes: at half
+ * strength the white mark fell to about 2.2:1 over a white sky, and the full
+ * veil keeps about 4.8:1 over white.
  */
 @Composable
-private fun Modifier.accountSurface(blur: BlurTarget?, fill: Color, glass: Backdrop?, overArtwork: Boolean): Modifier {
-  val palette = NavigatorTheme.palette
-  if (!rememberUsesLiquidGlass()) return controlMaterial(CircleShape, blur, fill, palette.background)
-  if (glass != null) {
-    // the full title page veil: at half strength the white mark fell to about 2.2:1 over a white sky; this keeps
-    // about 4.8:1 over white.
-    val veil = if (overArtwork) FixedPalette.detailControlTint else palette.tabBarGlassTint
-    return liquidGlass(glass, CircleShape, tint = veil)
-  }
-  return controlMaterial(CircleShape, blur, fill, palette.background).liquidGlassRim(CircleShape)
-}
+private fun Modifier.accountSurface(blur: BlurTarget?, fill: Color, glass: Backdrop?, overArtwork: Boolean): Modifier =
+  controlGlass(CircleShape, blur, fill, glass, veil = if (overArtwork) FixedPalette.detailControlTint else fill)
 
 /** The avatar's gap to the capsule's top, bottom and trailing end. */
 private val AvatarInset = 4.dp

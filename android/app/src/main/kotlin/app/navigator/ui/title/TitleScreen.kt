@@ -1,5 +1,9 @@
 package app.navigator.ui.title
 
+import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.rememberUsesLiquidGlass
+import app.navigator.ui.components.rememberGlassBackdrop
+import app.navigator.ui.components.LocalControlGlass
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -466,6 +470,10 @@ internal fun TitlePageContent(
   val headerBlur = rememberBlurTarget()
   val transitioning = LocalPageTransitioning.current
   val activeHeaderBlur = if (transitioning) null else headerBlur
+  // the page under back and the account pill, for their liquid glass. like the header blur it waits for the
+  // slide to settle, so the slide never records the page.
+  val controlGlass = if (rememberUsesLiquidGlass()) rememberGlassBackdrop(NavigatorTheme.palette.background) else null
+  val activeControlGlass = if (transitioning) null else controlGlass
 
   Box(
     Modifier
@@ -477,6 +485,7 @@ internal fun TitlePageContent(
       Modifier
         .fillMaxSize()
         .then(if (activeHeaderBlur != null) Modifier.blurTarget(activeHeaderBlur) else Modifier)
+        .then(if (activeControlGlass != null) Modifier.layerBackdrop(activeControlGlass) else Modifier)
         .verticalScroll(scroll, overscrollEffect = overscroll)
         // the scrolled content's own coordinates, so the wordmark's frame never depends on the scroll offset.
         .onPlaced { header.placeContent(it, density.density) }
@@ -515,16 +524,18 @@ internal fun TitlePageContent(
           .padding(bottom = metrics.endClearance(bottomInset)),
       )
     }
-    TitleToolbar(
-      header = header,
-      page = page,
-      title = state.item.name,
-      logoURL = logoURL,
-      plainTitle = plainTitle,
-      waitsForPlainTitle = waitsForPlainTitle,
-      onBack = onBack,
-      blur = activeHeaderBlur,
-    )
+    CompositionLocalProvider(LocalControlGlass provides activeControlGlass) {
+      TitleToolbar(
+        header = header,
+        page = page,
+        title = state.item.name,
+        logoURL = logoURL,
+        plainTitle = plainTitle,
+        waitsForPlainTitle = waitsForPlainTitle,
+        onBack = onBack,
+        blur = activeHeaderBlur,
+      )
+    }
   }
 }
 

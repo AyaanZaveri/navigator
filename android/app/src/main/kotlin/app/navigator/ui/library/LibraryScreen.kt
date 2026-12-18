@@ -1,5 +1,6 @@
 package app.navigator.ui.library
 
+import app.navigator.ui.components.controlGlass
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -114,7 +115,6 @@ import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.tabRootTitleLine
 import app.navigator.ui.components.TitleCardTarget
 import app.navigator.ui.components.catalogTitleArtwork
-import app.navigator.ui.components.controlMaterial
 import app.navigator.ui.components.homeItem
 import app.navigator.ui.components.indicationFrom
 import app.navigator.ui.components.menuDragOnHold
@@ -403,7 +403,8 @@ private fun ViewOptions(
       Box(
         Modifier
           .size(ControlMetrics.compactHeight)
-          .controlMaterial(CircleShape, null, palette.secondary, palette.background)
+          // on a plain page or the frosted header: the fill, with the glass rim when liquid glass is on.
+          .controlGlass(CircleShape, null, palette.secondary, glass = null)
           .indicationFrom(interaction, palette.foreground),
         contentAlignment = Alignment.Center,
       ) {

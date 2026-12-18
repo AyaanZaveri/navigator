@@ -11,7 +11,9 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.navigator.ui.theme.NavigatorTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -133,3 +135,35 @@ fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Colo
  */
 fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier =
   then(HighlightElement(shapeProvider = ShapeProvider { shape }, highlight = { Highlight.Default }))
+
+/**
+ * The page under a header's controls (Back, the account pill, the stream
+ * controls), recorded for their liquid glass. A page provides it around its
+ * toolbar only, never around the content it records, or the glass would
+ * sample itself. Null where the controls sit on a plain page.
+ */
+val LocalControlGlass = compositionLocalOf<Backdrop?> { null }
+
+/**
+ * The surface of a round header control. With liquid glass off it is the
+ * control material ([controlMaterial]: [fill], frosted over [blur]). With it
+ * on and a [glass] recording (a control over artwork), it is liquid glass
+ * under [veil]; with no recording (a plain page), the control keeps its
+ * fill and gains the glass rim.
+ *
+ * Key the control on [rememberUsesLiquidGlass] where it passes a [blur]:
+ * swapping the frosted blur into a live modifier chain hangs in Haze.
+ */
+@Composable
+internal fun Modifier.controlGlass(
+  shape: CornerBasedShape,
+  blur: BlurTarget?,
+  fill: Color,
+  glass: Backdrop? = LocalControlGlass.current,
+  veil: Color = fill,
+): Modifier {
+  val background = NavigatorTheme.palette.background
+  if (!rememberUsesLiquidGlass()) return controlMaterial(shape, blur, fill, background)
+  if (glass != null) return liquidGlass(glass, shape, tint = veil)
+  return controlMaterial(shape, blur, fill, background).liquidGlassRim(shape)
+}

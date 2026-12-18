@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,8 +42,10 @@ import app.navigator.ui.theme.Spacing
  * Over artwork ([collapsed] false) the circle is a translucent dark tint
  * with a white chevron. Once the header collapses, the circle turns to the
  * theme's muted fill and the chevron to the foreground color. With a [blur]
- * target on Android 12 and later, the circle is glass: the page under it
- * blurs beneath a lighter tint, as the Swift app's Liquid Glass control.
+ * target on Android 12 and later, the circle is frosted: the page under it
+ * blurs beneath a lighter tint. With liquid glass on, it is [controlGlass]:
+ * liquid glass over a recorded page ([LocalControlGlass]), else its fill
+ * with the glass rim.
  *
  *     BackControl(onBack = { router.pop() }, collapsed = headerProgress > 0.5f)
  */
@@ -60,6 +63,10 @@ fun BackControl(
   val interaction = remember { MutableInteractionSource() }
   val fill by animateColorAsState(controlFill(collapsed, glass = blur != null && blurAvailable), Motion.select(), label = "back fill")
   val tint by animateColorAsState(if (collapsed) palette.foreground else Color.White, Motion.select(), label = "back tint")
+  // over artwork the glass takes the full dark veil, so the white chevron keeps its contrast on bright art.
+  val veil by animateColorAsState(if (collapsed) controlFill(collapsed = true, glass = true) else FixedPalette.detailControlTint, Motion.select(), label = "back veil")
+  // a new control when liquid glass turns on or off: haze swapped into a live chain hangs.
+  key(rememberUsesLiquidGlass()) {
   Box(
     modifier
       .size(ControlMetrics.minHeight)
@@ -74,12 +81,13 @@ fun BackControl(
     Box(
       Modifier
         .size(ControlMetrics.compactHeight)
-        .controlMaterial(CircleShape, blur, fill, palette.background)
+        .controlGlass(CircleShape, blur, fill, veil = veil)
         .indicationFrom(interaction, tint),
       contentAlignment = Alignment.Center,
     ) {
       LucideIcon(Lucide.chevronLeft, size = 21.dp, tint = tint)
     }
+  }
   }
 }
 
