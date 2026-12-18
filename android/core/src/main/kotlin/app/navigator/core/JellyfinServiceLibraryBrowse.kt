@@ -44,7 +44,25 @@ public class JellyfinLibraryBrowseSource(private val service: JellyfinService) :
   override suspend fun libraryPage(query: LibraryQuery, startIndex: Int, limit: Int): LibraryPage =
     service.libraryPage(query, startIndex = startIndex, limit = limit)
 
-  override suspend fun libraryLetterIndex(query: LibraryQuery): LibraryLetterIndex = service.libraryLetterIndex(query)
+  override suspend fun libraryLetterIndex(query: LibraryQuery): LibraryLetterIndex = checkedLetterIndex(query, first = null)
+
+  override suspend fun libraryLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = checkedLetterIndex(query, first)
+
+  /**
+   * The counts, vetted: a server that ignores `nameLessThan` returns one number for every letter, and one that
+   * ignores the title sort returns a page out of order. Either way a jump would land in the wrong place.
+   */
+  private suspend fun checkedLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = coroutineScope {
+    // the top of the title sort, read beside the counts so the check adds no wait.
+    val sample = async {
+      val ascending = query.copy(sort = LibrarySort.title, order = LibrarySortOrder.ascending)
+      service.libraryPage(ascending, startIndex = 0, limit = LibraryLetterIndex.sortSampleMinimum * 3)
+    }
+    val index = service.libraryLetterIndex(query, first)
+    if (!index.honorsNameBounds) throw LibraryLettersUnavailable("The server ignores name bounds.", index.total)
+    if (!LibraryLetterIndex.sortsByName(sample.await().items.map { it.sortName })) throw LibraryLettersUnavailable("The server ignores the title sort.", index.total)
+    index
+  }
 
   override suspend fun libraryFilterOptions(libraryID: String): LibraryFilterOptions = service.libraryFilterOptions(libraryID)
 
@@ -72,15 +90,23 @@ public suspend fun JellyfinService.libraryCount(query: LibraryQuery, nameLessTha
   return client.get<LibraryCount>("/Items", queryParameters = items.toMap()).content.total ?: 0
 }
 
-/** The total and one count per letter, six requests at a time. */
-public suspend fun JellyfinService.libraryLetterIndex(query: LibraryQuery): LibraryLetterIndex {
+/**
+ * The total and one count per letter, six requests at a time. With [first], the total and the two
+ * counts that place that letter go first, so a jump to it waits for three requests, not 27.
+ */
+public suspend fun JellyfinService.libraryLetterIndex(query: LibraryQuery, first: String? = null): LibraryLetterIndex {
   val bounds = LibraryLetterIndex.bounds
   // six at a time: enough to finish fast, few enough to leave room for pages.
   val gate = Semaphore(6)
+  // the counts that place a letter: the bound before it and its own. "#" needs only the first count, and Z only the last.
+  val position = first?.let { LibraryLetterIndex.letters.indexOf(it) } ?: -1
+  val priority = if (position < 0) emptyList() else listOf(position - 1, position).filter { it in bounds.indices }
+  val order = priority + bounds.indices.filter { it !in priority }
   return coroutineScope {
     val total = async { gate.withPermit { libraryCount(query) } }
-    val counts = bounds.map { bound -> async { gate.withPermit { libraryCount(query, nameLessThan = bound) } } }
-    LibraryLetterIndex(total = total.await(), before = counts.map { it.await() })
+    val counts = arrayOfNulls<kotlinx.coroutines.Deferred<Int>>(bounds.size)
+    for (index in order) counts[index] = async { gate.withPermit { libraryCount(query, nameLessThan = bounds[index]) } }
+    LibraryLetterIndex(total = total.await(), before = counts.map { it!!.await() })
   }
 }
 

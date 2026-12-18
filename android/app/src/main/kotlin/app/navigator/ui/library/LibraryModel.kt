@@ -14,6 +14,7 @@ import app.navigator.core.LibraryFilterOptions
 import app.navigator.core.LibraryFilters
 import app.navigator.core.LibraryLayout
 import app.navigator.core.LibraryLetterIndex
+import app.navigator.core.LibraryLettersUnavailable
 import app.navigator.core.LibraryPageStore
 import app.navigator.core.LibraryPreferences
 import app.navigator.core.LibraryPreferencesStore
@@ -69,12 +70,22 @@ internal class LibraryModel(
     val options: LibraryFilterOptions? = null,
     val optionsFailed: Boolean = false,
     val letters: LibraryLetterIndex? = null,
-    val supportsLetters: Boolean = false,
+    /** True unless the server is known to count names wrongly. The version comes from the last visit, so the first frame knows. */
+    val supportsLetters: Boolean = true,
+    /** A letter touched on the rail before its counts arrived. The jump runs when they land. */
+    val pendingLetter: String? = null,
+    /** The counts failed, so the rail leaves rather than stay without letters it can jump to. */
+    val lettersFailed: Boolean = false,
+    /** The server ignores name bounds or the title sort, as found on an earlier visit or just now. No rail for it. */
+    val lettersRefused: Boolean = false,
   ) {
     val query: LibraryQuery? get() = selectedID?.let { LibraryQuery(it, preferences) }
 
-    /** The A to Z strip needs the title sort and an index the server could count. */
-    val showsLetters: Boolean get() = supportsLetters && preferences.sort == LibrarySort.title && letters != null
+    /**
+     * The A to Z rail takes its place from the first frame: the title sort on a server that counts names.
+     * The counts only tint its letters when they land, so the grid never reflows for them.
+     */
+    val expectsLetters: Boolean get() = supportsLetters && !lettersRefused && !lettersFailed && preferences.sort == LibrarySort.title
   }
 
   private val _state = MutableStateFlow(State())
@@ -82,6 +93,7 @@ internal class LibraryModel(
 
   private var source: LibraryBrowseSource? = null
   private var userID: String = ""
+  private var server: String = ""
   private var attachedTo: Any? = null
   private var attached = false
   private var applyJob: Job? = null
@@ -109,7 +121,7 @@ internal class LibraryModel(
    * already bound (a service object), so a recomposition does nothing.
    * A null source clears the screen for the signed-out state.
    */
-  fun attach(key: Any?, source: LibraryBrowseSource?, userID: String) {
+  fun attach(key: Any?, source: LibraryBrowseSource?, userID: String, server: String = userID) {
     if (attached && key === attachedTo) return
     attached = true
     attachedTo = key
@@ -119,7 +131,15 @@ internal class LibraryModel(
     lettersKey = null
     this.source = source
     this.userID = userID
-    _state.value = State()
+    this.server = server
+    // the saved sort and the last server version are known before any request, so the rail can hold its place at once.
+    val savedLibrary = this.preferences.selectedLibraryID(userID)
+    _state.value = State(
+      preferences = savedLibrary?.let { this.preferences.preferences(userID, it) } ?: LibraryPreferences.defaults,
+      supportsLetters = LibraryLetterIndex.supportsNameBounds(this.preferences.serverVersion(userID)),
+      // an earlier check of this server, so a server that cannot count names never reserves the gutter.
+      lettersRefused = this.preferences.honorsLetters(server) == false,
+    )
     scrolledKey = null
     anchorIndex = -1
     if (source == null) return
@@ -139,7 +159,8 @@ internal class LibraryModel(
         } catch (_: Exception) {
           null
         }
-        _state.update { it.copy(libraries = Libraries.Loaded(views), supportsLetters = LibraryLetterIndex.supportsNameBounds(version)) }
+        preferences.setServerVersion(version, userID)
+        _state.update { it.copy(libraries = Libraries.Loaded(views), supportsLetters = if (version == null) it.supportsLetters else LibraryLetterIndex.supportsNameBounds(version)) }
         val saved = preferences.selectedLibraryID(userID)
         views.firstOrNull { it.id == saved }?.let { select(it.id) } ?: views.firstOrNull()?.let { select(it.id) }
       } catch (cancel: CancellationException) {
@@ -155,7 +176,7 @@ internal class LibraryModel(
     preferences.setSelectedLibraryID(libraryID, userID)
     val saved = preferences.preferences(userID, libraryID)
     lettersKey = null
-    _state.update { it.copy(selectedID = libraryID, preferences = saved, options = null, optionsFailed = false, letters = null) }
+    _state.update { it.copy(selectedID = libraryID, preferences = saved, options = null, optionsFailed = false, letters = null, pendingLetter = null) }
     loadFilterOptions()
     apply(wait = 0)
   }
@@ -216,27 +237,62 @@ internal class LibraryModel(
   }
 
   /** Counts each letter once per library and filter set, for the title sort only. */
-  private fun loadLetters(query: LibraryQuery) {
+  private fun loadLetters(query: LibraryQuery, first: String? = null, force: Boolean = false) {
     val state = _state.value
-    if (!state.supportsLetters || query.sort != LibrarySort.title) return
+    if (!state.supportsLetters || (state.lettersRefused && !force) || query.sort != LibrarySort.title) return
     val key = query.libraryID to query.filters
-    if (key == lettersKey) return
+    if (key == lettersKey && !force) return
     lettersKey = key
     lettersJob?.cancel()
-    _state.update { it.copy(letters = null) }
+    _state.update { it.copy(letters = null, lettersFailed = false) }
     val source = source ?: return
     lettersJob = scope.launch {
       val index = try {
-        source.libraryLetterIndex(query)
+        source.libraryLetterIndex(query, first)
       } catch (cancel: CancellationException) {
         throw cancel
-      } catch (_: Exception) {
-        // no strip rather than a wrong one; the next change of library or filters tries again.
+      } catch (_: LibraryLettersUnavailable) {
+        // the server answers, but not in a way that places a letter. Remember it for an unfiltered check, so the
+        // next visit never reserves the gutter; the rail fades out now. A pull to refresh asks again.
         lettersKey = null
+        if (query.filters == LibraryFilters.none) {
+          preferences.setHonorsLetters(false, server)
+          _state.update { it.copy(lettersRefused = true, pendingLetter = null) }
+        } else {
+          _state.update { it.copy(lettersFailed = true, pendingLetter = null) }
+        }
+        return@launch
+      } catch (_: Exception) {
+        // no rail rather than a wrong one; the next change of library or filters tries again.
+        lettersKey = null
+        _state.update { it.copy(lettersFailed = true, pendingLetter = null) }
         return@launch
       }
-      if (lettersKey == key) _state.update { it.copy(letters = index) }
+      if (lettersKey == key) {
+        _state.update { it.copy(letters = index) }
+        preferences.setHonorsLetters(true, server)
+        _state.update { it.copy(lettersRefused = false) }
+      }
     }
+  }
+
+  /**
+   * A touch on the rail before the counts are in. The jump waits for them, and the counts restart once
+   * with this letter's two first, so the wait is three requests, not 27.
+   */
+  fun requestLetter(letter: String) {
+    val state = _state.value
+    if (state.letters != null) return
+    val firstTouch = state.pendingLetter == null
+    _state.update { it.copy(pendingLetter = letter) }
+    if (firstTouch) state.query?.let { loadLetters(it, first = letter, force = true) }
+  }
+
+  /** The letter waiting for its counts, cleared as it is taken. */
+  fun takePendingLetter(): String? {
+    val letter = _state.value.pendingLetter ?: return null
+    _state.update { it.copy(pendingLetter = null) }
+    return letter
   }
 
   /** Pull to refresh: the pages, the letter counts and the filter choices again. */
@@ -246,7 +302,8 @@ internal class LibraryModel(
       return
     }
     lettersKey = null
-    _state.value.query?.let(::loadLetters)
+    // a refused server is asked again on a pull, so a wrong verdict does not last for good.
+    _state.value.query?.let { loadLetters(it, force = _state.value.lettersRefused) }
     loadFilterOptions()
     store.reload()
   }
@@ -281,6 +338,9 @@ internal class LibraryViewModel(container: AppContainer) : ViewModel() {
     if (BuildConfig.DEBUG && LibraryDemo.count > 0) return LibraryDemo to LibraryDemo.source()
     return service to service?.let(::JellyfinLibraryBrowseSource)
   }
+
+  fun server(service: JellyfinService?): String =
+    if (BuildConfig.DEBUG && LibraryDemo.count > 0) LibraryDemo.USER else service?.session?.server.orEmpty()
 
   fun userID(service: JellyfinService?): String =
     if (BuildConfig.DEBUG && LibraryDemo.count > 0) LibraryDemo.USER else service?.session?.userID.orEmpty()

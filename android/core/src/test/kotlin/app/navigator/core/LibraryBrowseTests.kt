@@ -307,6 +307,59 @@ class LibraryBrowseTests {
     assertTrue(LibraryLetterIndex.supportsNameBounds("unstable"))
   }
 
+  @Test
+  fun `a server that ignores name bounds is not trusted`() {
+    // AIOMetadata answers every bound with the whole library.
+    assertFalse(LibraryLetterIndex(total = 94, before = List(26) { 94 }).honorsNameBounds)
+    // or with nothing at all.
+    assertFalse(LibraryLetterIndex(total = 94, before = List(26) { 0 }).honorsNameBounds)
+    // a real library splits somewhere.
+    assertTrue(LibraryLetterIndex(total = 94, before = listOf(3, 9) + List(24) { 60 }).honorsNameBounds)
+    // one title, or none, says nothing about the server.
+    assertTrue(LibraryLetterIndex(total = 1, before = List(26) { 1 }).honorsNameBounds)
+    assertTrue(LibraryLetterIndex(total = 0, before = emptyList()).honorsNameBounds)
+    // one count for every letter that is neither 0 nor the total still splits the titles.
+    assertTrue(LibraryLetterIndex(total = 5, before = List(26) { 3 }).honorsNameBounds)
+  }
+
+  @Test
+  fun `a page in title order passes the sort check`() {
+    val names = ('a'..'x').map { "$it title" }
+    assertTrue(LibraryLetterIndex.sortsByName(names))
+    assertTrue(LibraryLetterIndex.sortsByName(names.reversed(), order = LibrarySortOrder.descending))
+    // capitals and small letters compare as one.
+    assertTrue(LibraryLetterIndex.sortsByName(listOf("Alpha", "beta", "Charlie", "delta", "Echo", "foxtrot", "Golf", "hotel")))
+  }
+
+  @Test
+  fun `a page out of title order fails the sort check`() {
+    val names = ('a'..'x').map { "$it title" }
+    // a server that ignores the sort returns its own order.
+    assertFalse(LibraryLetterIndex.sortsByName(names.shuffled(java.util.Random(7))))
+    assertFalse(LibraryLetterIndex.sortsByName(names.reversed()))
+    assertFalse(LibraryLetterIndex.sortsByName(names, order = LibrarySortOrder.descending))
+  }
+
+  @Test
+  fun `a page with a couple of swapped neighbors still passes the sort check`() {
+    val names = ('a'..'x').map { "$it title" }.toMutableList()
+    for (index in listOf(3, 12)) names[index] = names[index + 1].also { names[index + 1] = names[index] }
+    assertTrue(LibraryLetterIndex.sortsByName(names))
+    // a short page is not judged.
+    assertTrue(LibraryLetterIndex.sortsByName(listOf("b", "a", "c")))
+  }
+
+  @Test
+  fun `the letter check is saved per server address`() {
+    val store = LibraryPreferencesStore(InMemorySettingsStore())
+    assertNull(store.honorsLetters("https://jf.example"))
+    store.setHonorsLetters(false, server = "https://jf.example/")
+    assertEquals(false, store.honorsLetters("https://JF.example"))
+    assertNull(store.honorsLetters("https://other.example"))
+    store.setHonorsLetters(true, server = "https://jf.example")
+    assertEquals(true, store.honorsLetters("https://jf.example/"))
+  }
+
   // MARK: Grid items
 
   @Test

@@ -1,6 +1,8 @@
 package app.navigator.ui.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -107,9 +109,9 @@ internal object LetterScrubberMath {
  */
 @Composable
 internal fun LetterScrubber(
-  index: LibraryLetterIndex,
+  index: LibraryLetterIndex?,
   order: LibrarySortOrder,
-  current: () -> String,
+  current: () -> String?,
   onJump: (letter: String, final: Boolean) -> Unit,
   modifier: Modifier = Modifier,
   endInset: androidx.compose.ui.unit.Dp = 20.dp,
@@ -130,6 +132,8 @@ internal fun LetterScrubber(
   val previousLabel = stringResource(R.string.library_letters_previous)
   val symbols = stringResource(R.string.library_letter_symbols)
   val shown = current()
+  // before the counts arrive every letter is the same, and no letter is the current one.
+  fun hasTitles(letter: String) = index?.hasTitles(letter) ?: true
   fun spoken(letter: String) = if (letter == "#") symbols else letter
 
   BoxWithConstraints(modifier.fillMaxSize()) {
@@ -149,10 +153,10 @@ internal fun LetterScrubber(
               fingerY = y
               val touched = LetterScrubberMath.position(y, pitchPx, letters.size)
               // a letter with no titles snaps to the nearest one that has some.
-              val letter = letters[LetterScrubberMath.nearestWithTitles(letters, touched, index::hasTitles) ?: return]
+              val letter = letters[LetterScrubberMath.nearestWithTitles(letters, touched, ::hasTitles) ?: return]
               if (letter == dragging) return
               dragging = letter
-              haptics.play(HapticFeedback.railDot)
+              if (index != null) haptics.play(HapticFeedback.railDot)
               jump(letter, false)
             }
             select(down.position.y)
@@ -168,14 +172,14 @@ internal fun LetterScrubber(
         }
         .clearAndSetSemantics {
           contentDescription = label
-          stateDescription = spoken(shown)
+          shown?.let { stateDescription = spoken(it) }
           customActions = listOf(
             CustomAccessibilityAction(label = nextLabel) {
-              LetterScrubberMath.step(letters, shown, 1, index::hasTitles)?.let { jump(it, true) }
+              LetterScrubberMath.step(letters, shown ?: letters.first(), 1, ::hasTitles)?.let { jump(it, true) }
               true
             },
             CustomAccessibilityAction(label = previousLabel) {
-              LetterScrubberMath.step(letters, shown, -1, index::hasTitles)?.let { jump(it, true) }
+              LetterScrubberMath.step(letters, shown ?: letters.last(), -1, ::hasTitles)?.let { jump(it, true) }
               true
             },
           )
@@ -184,17 +188,20 @@ internal fun LetterScrubber(
     ) {
       letters.forEach { letter ->
         val active = letter == (dragging ?: shown)
+        val target = when {
+          active -> palette.foreground
+          hasTitles(letter) -> palette.mutedForeground
+          else -> palette.mutedForeground.copy(alpha = 0.55f)
+        }
+        // the counts landing only tints the letters: a short crossfade, none with reduced motion.
+        val tint by animateColorAsState(target, if (reduceMotion) snap() else Motion.easeOut(150), label = "letter tint")
         Box(Modifier.width(32.dp).height(pitch.dp), contentAlignment = Alignment.Center) {
           Text(
             letter,
             // a fixed size: the strip must fit the window at any text size. one weight for every letter, so only color
             // tells them apart: the accent for the current one, then the secondary text color, then a lighter tint.
             style = TypeRole.control.face(NavigatorFace.medium).style.copy(fontSize = min(11f, pitch * 0.72f).sp, lineHeight = pitch.sp),
-            color = when {
-              active -> palette.foreground
-              index.hasTitles(letter) -> palette.mutedForeground
-              else -> palette.mutedForeground.copy(alpha = 0.55f)
-            },
+            color = tint,
             textAlign = TextAlign.Center,
           )
         }
