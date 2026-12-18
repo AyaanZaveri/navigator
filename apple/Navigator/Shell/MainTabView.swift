@@ -22,6 +22,7 @@ struct MainTabView: View {
     #if os(iOS)
     @Environment(HapticsService.self) private var haptics
     @Environment(AppSettings.self) private var settings
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var askContexts = AskContextTracker()
     @State private var askShown = false
     /// The title Ask Navigator opened over, held while it is open.
@@ -94,9 +95,15 @@ struct MainTabView: View {
 }
 
 extension MainTabView {
+    /// The role that sets Search apart at the end of the bar. iOS 26 does it
+    /// for the search role; iOS 27 keeps a search tab in line with the others
+    /// and sets apart the prominent role instead, so that role is used there.
+    /// On iPad the search role already puts Search at the trailing end of
+    /// the top bar, and the prominent role would keep it in the tab group.
     private var searchRole: TabRole? {
         #if os(iOS)
-        .search
+        if #available(iOS 27, *), sizeClass != .regular { return .prominent }
+        return .search
         #else
         nil
         #endif
