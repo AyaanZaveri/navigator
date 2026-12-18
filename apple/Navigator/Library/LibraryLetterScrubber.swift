@@ -90,11 +90,12 @@ struct LibraryLetterScrubber: View {
         .accessibilityIdentifier("library-letter-index")
     }
 
-    /// The accent for the current letter, then the secondary text color,
-    /// then a lighter tint of it for letters with no titles: a small step,
-    /// so the column reads as one strip.
+    /// The foreground for the current letter, then the secondary text
+    /// color, then a lighter tint of it for letters with no titles: a small
+    /// step, so the column reads as one strip. the app marks selection with
+    /// the foreground (the tab bar tint, the inverse chip), not the accent.
     private func color(_ letter: String) -> Color {
-        if letter == (dragging ?? current) { return Palette.primary }
+        if letter == (dragging ?? current) { return Palette.foreground }
         return index.hasTitles(letter) ? Palette.mutedForeground : Palette.mutedForeground.opacity(0.55)
     }
 
@@ -113,10 +114,12 @@ struct LibraryLetterScrubber: View {
     private func callout(_ letter: String) -> some View {
         Text(letter)
             .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: 34))
-            // the current letter in the accent color, as in the column.
-            .foregroundStyle(Palette.primary)
+            // the current letter in the foreground, as in the column.
+            .foregroundStyle(Palette.popoverForeground)
             .frame(width: 64, height: 64)
-            .glassSurface(in: RoundedRectangle(cornerRadius: Radius.surface, style: .continuous), fallback: .surface)
+            // an opaque popover, not glass: bright or busy art behind glass would wash the letter out.
+            .background(Palette.popover, in: RoundedRectangle(cornerRadius: Radius.surface, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
             .accessibilityHidden(true)
     }
 
