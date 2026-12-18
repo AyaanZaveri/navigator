@@ -2,38 +2,28 @@
 import NavigatorKit
 import SwiftUI
 
-/// Render the Navigator mark once per size as a template for the tab bar.
-/// The bar applies its own tint.
-enum AskNavigatorTabIcon {
-    @MainActor static let image = render(inset: 0)
+extension EnvironmentValues {
+    /// Opens Ask Navigator over the shell, about the title on screen. Nil
+    /// when Ask is off in Settings or the device cannot run it, so the
+    /// buttons that call it hide.
+    @Entry var openAskNavigator: (@MainActor () -> Void)? = nil
+}
 
-    /// The iPad top bar scales and crops images. Inset the mark so both
-    /// tips stay visible.
-    @MainActor static let regularImage = render(inset: 2)
+/// Ask Navigator's control on a title page, across from Back: the same
+/// 40-point glass circle, so the two read as a pair. The tab bar no longer
+/// carries Ask, and "play this" means the page under this button.
+struct AskTitleControl: View {
+    @Environment(\.openAskNavigator) private var openAsk
 
-    @MainActor static func image(regularWidth: Bool) -> UIImage {
-        regularWidth ? regularImage : image
-    }
-
-    @MainActor private static func render(inset: CGFloat) -> UIImage {
-        let icon = NavigatorMark(size: 24 - inset * 2)
-            .frame(width: 24, height: 24)
-        let renderer = ImageRenderer(content: icon)
-        renderer.scale = 3
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-    }
-
-    /// Show Ask Navigator in a separate glass circle at the trailing edge.
-    /// iOS 27 gives that circle to a prominent tab. iOS 26 gave it to search.
-    static var role: TabRole? { role(regularWidth: false) }
-
-    /// The role for a window's width. The iPad top bar draws a prominent
-    /// tab as one more text tab, so a regular width uses search there.
-    static func role(regularWidth: Bool) -> TabRole? {
-        // A search tab keeps the mark apart from the text tabs on iPad.
-        if regularWidth { return .search }
-        if #available(iOS 27, *) { return .prominent }
-        return .search
+    var body: some View {
+        if let openAsk {
+            Button(action: openAsk) {
+                NavigatorMark(size: ControlMetrics.iconSize, tint: Palette.foreground)
+            }
+            .glassIconButton(compact: true)
+            .accessibilityLabel("Ask Navigator")
+            .accessibilityIdentifier("title-ask-navigator")
+        }
     }
 }
 

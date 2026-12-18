@@ -51,13 +51,6 @@ enum AppTab: String, Hashable, CaseIterable {
     var accessibilityIdentifier: String { "tab-\(rawValue)" }
 }
 
-/// The tab bar offers the app's tabs and, on iOS, an Ask Navigator action.
-/// The action opens over the current tab and leaves it selected.
-enum ShellTab: Hashable {
-    case app(AppTab)
-    case ask
-}
-
 /// One pushed route plus the card it zooms out of, if any, and the artwork
 /// the tapped hero or card already shows.
 struct RoutePush: Hashable {

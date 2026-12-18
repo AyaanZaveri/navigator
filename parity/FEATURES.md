@@ -19,7 +19,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `account.quick-connect` | Sign in with a Quick Connect code | yes | yes | |
 | `account.authorize-device` | Approve another device's Quick Connect code | yes | yes | |
 | `account.sign-out` | Sign out | yes | yes | |
-| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | yes | Top trailing on Home, Library and Downloads. Without a picture, a gradient picked from the user ID (FNV-1a, 8 colors) with the first letter of the name. Account switching and sources will open from it later. |
+| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | yes | Top trailing on Home, Library and Downloads. With Ask Navigator on, one glass pill of two square slots: the Navigator mark (opens Ask) and the avatar inset 4 points. Without a picture, a gradient picked from the user ID (FNV-1a, 8 colors) with the first letter of the name. Account switching and sources will open from it later. |
 | `account.multiple-servers` | Saved accounts and servers, with a switcher | no | no | Streamyfin has this, with PIN protection. |
 | `account.custom-headers` | Custom request headers for a reverse proxy | no | no | For Cloudflare Zero Trust and similar. Streamyfin has this. |
 | `account.local-address` | Switch to the server's local address on the home network | no | no | Streamyfin has this. |
@@ -156,7 +156,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `platform.splash` | Launch screen and splash reveal | yes | yes | |
-| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library, Downloads, Search; Settings opens from the account button. Apple TV keeps a Settings tab and has no Library or Downloads. |
+| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library, Downloads, Search, and nothing else in the bar: no badges and no Ask button. Settings and Ask Navigator open from the account pill; title pages have an Ask button across from Back. Apple TV keeps a Settings tab and has no Library or Downloads. |
 | `platform.large-screen` | Tablet layout, rotation and window resize | yes | partial | Android locks the activity to portrait and adapts only the title page. |
 | `platform.tv` | TV app | partial | no | tvOS guards exist in the Swift app. TV is not a focus. |
 | `platform.predictive-back` | Predictive back with the title page shrink | skip | yes | Android only. iOS uses its own back swipe. |

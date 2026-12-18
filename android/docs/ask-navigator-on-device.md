@@ -39,12 +39,13 @@ sources at the end before you build on a detail here.
 | Engine interface, availability, conversation | `app/.../ask/AskEngine.kt`, `AskEngines.kt`, `AskNavigatorConversation.kt` |
 | Gemini Nano engine | `app/.../ask/engine/MlKitAskEngine.kt`. Stable model first. A preview model counts only when it is already on the phone. |
 | Tool calls, context budget, tool actions | `app/.../ask/engine/AskToolCalls.kt`, `AskContextBudget.kt`, `app/.../ask/AskNavigatorActions.kt` |
-| Overlay, launcher, title page button, settings | `app/.../ui/ask/`, `MainTabView`, `TitleScreen`, `AskNavigatorSettingsSection` |
+| Overlay, account pill button, title page button, settings | `app/.../ui/ask/`, `AccountPill` in `ui/components/AccountButton.kt`, `TitleScreen`, `AskNavigatorSettingsSection` |
 | Eval cases (49 from iOS, plus 6 follow-up cases) | `app/src/androidTest/.../ask/eval/AskEvalCases.kt` |
 | Eval on a phone | `app/src/androidTest/.../ask/eval/AskEvalTest.kt` |
 
 `AskEngines` maps the engine check to four states: checking, available,
-preparing (AICore downloads Nano) and unsupported. The launcher and the
+preparing (AICore downloads Nano) and unsupported. The Ask button in the
+account pill (top trailing edge of Home, Library and Downloads) and the
 setting show only when the state is available or preparing.
 
 Run the eval on a physical phone (the emulator has no AICore):
@@ -123,7 +124,7 @@ From `apple/Navigator/Ask/AskNavigatorConversation.swift` and
 | Session | Multi-turn. On a context overflow, start a new session with the same screen and retry once. |
 | Decoding | Greedy, at most 300 output tokens. |
 | Output | Streamed reply text. Tools report activity, picked titles and the destination. |
-| Availability | Available, needs Apple Intelligence, preparing (download), unsupported (hide the launcher). |
+| Availability | Available, needs Apple Intelligence, preparing (download), unsupported (hide the Ask button). |
 | Warm-up | `prewarm()` when the overlay opens. |
 | Quality | 47 of 49 eval cases pass with greedy decoding. Median 1.5 s on a Mac. |
 
@@ -162,7 +163,7 @@ The only implementation is `MlKitAskEngine`. Tool behavior stays in
   - `AVAILABLE` and the features contain `Feature.FUNCTION_CALLING`: available.
   - `DOWNLOADABLE` or `DOWNLOADING`: preparing. Call `download()`.
   - `AVAILABLE` without `FUNCTION_CALLING`, or `UNAVAILABLE`: unsupported.
-    Hide the launcher and the setting.
+    Hide the Ask button and the setting.
 - **Tools:** convert each `AskTool` to a `FunctionDeclaration` from
   `AskTool.arguments`: type `OBJECT`, one property per argument, and
   `required` from the required arguments. Check whether `FunctionSchema` takes
@@ -269,7 +270,7 @@ decision changes.
    name). Run the eval again and check that the held-out cases do not drop.
 2. Run the eval on a phone with the stable Nano 4 model (Galaxy Z Flip 8 or
    Z Fold 8) when one is available, and record `baseModelName`.
-3. Check the full Ask flow by hand on the Pixel: the launcher shows, a
+3. Check the full Ask flow by hand on the Pixel: the Ask button shows in the account pill, a
    question gets an answer, and a "play" request starts playback.
 
 ## Sources

@@ -60,7 +60,7 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.Lucide
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
-import app.navigator.ui.components.AccountButton
+import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.PosterGridMath
 import app.navigator.ui.components.blurTarget
@@ -216,7 +216,7 @@ internal fun DownloadsContent(
             color = palette.foreground,
           )
           // the 48dp target reaches past the gutter, so the circle itself lines up with the grid's edge.
-          AccountButton(Modifier.offset(x = Spacing.xs))
+          AccountPill(Modifier.offset(x = Spacing.xs))
         }
       }
       if (titles.isEmpty()) {

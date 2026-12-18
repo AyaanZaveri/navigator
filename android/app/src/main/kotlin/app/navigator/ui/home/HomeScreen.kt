@@ -78,7 +78,7 @@ import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardArtWarmer
-import app.navigator.ui.components.AccountButton
+import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ContinueCard
 import app.navigator.ui.components.ImagePipeline
@@ -519,7 +519,7 @@ internal fun HomeFeed(
     derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 160 }
   }
   if (overHero) {
-    AccountButton(
+    AccountPill(
       overArtwork = true,
       modifier = Modifier
         .align(Alignment.TopEnd)

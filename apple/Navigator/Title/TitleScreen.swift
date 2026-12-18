@@ -805,7 +805,7 @@ struct TitleIdentity: View {
     }
 }
 
-/// Back, the header surface and the compact title.
+/// Back, Ask Navigator, the header surface and the compact title.
 struct TitleToolbar: View {
     let header: TitleHeaderState
     let page: TitlePageGeometry
@@ -834,6 +834,11 @@ struct TitleToolbar: View {
             BackControl(action: back)
                 .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
+            // mirrors back: the compact title already keeps the same room on both sides.
+            AskTitleControl()
+                .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
+                .padding(.top, toolbar.paddingTop)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: toolbar.height)
         .ignoresSafeArea(edges: .top)

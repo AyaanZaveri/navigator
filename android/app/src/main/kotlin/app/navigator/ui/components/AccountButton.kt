@@ -6,6 +6,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import app.navigator.ui.ask.showsAskLauncher
+import app.navigator.ui.ask.LocalAskNavigator
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -104,6 +109,117 @@ fun AccountButton(
     }
   }
 }
+
+// parity: account.avatar-button
+/**
+ * The account button as the root screens show it: when Ask Navigator is on,
+ * one capsule with Ask leading and the avatar trailing; else just the
+ * [AccountButton]. Ask lives here, not in the tab bar: it is an action, not
+ * a place, so the bottom bar keeps only the tabs, and Ask sits where the
+ * account already is, on every root screen.
+ *
+ * The capsule is 40dp tall inside a 48dp touch height, as the lone avatar
+ * was, so it lines up in the same place. It is two 40dp slots, as ios draws
+ * two 44pt ones: the 20dp mark in the leading slot, and the 32dp avatar
+ * inset 4dp in the trailing one, so its circle is concentric with the
+ * capsule's end (16 + 4 = 20). The visible shape ends where the old 40dp
+ * circle ended: 4dp of touch space trails it. Each half is its own button
+ * and shows its press on a circle, with the same tint and glass rules as
+ * [AccountButton].
+ */
+@Composable
+fun AccountPill(
+  modifier: Modifier = Modifier,
+  overArtwork: Boolean = false,
+  blur: BlurTarget? = null,
+) {
+  if (!showsAskLauncher()) {
+    AccountButton(modifier, overArtwork, blur)
+    return
+  }
+  val palette = NavigatorTheme.palette
+  val haptics = LocalHaptics.current
+  val ask = LocalAskNavigator.current
+  val inspection = LocalInspectionMode.current
+  val router = if (inspection) null else LocalAppRouter.current
+  val askInteraction = remember { MutableInteractionSource() }
+  val accountInteraction = remember { MutableInteractionSource() }
+  val glass = blur != null && blurAvailable
+  val fill = if (overArtwork) controlFill(collapsed = false, glass = glass) else if (glass) palette.secondary.copy(alpha = 0.6f) else palette.secondary
+  val tint = if (overArtwork) Color.White else palette.foreground
+  val askLabel = stringResource(R.string.ask_navigator)
+  val accountLabel = stringResource(R.string.account_button_label)
+  val account = rememberAccount()
+  val half = ControlMetrics.compactHeight
+  val avatar = half - AvatarInset * 2
+  Box(modifier.height(ControlMetrics.minHeight).width(half * 2 + AvatarInset)) {
+    // the capsule is drawn once behind both halves, so the glass is one piece
+    Box(
+      Modifier
+        .align(Alignment.CenterStart)
+        .size(width = half * 2, height = half)
+        .controlMaterial(CircleShape, blur, fill, palette.background),
+    )
+    Row {
+      Box(
+        Modifier
+          .size(width = half, height = ControlMetrics.minHeight)
+          .clickable(interactionSource = askInteraction, indication = null, role = Role.Button) {
+            // the swell and tick match the beam lighting up as the panel opens
+            haptics.play(HapticFeedback.summon)
+            ask?.open()
+          }
+          .semantics { contentDescription = askLabel }
+          .testTag("ask-navigator"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(
+          Modifier
+            .size(half)
+            // keyboard focus draws the ring on the visible circle
+            .focusRing(askInteraction, CircleShape)
+            .clip(CircleShape)
+            .indicationFrom(askInteraction, tint),
+          contentAlignment = Alignment.Center,
+        ) {
+          // 20dp, the icon size of the other bar controls
+          NavigatorMark(size = 20.dp, color = tint)
+        }
+      }
+      Box(
+        // the target runs 4dp past the capsule's end, as the lone avatar's 48dp target did
+        Modifier
+          .size(width = half + AvatarInset, height = ControlMetrics.minHeight)
+          .clickable(interactionSource = accountInteraction, indication = null, role = Role.Button) {
+            haptics.play(HapticFeedback.selection)
+            router?.open(Route.Settings)
+          }
+          .semantics {
+            contentDescription = accountLabel
+            account.profile?.name?.let { stateDescription = it }
+          }
+          .testTag("account-button"),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        Box(
+          Modifier
+            // centered in its 40dp slot: 4dp from the capsule's top, bottom and end.
+            .padding(start = AvatarInset)
+            .size(avatar)
+            .focusRing(accountInteraction, CircleShape)
+            .clip(CircleShape)
+            .indicationFrom(accountInteraction, tint),
+          contentAlignment = Alignment.Center,
+        ) {
+          AccountAvatarContent(account = account, size = avatar, tint = tint)
+        }
+      }
+    }
+  }
+}
+
+/** The avatar's gap to the capsule's top, bottom and trailing end. */
+private val AvatarInset = 4.dp
 
 /**
  * The avatar without a button, filling a circle of [size]. Settings draws it
@@ -234,6 +350,21 @@ private fun AccountButtonPreview() {
     ) {
       AccountButton(overArtwork = true)
       AccountButton()
+    }
+  }
+}
+
+@Preview
+@Composable
+private fun AccountPillPreview() {
+  NavigatorTheme(darkTheme = true) {
+    Row(
+      Modifier
+        .background(Color(0xFF6B7A8F))
+        .padding(Spacing.l),
+    ) {
+      AccountPill(overArtwork = true)
+      AccountPill()
     }
   }
 }

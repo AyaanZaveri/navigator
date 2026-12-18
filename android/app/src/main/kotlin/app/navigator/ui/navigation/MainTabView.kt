@@ -2,19 +2,14 @@ package app.navigator.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
@@ -62,12 +57,10 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import app.navigator.ui.ask.AskLauncherButton
 import app.navigator.ui.ask.AskNavigatorHost
 import app.navigator.ui.ask.AskNavigatorState
 import app.navigator.ui.ask.LocalAskContextTracker
 import app.navigator.ui.ask.LocalAskNavigator
-import app.navigator.ui.ask.showsAskLauncher
 import app.navigator.ui.components.LocalBlurTarget
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
@@ -322,11 +315,10 @@ private fun TabsHost(router: AppRouter) {
   // the bar would ride up on the keyboard; search needs that room for results.
   val keyboardVisible = WindowInsets.isImeVisible
   val tabs = AppTab.entries
-  // ask navigator's round button beside the bar, as ios puts it at the bar's trailing end.
-  val ask = LocalAskNavigator.current
-  val showsAsk = showsAskLauncher()
+  // no ask button beside the bar: ask is an action, not a place, so it lives
+  // in the account pill and on title pages, and the bar holds only the tabs.
   val itemWidth by animateDpAsState(
-    FloatingTabBarMetrics.itemWidth(tabs.size, metrics.width, launcher = showsAsk),
+    FloatingTabBarMetrics.itemWidth(tabs.size, metrics.width),
     if (reduceMotion) snap() else Motion.segment(),
     label = "tab item width",
   )
@@ -377,27 +369,13 @@ private fun TabsHost(router: AppRouter) {
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
-      // one centered group: the bar, then the button
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        FloatingTabBar(
-          tabs = tabs,
-          selected = tab,
-          onSelect = router::select,
-          blurTarget = blurTarget,
-          itemWidth = itemWidth,
-        )
-        AnimatedVisibility(
-          visible = showsAsk,
-          enter = fadeIn(Motion.reveal()) + if (reduceMotion) EnterTransition.None else scaleIn(Motion.segment(), initialScale = 0.96f),
-          exit = fadeOut(Motion.layerDissolve()) + if (reduceMotion) ExitTransition.None else scaleOut(Motion.segment(), targetScale = 0.96f),
-        ) {
-          AskLauncherButton(
-            onClick = { ask?.open() },
-            blurTarget = blurTarget,
-            modifier = Modifier.padding(start = FloatingTabBarMetrics.launcherGap),
-          )
-        }
-      }
+      FloatingTabBar(
+        tabs = tabs,
+        selected = tab,
+        onSelect = router::select,
+        blurTarget = blurTarget,
+        itemWidth = itemWidth,
+      )
     }
   }
 }

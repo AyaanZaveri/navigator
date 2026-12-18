@@ -118,21 +118,82 @@ struct AccountButton: View {
     }
 }
 
-/// The account button as a trailing navigation bar item. On iOS 26 the
-/// bar's shared glass is hidden behind a picture, as the App Store does,
-/// so the avatar is not boxed in a second circle or merged into the glass
-/// of the item beside it.
+#if os(iOS)
+// parity: account.avatar-button
+/// The account button and Ask Navigator in one glass capsule of two square
+/// slots: the mark in the leading one, the picture inset in the trailing one. Both act on the
+/// whole app rather than the page, so they share one place at the top
+/// instead of Ask taking a tab. With Ask off in Settings or not supported,
+/// the plain account button.
+struct AccountPill: View {
+    var style: AccountButton.Style = .floating
+
+    @Environment(\.openAskNavigator) private var openAsk
+    @Environment(AppRouter.self) private var router
+    @Environment(HapticsService.self) private var haptics
+
+    /// The picture sits this far inside the capsule on three sides, so its
+    /// circle is concentric with the capsule's end.
+    static let inset: CGFloat = 4
+
+    var body: some View {
+        if let openAsk {
+            pill(openAsk)
+        } else {
+            AccountButton(style: style)
+        }
+    }
+
+    private func pill(_ openAsk: @escaping @MainActor () -> Void) -> some View {
+        // the height of the bar's glass buttons, as the account button's picture.
+        let height = AccountButton.size
+        return HStack(spacing: 0) {
+            Button(action: openAsk) {
+                NavigatorMark(size: ControlMetrics.iconSize, tint: Palette.foreground)
+                    // a slot as wide as the pill is tall: the mark sits where a round button's icon would.
+                    .frame(width: height, height: height)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Ask Navigator")
+            .accessibilityIdentifier("ask-navigator")
+
+            Button(action: openAccount) {
+                // the same square slot, so both halves get a full-size target
+                // and the picture sits 4 points inside the capsule's end.
+                AccountAvatar(size: height - 2 * Self.inset)
+                    .frame(width: height, height: height)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Account and settings")
+            .accessibilityIdentifier("account-button")
+        }
+        .buttonStyle(.plain)
+        .glassSurface(in: Capsule(), interactive: true, fallback: .fill(Palette.secondary))
+        // over home's hero, the same 48-point row and edge the round button had.
+        .padding(style == .floating ? (ControlMetrics.minHeight - height) / 2 : 0)
+    }
+
+    private func openAccount() {
+        haptics.play(.selection)
+        router.open(.settings)
+    }
+}
+#endif
+
+/// The account pill as a trailing navigation bar item. On iOS 26 the bar's
+/// shared glass is hidden, because the pill draws its own capsule (and a
+/// lone picture is not boxed in a second circle, as the App Store does).
 struct AccountToolbarItem: ToolbarContent {
     var body: some ToolbarContent {
         #if os(iOS)
         if #available(iOS 26, *) {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountButton(style: .toolbar)
+                AccountPill(style: .toolbar)
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .topBarTrailing) {
-                AccountButton(style: .toolbar)
+                AccountPill(style: .toolbar)
             }
         }
         #else
@@ -169,7 +230,7 @@ private struct AccountButtonOverlay: ViewModifier {
                                      gutter: TitleLayout.gutter(roomy: TitleLayout.isRoomy(width: width)),
                                      tablet: tablet, windowTopInset: Self.windowTopInset.map(Double.init))
         content.overlay(alignment: .topTrailing) {
-            AccountButton(style: .floating)
+            AccountPill(style: .floating)
                 .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
                 .visualEffect { [scrollSpace] content, proxy in

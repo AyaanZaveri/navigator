@@ -82,7 +82,7 @@ import app.navigator.core.Lucide
 import app.navigator.core.Route
 import app.navigator.core.catalogEntry
 import app.navigator.platform.LocalHaptics
-import app.navigator.ui.components.AccountButton
+import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MenuChoice
@@ -249,7 +249,7 @@ private fun LibraryTopBar(
         ViewOptions(preferences, onSort, onOrder, onLayout, onFilters, onClearFilters)
       }
       // the account button belongs to root screens only: this one, Home and Downloads.
-      AccountButton()
+      AccountPill()
     }
   }
 }

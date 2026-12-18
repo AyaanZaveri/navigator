@@ -67,9 +67,6 @@ object FloatingTabBarMetrics {
   /** Space between tabs. */
   val gap: Dp = 4.dp
 
-  /** Space between the bar and Ask Navigator's round button beside it. */
-  val launcherGap: Dp = 8.dp
-
   /** Space between the bar and the system navigation inset. */
   val margin: Dp = 8.dp
 
@@ -85,14 +82,9 @@ object FloatingTabBarMetrics {
   /** The room a tab screen reserves at the end of its content. */
   fun clearance(bottomInset: Dp): Dp = offset(bottomInset) + height + contentGap
 
-  /**
-   * Item width for [count] tabs in a window [windowWidth] wide, keeping
-   * 16dp side margins. With the [launcher] beside the bar, its circle and
-   * gap come out of the same room, so the group still fits.
-   */
-  fun itemWidth(count: Int, windowWidth: Dp, launcher: Boolean = false): Dp {
-    val beside = if (launcher) height + launcherGap else 0.dp
-    val room = windowWidth - minOffset * 2 - padding * 2 - gap * (count - 1) - beside
+  /** Item width for [count] tabs in a window [windowWidth] wide, keeping 16dp side margins. */
+  fun itemWidth(count: Int, windowWidth: Dp): Dp {
+    val room = windowWidth - minOffset * 2 - padding * 2 - gap * (count - 1)
     return min(itemWidth, room / count)
   }
 }

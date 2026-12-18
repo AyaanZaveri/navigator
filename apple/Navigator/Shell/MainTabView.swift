@@ -3,8 +3,9 @@ import SwiftUI
 
 // parity: platform.tab-shell
 /// The shell: Home, Library, Downloads and Search on iOS (Home, Search and
-/// Settings on Apple TV), each with its own navigation stack. Settings opens
-/// from the account button on iOS.
+/// Settings on Apple TV), each with its own navigation stack. Settings and
+/// Ask Navigator open from the account pill on iOS, so the tab bar holds
+/// only places.
 ///
 /// Why the system `TabView` and not a custom floating bar: the mobile app
 /// draws its own floating pill only on Android, because the Material bottom
@@ -17,9 +18,6 @@ import SwiftUI
 /// into a sidebar, as `sidebarAdaptable={false}` does on mobile.
 struct MainTabView: View {
     @Environment(AppRouter.self) private var router
-    /// Restore the router's tab in the same update that opens Ask Navigator.
-    /// This keeps the empty page behind the action off screen.
-    @State private var selection = ShellTab.app(.home)
     #if os(iOS)
     @Environment(HapticsService.self) private var haptics
     @Environment(AppSettings.self) private var settings
@@ -27,13 +25,12 @@ struct MainTabView: View {
     @State private var askShown = false
     /// The title Ask Navigator opened over, held while it is open.
     @State private var askContext = AskContext.none
-    /// The Ask button sits at the bottom on iPhone and in the top bar on iPad.
-    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     var body: some View {
-        TabView(selection: $selection) {
-            Tab(value: ShellTab.app(.home)) {
+        @Bindable var router = router
+        TabView(selection: $router.tab) {
+            Tab(value: AppTab.home) {
                 TabStack(tab: .home) { HomeView() }
             } label: {
                 TabLabel(tab: .home, selected: router.tab == .home)
@@ -41,14 +38,14 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.home.accessibilityIdentifier)
 
             #if os(iOS)
-            Tab(value: ShellTab.app(.library)) {
+            Tab(value: AppTab.library) {
                 TabStack(tab: .library) { LibraryScreen() }
             } label: {
                 TabLabel(tab: .library, selected: router.tab == .library)
             }
             .accessibilityIdentifier(AppTab.library.accessibilityIdentifier)
 
-            Tab(value: ShellTab.app(.downloads)) {
+            Tab(value: AppTab.downloads) {
                 TabStack(tab: .downloads) { DownloadsScreen() }
             } label: {
                 TabLabel(tab: .downloads, selected: router.tab == .downloads)
@@ -59,7 +56,9 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
             #endif
 
-            Tab(value: ShellTab.app(.search)) {
+            // a plain tab, not the search role: that role splits search into
+            // its own circle on ios 26, and search belongs with the other tabs.
+            Tab(value: AppTab.search) {
                 TabStack(tab: .search) { SearchView() }
             } label: {
                 TabLabel(tab: .search, selected: router.tab == .search)
@@ -68,32 +67,22 @@ struct MainTabView: View {
 
             #if os(tvOS)
             // apple tv has no account button, so settings keeps its tab there.
-            Tab(value: ShellTab.app(.settings)) {
+            Tab(value: AppTab.settings) {
                 TabStack(tab: .settings) { SettingsView() }
             } label: {
                 TabLabel(tab: .settings, selected: router.tab == .settings)
             }
             .accessibilityIdentifier(AppTab.settings.accessibilityIdentifier)
             #endif
-
-            #if os(iOS)
-            if settings.askNavigatorEnabled && AskAvailability.current != .unsupported {
-                Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role(regularWidth: sizeClass == .regular)) {
-                    Color.clear
-                } label: {
-                    Label { Text("Ask Navigator") } icon: { Image(uiImage: AskNavigatorTabIcon.image(regularWidth: sizeClass == .regular)) }
-                }
-                .accessibilityIdentifier("ask-navigator")
-            }
-            #endif
         }
         .tabViewStyle(.tabBarOnly)
         .tint(Palette.foreground)
-        .onChange(of: router.tab, initial: true) { _, tab in selection = .app(tab) }
-        .onChange(of: selection) { _, tab in select(tab) }
         #if os(iOS)
         .background { DownloadFinishHaptic() }
         .environment(askContexts)
+        // ask is an action, not a place, so it lives in the account pill
+        // and on title pages instead of the tab bar.
+        .environment(\.openAskNavigator, askAction)
         .askNavigatorCover(isPresented: $askShown, context: askContext)
         #endif
         #if DEBUG
@@ -103,23 +92,23 @@ struct MainTabView: View {
 }
 
 extension MainTabView {
-    /// Opening Ask Navigator leaves the current tab selected.
-    private func select(_ tab: ShellTab) {
-        switch tab {
-        case let .app(tab):
-            router.tab = tab
-        case .ask:
-            selection = .app(router.tab)
-            #if os(iOS)
-            haptics.play(.summon)
-            askContext = askContexts.current
-            // the overlay fades itself in instead of the system slide
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { askShown = true }
-            #endif
-        }
+    #if os(iOS)
+    /// Nil hides Ask's buttons: off in Settings, or the device cannot run it.
+    private var askAction: (@MainActor () -> Void)? {
+        guard settings.askNavigatorEnabled, AskAvailability.current != .unsupported else { return nil }
+        return { openAsk() }
     }
+
+    /// Opens Ask Navigator over the current tab, about the title on screen.
+    private func openAsk() {
+        haptics.play(.summon)
+        askContext = askContexts.current
+        // the overlay fades itself in instead of the system slide
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { askShown = true }
+    }
+    #endif
 }
 
 /// The tab's symbol and title. The symbol variant is set explicitly, because
