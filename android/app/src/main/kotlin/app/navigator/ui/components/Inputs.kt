@@ -110,7 +110,11 @@ fun NavigatorTextField(
     capsule -> palette.border
     else -> palette.input
   }
+  // a resting capsule (the search field) is glass in swift: with the setting on, the glass rim
+  // takes the place of its hairline. focus and errors keep their colored border.
+  val rim = capsule && !focused && !isError && rememberUsesLiquidGlass()
   val borderWidth = when {
+    rim -> 0.dp
     capsule && !focused && !isError -> HairlineWidth
     focused -> 1.5.dp
     else -> 1.dp
@@ -121,7 +125,7 @@ fun NavigatorTextField(
       Modifier
         .defaultMinSize(minHeight = minHeight)
         .background(surface, shape)
-        .border(borderWidth, borderColor, shape)
+        .then(if (rim) Modifier.liquidGlassRim(CircleShape) else Modifier.border(borderWidth, borderColor, shape))
         .padding(contentPadding ?: PaddingValues(start = if (capsule) 18.dp else Spacing.m, end = Spacing.m, top = Spacing.s, bottom = Spacing.s)),
       horizontalArrangement = Arrangement.spacedBy(Spacing.s),
       verticalAlignment = Alignment.CenterVertically,

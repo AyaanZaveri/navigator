@@ -31,6 +31,7 @@ import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.Lucide
+import app.navigator.ui.components.glassRim
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.LucideIcon
@@ -165,6 +166,8 @@ fun StreamCard(
           },
         )
         .background(if (palette.isDark) palette.card else palette.muted, shape)
+        // swift draws stream cards on glass; inside the scrolling list, the rim is the part android can show.
+        .glassRim(shape)
         .padding(Spacing.l)
         .semantics {
           contentDescription = spoken
@@ -254,6 +257,7 @@ private fun StreamBadge(text: String) {
     Modifier
       .defaultMinSize(minHeight = ControlMetrics.chipHeight)
       .background(if (palette.isDark) palette.secondary else palette.background, RoundedCornerShape(Radius.small))
+      .glassRim(RoundedCornerShape(Radius.small))
       .padding(horizontal = 7.dp, vertical = Spacing.xs),
     contentAlignment = Alignment.Center,
   ) {

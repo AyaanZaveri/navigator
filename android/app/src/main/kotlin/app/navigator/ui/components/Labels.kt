@@ -182,8 +182,8 @@ enum class BadgeVariant { primary, secondary, destructive, outline }
 
 /**
  * A fact chip on title pages (quality, audio, rating): at least 24dp high,
- * 12sp medium text, on the secondary fill. Genre chips look the same; the
- * Swift app's glass variant has no Android counterpart on detail pages.
+ * 12sp medium text, on the secondary fill, with the glass rim when the
+ * Liquid glass setting is on (the swift app draws these chips on glass).
  */
 @Composable
 fun DetailChip(
@@ -198,6 +198,7 @@ fun DetailChip(
     modifier
       .defaultMinSize(minHeight = ControlMetrics.chipHeight)
       .background(palette.secondary, CircleShape)
+      .glassRim(CircleShape)
       .padding(horizontal = Spacing.s, vertical = Spacing.xxs),
     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     verticalAlignment = Alignment.CenterVertically,

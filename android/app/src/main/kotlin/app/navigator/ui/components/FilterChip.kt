@@ -73,6 +73,7 @@ internal fun FilterChip(
       .defaultMinSize(minWidth = ControlMetrics.minHeight, minHeight = ControlMetrics.minHeight)
       .cardButton(onClick = onToggle, haptic = HapticFeedback.selection)
       .background(fill, CircleShape)
+      .glassRim(CircleShape)
       .padding(horizontal = Spacing.l, vertical = Spacing.s)
       .semantics { this.selected = selected }
       .then(modifier),

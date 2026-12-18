@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.core.SVGPath
+import app.navigator.ui.components.glassRim
 import app.navigator.ui.components.DetailChip
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.toComposePath
@@ -79,6 +80,7 @@ private fun FactChip(spoken: String, leading: Dp = Spacing.s, content: @Composab
     Modifier
       .defaultMinSize(minHeight = ControlMetrics.chipHeight)
       .background(palette.secondary, CircleShape)
+      .glassRim(CircleShape)
       .padding(start = leading, end = Spacing.s, top = Spacing.xxs, bottom = Spacing.xxs)
       .clearAndSetSemantics { contentDescription = spoken },
     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
