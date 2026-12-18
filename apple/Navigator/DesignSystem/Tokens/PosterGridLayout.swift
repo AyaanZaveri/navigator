@@ -8,6 +8,9 @@ struct PosterGridLayout: Equatable {
     /// The text size as a multiple of the default; large text widens the
     /// minimum column, up to 1.5 times.
     let textScale: CGFloat
+    /// Room kept clear inside the trailing gutter, such as the library's
+    /// letter index. The gutter and gap still follow the whole window.
+    var trailingReserve: CGFloat = 0
 
     var gutter: CGFloat {
         if LayoutMetrics.isTV { return metrics.gutter }
@@ -17,8 +20,8 @@ struct PosterGridLayout: Equatable {
     }
 
     var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
-    /// The width between the gutters.
-    var width: CGFloat { max(1, metrics.width - gutter * 2) }
+    /// The width between the gutters, less any trailing reserve.
+    var width: CGFloat { max(1, metrics.width - gutter * 2 - trailingReserve) }
 
     var columns: Int { columns(minimum: LayoutMetrics.isTV ? 220 : metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100) }
 

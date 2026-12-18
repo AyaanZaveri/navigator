@@ -31,15 +31,16 @@ struct LibraryGridLayout: Equatable {
     static let captionGap: CGFloat = Spacing.s
 
     /// `letterLane` is how far from the trailing edge the letter index
-    /// needs to stay clear, or 0 with no index.
+    /// reaches, or 0 with no index. The cells stop a column gap short of it.
     init(kind: LibraryLayout, metrics: LayoutMetrics, textScale: CGFloat, titleLine: CGFloat, detailLine: CGFloat,
          letterLane: CGFloat = 0) {
-        // the index sits in the trailing gutter. a phone's 16 point gutter is
-        // too narrow for it, so the cells give up the difference rather than
-        // run under the letters.
-        let reserve = max(0, letterLane - PosterGridLayout(metrics: metrics, textScale: textScale).gutter)
-        let grid = PosterGridLayout(metrics: LayoutMetrics(size: CGSize(width: metrics.width - reserve, height: metrics.height)),
-                                    textScale: textScale)
+        // the index sits in the trailing gutter, with a column gap of clear lane
+        // between it and the art. the gutter is too narrow for both, so the
+        // cells give up the difference rather than crowd the letters.
+        let full = PosterGridLayout(metrics: metrics, textScale: textScale)
+        let reserve = letterLane > 0 ? max(0, letterLane + full.gap - full.gutter) : 0
+        // the gutter stays the window's, so the grid lines up with the title and chips.
+        let grid = PosterGridLayout(metrics: metrics, textScale: textScale, trailingReserve: reserve)
         let detailBlock = detailLine > 0 ? Spacing.xxs + detailLine : 0
         self.kind = kind
         self.titleLine = titleLine
@@ -52,16 +53,17 @@ struct LibraryGridLayout: Equatable {
             columns = grid.columns
             cellWidth = grid.cardWidth
             art = CGSize(width: cellWidth, height: (cellWidth * 1.5).rounded())
-            // two title lines and the year.
-            cellHeight = art.height + Self.captionGap + titleLine * 2 + detailBlock
-            rowSpacing = Spacing.xxl
+            // one title line, cut with an ellipsis as Infuse and Plex do, and the year.
+            cellHeight = art.height + Self.captionGap + titleLine + detailBlock
+            // the same air between rows as between columns.
+            rowSpacing = grid.gap
         case .landscape:
             // two across on a phone, about 240 points each on wider windows.
             columns = grid.columns(minimum: metrics.width >= 640 ? 240 : 150, phoneLimit: 2)
             cellWidth = grid.cardWidth(columns: columns)
             art = CGSize(width: cellWidth, height: (cellWidth * 9 / 16).rounded())
             cellHeight = art.height + Self.captionGap + titleLine + detailBlock
-            rowSpacing = Spacing.xl
+            rowSpacing = grid.gap
         case .list:
             // one column, two on a wide window, so rows never stretch across a whole iPad.
             columns = metrics.width >= 900 ? 2 : 1

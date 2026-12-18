@@ -21,10 +21,9 @@ struct LibraryLetterScrubber: View {
     let current: String?
     let jump: (String) -> Void
 
-    /// How far from the trailing edge the grid's cells stay, so the
-    /// letters never sit on art: the letters' centre plus half a letter and
-    /// some air.
-    static let lane: CGFloat = 28
+    /// How far from the trailing edge the letters reach: their centre plus
+    /// half a letter. The grid keeps a column gap clear inside it.
+    static let lane: CGFloat = 26
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

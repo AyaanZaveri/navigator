@@ -94,10 +94,10 @@ struct LibraryCell: View, Equatable {
             Text(item.name)
                 .navigatorFont(.cardTitle)
                 .foregroundStyle(Palette.foreground)
-                .lineLimit(layout.kind == .posters ? 2 : 1)
-                // its own height: the slot is sized from the scaled line height,
-                // and a squeezed proposal would cut a two-line title to one.
-                .fixedSize(horizontal: false, vertical: true)
+                // one line with a tail ellipsis, so every row is the same height;
+                // the cell's label still speaks the whole title.
+                .lineLimit(1)
+                .truncationMode(.tail)
             // a collection has no year line: its row keeps no room for one.
             if !item.isBoxSet, let year = item.year {
                 Text(String(year))
@@ -107,7 +107,7 @@ struct LibraryCell: View, Equatable {
             }
         }
         .frame(width: layout.cellWidth,
-               height: layout.titleLine * (layout.kind == .posters ? 2 : 1) + layout.detailBlock,
+               height: layout.titleLine + layout.detailBlock,
                alignment: .topLeading)
     }
 

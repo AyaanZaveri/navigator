@@ -126,17 +126,22 @@ struct LibraryGrid: View {
                 .fill(Palette.skeleton)
                 .frame(height: ControlMetrics.railHeight)
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, Spacing.xs)
-                .padding(.bottom, Spacing.l)
+                .padding(.top, Spacing.m)
+                .padding(.bottom, chipsToGrid)
                 .accessibilityHidden(true)
         } else if model.views.count > 1 {
             libraryPicker
-                .padding(.top, Spacing.xs)
-                .padding(.bottom, Spacing.l)
+                .padding(.top, Spacing.m)
+                .padding(.bottom, chipsToGrid)
         } else {
-            Color.clear.frame(height: Spacing.xs)
+            Color.clear.frame(height: Spacing.s)
         }
     }
+
+    /// Three steps down the page: the title, the chips a step under it, and
+    /// the grid twice the row gap under the chips, so the chips read as the
+    /// grid's control and not as one more row.
+    private var chipsToGrid: CGFloat { max(Spacing.xxl, layout.gap * 2) }
 
     /// One library of several: filter chips in a row that scrolls. Always
     /// chips, never a segmented control, so the row looks the same on every
