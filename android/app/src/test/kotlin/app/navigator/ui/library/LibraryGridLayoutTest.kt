@@ -70,4 +70,16 @@ class LibraryGridLayoutTest {
     assertNull(LetterScrubberMath.step(letters, "C", 1, has))
     assertNull(LetterScrubberMath.step(letters, "Z", 1, has))
   }
+
+  @Test
+  fun `a letter with no titles snaps to the nearest letter that has some`() {
+    val letters = listOf("#", "A", "B", "C", "D")
+    val has = { letter: String -> letter == "A" || letter == "C" }
+    assertEquals(1, LetterScrubberMath.nearestWithTitles(letters, 1, has))
+    // B is as near to A as to C, so the earlier letter wins.
+    assertEquals(1, LetterScrubberMath.nearestWithTitles(letters, 2, has))
+    assertEquals(3, LetterScrubberMath.nearestWithTitles(letters, 4, has))
+    assertEquals(1, LetterScrubberMath.nearestWithTitles(letters, 0, has))
+    assertNull(LetterScrubberMath.nearestWithTitles(letters, 2) { false })
+  }
 }

@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,6 +108,19 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+
+/**
+ * The trailing room the A to Z strip needs: its 32dp, its 20dp inset from the edge, less the 16dp
+ * gutter the grid already has, and 4dp of air. The grid's width and its trailing padding both use it.
+ */
+private val LetterStripGutter = 40.dp
+
+/** Lets a child measure [extra] wider than its slot, so it spans the padding the strip reserved. */
+private fun Modifier.bleedEnd(extra: Dp): Modifier = layout { measurable, constraints ->
+  val wide = constraints.copy(maxWidth = constraints.maxWidth + extra.roundToPx(), minWidth = constraints.maxWidth + extra.roundToPx())
+  val placeable = measurable.measure(wide)
+  layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
+}
 
 private val LibraryCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
 
@@ -348,8 +362,11 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
     val fontScale = density.fontScale
     val titleLine = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }
     val detailLine = with(density) { TypeRole.fact.style.lineHeight.toDp() }
-    val layout = remember(state.preferences.layout, maxWidth, fontScale, titleLine, detailLine) {
-      LibraryGridLayout.of(state.preferences.layout, maxWidth, if (fontScale >= 1.3f) 1.5f else 1f, titleLine, detailLine)
+    // the A to Z strip takes a gutter of its own on the trailing side, so no letter sits on a poster.
+    val showsStrip = state.showsLetters && state.letters != null && (total ?: 0) > 0
+    val stripGutter = if (showsStrip) LetterStripGutter else 0.dp
+    val layout = remember(state.preferences.layout, maxWidth, fontScale, titleLine, detailLine, stripGutter) {
+      LibraryGridLayout.of(state.preferences.layout, maxWidth - stripGutter, if (fontScale >= 1.3f) 1.5f else 1f, titleLine, detailLine)
     }
     val viewportHeight = maxHeight
     val screenItems = layout.columns * layout.rows(viewportHeight)
@@ -433,12 +450,13 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
         cacheWindow = LibraryCacheWindow,
         flingBehavior = fling,
         modifier = Modifier.fillMaxSize().testTag("library-grid"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = layout.gutter, end = layout.gutter, bottom = clearance + Spacing.xxl),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = layout.gutter, end = layout.gutter + stripGutter, bottom = clearance + Spacing.xxl),
         horizontalArrangement = Arrangement.spacedBy(layout.gap),
         verticalArrangement = Arrangement.spacedBy(layout.rowSpacing),
       ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-          LibraryHeader(state, onSelect = model::select)
+          // the header reaches over the strip's gutter: the strip sits lower, beside the grid.
+          Box(Modifier.bleedEnd(stripGutter)) { LibraryHeader(state, onSelect = model::select) }
         }
         libraryContent(
           state = state,

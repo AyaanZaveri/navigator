@@ -67,6 +67,17 @@ internal object LetterScrubberMath {
   /** The letter under a touch [y] pixels from the strip's top. */
   fun position(y: Float, pitchPx: Float, count: Int): Int = min(count - 1, max(0, (y / pitchPx).toInt()))
 
+  /** The position of the letter with titles closest to [position], the earlier one on a tie. Null with none. */
+  fun nearestWithTitles(letters: List<String>, position: Int, hasTitles: (String) -> Boolean): Int? {
+    for (distance in 0 until letters.size) {
+      val before = position - distance
+      if (before in letters.indices && hasTitles(letters[before])) return before
+      val after = position + distance
+      if (after in letters.indices && hasTitles(letters[after])) return after
+    }
+    return null
+  }
+
   /** The next letter that has titles in [direction], or null at the end. */
   fun step(letters: List<String>, current: String, direction: Int, hasTitles: (String) -> Boolean): String? {
     var position = letters.indexOf(current)
@@ -82,7 +93,9 @@ internal object LetterScrubberMath {
  * The A to Z strip on the grid's trailing edge, ported from
  * `LibraryLetterScrubber.swift`. Touching or dragging a letter jumps to
  * it, with a tick on each new letter and a large letter beside the
- * finger. Letters with no titles are dimmed.
+ * finger. Letters with no titles are lighter, and a drag over one snaps to
+ * the nearest letter that has titles. The grid keeps a gutter as wide as the
+ * strip, so no letter sits on a poster.
  *
  * - The strip is 32dp wide and sits [endInset] from the screen edge, clear
  *   of the system back gesture.
@@ -129,18 +142,17 @@ internal fun LetterScrubber(
         .padding(end = endInset)
         .width(32.dp)
         .height(stripHeight)
-        // the strip sits over artwork of any color, so it carries a soft backing for the letters to read against.
-        .background(palette.background.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
         .pointerInput(letters, pitchPx) {
           awaitEachGesture {
             val down = awaitFirstDown()
             fun select(y: Float) {
               fingerY = y
-              val letter = letters[LetterScrubberMath.position(y, pitchPx, letters.size)]
+              val touched = LetterScrubberMath.position(y, pitchPx, letters.size)
+              // a letter with no titles snaps to the nearest one that has some.
+              val letter = letters[LetterScrubberMath.nearestWithTitles(letters, touched, index::hasTitles) ?: return]
               if (letter == dragging) return
               dragging = letter
-              // a dimmed letter still moves the finger's place, without a tick.
-              if (index.hasTitles(letter)) haptics.play(HapticFeedback.railDot)
+              haptics.play(HapticFeedback.railDot)
               jump(letter, false)
             }
             select(down.position.y)
@@ -175,12 +187,13 @@ internal fun LetterScrubber(
         Box(Modifier.width(32.dp).height(pitch.dp), contentAlignment = Alignment.Center) {
           Text(
             letter,
-            // a fixed size: the strip must fit the window at any text size.
-            style = TypeRole.control.face(NavigatorFace.semibold).style.copy(fontSize = min(11f, pitch * 0.72f).sp, lineHeight = pitch.sp),
+            // a fixed size: the strip must fit the window at any text size. one weight for every letter, so only color
+            // tells them apart: the accent for the current one, then the secondary text color, then a lighter tint.
+            style = TypeRole.control.face(NavigatorFace.medium).style.copy(fontSize = min(11f, pitch * 0.72f).sp, lineHeight = pitch.sp),
             color = when {
               active -> palette.primary
-              index.hasTitles(letter) -> palette.foreground
-              else -> palette.mutedForeground.copy(alpha = 0.45f)
+              index.hasTitles(letter) -> palette.mutedForeground
+              else -> palette.mutedForeground.copy(alpha = 0.55f)
             },
             textAlign = TextAlign.Center,
           )
@@ -213,7 +226,8 @@ internal fun LetterScrubber(
         Text(
           last,
           style = TypeRole.largeTitle.style.copy(fontSize = 34.sp),
-          color = palette.popoverForeground,
+          // the current letter in the accent color, as in the strip.
+          color = palette.primary,
         )
       }
     }
