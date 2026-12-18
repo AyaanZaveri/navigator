@@ -145,3 +145,25 @@ public struct StoredSession: Codable, Equatable, Sendable {
         self.deviceID = deviceID
     }
 }
+
+/// The signed-in user as the account button draws them: the name, and the
+/// tag of their Jellyfin profile picture when they set one. Kept with the
+/// session in memory, not in the Keychain, and read again each launch.
+public struct AccountProfile: Hashable, Codable, Sendable {
+    public let userID: String
+    public let name: String
+    public let imageTag: String?
+
+    public init(userID: String, name: String, imageTag: String?) {
+        self.userID = userID
+        self.name = name
+        self.imageTag = imageTag
+    }
+
+    /// The letter shown when there is no picture: the name's first letter
+    /// or digit, uppercased.
+    public static func initial(of name: String) -> String {
+        guard let first = name.first(where: { $0.isLetter || $0.isNumber }) else { return "?" }
+        return String(first).uppercased()
+    }
+}

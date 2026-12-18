@@ -218,15 +218,36 @@ public final class JellyfinService: Sendable {
 
     // MARK: Images
 
-    /// A sized image URL. Image requests need no token.
-    public func imageURL(_ image: ImageRef, maxWidth: Int) -> URL? {
+    /// A sized image URL. Image requests need no token. `quality` is the
+    /// server's JPEG quality: 90 for large art, about 75 for small grid
+    /// cells, where it saves a third of the bytes with no visible loss.
+    public func imageURL(_ image: ImageRef, maxWidth: Int, quality: Int = 90) -> URL? {
         var components = URLComponents(url: session.server.appending(path: "Items/\(image.itemID)/Images/\(image.kind.rawValue)"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "tag", value: image.tag),
             URLQueryItem(name: "maxWidth", value: String(maxWidth)),
+            URLQueryItem(name: "quality", value: String(quality)),
+        ]
+        return components?.url
+    }
+
+    /// The signed-in user's profile picture, or nil when they have none.
+    public func userImageURL(tag: String?, maxWidth: Int) -> URL? {
+        guard let tag = tag?.nonBlank else { return nil }
+        var components = URLComponents(url: session.server.appending(path: "Users/\(session.userID)/Images/Primary"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "tag", value: tag),
+            URLQueryItem(name: "maxWidth", value: String(maxWidth)),
             URLQueryItem(name: "quality", value: "90"),
         ]
         return components?.url
+    }
+
+    /// The signed-in user's name and picture tag, read once after sign-in.
+    public func loadAccountProfile() async throws -> AccountProfile {
+        let user = try await client.send(Paths.getCurrentUser).value
+        return AccountProfile(userID: user.id ?? session.userID, name: user.name?.nonBlank ?? session.userName,
+                              imageTag: user.primaryImageTag?.nonBlank)
     }
 
     // MARK: Mapping

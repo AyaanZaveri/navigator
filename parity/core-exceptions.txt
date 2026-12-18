@@ -4,6 +4,9 @@
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/JellyfinService+LibraryBrowse.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LibraryBrowse.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LibraryPageStore.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
@@ -33,6 +36,8 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.sw
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::unreachableProviderFallsBackToJellyfinWithoutFailingDownload  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::download plan merges selected provider metadata and credential free artwork  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::sidecar artwork policy allows credential free https and blocks off origin auth  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryPageStoreTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo
