@@ -1,9 +1,11 @@
 import NavigatorKit
 import SwiftUI
 
-/// The signed-in user's picture as a circle: their Jellyfin profile picture,
-/// else the first letter of their name on a neutral fill, else (signed
-/// out) the Lucide user icon. Settings and the account button share it.
+/// The signed-in user's picture as a circle: their Jellyfin profile
+/// picture over a generated avatar (a gradient from their user ID with the
+/// first letter of their name), which shows while the picture loads and
+/// when there is none. Signed out, the Lucide user icon. Settings and the
+/// account button share it.
 struct AccountAvatar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
@@ -15,14 +17,10 @@ struct AccountAvatar: View {
 
     var body: some View {
         ZStack {
-            if let name {
-                Circle().fill(Palette.secondary)
-                Text(AccountProfile.initial(of: name))
-                    // a fixed size: the letter belongs to the circle, which does not grow.
-                    .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: (size * 0.42).rounded()))
-                    .foregroundStyle(Palette.secondaryForeground)
+            if let session = model.service?.session {
+                GeneratedAvatarView(userID: session.userID, name: model.account?.name ?? session.userName, size: size)
                 if let pictureURL {
-                    // the letter stays under the picture until it loads, or if it fails.
+                    // the generated avatar stays under the picture until it loads, or if it fails.
                     ArtworkImage(url: pictureURL, placeholder: .clear, identity: pictureURL.absoluteString, symbol: false)
                         .clipShape(Circle())
                 }
@@ -36,14 +34,37 @@ struct AccountAvatar: View {
         .accessibilityHidden(true)
     }
 
-    private var name: String? {
-        guard let session = model.service?.session else { return nil }
-        return model.account?.name ?? session.userName
-    }
-
     private var pictureURL: URL? {
         guard let account = model.account, let service = model.service, account.userID == service.session.userID else { return nil }
         return service.userImageURL(tag: account.imageTag, maxWidth: ArtworkSize.tier(forPixels: size * displayScale))
+    }
+}
+
+/// The drawn avatar: one of eight gradients picked from the user ID, with
+/// the name's first letter, or a person icon when there is no name. Drawn
+/// here rather than fetched, so the name never goes to another service.
+struct GeneratedAvatarView: View {
+    let userID: String
+    let name: String?
+    let size: CGFloat
+
+    var body: some View {
+        let colors = GeneratedAvatar.colors(userID: userID)
+        Circle()
+            .fill(LinearGradient(colors: [Color(hex: colors.top), Color(hex: colors.bottom)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay {
+                if let initial = GeneratedAvatar.initial(of: name) {
+                    Text(initial)
+                        // a fixed size: the letter belongs to the circle, which does not grow.
+                        .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: (size * 0.42).rounded()))
+                        .foregroundStyle(.white)
+                } else {
+                    LucideIcon(.user, size: (size * 0.5).rounded())
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: size, height: size)
     }
 }
 

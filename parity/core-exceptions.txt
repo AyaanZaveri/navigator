@@ -3,6 +3,7 @@
 # scripts/parity.py check fails on a gap that is not listed here, and on a listed line
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
+apple/Packages/NavigatorKit/Sources/NavigatorKit/AccountAvatar.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/JellyfinService+LibraryBrowse.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/LibraryBrowse.swift  # todo
@@ -16,6 +17,7 @@ android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/MatroskaChapters.kt  # skip: Media3 does not read Matroska chapters; AetherEngine does
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/AccountAvatarTests.swift  # todo
 android/core/src/test/kotlin/app/navigator/core/ArtworkURLTests.kt::card logos load tmdb originals at 500 pixels and keep other hosts  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::aFailedLookupIsNotKeptAndOneLookupServesEveryCaller  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::foundArtworkSurvivesARestart  # todo
