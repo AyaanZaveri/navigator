@@ -1,6 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
+// parity: platform.page-headers
 /// The title of a tab root (Library, Downloads) on the same line as its bar
 /// buttons, as the App Store's tab roots do, instead of a large title on a
 /// row of its own under them.

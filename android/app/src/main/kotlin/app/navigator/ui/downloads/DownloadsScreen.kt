@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
@@ -23,11 +22,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +42,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -69,7 +74,9 @@ import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.TabRootHeader
-import app.navigator.ui.components.tabRootTitleLine
+import app.navigator.ui.components.TabRootTitle
+import app.navigator.ui.components.HeaderEdge
+import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
@@ -189,7 +196,17 @@ internal fun DownloadsContent(
   val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val clearance = LocalTabBarClearance.current
   val fontScale = LocalDensity.current.fontScale
-  val statusBlur = rememberBlurTarget()
+  // the shelf runs under a pinned bar and blurs there as it scrolls, as library's bar does and the ios bar's
+  // scroll edge does. before, the title scrolled away with the posters and only the clock had a blur.
+  val headerBlur = rememberBlurTarget()
+  val density = LocalDensity.current
+  val gridState = rememberLazyGridState()
+  // the bar's measured height; the first frame uses its size at the default text size, so the shelf starts in place.
+  var barHeight by remember { mutableStateOf(statusBarTop + TabRootHeader.top + ControlMetrics.minHeight) }
+  val scrolled = remember(gridState) {
+    { if (gridState.firstVisibleItemIndex > 0) 1f else (gridState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
+  }
+  val collapsed by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 } }
   BoxWithConstraints(
     Modifier
       .fillMaxSize()
@@ -199,29 +216,13 @@ internal fun DownloadsContent(
     val layout = ShelfLayout(maxWidth, textScale = if (fontScale >= 1.3f) 1.5f else 1f)
     LazyVerticalGrid(
       columns = GridCells.Fixed(layout.columns),
-      modifier = Modifier.fillMaxSize().blurTarget(statusBlur),
-      contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = statusBarTop, bottom = clearance + Spacing.xxl),
+      state = gridState,
+      modifier = Modifier.fillMaxSize().blurTarget(headerBlur),
+      // the bar's height plus the gap the title row used to leave above the first posters.
+      contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = barHeight + Spacing.xxl, bottom = clearance + Spacing.xxl),
       horizontalArrangement = Arrangement.spacedBy(layout.gap),
       verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
     ) {
-      item(key = "title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
-        // the account button ends the title row on this root screen only, never on a pushed page.
-        Row(
-          Modifier.fillMaxWidth().padding(top = TabRootHeader.top),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          // the pill keeps the row's top line at any text size, so it sits where home and library put it.
-          verticalAlignment = Alignment.Top,
-        ) {
-          Text(
-            stringResource(R.string.downloads_title),
-            modifier = Modifier.tabRootTitleLine().semantics { heading() },
-            style = TypeRole.largeTitle.style,
-            color = palette.foreground,
-          )
-          // the 48dp target reaches past the gutter, so the circle itself lines up with the grid's edge.
-          AccountPill(Modifier.offset(x = Spacing.xs))
-        }
-      }
       if (titles.isEmpty()) {
         item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
           DownloadsEmpty(signedIn, onSignIn, onBrowse, Modifier.padding(top = Spacing.huge * 2))
@@ -247,8 +248,37 @@ internal fun DownloadsContent(
         )
       }
     }
-    // rows scrolled under the clock were unreadable; the scroll edge blur keeps it clear.
-    HeaderSurface(modifier = Modifier.fillMaxWidth().height(statusBarTop + Spacing.m), fade = Spacing.m, target = statusBlur)
+    // the hard edge, as on library: an even blur with 16dp of room under the pill and a hairline at its foot.
+    HeaderSurface(
+      modifier = Modifier.fillMaxWidth().height(barHeight + Spacing.l),
+      progress = scrolled,
+      fade = Spacing.l,
+      target = headerBlur,
+      edge = HeaderEdge.hard,
+    )
+    // the account button ends the title row on this root screen only, never on a pushed page.
+    Row(
+      Modifier
+        // measured outside the paddings, so the height takes in the status bar.
+        .onSizeChanged { size ->
+          val height = with(density) { size.height.toDp() }
+          if (height > 0.dp && height != barHeight) barHeight = height
+        }
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .padding(start = layout.gutter, end = layout.gutter - Spacing.xs, top = TabRootHeader.top)
+        // the bar draws over the shelf, so talkback is told to read it first.
+        .semantics {
+          isTraversalGroup = true
+          traversalIndex = -1f
+        },
+      horizontalArrangement = Arrangement.SpaceBetween,
+      // the pill keeps the row's top line at any text size, so it sits where home and library put it.
+      verticalAlignment = Alignment.Top,
+    ) {
+      TabRootTitle(stringResource(R.string.downloads_title), collapsed, Modifier.weight(1f, fill = false))
+      AccountPill()
+    }
   }
 }
 

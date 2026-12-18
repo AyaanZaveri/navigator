@@ -1,7 +1,5 @@
 package app.navigator.ui.settings
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import android.content.res.Resources
 import androidx.compose.foundation.background
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,9 +58,7 @@ import app.navigator.core.TrackPreferences
 import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AccountAvatarView
-import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.GroupedList
-import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.liquidGlassAvailable
 import app.navigator.ui.components.JellyfinMark
 import app.navigator.ui.components.blurTarget
@@ -74,6 +71,7 @@ import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
 import app.navigator.ui.signin.SignInSheet
 import app.navigator.ui.signin.personFacingMessage
+import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
@@ -176,30 +174,39 @@ private fun SettingsContent(
   // downloads: measured here because the section's rows are built outside composition.
   val downloadsStorage = rememberDownloadsStorage()
 
-  // the status bar blurs the list under it, never itself.
-  val statusBlur = rememberBlurTarget()
+  // back stays pinned in a bar over the list, as the ios navigation bar keeps it. the large title scrolls
+  // under the bar; once it is gone, the bar blurs the list and shows the title at its middle.
+  val headerBlur = rememberBlurTarget()
+  val listState = rememberLazyListState()
+  // the bar's measured height; the first frame uses its size at the default text size, so the list starts in place.
+  var barHeight by remember { mutableStateOf(statusBarTop + ControlMetrics.minHeight + Spacing.xs * 2) }
+  // how far the large title has slid under the bar, from 0 to 1.
+  val titleHidden = remember(listState) {
+    {
+      if (listState.firstVisibleItemIndex > 0) {
+        1f
+      } else {
+        val height = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "title" }?.size ?: 0
+        if (height > 0) (listState.firstVisibleItemScrollOffset / height.toFloat()).coerceIn(0f, 1f) else 0f
+      }
+    }
+  }
+  val title = resources.getString(R.string.settings_title)
   Box(Modifier.fillMaxSize()) {
     GroupedList(
-      modifier = Modifier.blurTarget(statusBlur),
-      contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l),
+      modifier = Modifier.blurTarget(headerBlur),
+      state = listState,
+      contentPadding = PaddingValues(top = barHeight, bottom = LocalTabBarClearance.current + Spacing.l),
     ) {
       item(key = "title", contentType = "title") {
-        // settings opens from the account button, so it has a back control like any pushed page.
-        Column {
-          BackControl(
-            onBack = { router.pop() },
-            collapsed = true,
-            modifier = Modifier.padding(start = Spacing.xl - Spacing.xs, top = Spacing.xs),
-          )
-          Text(
-            resources.getString(R.string.settings_title),
-            modifier = Modifier
-              .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.xs)
-              .semantics { heading() },
-            style = TypeRole.largeTitle.style,
-            color = NavigatorTheme.palette.foreground,
-          )
-        }
+        Text(
+          title,
+          modifier = Modifier
+            .padding(horizontal = Spacing.xl)
+            .semantics { heading() },
+          style = TypeRole.largeTitle.style,
+          color = NavigatorTheme.palette.foreground,
+        )
       }
 
       jellyfinSection(
@@ -298,12 +305,16 @@ private fun SettingsContent(
         signOutSection(resources, session, haptics, signOut, onSignOut)
       }
     }
-    // rows scrolled under the clock were unreadable; the scroll edge blur keeps the status bar clear.
-    HeaderSurface(
-      modifier = Modifier.fillMaxWidth().height(statusBarTop + Spacing.m),
-      color = NavigatorTheme.palette.groupedBackground,
-      fade = Spacing.m,
-      target = statusBlur,
+    // settings opens from the account button, so it has a back control like any pushed page.
+    SettingsBar(
+      title = title,
+      progress = titleHidden,
+      inline = false,
+      gutter = Spacing.xl,
+      barHeight = barHeight,
+      onBarHeight = { barHeight = it },
+      onBack = { router.pop() },
+      blur = headerBlur,
     )
   }
 

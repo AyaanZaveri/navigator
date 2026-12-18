@@ -112,7 +112,7 @@ import app.navigator.ui.components.MenuNote
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.TabRootHeader
-import app.navigator.ui.components.tabRootTitleLine
+import app.navigator.ui.components.TabRootTitle
 import app.navigator.ui.components.TitleCardTarget
 import app.navigator.ui.components.catalogTitleArtwork
 import app.navigator.ui.components.homeItem
@@ -237,6 +237,8 @@ private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: 
     val scrolled = remember(gridState) {
       { if (gridState.firstVisibleItemIndex > 0) 1f else (gridState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
     }
+    // the title shrinks to the navigation title's size once the grid leaves the top, as on ios.
+    val collapsed by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 } }
     if (signedOut) {
       Column(Modifier.fillMaxSize().padding(top = barHeight)) {
         LibraryMessage(
@@ -263,6 +265,7 @@ private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: 
     )
     LibraryTopBar(
       title = title,
+      collapsed = collapsed && !signedOut,
       onBack = onBack,
       gutter = grid.gutter,
       showsOptions = !signedOut && state.selectedID != null,
@@ -304,6 +307,7 @@ private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: 
 @Composable
 private fun LibraryTopBar(
   title: String,
+  collapsed: Boolean,
   onBack: (() -> Unit)?,
   gutter: Dp,
   showsOptions: Boolean,
@@ -352,13 +356,7 @@ private fun LibraryTopBar(
     // the buttons keep the row's top line at any text size, so the pill sits where home and downloads put it.
     verticalAlignment = Alignment.Top,
   ) {
-    Text(
-      title,
-      Modifier.tabRootTitleLine().semantics { heading() },
-      style = TypeRole.largeTitle.style,
-      color = NavigatorTheme.palette.foreground,
-      maxLines = 1,
-    )
+    TabRootTitle(title, collapsed, Modifier.weight(1f, fill = false))
     Row(verticalAlignment = Alignment.CenterVertically) {
       options()
       // the account button belongs to root screens only: this one, Home and Downloads.
