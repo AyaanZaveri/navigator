@@ -111,12 +111,12 @@ internal fun SettingsPage(
  * to 1, about 16dp of scroll) is full, so content never slides under Back
  * unblurred.
  *
- * - Without [largeTitleHidden] the title sits after Back at all times, as
- *   on pushed pages.
+ * - Without [largeTitle] the title sits after Back at all times, as on
+ *   pushed pages.
  * - With it the page has its own large title in the list, as Settings
- *   does, and this reports how far (0 to 1) it has slid under the bar. The
- *   bar shows the title at its middle once it is all the way under, as the
- *   ios inline title takes over.
+ *   does. The bar shows the title at its middle as the edge comes in: the
+ *   edge covers most of the large title from that moment, so waiting for
+ *   the large title to pass fully under left the bar empty for a moment.
  *
  * [barHeight] is the row's height from the last layout, reported through
  * [onBarHeight], so the list can start under it.
@@ -131,14 +131,14 @@ internal fun SettingsBar(
   onBack: () -> Unit,
   blur: BlurTarget,
   modifier: Modifier = Modifier,
-  largeTitleHidden: (() -> Float)? = null,
+  largeTitle: Boolean = false,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
-  val inline = largeTitleHidden == null
+  val inline = !largeTitle
   val density = LocalDensity.current
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
-  val titleShown by remember(inline) { derivedStateOf { largeTitleHidden == null || largeTitleHidden() >= 0.999f } }
+  val titleShown by remember(largeTitle) { derivedStateOf { !largeTitle || progress() >= 0.999f } }
   // the same 200ms ease out as the hard edge, so the title and the blur arrive together.
   val shown by animateFloatAsState(if (titleShown) 1f else 0f, Motion.easeOut(200), label = "settings bar title")
   val lift = with(density) { 4.dp.toPx() }

@@ -319,7 +319,7 @@ private fun SettingsContent(
     SettingsBar(
       title = title,
       progress = scrolled,
-      largeTitleHidden = titleHidden,
+      largeTitle = true,
       gutter = Spacing.xl,
       barHeight = barHeight,
       onBarHeight = { barHeight = it },
