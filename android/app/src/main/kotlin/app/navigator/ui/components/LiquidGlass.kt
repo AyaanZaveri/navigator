@@ -9,6 +9,7 @@ package app.navigator.ui.components
 import android.os.Build
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -16,6 +17,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.navigator.LocalAppContainer
+import app.navigator.core.LiquidGlassPolicy
+import app.navigator.ui.components.backdrop.highlight.HighlightElement
+import app.navigator.ui.components.backdrop.internal.ShapeProvider
 import app.navigator.ui.components.backdrop.Backdrop
 import app.navigator.ui.components.backdrop.backdrops.LayerBackdrop
 import app.navigator.ui.components.backdrop.backdrops.rememberLayerBackdrop
@@ -32,6 +38,17 @@ import app.navigator.ui.components.backdrop.shadow.Shadow
  */
 val liquidGlassAvailable: Boolean
   get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+/**
+ * True when liquid glass should draw: Android 13 or later and the Liquid
+ * glass setting on (`LiquidGlassPolicy`, as the swift app decides it).
+ */
+@Composable
+fun rememberUsesLiquidGlass(): Boolean {
+  if (!liquidGlassAvailable) return false
+  val enabled by LocalAppContainer.current.appSettings.liquidGlassEnabled.collectAsStateWithLifecycle()
+  return LiquidGlassPolicy.usesNativeGlass(systemSupportsGlass = true, reduceTransparency = false, enabledInSettings = enabled)
+}
 
 /**
  * The page that liquid glass surfaces bend and blur, recorded with
@@ -107,3 +124,12 @@ fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Colo
     backdropScale = ResolutionScale,
   )
 }
+
+/**
+ * Only the rim of liquid glass (the light along its edge), for a control
+ * that keeps its own fill over a plain page. There a lens would bend one
+ * flat color and change nothing you could see; the rim is the part that
+ * reads as glass, and it costs a stroke, not a page recording.
+ */
+fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier =
+  then(HighlightElement(shapeProvider = ShapeProvider { shape }, highlight = { Highlight.Default }))

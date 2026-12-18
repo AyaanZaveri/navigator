@@ -49,7 +49,9 @@ import app.navigator.core.Route
 import app.navigator.platform.LocalHaptics
 import kotlinx.coroutines.delay
 import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.components.backdrop.Backdrop
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
@@ -70,14 +72,15 @@ fun AccountButton(
   modifier: Modifier = Modifier,
   overArtwork: Boolean = false,
   blur: BlurTarget? = null,
+  glass: Backdrop? = null,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
   val inspection = LocalInspectionMode.current
   val router = if (inspection) null else LocalAppRouter.current
   val interaction = remember { MutableInteractionSource() }
-  val glass = blur != null && blurAvailable
-  val fill = if (overArtwork) controlFill(collapsed = false, glass = glass) else if (glass) palette.secondary.copy(alpha = 0.6f) else palette.secondary
+  val frosted = blur != null && blurAvailable
+  val fill = if (overArtwork) controlFill(collapsed = false, glass = frosted) else if (frosted) palette.secondary.copy(alpha = 0.6f) else palette.secondary
   val label = stringResource(R.string.account_button_label)
   val account = rememberAccount()
   Box(
@@ -97,7 +100,7 @@ fun AccountButton(
     Box(
       Modifier
         .size(ControlMetrics.compactHeight)
-        .controlMaterial(CircleShape, blur, fill, palette.background)
+        .accountSurface(blur, fill, glass, overArtwork)
         .indicationFrom(interaction, if (overArtwork) Color.White else palette.foreground),
       contentAlignment = Alignment.Center,
     ) {
@@ -134,9 +137,10 @@ fun AccountPill(
   modifier: Modifier = Modifier,
   overArtwork: Boolean = false,
   blur: BlurTarget? = null,
+  glass: Backdrop? = null,
 ) {
   if (!showsAskLauncher()) {
-    AccountButton(modifier, overArtwork, blur)
+    AccountButton(modifier, overArtwork, blur, glass)
     return
   }
   val palette = NavigatorTheme.palette
@@ -146,8 +150,8 @@ fun AccountPill(
   val router = if (inspection) null else LocalAppRouter.current
   val askInteraction = remember { MutableInteractionSource() }
   val accountInteraction = remember { MutableInteractionSource() }
-  val glass = blur != null && blurAvailable
-  val fill = if (overArtwork) controlFill(collapsed = false, glass = glass) else if (glass) palette.secondary.copy(alpha = 0.6f) else palette.secondary
+  val frosted = blur != null && blurAvailable
+  val fill = if (overArtwork) controlFill(collapsed = false, glass = frosted) else if (frosted) palette.secondary.copy(alpha = 0.6f) else palette.secondary
   val tint = if (overArtwork) Color.White else palette.foreground
   val askLabel = stringResource(R.string.ask_navigator)
   val accountLabel = stringResource(R.string.account_button_label)
@@ -162,7 +166,7 @@ fun AccountPill(
         // the leading 4dp of touch space, as a lone round button has.
         .padding(start = AvatarInset)
         .size(width = half * 2, height = half)
-        .controlMaterial(CircleShape, blur, fill, palette.background),
+        .accountSurface(blur, fill, glass, overArtwork),
     )
     Row {
       Box(
@@ -221,6 +225,27 @@ fun AccountPill(
       }
     }
   }
+}
+
+/**
+ * The account control's capsule. With liquid glass on and a [glass] page
+ * recording (Home's hero), it is the tab bar's liquid glass: over artwork
+ * under the title page's dark veil with white glyphs in both themes, so it
+ * reads on any image, else under the theme veil. With glass on and no
+ * recording (Library, Downloads, title pages), the pill sits on a plain page
+ * or a frosted header, so it keeps its fill and gains the glass rim.
+ */
+@Composable
+private fun Modifier.accountSurface(blur: BlurTarget?, fill: Color, glass: Backdrop?, overArtwork: Boolean): Modifier {
+  val palette = NavigatorTheme.palette
+  if (!rememberUsesLiquidGlass()) return controlMaterial(CircleShape, blur, fill, palette.background)
+  if (glass != null) {
+    // the full title page veil: at half strength the white mark fell to about 2.2:1 over a white sky; this keeps
+    // about 4.8:1 over white.
+    val veil = if (overArtwork) FixedPalette.detailControlTint else palette.tabBarGlassTint
+    return liquidGlass(glass, CircleShape, tint = veil)
+  }
+  return controlMaterial(CircleShape, blur, fill, palette.background).liquidGlassRim(CircleShape)
 }
 
 /** The avatar's gap to the capsule's top, bottom and trailing end. */

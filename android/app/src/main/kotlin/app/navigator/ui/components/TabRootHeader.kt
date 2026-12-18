@@ -6,7 +6,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import app.navigator.ui.theme.ControlMetrics
-import app.navigator.ui.theme.Spacing
+import androidx.compose.ui.unit.dp
 
 /**
  * Where a tab root (Home, Library, Downloads) puts its header: one 48dp row
@@ -15,8 +15,12 @@ import app.navigator.ui.theme.Spacing
  * on the same row, and the pill stays still when the tab changes.
  */
 object TabRootHeader {
-  /** The row's gap under the status bar. */
-  val top: Dp = Spacing.l
+  /**
+   * The row's gap under the status bar: the 6dp title pages leave above
+   * Back and the pill, so the pill does not jump when a title opens. At 16dp
+   * it sat low, 10dp under where every title page puts it.
+   */
+  val top: Dp = 6.dp
 }
 
 /**

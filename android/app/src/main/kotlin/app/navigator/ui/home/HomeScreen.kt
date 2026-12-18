@@ -1,5 +1,11 @@
 package app.navigator.ui.home
 
+import app.navigator.ui.theme.ControlMetrics
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.rememberGlassBackdrop
+import app.navigator.ui.components.rememberUsesLiquidGlass
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
@@ -397,6 +403,9 @@ internal fun HomeFeed(
     router?.reselections?.collect { tab -> if (tab == AppTab.home) listState.animateScrollToItem(0) }
   }
 
+  // the hero and rails, recorded for the account pill's liquid glass. the pill is outside this recording, so it
+  // never samples itself.
+  val pillGlass = if (rememberUsesLiquidGlass()) rememberGlassBackdrop(NavigatorTheme.palette.background) else null
   Box(modifier.fillMaxSize()) {
   LazyColumn(
     state = listState,
@@ -407,6 +416,7 @@ internal fun HomeFeed(
     cacheWindow = HomeCacheWindow,
     modifier = Modifier
       .fillMaxSize()
+      .then(if (pillGlass != null) Modifier.layerBackdrop(pillGlass) else Modifier)
       .testTag("home"),
     // the last rail clears the floating tab bar.
     contentPadding = PaddingValues(bottom = clearance + Spacing.s),
@@ -517,12 +527,17 @@ internal fun HomeFeed(
   }
   // the account button rides on the hero's top corner and scrolls away with it, so it never sits over the rails.
   // it is a sibling of the list, outside every elasticContent layer, so a pull past the top moves the hero and rails but never this button.
-  val overHero by remember(listState, heroArtworkHeight) {
-    derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 160 }
+  // composed until it has scrolled fully off screen. it was dropped 160px into the scroll, while still in view,
+  // so it blinked away.
+  val density = LocalDensity.current
+  val pillBottom = with(density) { (WindowInsets.statusBars.getTop(this).toDp() + TabRootHeader.top + ControlMetrics.minHeight).toPx() }
+  val onScreen by remember(listState, pillBottom) {
+    derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < pillBottom }
   }
-  if (overHero) {
+  if (onScreen) {
     AccountPill(
       overArtwork = true,
+      glass = pillGlass,
       modifier = Modifier
         .align(Alignment.TopEnd)
         .statusBarsPadding()
