@@ -598,7 +598,7 @@ struct EpisodeFactsLine: View {
     var ring: DownloadPhase?
     #endif
 
-    private static let text = TypeRole(face: .medium, size: 13, lineHeight: 18, textStyle: .footnote)
+    private static let text = TypeRole.facts
     private static let separator = TypeRole(face: .bold, size: 14, lineHeight: 18, textStyle: .footnote)
 
     var body: some View {
@@ -626,13 +626,8 @@ struct EpisodeFactsLine: View {
             }
             #endif
             if let progress {
-                Capsule()
-                    .fill(Color.white.opacity(0.25))
-                    .frame(width: 36, height: 4)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(color).frame(width: 36 * min(1, max(0, progress)), height: 4)
-                    }
-                    .padding(.trailing, 6)
+                ProgressCapsule(progress: progress, track: Color.white.opacity(0.25), fill: color)
+                    .padding(.trailing, ProgressCapsule.gap)
             }
             ForEach(Array(facts.enumerated()), id: \.element) { index, fact in
                 if index > 0 {

@@ -280,6 +280,7 @@ struct LibraryGridItemTests {
         #expect(movie.imdbID == "tt0133093")
         #expect(movie.image == ImageRef(itemID: "m1", kind: .primary, tag: "p1"))
         #expect(movie.progress == 0.5)
+        #expect(movie.timeLeft?.label == "2h 10m left")
         #expect(!movie.isPlayed)
         #expect(movie.listDetail == "1999 · 2h 16m")
         let show = posters[1]
@@ -297,6 +298,16 @@ struct LibraryGridItemTests {
         #expect(LibraryGridItem(id: "a", kind: .movie, name: "A", year: 2001, runtimeMinutes: 120).listDetail == "2001 · 2h")
         #expect(LibraryGridItem(id: "a", kind: .movie, name: "A").listDetail == "")
         #expect(LibraryGridItem(id: "a", kind: .movie, name: "A", progress: 1).progress == nil)
+    }
+
+    @Test func aStartedTitleShowsTheTimeLeftRoundedUp() {
+        let minute: Int64 = 600_000_000
+        let started = LibraryGridItem(id: "a", kind: .movie, name: "A", progress: 0.5,
+                                      runTimeTicks: 120 * minute, positionTicks: 86 * minute + minute / 2)
+        #expect(started.timeLeft?.label == "34m left")
+        #expect(started.timeLeft?.spoken == "34 minutes left")
+        #expect(LibraryGridItem(id: "a", kind: .movie, name: "A", runTimeTicks: 120 * minute, positionTicks: 0).timeLeft == nil)
+        #expect(LibraryGridItem(id: "a", kind: .movie, name: "A", progress: 0.5, positionTicks: minute).timeLeft == nil)
     }
 }
 

@@ -1,23 +1,31 @@
 import NavigatorKit
 import SwiftUI
 
-/// The top-level tabs, as in `mobile/app/(tabs)/_layout.tsx`.
+/// The top-level tabs. On iOS: Home, Library, Downloads and Search, with
+/// Settings behind the account button. Apple TV has no account button, so
+/// Settings stays a tab there, and the library and downloads are iOS only.
 enum AppTab: String, Hashable, CaseIterable {
     case home
-    case search
     #if os(iOS)
+    case library
     case downloads
     #endif
+    case search
+    #if os(tvOS)
     case settings
+    #endif
 
     var title: String {
         switch self {
         case .home: "Home"
-        case .search: "Search"
         #if os(iOS)
+        case .library: "Library"
         case .downloads: "Downloads"
         #endif
+        case .search: "Search"
+        #if os(tvOS)
         case .settings: "Settings"
+        #endif
         }
     }
 
@@ -27,11 +35,14 @@ enum AppTab: String, Hashable, CaseIterable {
     func systemImage(selected: Bool) -> String {
         switch self {
         case .home: selected ? "house.fill" : "house"
-        case .search: "magnifyingglass"
         #if os(iOS)
+        case .library: "rectangle.stack"
         case .downloads: "arrow.down.circle"
         #endif
+        case .search: "magnifyingglass"
+        #if os(tvOS)
         case .settings: "gearshape"
+        #endif
         }
     }
 

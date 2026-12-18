@@ -441,10 +441,15 @@ public struct LibraryGridItem: Identifiable, Hashable, Sendable {
     public var isPlayed: Bool
     /// How far a started title is, from 0 to 1, or nil when not started.
     public var progress: Double?
+    /// The server's run time and resume point, in 100 ns ticks, for the
+    /// time left beside the progress capsule.
+    public var runTimeTicks: Int64?
+    public var positionTicks: Int64?
 
     public init(id: String, kind: CatalogKind, name: String, sortName: String? = nil, year: Int? = nil,
                 runtimeMinutes: Int? = nil, communityRating: Double? = nil, officialRating: String? = nil,
-                imdbID: String? = nil, image: ImageRef? = nil, isPlayed: Bool = false, progress: Double? = nil) {
+                imdbID: String? = nil, image: ImageRef? = nil, isPlayed: Bool = false, progress: Double? = nil,
+                runTimeTicks: Int64? = nil, positionTicks: Int64? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -457,6 +462,17 @@ public struct LibraryGridItem: Identifiable, Hashable, Sendable {
         self.image = image
         self.isPlayed = isPlayed
         self.progress = progress.flatMap { $0 > 0 && $0 < 1 ? $0 : nil }
+        self.runTimeTicks = runTimeTicks
+        self.positionTicks = positionTicks
+    }
+
+    /// "33m left" and "33 minutes left" for a started title, rounded up to
+    /// the minute as Continue Watching does, or nil when it is not started
+    /// or its length is unknown.
+    public var timeLeft: (label: String, spoken: String)? {
+        guard progress != nil, let runTimeTicks, let positionTicks, runTimeTicks > positionTicks else { return nil }
+        let seconds = Double(runTimeTicks - positionTicks) / 10_000_000
+        return TimeLeft.format(minutes: max(1, Int((seconds / 60).rounded(.up))))
     }
 
     /// The list row's second line: the year, then the runtime for a movie
@@ -583,4 +599,7 @@ public protocol LibraryBrowseSource: Sendable {
     func libraryServerVersion() async throws -> String?
     /// A sized image URL for a grid cell.
     func libraryImageURL(_ image: ImageRef, maxWidth: Int, quality: Int) -> URL?
+    /// The title page entry a cell opens, as Search builds one for a
+    /// library match.
+    func catalogEntry(for item: LibraryGridItem, libraryArtwork: Bool) -> CatalogEntry
 }

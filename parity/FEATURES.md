@@ -54,7 +54,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `search.titles` | Search with All, Movies and TV shows filters | yes | yes | Lists the Jellyfin library's matches first, including titles with no IMDb ID. |
-| `browse.library-grid` | Library page with a grid, sort and filters | no | no | Libraries show only as Home rails. Streamyfin has per-library sort and filters. |
+| `browse.library-grid` | Library page with a grid, sort and filters | yes | no | Library tab: movie and TV libraries, posters, landscape or list, six sorts, watched, favorites, genre, decade and rating filters, an A to Z index for title sort, and status captions. Saved per user and library. Pages load sparsely, so 10,000 titles scroll smoothly. Core: `LibraryBrowse`, `LibraryPageStore`. |
 | `browse.genres` | Browse by genre | no | no | |
 | `browse.collections` | Collections (box sets) | no | no | |
 | `browse.playlists` | Playlists: view, add to, reorder | no | no | |
@@ -156,7 +156,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `platform.splash` | Launch screen and splash reveal | yes | yes | |
-| `platform.tab-shell` | Tab bar shell | yes | yes | |
+| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library, Downloads, Search; Settings opens from the account button. Apple TV keeps a Settings tab and has no Library or Downloads. |
 | `platform.large-screen` | Tablet layout, rotation and window resize | yes | partial | Android locks the activity to portrait and adapts only the title page. |
 | `platform.tv` | TV app | partial | no | tvOS guards exist in the Swift app. TV is not a focus. |
 | `platform.predictive-back` | Predictive back with the title page shrink | skip | yes | Android only. iOS uses its own back swipe. |

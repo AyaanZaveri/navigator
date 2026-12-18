@@ -1,0 +1,397 @@
+import NavigatorKit
+import SwiftUI
+
+/// Where the grid is scrolled, apart from the grid's own state, so the
+/// scrubber's letter follows the scroll without redrawing the grid.
+@MainActor
+@Observable
+final class LibraryScrollState {
+    /// The first item at the top of the screen.
+    var topIndex = 0
+}
+
+// the grid is a swiftui lazyvgrid, not a uicollectionview. every cell has a
+// fixed size, so the grid lays out a 10,000-title library from row
+// arithmetic alone, a letter jump is an exact scroll to an item id, and the
+// card zoom into the title page, the bar's scroll edge effect and rotation
+// keep working as they do on the other tabs. a collection view would need
+// its own zoom and bar handling for little gain at this cell weight.
+/// The library grid and its header, states and letter scrubber.
+struct LibraryGrid: View {
+    let model: LibraryBrowserModel
+    let layout: LibraryGridLayout
+    let viewportHeight: CGFloat
+    /// The art width to ask the server for, snapped to a tier.
+    let imagePixels: CGFloat
+    /// The decoded image's long side in pixels.
+    let maxPixel: CGFloat
+    let open: (LibraryGridItem) -> Void
+
+    @Environment(HapticsService.self) private var haptics
+    @State private var position = ScrollPosition(idType: Int.self)
+    @State private var headerHeight: CGFloat = 0
+    @State private var scroll = LibraryScrollState()
+    @State private var atTop = true
+
+    private var store: LibraryPageStore { model.store }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                content
+            }
+            .padding(.bottom, Spacing.xxl)
+        }
+        .scrollPosition($position)
+        .scrollTargetBehavior(LandingReporter { rect in landing(rect) })
+        .onScrollGeometryChange(for: VisibleItems.self) { geometry in
+            visibleItems(geometry)
+        } action: { _, visible in
+            show(visible)
+        }
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y <= -geometry.contentInsets.top + 1
+        } action: { _, top in
+            atTop = top
+        }
+        .onScrollPhaseChange { _, phase in
+            // the anchor for rotation and resizing is where scrolling came to rest.
+            if phase == .idle { model.anchorIndex = scroll.topIndex }
+        }
+        .refreshable { await model.refresh() }
+        .overlay(alignment: .trailing) {
+            if model.showsLetterIndex, let letters = model.letters {
+                LetterIndexOverlay(letters: letters, order: model.preferences.order, scroll: scroll, jump: jump)
+            }
+        }
+        .onChange(of: model.query?.resultKey) {
+            // a new list starts at the top. only when scrolled: a scroll to
+            // the top edge while already there lands under the large title
+            // and hides the header. a view change keeps the same titles, so
+            // it keeps its place below instead.
+            if !atTop { position.scrollTo(edge: .top) }
+        }
+        .onChange(of: layout) {
+            // rotation, stage manager and a view change keep the first
+            // title on screen: the same offset would land elsewhere.
+            let anchor = layout.rowStart(model.anchorIndex)
+            guard anchor > 0 else { return }
+            // after the grid has laid out at its new sizes: a scroll in the
+            // same update measures the old rows and lands short.
+            Task { @MainActor in
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { position.scrollTo(id: anchor, anchor: .top) }
+                store.land(on: anchor..<min(store.total ?? 0, anchor + layout.columns * layout.rows(filling: viewportHeight)))
+            }
+        }
+        .accessibilityIdentifier("library-grid")
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            if model.viewsPhase == .loading {
+                // the libraries' control at its own size, as Search holds
+                // its filters' place, so the grid does not drop when they load.
+                Capsule()
+                    .fill(Palette.skeleton)
+                    .frame(height: ControlMetrics.railHeight)
+                    .padding(.horizontal, layout.gutter)
+                    .padding(.bottom, Spacing.xs)
+                    .accessibilityHidden(true)
+            } else if model.views.count > 1 {
+                libraryPicker
+                    .padding(.bottom, Spacing.xs)
+            }
+            countLine
+                .padding(.horizontal, layout.gutter)
+                .padding(.bottom, Spacing.m)
+        }
+        .padding(.top, Spacing.xs)
+    }
+
+    /// One library of a few: Search's segmented control while every name
+    /// fits a segment, else the filter chips in a row that scrolls.
+    @ViewBuilder private var libraryPicker: some View {
+        let views = model.views
+        if views.count <= 3, views.allSatisfy({ $0.name.count <= 14 }) {
+            Picker("Library", selection: Binding(get: { model.selectedID ?? "" }, set: { id in
+                haptics.play(.selection)
+                model.select(id)
+            })) {
+                ForEach(views) { view in
+                    Text(view.name)
+                        .navigatorFont(.control)
+                        .accessibilityIdentifier("library-view-\(view.id)")
+                        .tag(view.id)
+                }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.large)
+            .frame(minHeight: ControlMetrics.railHeight)
+            .padding(.horizontal, layout.gutter)
+            .accessibilityIdentifier("library-views")
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: Spacing.s) {
+                    ForEach(views) { view in
+                        FilterChip(view.name, selected: view.id == model.selectedID, identifier: "library-view-\(view.id)") {
+                            model.select(view.id)
+                        }
+                    }
+                }
+                .padding(.horizontal, layout.gutter)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Libraries")
+            .accessibilityIdentifier("library-views")
+        }
+    }
+
+    @ViewBuilder private var countLine: some View {
+        if let total = store.total, model.selectedID != nil {
+            Text(Self.count(total))
+                .navigatorFont(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(Palette.mutedForeground)
+                .contentTransition(.numericText())
+                .accessibilityIdentifier("library-count")
+        } else if model.viewsPhase != .failed, !(model.viewsPhase == .loaded && model.views.isEmpty) {
+            // the line keeps its height while the count loads.
+            RoundedRectangle(cornerRadius: 5)
+                .fill(Palette.skeleton)
+                .frame(width: 72, height: 10)
+                .frame(height: TypeRole.footnote.lineHeight ?? 18)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// "1,284 titles", in the person's number format.
+    static func count(_ total: Int) -> String {
+        "\(total.formatted()) \(total == 1 ? "title" : "titles")"
+    }
+
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        switch model.viewsPhase {
+        case .loading:
+            skeletons
+        case .failed:
+            LibraryMessage(title: "Could not load your libraries", hint: "Check your connection and try again.") {
+                retryButton
+            }
+        case .loaded:
+            if model.views.isEmpty {
+                LibraryMessage(title: "No movie or TV libraries",
+                               hint: "Add a movies or shows library on your Jellyfin server, then pull to refresh.") { EmptyView() }
+            } else {
+                library
+            }
+        }
+    }
+
+    @ViewBuilder private var library: some View {
+        switch store.phase {
+        case .idle, .loading:
+            if let total = store.total, total > 0 { grid(total: total) } else { skeletons }
+        case .failed:
+            if let total = store.total, total > 0 {
+                grid(total: total)
+            } else {
+                // a fixed hint, as Search gives: the server's own error text is often technical.
+                LibraryMessage(title: "Could not load this library", hint: "Check your connection and try again.") {
+                    retryButton
+                }
+            }
+        case .loaded:
+            let total = store.total ?? 0
+            if total > 0 {
+                grid(total: total)
+            } else if model.preferences.filters.isActive {
+                LibraryMessage(title: "No titles match these filters",
+                               hint: "Clear filters to see the whole library.") {
+                    Button("Clear filters") {
+                        haptics.play(.selection)
+                        model.clearFilters()
+                    }
+                    .navigatorButton(.secondary)
+                    .accessibilityIdentifier("library-empty-clear-filters")
+                }
+            } else {
+                LibraryMessage(title: "This library is empty",
+                               hint: "Add movies or shows to it on your Jellyfin server, then pull to refresh.") { EmptyView() }
+            }
+        }
+    }
+
+    private var retryButton: some View {
+        Button("Try again") {
+            haptics.play(.selection)
+            model.retry()
+        }
+        .navigatorButton(.secondary)
+        .accessibilityIdentifier("library-retry")
+    }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.fixed(layout.cellWidth), spacing: layout.gap, alignment: .topLeading), count: layout.columns)
+    }
+
+    private func grid(total: Int) -> some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: layout.rowSpacing) {
+            ForEach(0..<total, id: \.self) { index in
+                let item = store.item(at: index)
+                LibraryCell(item: item, layout: layout, imageURL: imageURL(item), maxPixel: maxPixel, open: open)
+                    .equatable()
+            }
+        }
+        .padding(.leading, layout.gutter)
+        .padding(.trailing, layout.trailingInset)
+    }
+
+    /// A screen of loading cells in the grid's own sizes, so the real cells
+    /// land in place.
+    private var skeletons: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: layout.rowSpacing) {
+            ForEach(0..<(layout.columns * layout.rows(filling: viewportHeight)), id: \.self) { _ in
+                LibraryCell(item: nil, layout: layout, imageURL: nil, maxPixel: maxPixel, open: { _ in })
+            }
+        }
+        .padding(.leading, layout.gutter)
+        .padding(.trailing, layout.trailingInset)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading titles")
+        .accessibilityIdentifier("library-loading")
+    }
+
+    private func imageURL(_ item: LibraryGridItem?) -> URL? {
+        guard let image = item?.image else { return nil }
+        // a lower quality than full-size art: at cell size the difference
+        // does not show, and each image is a third smaller.
+        return model.source.libraryImageURL(image, maxWidth: Int(imagePixels), quality: 75)
+    }
+
+    // MARK: Scrolling
+
+    private struct VisibleItems: Equatable {
+        /// Everything inside the scroll view, bars included.
+        var range: Range<Int>
+        /// The first item below the top bar.
+        var top: Int
+    }
+
+    private func visibleItems(_ geometry: ScrollGeometry) -> VisibleItems {
+        let total = store.total ?? 0
+        let rect = geometry.visibleRect
+        let range = layout.items(from: rect.minY - headerHeight, to: rect.maxY - headerHeight, total: total)
+        // a point of slack: a jump puts a row's top exactly under the bar,
+        // and rounding must not count the row above it.
+        let barEdge = rect.minY + geometry.contentInsets.top - headerHeight + 1
+        let top = layout.items(from: barEdge, to: barEdge + 1, total: total).lowerBound
+        return VisibleItems(range: range, top: top)
+    }
+
+    private func show(_ visible: VisibleItems) {
+        scroll.topIndex = visible.top
+        store.show(visible: visible.range)
+        prefetchArt(around: visible.range)
+    }
+
+    /// A fling is about to settle on `rect`: load its pages first.
+    private func landing(_ rect: CGRect) {
+        let range = layout.items(from: rect.minY - headerHeight, to: rect.maxY - headerHeight, total: store.total ?? 0)
+        guard !range.isEmpty else { return }
+        store.land(on: range)
+    }
+
+    /// About two screens of art either side, for titles whose page is in.
+    private func prefetchArt(around range: Range<Int>) {
+        guard let total = store.total, !range.isEmpty else { return }
+        let lead = range.count * 2
+        let ahead = range.upperBound..<min(total, range.upperBound + lead)
+        let behind = max(0, range.lowerBound - lead)..<range.lowerBound
+        // ahead first: most scrolling goes down.
+        let urls = (Array(ahead) + Array(behind).reversed()).compactMap { imageURL(store.item(at: $0)) }
+        LibraryImageLoader.shared.prefetch(urls, maxPixel: maxPixel)
+    }
+
+    private func jump(_ letter: String) {
+        guard let letters = model.letters, let total = store.total, total > 0 else { return }
+        let index = layout.rowStart(letters.offset(of: letter, order: model.preferences.order))
+        // instant, as the system index jumps: an animated scroll across
+        // thousands of rows would load every page on the way.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { position.scrollTo(id: index, anchor: .top) }
+        let screen = layout.columns * layout.rows(filling: viewportHeight)
+        store.land(on: index..<min(total, index + screen))
+        scroll.topIndex = index
+        model.anchorIndex = index
+    }
+}
+
+/// Reports where a fling will stop, as `scrollViewWillEndDragging` does,
+/// without changing it.
+private struct LandingReporter: ScrollTargetBehavior {
+    let report: (CGRect) -> Void
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        report(target.rect)
+    }
+}
+
+/// The scrubber, reading the scroll position on its own so the grid does
+/// not redraw as the letter changes.
+private struct LetterIndexOverlay: View {
+    let letters: LibraryLetterIndex
+    let order: LibrarySortOrder
+    let scroll: LibraryScrollState
+    let jump: (String) -> Void
+
+    var body: some View {
+        LibraryLetterScrubber(index: letters, order: order, current: letters.letter(at: scroll.topIndex, order: order), jump: jump)
+            .padding(.vertical, Spacing.s)
+    }
+}
+
+/// An empty or error state under the header: a title, a hint and actions.
+private struct LibraryMessage<Actions: View>: View {
+    let title: String
+    let hint: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        VStack(spacing: Spacing.m) {
+            LucideIcon(.clapperboard, size: 24)
+                .foregroundStyle(Palette.mutedForeground)
+                .frame(width: 48, height: 48)
+                .background(Palette.muted, in: RoundedRectangle(cornerRadius: Radius.largeButton))
+            Text(title)
+                .navigatorFont(.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
+            Text(hint)
+                .navigatorFont(.caption)
+                .foregroundStyle(Palette.mutedForeground)
+                .frame(maxWidth: 320)
+            FlowLayout(spacing: Spacing.s) {
+                actions
+            }
+            .padding(.top, Spacing.xs)
+        }
+        // the same block as Search's empty state.
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, Spacing.s)
+        .padding(.vertical, Spacing.xxxl)
+        .frame(maxWidth: .infinity, minHeight: 260)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library-message")
+    }
+}

@@ -2,8 +2,9 @@ import NavigatorKit
 import SwiftUI
 
 // parity: platform.tab-shell
-/// The shell: Home, Search, Downloads on iOS, and Settings, each with its own
-/// navigation stack.
+/// The shell: Home, Library, Downloads and Search on iOS (Home, Search and
+/// Settings on Apple TV), each with its own navigation stack. Settings opens
+/// from the account button on iOS.
 ///
 /// Why the system `TabView` and not a custom floating bar: the mobile app
 /// draws its own floating pill only on Android, because the Material bottom
@@ -41,14 +42,14 @@ struct MainTabView: View {
             }
             .accessibilityIdentifier(AppTab.home.accessibilityIdentifier)
 
-            Tab(value: ShellTab.app(.search)) {
-                TabStack(tab: .search) { SearchView() }
-            } label: {
-                TabLabel(tab: .search, selected: router.tab == .search)
-            }
-            .accessibilityIdentifier(AppTab.search.accessibilityIdentifier)
-
             #if os(iOS)
+            Tab(value: ShellTab.app(.library)) {
+                TabStack(tab: .library) { LibraryScreen() }
+            } label: {
+                TabLabel(tab: .library, selected: router.tab == .library)
+            }
+            .accessibilityIdentifier(AppTab.library.accessibilityIdentifier)
+
             Tab(value: ShellTab.app(.downloads)) {
                 TabStack(tab: .downloads) { DownloadsScreen() }
             } label: {
@@ -59,12 +60,22 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
             #endif
 
+            Tab(value: ShellTab.app(.search)) {
+                TabStack(tab: .search) { SearchView() }
+            } label: {
+                TabLabel(tab: .search, selected: router.tab == .search)
+            }
+            .accessibilityIdentifier(AppTab.search.accessibilityIdentifier)
+
+            #if os(tvOS)
+            // apple tv has no account button, so settings keeps its tab there.
             Tab(value: ShellTab.app(.settings)) {
                 TabStack(tab: .settings) { SettingsView() }
             } label: {
                 TabLabel(tab: .settings, selected: router.tab == .settings)
             }
             .accessibilityIdentifier(AppTab.settings.accessibilityIdentifier)
+            #endif
 
             #if os(iOS)
             if settings.askNavigatorEnabled && AskAvailability.current != .unsupported {
