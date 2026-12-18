@@ -25,6 +25,10 @@ public enum Route: Hashable, Sendable {
     /// A downloaded movie or show, drawn from the files on the device. The
     /// ID is the movie's item ID or the show's series ID.
     case downloadedTitle(id: String)
+    /// A box set (collection) opened from the Library tab: a grid of its
+    /// movies and shows with its own sort and filters. `id` is the box set's
+    /// item ID and `name` is the title in the top bar.
+    case collection(id: String, name: String)
     /// The Quick Connect form in Settings that approves another device's
     /// code for the signed-in user.
     case authorizeDevice
@@ -71,7 +75,7 @@ public enum Route: Hashable, Sendable {
         switch self {
         case let .movie(item), let .series(item), let .player(item, _, _): item
         case let .episode(series, _, _): series
-        case .catalogTitle, .licenses, .license, .metadataCredential, .authorizeDevice, .downloadedTitle, .settings: nil
+        case .catalogTitle, .licenses, .license, .metadataCredential, .authorizeDevice, .downloadedTitle, .collection, .settings: nil
         }
     }
 }

@@ -33,16 +33,6 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.sw
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::unreachableProviderFallsBackToJellyfinWithoutFailingDownload  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::download plan merges selected provider metadata and credential free artwork  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::sidecar artwork policy allows credential free https and blocks off origin auth  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::a box set library asks for its box sets and ignores filters  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::a box set page asks for the movies and shows under it  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::a merged chip asks for every movie or show with no parent  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::box set libraries become chips after the libraries under the server names  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::box sets sort by title and date added only  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::each chip lists its own content  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::mixed libraries do not count toward a merged chip  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::the merged chips have stable synthetic ids  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::the Movies chip shows with two movie libraries and not with one  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseTests.kt::the TV shows chip shows with two show libraries and not with one  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo

@@ -13,7 +13,6 @@ import UIKit
 struct LibraryFakeSource: LibraryBrowseSource {
     static let scheme = "navigator-fake"
     static let argument = "NavigatorFakeLibrary"
-    static let libraryID = "fake-library"
 
     /// The size from the launch argument, or nil when it is not set.
     static var requestedCount: Int? {
@@ -31,6 +30,9 @@ struct LibraryFakeSource: LibraryBrowseSource {
 
     private let titles: [Title]
     private let sorted: [LibrarySort: [Int]]
+    /// Box sets for the collections chip, in title order: 40 of them, each
+    /// holding the titles whose index leaves its number mod 400.
+    private let boxes: [LibraryGridItem]
 
     init(count: Int) {
         let first = ["Silent", "Crimson", "Lost", "Golden", "Hidden", "Broken", "Midnight", "Northern", "Electric", "Paper",
@@ -76,6 +78,13 @@ struct LibraryFakeSource: LibraryBrowseSource {
                                 genres: [genres[pick(17, genres.count)], genres[pick(18, genres.count)]], resumable: resumes))
         }
         self.titles = titles
+        boxes = (0..<40).map { number in
+            let name = "\(first[number % first.count]) \(second[(number * 7) % second.count]) Collection"
+            return LibraryGridItem(id: "fake-box-\(number)", kind: .movie, name: name, sortName: Self.sortName(name),
+                                   year: 2000 + number % 20,
+                                   image: ImageRef(itemID: "fake-box-\(number)", kind: .primary, tag: "\(number)"),
+                                   isBoxSet: true)
+        }.sorted { $0.sortName < $1.sortName }
         func order(_ key: (Title) -> Double) -> [Int] {
             titles.indices.sorted { key(titles[$0]) == key(titles[$1]) ? titles[$0].item.sortName < titles[$1].item.sortName : key(titles[$0]) < key(titles[$1]) }
         }
@@ -98,13 +107,39 @@ struct LibraryFakeSource: LibraryBrowseSource {
         return lower
     }
 
+    /// The box sets in the query's order: title, else the order they were made.
+    private func boxSets(_ query: LibraryQuery) -> [LibraryGridItem] {
+        let ordered = query.sort == .title ? boxes : boxes.sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+        return query.order == .ascending ? ordered : ordered.reversed()
+    }
+
+    /// Whether a title is under the query's library, merged chip or box set,
+    /// so each chip lists its own slice.
+    private func inScope(_ index: Int, _ query: LibraryQuery) -> Bool {
+        let item = titles[index].item
+        switch query.libraryID {
+        case "fake-movies": return item.kind == .movie
+        case "fake-movies-4k": return item.kind == .movie && index % 9 == 0
+        case "fake-shows": return item.kind == .series
+        case let id where id.hasPrefix("fake-box-"):
+            return index % 400 == (Int(id.dropFirst("fake-box-".count)) ?? 0)
+        default:
+            switch query.content {
+            case .movies: return item.kind == .movie
+            case .shows: return item.kind == .series
+            case .titles, .boxSets: return true
+            }
+        }
+    }
+
     private func matches(_ query: LibraryQuery) -> [Int] {
         let filters = query.filters
         let years = Set(filters.years)
         var indices = sorted[query.sort] ?? []
         if query.order == .descending { indices.reverse() }
-        guard filters.isActive else { return indices }
         return indices.filter { index in
+            guard inScope(index, query) else { return false }
+            guard filters.isActive else { return true }
             let title = titles[index]
             switch filters.watch {
             case .all: break
@@ -120,13 +155,25 @@ struct LibraryFakeSource: LibraryBrowseSource {
         }
     }
 
+    /// Two movie libraries, so the merged "Movies" chip shows; one show
+    /// library, so "TV shows" does not; and a collections library.
     func libraryViews() async throws -> [LibraryView] {
         try await Task.sleep(for: .milliseconds(150))
-        return [LibraryView(id: Self.libraryID, name: "Test library", kind: .mixed)]
+        return LibraryView.chips([
+            (id: "fake-movies", name: "Movies", collectionType: "movies"),
+            (id: "fake-movies-4k", name: "4K movies", collectionType: "movies"),
+            (id: "fake-shows", name: "Shows", collectionType: "tvshows"),
+            (id: "fake-collections", name: "Collections", collectionType: "boxsets"),
+        ])
     }
 
     func libraryPage(_ query: LibraryQuery, startIndex: Int, limit: Int) async throws -> LibraryPage {
         try await Task.sleep(for: .milliseconds(120))
+        if query.content == .boxSets {
+            let all = boxSets(query)
+            let lower = min(all.count, max(0, startIndex))
+            return LibraryPage(items: Array(all[lower..<min(all.count, lower + limit)]), total: all.count)
+        }
         let indices = matches(query)
         let lower = min(indices.count, max(0, startIndex))
         let upper = min(indices.count, lower + limit)
@@ -145,12 +192,12 @@ struct LibraryFakeSource: LibraryBrowseSource {
         try await Task.sleep(for: .milliseconds(200))
         var ascending = query
         ascending.order = .ascending
-        let names = matches(ascending).map { titles[$0].item.sortName }
+        let names = query.content == .boxSets ? boxSets(ascending).map(\.sortName) : matches(ascending).map { titles[$0].item.sortName }
         let before = LibraryLetterIndex.bounds.map { bound in names.count { $0 < bound } }
         return LibraryLetterIndex(total: names.count, before: before)
     }
 
-    func libraryFilterOptions(libraryID: String) async throws -> LibraryFilterOptions {
+    func libraryFilterOptions(libraryID: String, content: LibraryContent) async throws -> LibraryFilterOptions {
         try await Task.sleep(for: .milliseconds(150))
         return LibraryFilterOptions(genres: titles.flatMap(\.genres), years: titles.compactMap(\.item.year),
                                     officialRatings: titles.compactMap(\.item.officialRating))

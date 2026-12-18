@@ -21,7 +21,11 @@ struct LibraryGridLayout: Equatable {
     /// Line heights at the current text size, so captions reserve their
     /// lines whether or not a title wraps.
     let titleLine: CGFloat
+    /// 0 for collections, which have no year line.
     let detailLine: CGFloat
+
+    /// The year line and its gap under the title, or nothing with no year line.
+    var detailBlock: CGFloat { detailLine > 0 ? Spacing.xxs + detailLine : 0 }
 
     /// The caption sits this far under the art (posters and landscape).
     static let captionGap: CGFloat = Spacing.s
@@ -36,6 +40,7 @@ struct LibraryGridLayout: Equatable {
         let reserve = max(0, letterLane - PosterGridLayout(metrics: metrics, textScale: textScale).gutter)
         let grid = PosterGridLayout(metrics: LayoutMetrics(size: CGSize(width: metrics.width - reserve, height: metrics.height)),
                                     textScale: textScale)
+        let detailBlock = detailLine > 0 ? Spacing.xxs + detailLine : 0
         self.kind = kind
         self.titleLine = titleLine
         self.detailLine = detailLine
@@ -48,14 +53,14 @@ struct LibraryGridLayout: Equatable {
             cellWidth = grid.cardWidth
             art = CGSize(width: cellWidth, height: (cellWidth * 1.5).rounded())
             // two title lines and the year.
-            cellHeight = art.height + Self.captionGap + titleLine * 2 + Spacing.xxs + detailLine
+            cellHeight = art.height + Self.captionGap + titleLine * 2 + detailBlock
             rowSpacing = Spacing.xxl
         case .landscape:
             // two across on a phone, about 240 points each on wider windows.
             columns = grid.columns(minimum: metrics.width >= 640 ? 240 : 150, phoneLimit: 2)
             cellWidth = grid.cardWidth(columns: columns)
             art = CGSize(width: cellWidth, height: (cellWidth * 9 / 16).rounded())
-            cellHeight = art.height + Self.captionGap + titleLine + Spacing.xxs + detailLine
+            cellHeight = art.height + Self.captionGap + titleLine + detailBlock
             rowSpacing = Spacing.xl
         case .list:
             // one column, two on a wide window, so rows never stretch across a whole iPad.

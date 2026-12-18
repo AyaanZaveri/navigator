@@ -29,7 +29,7 @@ struct LibraryCell: View, Equatable {
                 Button { open(item) } label: { content(item) }
                     .cardButton(pressScale: !MediaZoom.isEnabled(namespace: zoomNamespace, reduceMotion: reduceMotion))
                     .accessibilityLabel(Self.spoken(item))
-                    .accessibilityHint("Open title details")
+                    .accessibilityHint(item.isBoxSet ? "Open collection" : "Open title details")
                     .accessibilityIdentifier("library-item-\(item.id)")
             } else {
                 skeleton
@@ -59,7 +59,7 @@ struct LibraryCell: View, Equatable {
                         .navigatorFont(.cardTitle)
                         .foregroundStyle(Palette.foreground)
                         .lineLimit(2)
-                    let detail = item.listDetail
+                    let detail = item.isBoxSet ? "" : item.listDetail
                     if !detail.isEmpty {
                         Text(detail)
                             .navigatorFont(.cardSubtitle)
@@ -98,7 +98,8 @@ struct LibraryCell: View, Equatable {
                 // its own height: the slot is sized from the scaled line height,
                 // and a squeezed proposal would cut a two-line title to one.
                 .fixedSize(horizontal: false, vertical: true)
-            if let year = item.year {
+            // a collection has no year line: its row keeps no room for one.
+            if !item.isBoxSet, let year = item.year {
                 Text(String(year))
                     .navigatorFont(.cardSubtitle)
                     .foregroundStyle(Palette.mutedForeground)
@@ -106,7 +107,7 @@ struct LibraryCell: View, Equatable {
             }
         }
         .frame(width: layout.cellWidth,
-               height: layout.titleLine * (layout.kind == .posters ? 2 : 1) + Spacing.xxs + layout.detailLine,
+               height: layout.titleLine * (layout.kind == .posters ? 2 : 1) + layout.detailBlock,
                alignment: .topLeading)
     }
 
@@ -114,7 +115,9 @@ struct LibraryCell: View, Equatable {
     private var skeleton: some View {
         let bars = VStack(alignment: .leading, spacing: Spacing.xxs) {
             bar(width: layout.kind == .list ? 160 : layout.cellWidth * 0.8, height: 12, line: layout.titleLine)
-            bar(width: layout.kind == .list ? 72 : layout.cellWidth * 0.45, height: 10, line: layout.detailLine)
+            if layout.detailLine > 0 {
+                bar(width: layout.kind == .list ? 72 : layout.cellWidth * 0.45, height: 10, line: layout.detailLine)
+            }
         }
         return Group {
             if layout.kind == .list {
@@ -145,7 +148,10 @@ struct LibraryCell: View, Equatable {
     }
 
     /// "The Matrix, 1999, Watched", or "…, In progress, 33 minutes left".
+    /// A collection says only its name and what it is: it has no watched
+    /// state of its own.
     static func spoken(_ item: LibraryGridItem) -> String {
+        if item.isBoxSet { return "\(item.name), Collection" }
         var parts = [item.name]
         if let year = item.year { parts.append(String(year)) }
         if item.kind == .series { parts.append("TV show") }

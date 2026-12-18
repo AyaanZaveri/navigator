@@ -33,9 +33,142 @@ struct LibraryViewTests {
     }
 }
 
+struct LibraryChipTests {
+    typealias Row = (id: String?, name: String?, collectionType: String?)
+
+    @Test func theMoviesChipShowsWithTwoMovieLibrariesAndNotWithOne() {
+        let two = LibraryView.chips([("a", "Films", "movies"), ("b", "Kids", "movies"), ("c", "Shows", "tvshows")] as [Row])
+        #expect(two.map(\.id) == ["all-movies", "a", "b", "c"])
+        #expect(two.first?.name == "Movies")
+        #expect(two.first?.kind == .movies)
+        let one = LibraryView.chips([("a", "Films", "movies"), ("c", "Shows", "tvshows")] as [Row])
+        #expect(one.map(\.id) == ["a", "c"])
+    }
+
+    @Test func theTVShowsChipShowsWithTwoShowLibrariesAndNotWithOne() {
+        let two = LibraryView.chips([("t1", "Series", "tvshows"), ("t2", "Anime", "tvshows"), ("m", "Films", "movies")] as [Row])
+        #expect(two.map(\.id) == ["all-shows", "t1", "t2", "m"])
+        #expect(two.first?.name == "TV shows")
+        // both merged chips come first, movies before shows.
+        let both = LibraryView.chips([("t1", "Series", "tvshows"), ("m1", "Films", "movies"),
+                                      ("t2", "Anime", "tvshows"), ("m2", "Kids", "movies")] as [Row])
+        #expect(both.map(\.id) == ["all-movies", "all-shows", "t1", "m1", "t2", "m2"])
+    }
+
+    @Test func mixedLibrariesDoNotCountTowardAMergedChip() {
+        let views = LibraryView.chips([("a", "Films", "movies"), ("b", "Everything", nil), ("c", "Mixed", "mixed")] as [Row])
+        #expect(views.map(\.id) == ["a", "b", "c"])
+    }
+
+    @Test func boxSetLibrariesBecomeChipsAfterTheLibrariesUnderTheServerNames() {
+        let views = LibraryView.chips([
+            ("sets1", "Streaming Services", "boxsets"),
+            ("m", "Films", "movies"),
+            ("music", "Music", "music"),
+            ("sets2", "Movie Collections", "boxsets"),
+            ("t", "Shows", "tvshows"),
+            ("sets1", "Again", "boxsets"),
+            (" ", "No id", "boxsets"),
+        ] as [Row])
+        #expect(views.map(\.id) == ["m", "t", "sets1", "sets2"])
+        #expect(views.map(\.name) == ["Films", "Shows", "Streaming Services", "Movie Collections"])
+        #expect(views.suffix(2).map(\.kind) == [.boxsets, .boxsets])
+        // box set libraries stay out of the plain library list, so Search and others are unchanged.
+        let plain = LibraryView.browsable([("sets1", "Streaming Services", "boxsets"), ("m", "Films", "movies"),
+                                           ("t", "Shows", "tvshows")] as [Row])
+        #expect(plain.map(\.id) == ["m", "t"])
+    }
+
+    @Test func theMergedChipsHaveStableSyntheticIds() {
+        #expect(LibraryView.allMoviesID == "all-movies")
+        #expect(LibraryView.allShowsID == "all-shows")
+        #expect(LibraryView.isMergedID("all-movies"))
+        #expect(LibraryView.isMergedID("all-shows"))
+        #expect(!LibraryView.isMergedID("a-real-library-id"))
+        let views = LibraryView.chips([("a", "Films", "movies"), ("b", "Kids", "movies"),
+                                       ("c", "A", "tvshows"), ("d", "B", "tvshows")] as [Row])
+        #expect(views.map(\.isMerged) == [true, true, false, false, false, false])
+        // each chip saves its own choices under its id.
+        let name = "library-chips-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = LibraryPreferencesStore(defaults: defaults)
+        store.save(LibraryPreferences(sort: .dateAdded), userID: "u", libraryID: LibraryView.allMoviesID)
+        #expect(store.preferences(userID: "u", libraryID: LibraryView.allMoviesID).sort == .dateAdded)
+        #expect(store.preferences(userID: "u", libraryID: LibraryView.allShowsID) == .defaults)
+        #expect(LibraryPreferencesStore.key(userID: "u", libraryID: LibraryView.allMoviesID) == "library.prefs.v1.u.all-movies")
+    }
+
+    @Test func eachChipListsItsOwnContent() {
+        let views = LibraryView.chips([("a", "Films", "movies"), ("b", "Kids", "movies"),
+                                       ("c", "Shows", "tvshows"), ("s", "Sets", "boxsets")] as [Row])
+        #expect(views.map(\.content) == [.movies, .titles, .titles, .titles, .boxSets])
+        #expect(LibraryView(id: LibraryView.allShowsID, name: "TV shows", kind: .tvshows).content == .shows)
+    }
+}
+
 struct LibraryQueryTests {
     func value(_ items: [URLQueryItem], _ name: String) -> String? {
         items.first { $0.name == name }?.value
+    }
+
+    @Test func aMergedChipAsksForEveryMovieOrShowWithNoParent() {
+        let movies = LibraryQuery(view: LibraryView(id: LibraryView.allMoviesID, name: "Movies", kind: .movies),
+                                  preferences: LibraryPreferences(sort: .dateAdded, filters: LibraryFilters(favoritesOnly: true)))
+        let items = movies.pageQuery(userID: "u", startIndex: 60)
+        #expect(value(items, "parentId") == nil)
+        #expect(value(items, "recursive") == "true")
+        #expect(value(items, "includeItemTypes") == "Movie")
+        #expect(value(items, "sortBy") == "DateCreated,SortName")
+        #expect(value(items, "filters") == "IsFavorite")
+        #expect(value(items, "startIndex") == "60")
+        let shows = LibraryQuery(view: LibraryView(id: LibraryView.allShowsID, name: "TV shows", kind: .tvshows), preferences: .defaults)
+        #expect(value(shows.pageQuery(userID: "u", startIndex: 0), "includeItemTypes") == "Series")
+        #expect(value(shows.pageQuery(userID: "u", startIndex: 0), "parentId") == nil)
+        // the letter counts use the same scope.
+        let count = movies.countQuery(userID: "u", nameLessThan: "m")
+        #expect(value(count, "parentId") == nil)
+        #expect(value(count, "includeItemTypes") == "Movie")
+        #expect(value(count, "nameLessThan") == "m")
+        // the id alone is enough to know the scope, as for a saved selection.
+        #expect(LibraryQuery(libraryID: LibraryView.allMoviesID).content == .movies)
+    }
+
+    @Test func aBoxSetLibraryAsksForItsBoxSetsAndIgnoresFilters() {
+        let view = LibraryView(id: "sets", name: "Collections", kind: .boxsets)
+        let filters = LibraryFilters(watch: .watched, favoritesOnly: true, genres: ["Drama"], decades: [1990], officialRatings: ["R"])
+        let items = LibraryQuery(view: view, preferences: LibraryPreferences(sort: .dateAdded, filters: filters))
+            .pageQuery(userID: "u", startIndex: 0)
+        #expect(value(items, "parentId") == "sets")
+        #expect(value(items, "includeItemTypes") == "BoxSet")
+        #expect(value(items, "recursive") == "true")
+        #expect(value(items, "sortBy") == "DateCreated,SortName")
+        // a saved filter cannot reach the server, so it cannot empty the grid.
+        #expect(value(items, "filters") == nil)
+        #expect(value(items, "genres") == nil)
+        #expect(value(items, "years") == nil)
+        #expect(value(items, "officialRatings") == nil)
+    }
+
+    @Test func aBoxSetPageAsksForTheMoviesAndShowsUnderIt() {
+        let filters = LibraryFilters(watch: .unwatched, genres: ["Drama"])
+        let query = LibraryQuery(libraryID: "box", sort: .releaseDate, order: .ascending, filters: filters)
+        let items = query.pageQuery(userID: "u", startIndex: 0)
+        #expect(value(items, "parentId") == "box")
+        #expect(value(items, "includeItemTypes") == "Movie,Series")
+        #expect(value(items, "recursive") == "true")
+        #expect(value(items, "sortBy") == "PremiereDate,ProductionYear,SortName")
+        #expect(value(items, "filters") == "IsUnplayed")
+        #expect(value(items, "genres") == "Drama")
+        #expect(query.parentID == "box")
+    }
+
+    @Test func boxSetsSortByTitleAndDateAddedOnly() {
+        #expect(LibraryContent.boxSets.sorts == [.title, .dateAdded])
+        #expect(LibraryContent.titles.sorts == LibrarySort.allCases)
+        #expect(LibraryContent.movies.sorts == LibrarySort.allCases)
+        #expect(!LibraryContent.boxSets.offersFilters)
+        #expect(LibraryContent.shows.offersFilters)
     }
 
     @Test func pageQueryAsksForOnePageOfMoviesAndShowsWithTheLayoutsArt() {
@@ -317,13 +450,17 @@ struct LibraryGridItemTests {
            "BackdropImageTags":["b1"],"UserData":{"Key":"k1","ItemId":"m1","Played":false,"PlaybackPositionTicks":4080000000,"PlayedPercentage":50}},
           {"Id":"s1","Type":"Series","Name":"Show","BackdropImageTags":["b2"],"UserData":{"Key":"k2","ItemId":"s1","Played":true,"PlayedPercentage":40}},
           {"Id":"e1","Type":"Episode","Name":"Episode"},
-          {"Id":"x","Type":"Movie","Name":"  "}
-        ],"TotalRecordCount":4}
+          {"Id":"x","Type":"Movie","Name":"  "},
+          {"Id":"b1","Type":"BoxSet","Name":"Netflix","ImageTags":{"Primary":"p2"}}
+        ],"TotalRecordCount":5}
         """.utf8)
         let result = try JSONDecoder().decode(BaseItemDtoQueryResult.self, from: data)
         let rows = result.items ?? []
         let posters = rows.compactMap { JellyfinService.gridItem($0, layout: .posters) }
-        #expect(posters.map(\.id) == ["m1", "s1"])
+        #expect(posters.map(\.id) == ["m1", "s1", "b1"])
+        // a box set becomes a collection cell with the movie kind; nothing else is one.
+        #expect(posters.map(\.isBoxSet) == [false, false, true])
+        #expect(posters[2].kind == .movie)
         let movie = try #require(posters.first)
         #expect(movie.sortName == "matrix")
         #expect(movie.year == 1999)
@@ -340,7 +477,8 @@ struct LibraryGridItemTests {
         #expect(show.isPlayed)
         #expect(show.progress == nil)
         let landscape = rows.compactMap { JellyfinService.gridItem($0, layout: .landscape) }
-        #expect(landscape.map(\.image) == [ImageRef(itemID: "m1", kind: .thumb, tag: "t1"), ImageRef(itemID: "s1", kind: .backdrop, tag: "b2")])
+        #expect(landscape.map(\.image) == [ImageRef(itemID: "m1", kind: .thumb, tag: "t1"), ImageRef(itemID: "s1", kind: .backdrop, tag: "b2"),
+                                            ImageRef(itemID: "b1", kind: .primary, tag: "p2")])
     }
 
     @Test func listDetailShowsTheYearAndRuntimeOrRating() {

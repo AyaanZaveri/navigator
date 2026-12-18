@@ -9,10 +9,14 @@ public enum LibraryKind: String, Codable, Sendable {
     /// A library of movies and shows together, or one with no collection
     /// type set.
     case mixed
+    /// A library of box sets (collections), which the browser lists as
+    /// posters of their own.
+    case boxsets
 
     /// The kind for a `/UserViews` collection type, or nil for a library the
     /// browser does not show yet (music, books, photos, Live TV, playlists,
-    /// collections, home videos).
+    /// home videos). A box set library is not one of these:
+    /// `LibraryView.collections` lists it.
     public init?(collectionType: String?) {
         let value = collectionType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         switch value {
@@ -38,6 +42,53 @@ public struct LibraryView: Identifiable, Hashable, Codable, Sendable {
         self.kind = kind
     }
 
+    /// The saved ID of the "Movies" chip, which lists every movie on the server.
+    public static let allMoviesID = "all-movies"
+
+    /// The saved ID of the "TV shows" chip, which lists every show on the server.
+    public static let allShowsID = "all-shows"
+
+    public static func isMergedID(_ id: String) -> Bool { id == allMoviesID || id == allShowsID }
+
+    /// True for the chips that gather every movie or show across libraries.
+    /// They have no `parentId`.
+    public var isMerged: Bool { Self.isMergedID(id) }
+
+    /// What this chip lists: titles, all movies, all shows, or box sets.
+    public var content: LibraryContent {
+        if id == Self.allMoviesID { return .movies }
+        if id == Self.allShowsID { return .shows }
+        return kind == .boxsets ? .boxSets : .titles
+    }
+
+    /// The box set libraries, after `browsable`'s libraries: `/UserViews`
+    /// rows with the "boxsets" collection type, in the server's order, under
+    /// the names the server gives them.
+    public static func collections(_ views: [(id: String?, name: String?, collectionType: String?)]) -> [LibraryView] {
+        var seen = Set<String>()
+        return views.compactMap { view in
+            guard view.collectionType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "boxsets",
+                  let id = view.id?.nonBlank, let name = view.name?.nonBlank, seen.insert(id).inserted else { return nil }
+            return LibraryView(id: id, name: name, kind: .boxsets)
+        }
+    }
+
+    /// Every chip the Library tab offers, in order: "Movies" and "TV shows"
+    /// for all titles across libraries, each only when the server has two or
+    /// more libraries of that kind (one would repeat it), then the libraries
+    /// in the server's order, then the box set libraries.
+    public static func chips(_ views: [(id: String?, name: String?, collectionType: String?)]) -> [LibraryView] {
+        let libraries = browsable(views)
+        var merged: [LibraryView] = []
+        if libraries.count(where: { $0.kind == .movies }) >= 2 {
+            merged.append(LibraryView(id: allMoviesID, name: "Movies", kind: .movies))
+        }
+        if libraries.count(where: { $0.kind == .tvshows }) >= 2 {
+            merged.append(LibraryView(id: allShowsID, name: "TV shows", kind: .tvshows))
+        }
+        return merged + libraries + collections(views)
+    }
+
     /// The libraries to offer, in the server's order: movie, show and mixed
     /// video libraries with an ID and a name.
     public static func browsable(_ views: [(id: String?, name: String?, collectionType: String?)]) -> [LibraryView] {
@@ -46,6 +97,49 @@ public struct LibraryView: Identifiable, Hashable, Codable, Sendable {
             guard let id = view.id?.nonBlank, let name = view.name?.nonBlank,
                   let kind = LibraryKind(collectionType: view.collectionType), seen.insert(id).inserted else { return nil }
             return LibraryView(id: id, name: name, kind: kind)
+        }
+    }
+}
+
+// MARK: Content
+
+/// What a query lists, which decides its item types and the choices that
+/// make sense for it.
+public enum LibraryContent: String, CaseIterable, Codable, Sendable {
+    /// Movies and shows, in one library or in a box set.
+    case titles
+    /// Every movie on the server: the "Movies" chip.
+    case movies
+    /// Every show on the server: the "TV shows" chip.
+    case shows
+    /// The box sets of a box set library.
+    case boxSets
+
+    public var itemTypes: String {
+        switch self {
+        case .titles: "Movie,Series"
+        case .movies: "Movie"
+        case .shows: "Series"
+        case .boxSets: "BoxSet"
+        }
+    }
+
+    /// The sorts that fit: box sets have a name and a date added, nothing else.
+    public var sorts: [LibrarySort] {
+        self == .boxSets ? [.title, .dateAdded] : LibrarySort.allCases
+    }
+
+    /// False for box sets, where watched state, genre, decade and rating
+    /// filters say nothing.
+    public var offersFilters: Bool { self != .boxSets }
+
+    /// The content a saved library ID lists when nothing says otherwise: the
+    /// merged chips list one kind.
+    public static func of(_ libraryID: String) -> LibraryContent {
+        switch libraryID {
+        case LibraryView.allMoviesID: .movies
+        case LibraryView.allShowsID: .shows
+        default: .titles
         }
     }
 }
@@ -276,20 +370,31 @@ public struct LibraryQuery: Hashable, Sendable {
     public var order: LibrarySortOrder
     public var filters: LibraryFilters
     public var layout: LibraryLayout
+    public var content: LibraryContent
 
     public init(libraryID: String, sort: LibrarySort = .title, order: LibrarySortOrder = .ascending,
-                filters: LibraryFilters = .none, layout: LibraryLayout = .posters) {
+                filters: LibraryFilters = .none, layout: LibraryLayout = .posters, content: LibraryContent? = nil) {
         self.libraryID = libraryID
         self.sort = sort
         self.order = order
         self.filters = filters
         self.layout = layout
+        self.content = content ?? LibraryContent.of(libraryID)
     }
 
-    public init(libraryID: String, preferences: LibraryPreferences) {
+    public init(libraryID: String, preferences: LibraryPreferences, content: LibraryContent? = nil) {
         self.init(libraryID: libraryID, sort: preferences.sort, order: preferences.order,
-                  filters: preferences.filters, layout: preferences.layout)
+                  filters: preferences.filters, layout: preferences.layout, content: content)
     }
+
+    public init(view: LibraryView, preferences: LibraryPreferences) {
+        self.init(libraryID: view.id, preferences: preferences, content: view.content)
+    }
+
+    /// The parent the server lists under: the library, or the box set whose
+    /// titles this is. The merged chips have none, so the server lists every
+    /// library at once.
+    public var parentID: String? { LibraryView.isMergedID(libraryID) ? nil : libraryID }
 
     /// The part of the query that decides which titles match and in what
     /// order. Changing only the layout keeps the count and letter offsets.
@@ -332,17 +437,20 @@ public struct LibraryQuery: Hashable, Sendable {
     }
 
     private func common(userID: String) -> [URLQueryItem] {
-        var items = [
-            URLQueryItem(name: "userId", value: userID),
-            URLQueryItem(name: "parentId", value: libraryID),
+        var items = [URLQueryItem(name: "userId", value: userID)]
+        if let parentID { items.append(URLQueryItem(name: "parentId", value: parentID)) }
+        items += [
             URLQueryItem(name: "recursive", value: "true"),
-            URLQueryItem(name: "includeItemTypes", value: Self.itemTypes),
+            URLQueryItem(name: "includeItemTypes", value: content.itemTypes),
             // a movie library can group films into their collections; the
             // grid lists every film.
             URLQueryItem(name: "collapseBoxSetItems", value: "false"),
             URLQueryItem(name: "sortBy", value: sort.serverValues.joined(separator: ",")),
             URLQueryItem(name: "sortOrder", value: order.serverValue),
         ]
+        // box sets have no watched state, genres, years or ratings of their
+        // own, so no saved filter reaches the server.
+        guard content.offersFilters else { return items }
         var filterValues: [String] = []
         if let watch = filters.watch.serverValue { filterValues.append(watch) }
         if filters.favoritesOnly { filterValues.append("IsFavorite") }
@@ -464,11 +572,13 @@ public struct LibraryGridItem: Identifiable, Hashable, Sendable {
     /// time left beside the progress capsule.
     public var runTimeTicks: Int64?
     public var positionTicks: Int64?
+    /// True for a box set: the cell opens a page of its titles, not a title page.
+    public var isBoxSet: Bool
 
     public init(id: String, kind: CatalogKind, name: String, sortName: String? = nil, year: Int? = nil,
                 runtimeMinutes: Int? = nil, communityRating: Double? = nil, officialRating: String? = nil,
                 imdbID: String? = nil, image: ImageRef? = nil, isPlayed: Bool = false, progress: Double? = nil,
-                runTimeTicks: Int64? = nil, positionTicks: Int64? = nil) {
+                runTimeTicks: Int64? = nil, positionTicks: Int64? = nil, isBoxSet: Bool = false) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -483,6 +593,7 @@ public struct LibraryGridItem: Identifiable, Hashable, Sendable {
         self.progress = progress.flatMap { $0 > 0 && $0 < 1 ? $0 : nil }
         self.runTimeTicks = runTimeTicks
         self.positionTicks = positionTicks
+        self.isBoxSet = isBoxSet
     }
 
     /// "33m left" and "33 minutes left" for a started title, rounded up to
@@ -662,8 +773,9 @@ public protocol LibraryBrowseSource: Sendable {
     /// a jump to that letter waits on as few requests as it can. A source
     /// with no order to change ignores `first`.
     func libraryLetterIndex(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex
-    /// The genres, years and ratings one library offers.
-    func libraryFilterOptions(libraryID: String) async throws -> LibraryFilterOptions
+    /// The genres, years and ratings one library offers. A merged chip has no
+    /// library: it asks for its `content` everywhere.
+    func libraryFilterOptions(libraryID: String, content: LibraryContent) async throws -> LibraryFilterOptions
     /// The server's version, such as "10.11.3".
     func libraryServerVersion() async throws -> String?
     /// A sized image URL for a grid cell.
@@ -676,5 +788,9 @@ public protocol LibraryBrowseSource: Sendable {
 public extension LibraryBrowseSource {
     func libraryLetterIndex(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex {
         try await libraryLetterIndex(query)
+    }
+
+    func libraryFilterOptions(libraryID: String) async throws -> LibraryFilterOptions {
+        try await libraryFilterOptions(libraryID: libraryID, content: .of(libraryID))
     }
 }

@@ -206,7 +206,8 @@ struct LibraryGrid: View {
                 grid(total: total)
             } else {
                 // a fixed hint, as Search gives: the server's own error text is often technical.
-                LibraryMessage(title: "Could not load this library", hint: "Check your connection and try again.") {
+                LibraryMessage(title: model.isPushed ? "Could not load this collection" : "Could not load this library",
+                               hint: "Check your connection and try again.") {
                     retryButton
                 }
             }
@@ -214,7 +215,7 @@ struct LibraryGrid: View {
             let total = store.total ?? 0
             if total > 0 {
                 grid(total: total)
-            } else if model.preferences.filters.isActive {
+            } else if model.filtersActive {
                 LibraryMessage(title: "No titles match these filters",
                                hint: "Clear filters to see the whole library.") {
                     Button("Clear filters") {
@@ -225,10 +226,22 @@ struct LibraryGrid: View {
                     .accessibilityIdentifier("library-empty-clear-filters")
                 }
             } else {
-                LibraryMessage(title: "This library is empty",
-                               hint: "Add movies or shows to it on your Jellyfin server, then pull to refresh.") { EmptyView() }
+                // the words say what is missing: titles in a collection, collections in a collection library, or titles in a library.
+                let empty = emptyMessage
+                LibraryMessage(title: empty.title, hint: empty.hint) { EmptyView() }
             }
         }
+    }
+
+    private var emptyMessage: (title: String, hint: String) {
+        if model.isPushed {
+            return ("This collection is empty",
+                    "Add movies or shows to this collection on your Jellyfin server. Then pull down to refresh.")
+        }
+        if model.content == .boxSets {
+            return ("No collections yet", "Create a collection on your Jellyfin server. Then pull down to refresh.")
+        }
+        return ("This library is empty", "Add movies or shows to it on your Jellyfin server, then pull to refresh.")
     }
 
     private var retryButton: some View {

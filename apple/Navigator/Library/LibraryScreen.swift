@@ -89,8 +89,67 @@ struct LibraryScreen: View {
     }
 }
 
+// parity: browse.collections
+/// A box set opened from a collections chip: the same grid for its movies
+/// and shows, with its name in the bar and Back. Sort and filters work as
+/// in a library, and the A to Z rail follows the same rules. It has no
+/// chips, since it is one box set, and no account button, which belongs to
+/// tab roots.
+struct CollectionScreen: View {
+    let id: String
+    let name: String
+
+    @Environment(AppModel.self) private var app
+    @State private var model: LibraryBrowserModel?
+    @State private var modelKey: String?
+
+    var body: some View {
+        Group {
+            if let model {
+                LibraryBrowser(model: model)
+                    .id(ObjectIdentifier(model))
+            } else {
+                Palette.background.ignoresSafeArea()
+            }
+        }
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: sourceKey) { makeModel() }
+        .accessibilityIdentifier("collection")
+    }
+
+    private var sourceKey: String {
+        #if DEBUG
+        if let count = LibraryFakeSource.requestedCount { return "fake-\(count)" }
+        #endif
+        guard let session = app.service?.session else { return "signed-out" }
+        return "\(session.server.absoluteString)|\(session.userID)|\(session.accessToken)"
+    }
+
+    private func makeModel() {
+        // as the tab root: the task runs again when a page pushed on top closes; keep the place.
+        guard modelKey != sourceKey else { return }
+        modelKey = sourceKey
+        // mixed: a box set holds movies and shows, so it lists both.
+        let only = LibraryView(id: id, name: name, kind: .mixed)
+        #if DEBUG
+        if let count = LibraryFakeSource.requestedCount {
+            model = LibraryBrowserModel(source: LibraryFakeSource(count: count), userID: "fake", server: "fake", only: only)
+            return
+        }
+        #endif
+        guard let service = app.service else {
+            model = nil
+            return
+        }
+        model = LibraryBrowserModel(source: service, userID: service.session.userID,
+                                    server: service.session.server.absoluteString, only: only)
+    }
+}
+
 /// One user's libraries: the chip row, the count, the grid and its
-/// states, and the view options in the bar.
+/// states, and the view options in the bar. On a collection page, one box
+/// set's titles with no chips and no account button.
 private struct LibraryBrowser: View {
     let model: LibraryBrowserModel
 
@@ -110,7 +169,8 @@ private struct LibraryBrowser: View {
                 kind: model.preferences.layout,
                 metrics: LayoutMetrics(size: proxy.size),
                 textScale: dynamicTypeSize.isAccessibilitySize ? 1.5 : 1,
-                titleLine: titleLine, detailLine: detailLine,
+                // collections have no year, so their rows keep no room for one: poster and title.
+                titleLine: titleLine, detailLine: model.content == .boxSets ? 0 : detailLine,
                 letterLane: model.reservesLetterLane ? LibraryLetterScrubber.lane : 0
             )
             LibraryGrid(model: model, layout: layout, viewportHeight: proxy.size.height,
@@ -125,12 +185,13 @@ private struct LibraryBrowser: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     LibraryViewOptions(model: model, showsFilters: $showsFilters)
                 }
-                if #available(iOS 26, *) {
+                if #available(iOS 26, *), !model.isPushed {
                     // its own glass circle, apart from the avatar's.
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
             }
-            AccountToolbarItem()
+            // the account button belongs to tab roots only.
+            if !model.isPushed { AccountToolbarItem() }
         }
         .sheet(isPresented: $showsFilters) {
             LibraryFiltersSheet(model: model)
@@ -139,6 +200,11 @@ private struct LibraryBrowser: View {
 
     private func open(_ item: LibraryGridItem) {
         haptics.play(.selection)
+        if item.isBoxSet {
+            // a box set opens a page of its titles; that page's own model loads them.
+            router.open(.collection(id: item.id, name: item.name), zoomSourceID: LibraryCell.zoomID(item))
+            return
+        }
         let entry = model.source.catalogEntry(for: item, libraryArtwork: app.metadataSettings.client.usesLibraryMetadata)
         router.open(.catalogTitle(entry), zoomSourceID: LibraryCell.zoomID(item), artwork: .catalog(entry.title))
     }
@@ -154,11 +220,12 @@ private struct LibraryViewOptions: View {
 
     var body: some View {
         let preferences = model.preferences
+        let filtersActive = model.filtersActive
         Menu {
             // a submenu, so the whole menu fits a phone without scrolling to
             // reach filters. it shows the current sort under its name.
             Picker(selection: Binding(get: { preferences.sort }, set: { choose { model.setSort($0) }($0) })) {
-                ForEach(LibrarySort.allCases, id: \.self) { sort in
+                ForEach(model.content.sorts, id: \.self) { sort in
                     Text(sort.label).tag(sort)
                 }
             } label: {
@@ -183,21 +250,24 @@ private struct LibraryViewOptions: View {
                 }
             }
             .pickerStyle(.inline)
-            Section {
-                Button {
-                    showsFilters = true
-                } label: {
-                    Label("Filters…", systemImage: "line.3.horizontal.decrease")
-                }
-                .accessibilityIdentifier("library-open-filters")
-                if preferences.filters.isActive {
+            // box sets have no filters that mean anything, so the menu leaves them out.
+            if model.content.offersFilters {
+                Section {
                     Button {
-                        haptics.play(.selection)
-                        model.clearFilters()
+                        showsFilters = true
                     } label: {
-                        Label("Clear filters", systemImage: "xmark.circle")
+                        Label("Filters…", systemImage: "line.3.horizontal.decrease")
                     }
-                    .accessibilityIdentifier("library-clear-filters")
+                    .accessibilityIdentifier("library-open-filters")
+                    if preferences.filters.isActive {
+                        Button {
+                            haptics.play(.selection)
+                            model.clearFilters()
+                        } label: {
+                            Label("Clear filters", systemImage: "xmark.circle")
+                        }
+                        .accessibilityIdentifier("library-clear-filters")
+                    }
                 }
             }
         } label: {
@@ -206,7 +276,7 @@ private struct LibraryViewOptions: View {
             LucideIcon(.slidersHorizontal, size: 20)
                 .foregroundStyle(Palette.foreground)
                 .overlay(alignment: .topTrailing) {
-                    if preferences.filters.isActive {
+                    if filtersActive {
                         Circle()
                             .fill(Palette.primary)
                             .frame(width: 8, height: 8)
@@ -216,7 +286,7 @@ private struct LibraryViewOptions: View {
                 }
         }
         .accessibilityLabel("View options")
-        .accessibilityValue(preferences.filters.isActive
+        .accessibilityValue(filtersActive
             ? "\(preferences.filters.activeCount) \(preferences.filters.activeCount == 1 ? "filter" : "filters") on" : "")
         .accessibilityIdentifier("library-view-options")
     }

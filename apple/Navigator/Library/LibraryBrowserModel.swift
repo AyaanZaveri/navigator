@@ -20,6 +20,10 @@ final class LibraryBrowserModel {
     /// The server's address, which the letter index support is kept under.
     let server: String
     let store: LibraryPageStore
+    /// The one view of a pushed collection page. It keeps no tab choice and
+    /// judges no server, since a few titles say too little.
+    let only: LibraryView?
+    var isPushed: Bool { only != nil }
 
     private(set) var views: [LibraryView] = []
     private(set) var viewsPhase = ViewsPhase.loading
@@ -53,18 +57,29 @@ final class LibraryBrowserModel {
     @ObservationIgnored private var queryTask: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
 
-    init(source: any LibraryBrowseSource, userID: String, server: String) {
+    init(source: any LibraryBrowseSource, userID: String, server: String, only: LibraryView? = nil) {
         self.source = source
         self.userID = userID
         self.server = server
+        self.only = only
         supportsNameBounds = LibraryPreferencesStore().honorsLetters(server: server) ?? true
         store = LibraryPageStore { query, start, limit in try await source.libraryPage(query, startIndex: start, limit: limit) }
     }
 
     var selectedView: LibraryView? { views.first { $0.id == selectedID } }
 
+    /// What the chosen chip lists. A collection page has no chip row, so its
+    /// one view says.
+    var content: LibraryContent {
+        selectedView?.content ?? selectedID.map(LibraryContent.of) ?? .titles
+    }
+
+    /// True when filters narrow the list. Box sets take none, so a saved
+    /// filter shows no dot there.
+    var filtersActive: Bool { content.offersFilters && preferences.filters.isActive }
+
     var query: LibraryQuery? {
-        selectedID.map { LibraryQuery(libraryID: $0, preferences: preferences) }
+        selectedID.map { LibraryQuery(libraryID: $0, preferences: preferences, content: content) }
     }
 
     /// Whether the grid keeps a lane for the letter index. It does not wait
@@ -82,9 +97,17 @@ final class LibraryBrowserModel {
 
     // MARK: Loading
 
-    /// Loads the libraries and opens the saved one, or the first.
+    /// Loads the libraries and opens the saved one, or the first real
+    /// library. A collection page opens its one view.
     func start() async {
         guard viewsPhase != .loaded || views.isEmpty else { return }
+        if let only {
+            // one fixed view: no chips and no library request.
+            views = [only]
+            viewsPhase = .loaded
+            select(only.id, remember: false)
+            return
+        }
         viewsPhase = .loading
         async let version = try? source.libraryServerVersion()
         do {
@@ -96,7 +119,8 @@ final class LibraryBrowserModel {
             views = found
             viewsPhase = .loaded
             let saved = preferenceStore.selectedLibraryID(userID: userID)
-            if let view = found.first(where: { $0.id == saved }) ?? found.first {
+            // with nothing saved the first real library opens, not a merged chip, as before the chips existed.
+            if let view = found.first(where: { $0.id == saved }) ?? found.first(where: { !$0.isMerged }) ?? found.first {
                 select(view.id, remember: false)
             }
         } catch {
@@ -109,8 +133,10 @@ final class LibraryBrowserModel {
     func select(_ id: String, remember: Bool = true) {
         guard id != selectedID || store.query == nil else { return }
         selectedID = id
-        if remember { preferenceStore.setSelectedLibraryID(id, userID: userID) }
+        if remember, !isPushed { preferenceStore.setSelectedLibraryID(id, userID: userID) }
         preferences = preferenceStore.preferences(userID: userID, libraryID: id)
+        // a saved sort the content has no use for (box sets sort two ways) falls back to the title sort.
+        if !content.sorts.contains(preferences.sort) { preferences.select(.title) }
         filterOptions = nil
         filterOptionsFailed = false
         anchorIndex = 0
@@ -213,7 +239,7 @@ final class LibraryBrowserModel {
                 let index = try await source.libraryLetterIndex(query, first: first)
                 guard !Task.isCancelled, self.query?.resultKey == query.resultKey else { return }
                 letters = index
-                if query.filters == .none { preferenceStore.setHonorsLetters(true, server: server) }
+                if query.filters == .none, !isPushed { preferenceStore.setHonorsLetters(true, server: server) }
             } catch is LibraryLettersUnavailable {
                 guard !Task.isCancelled, self.query?.resultKey == query.resultKey else { return }
                 // a filtered library can look like a server that ignores the bounds
@@ -249,16 +275,18 @@ final class LibraryBrowserModel {
         supportsNameBounds = false
         letters = nil
         pendingLetter = nil
-        if save { preferenceStore.setHonorsLetters(false, server: server) }
+        if save, !isPushed { preferenceStore.setHonorsLetters(false, server: server) }
     }
 
     func loadFilterOptions() {
-        guard let selectedID else { return }
+        // box sets have no filters, so there is nothing to ask for.
+        guard let selectedID, content.offersFilters else { return }
+        let content = content
         optionsTask?.cancel()
         filterOptionsFailed = false
         optionsTask = Task {
             do {
-                let options = try await source.libraryFilterOptions(libraryID: selectedID)
+                let options = try await source.libraryFilterOptions(libraryID: selectedID, content: content)
                 guard !Task.isCancelled, self.selectedID == selectedID else { return }
                 filterOptions = options
                 // a saved choice the library no longer has would hide every title.

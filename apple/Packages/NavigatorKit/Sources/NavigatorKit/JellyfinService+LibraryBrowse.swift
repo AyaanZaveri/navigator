@@ -34,11 +34,13 @@ struct LibraryCount: Decodable {
 }
 
 extension JellyfinService: LibraryBrowseSource {
-    /// The movie, show and mixed libraries, in the server's order.
+    /// The chips the Library tab offers: the merged "Movies" and "TV shows"
+    /// when there are two or more libraries of a kind, then the movie, show
+    /// and mixed libraries in the server's order, then the box set libraries.
     public func libraryViews() async throws -> [LibraryView] {
         let request = Request<LibraryViewRows>(path: "/UserViews", query: [("userId", session.userID)])
         let rows = try await client.send(request).value.items ?? []
-        return LibraryView.browsable(rows.map { (id: $0.id, name: $0.name, collectionType: $0.collectionType) })
+        return LibraryView.chips(rows.map { (id: $0.id, name: $0.name, collectionType: $0.collectionType) })
     }
 
     public func libraryPage(_ query: LibraryQuery, startIndex: Int, limit: Int) async throws -> LibraryPage {
@@ -111,8 +113,16 @@ extension JellyfinService: LibraryBrowseSource {
 
     /// Genres, years and age ratings in one library, from the legacy
     /// filters call, which lists all three.
-    public func libraryFilterOptions(libraryID: String) async throws -> LibraryFilterOptions {
-        let parameters = Paths.GetQueryFiltersLegacyParameters(userID: session.userID, parentID: libraryID, includeItemTypes: [.movie, .series])
+    public func libraryFilterOptions(libraryID: String, content: LibraryContent) async throws -> LibraryFilterOptions {
+        let types: [BaseItemKind] = switch content {
+        case .titles: [.movie, .series]
+        case .movies: [.movie]
+        case .shows: [.series]
+        case .boxSets: [.boxSet]
+        }
+        // a merged chip has no library, so its choices come from every one.
+        let parent = LibraryView.isMergedID(libraryID) ? nil : libraryID
+        let parameters = Paths.GetQueryFiltersLegacyParameters(userID: session.userID, parentID: parent, includeItemTypes: types)
         let filters = try await client.send(Paths.getQueryFiltersLegacy(parameters: parameters)).value
         return LibraryFilterOptions(genres: filters.genres ?? [], years: filters.years ?? [], officialRatings: filters.officialRatings ?? [])
     }
@@ -128,7 +138,10 @@ extension JellyfinService: LibraryBrowseSource {
     /// A page row as a grid cell. Landscape art is the thumb, else the
     /// backdrop, else the poster.
     static func gridItem(_ dto: BaseItemDto, layout: LibraryLayout) -> LibraryGridItem? {
-        guard let id = dto.id, let name = dto.name?.nonBlank, let kind = dto.catalogKind else { return nil }
+        guard let id = dto.id, let name = dto.name?.nonBlank else { return nil }
+        // a box set is a cell of its own: it opens a page of its titles, so it takes the movie kind only to have one.
+        let boxSet = dto.type == .boxSet
+        guard let kind = boxSet ? .movie : dto.catalogKind else { return nil }
         let primary = dto.imageTags?["Primary"].map { ImageRef(itemID: id, kind: .primary, tag: $0) }
         let image: ImageRef? = switch layout {
         case .posters, .list: primary
@@ -151,7 +164,8 @@ extension JellyfinService: LibraryBrowseSource {
             // a show reports how much of it is watched; only a started movie shows a bar.
             progress: kind == .movie && position > 0 ? user?.playedPercentage.map { $0 / 100 } : nil,
             runTimeTicks: dto.runTimeTicks.map(Int64.init),
-            positionTicks: position > 0 ? Int64(position) : nil
+            positionTicks: position > 0 ? Int64(position) : nil,
+            isBoxSet: boxSet
         )
     }
 

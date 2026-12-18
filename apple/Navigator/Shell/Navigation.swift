@@ -318,6 +318,12 @@ struct RouteDestination: View {
             #else
             EmptyView()
             #endif
+        case let .collection(id, name):
+            #if os(iOS)
+            CollectionScreen(id: id, name: name)
+            #else
+            EmptyView()
+            #endif
         case .player:
             // The router presents the player full screen; it is never pushed.
             EmptyView()
