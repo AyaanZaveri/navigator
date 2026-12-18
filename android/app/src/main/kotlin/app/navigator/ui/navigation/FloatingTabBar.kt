@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +51,9 @@ import androidx.compose.ui.unit.min
 import app.navigator.core.HapticFeedback
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.BlurTarget
+import app.navigator.ui.components.LocalGlassBackdrop
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.liquidGlass
 import app.navigator.ui.components.focusRing
 import app.navigator.ui.components.tabBarMaterial
 import app.navigator.ui.theme.Motion
@@ -113,10 +116,10 @@ val LocalTabBarClearance = staticCompositionLocalOf { 0.dp }
  * navigation"). Android draws its own bar because the Material navigation
  * bar cannot float:
  *
- * - It sits 8dp above the navigation inset (at least 16dp from the edge)
- *   and frosts the tab screens behind it on Android 12 and later, under a
- *   light theme veil. Older versions get a near-opaque plate.
- * - A hairline border and no elevation: a shadow would show through.
+ * - It sits 8dp above the navigation inset (at least 16dp from the edge).
+ *   On Android 13 and later it is liquid glass ([tabBarSurface]). On
+ *   Android 12 it frosts the tab screens behind it under a light theme
+ *   veil, with a hairline border. Older versions get a near-opaque plate.
  * - The pill holds the places (Home, Library, Downloads): items up to 100dp
  *   with 4dp gaps; each shows a 20dp Lucide icon above a Sunghyun Sans
  *   Medium label. Search is its own circle beside it ([FloatingSearchButton]).
@@ -176,8 +179,7 @@ fun FloatingTabBar(
   Box(
     modifier
       .height(FloatingTabBarMetrics.height)
-      .tabBarMaterial(shape, blurTarget, tint = palette.tabBarTint, solid = palette.tabBarSolid)
-      .border(0.5.dp, palette.tabBarBorder, shape)
+      .tabBarSurface(shape, blurTarget)
       .padding(FloatingTabBarMetrics.padding),
   ) {
     // separate from the items, so rapid taps retarget the spring without layout changes.
@@ -242,8 +244,7 @@ fun FloatingSearchButton(
     modifier
       .size(FloatingTabBarMetrics.searchSize)
       .alpha(if (pressed && !selected) Motion.pressedOpacity else 1f)
-      .tabBarMaterial(CircleShape, blurTarget, tint = palette.tabBarTint, solid = palette.tabBarSolid)
-      .border(0.5.dp, palette.tabBarBorder, CircleShape)
+      .tabBarSurface(CircleShape, blurTarget)
       .focusRing(interaction, CircleShape)
       .selectable(
         selected = selected,
@@ -289,6 +290,23 @@ private fun FloatingTabItem(tab: AppTab, selected: Boolean, width: Dp, onClick: 
   ) {
     LucideIcon(tab.icon, size = 20.dp, strokeWidth = 2f, tint = color)
     Text(stringResource(tab.title), style = labelStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
+}
+
+/**
+ * The bar's and the search circle's surface. With [LocalGlassBackdrop] (Android 13 and later) it is liquid
+ * glass that bends the page at its rim, as the iOS 26 bar does, with the glass rim in place of a border.
+ * Elsewhere it is the frosted Haze material (or the solid plate below Android 12) with a hairline border.
+ */
+@Composable
+private fun Modifier.tabBarSurface(shape: CornerBasedShape, blurTarget: BlurTarget?): Modifier {
+  val palette = NavigatorTheme.palette
+  val glass = LocalGlassBackdrop.current
+  return if (glass != null) {
+    liquidGlass(glass, shape, tint = palette.tabBarGlassTint)
+  } else {
+    tabBarMaterial(shape, blurTarget, tint = palette.tabBarTint, solid = palette.tabBarSolid)
+      .border(0.5.dp, palette.tabBarBorder, shape)
   }
 }
 

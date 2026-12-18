@@ -54,6 +54,7 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `TabRootHeader`, `Modifier.tabRootTitleLine` | The header row of Home, Library and Downloads: one 48dp line 16dp under the status bar, with the account pill's end on the grid's gutter. Home has no title but puts its pill on the same line, so the pill stays still between tabs. |
 | `LucideIcon` | Any Lucide icon from `core`'s `Lucide` enum. |
 | `ArtworkImage` | Coil image with fade-in, retries, a placeholder and the inset outline. |
+| `Modifier.liquidGlass`, `rememberGlassBackdrop`, `LocalGlassBackdrop` | iOS 26 liquid glass (lens, blur, rim and shadow) on Android 13 and later, from the vendored Kyant0/backdrop in `ui/components/backdrop`. Record the page with `Modifier.layerBackdrop` and draw glass only outside the recorded content, or the glass samples itself. The tab bar and the Search circle use it; check `liquidGlassAvailable` and keep the Haze material as the fallback. |
 | `Modifier.glassSurface`, `HeaderSurface` | Frosted surfaces, glass page controls (Back, the stream controls) and the header scroll edge blur (Haze blur on API 31+, solid fill below). |
 | `MetadataLine`, `Badge`, `DetailChip`, `SectionHeader` | Labels. |
 | `NavigatorTextField` | Text field on a `TextFieldState`. |

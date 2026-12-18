@@ -64,6 +64,10 @@ import app.navigator.ui.ask.AskNavigatorState
 import app.navigator.ui.ask.LocalAskContextTracker
 import app.navigator.ui.ask.LocalAskNavigator
 import app.navigator.ui.components.LocalBlurTarget
+import app.navigator.ui.components.LocalGlassBackdrop
+import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.liquidGlassAvailable
+import app.navigator.ui.components.rememberGlassBackdrop
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.theme.Motion
@@ -313,6 +317,9 @@ private fun TabsHost(router: AppRouter) {
   val focusManager = LocalFocusManager.current
   val holder = rememberSaveableStateHolder()
   val blurTarget = rememberBlurTarget()
+  // the page the tab bar's liquid glass bends. only the bar reads it: a glass surface inside the recorded
+  // content would sample itself.
+  val glass = if (liquidGlassAvailable) rememberGlassBackdrop(palette.background) else null
   val navInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
   val clearance = FloatingTabBarMetrics.clearance(navInset)
   // the bar would ride up on the keyboard; search needs that room for results.
@@ -335,7 +342,7 @@ private fun TabsHost(router: AppRouter) {
 
   Box(Modifier.fillMaxSize().background(palette.background)) {
     // the bar blurs this content, so it must stay outside it.
-    Box(Modifier.fillMaxSize().blurTarget(blurTarget)) {
+    Box(Modifier.fillMaxSize().blurTarget(blurTarget).then(if (glass != null) Modifier.layerBackdrop(glass) else Modifier)) {
       CompositionLocalProvider(
         LocalTabBarClearance provides clearance,
         LocalBlurTarget provides blurTarget,
@@ -366,6 +373,7 @@ private fun TabsHost(router: AppRouter) {
         }
       }
     }
+    CompositionLocalProvider(LocalGlassBackdrop provides glass) {
     AnimatedVisibility(
       visible = !keyboardVisible,
       modifier = Modifier
@@ -389,6 +397,7 @@ private fun TabsHost(router: AppRouter) {
           blurTarget = blurTarget,
         )
       }
+    }
     }
   }
 }

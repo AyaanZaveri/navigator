@@ -1,0 +1,106 @@
+/*
+ * Adapted from kushagrasinghx/BitChord's LiquidGlass.kt (GPL-3.0), which adapted
+ * EchoMusicApp/Echo-Music's GlassEffectConfig and Modifier.liquidGlass (GPL-3.0).
+ * The rendering is Kyant0/backdrop (Apache-2.0), vendored in
+ * [app.navigator.ui.components.backdrop].
+ */
+package app.navigator.ui.components
+
+import android.os.Build
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import app.navigator.ui.components.backdrop.Backdrop
+import app.navigator.ui.components.backdrop.backdrops.LayerBackdrop
+import app.navigator.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import app.navigator.ui.components.backdrop.drawBackdrop
+import app.navigator.ui.components.backdrop.effects.blur
+import app.navigator.ui.components.backdrop.effects.colorControls
+import app.navigator.ui.components.backdrop.effects.lens
+import app.navigator.ui.components.backdrop.highlight.Highlight
+import app.navigator.ui.components.backdrop.shadow.Shadow
+
+/**
+ * True where liquid glass can draw. The lens is a runtime shader, which
+ * Android has from 13 (API 33). Below that, surfaces keep the Haze blur.
+ */
+val liquidGlassAvailable: Boolean
+  get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+/**
+ * The page that liquid glass surfaces bend and blur, recorded with
+ * `Modifier.layerBackdrop`. Null where glass is not available.
+ */
+val LocalGlassBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/**
+ * A recording of the content it is set on, painted over [background].
+ * The tab pages do not paint a background of their own; without it, the
+ * recording is clear wherever a page shows no artwork, and the glass shows
+ * the sharp page through it instead of a blur.
+ */
+@Composable
+fun rememberGlassBackdrop(background: Color): LayerBackdrop {
+  val onDraw: ContentDrawScope.() -> Unit = remember(background) {
+    {
+      drawRect(background)
+      drawContent()
+    }
+  }
+  return rememberLayerBackdrop(onDraw = onDraw)
+}
+
+// apple-matched values from echo's GlassEffectConfig: fixed, not settings.
+private const val Saturation = 1.5f
+private const val BlurRadiusDp = 8f
+private const val LensHeightDp = 24f
+private const val LensAmountDp = 24f
+
+/**
+ * The fraction of the surface's size the glass records and processes at. A
+ * third is nine times fewer pixels through the color matrix, the blur and the
+ * lens shader, and the blur hides the upscale.
+ */
+private const val ResolutionScale = 0.33f
+
+/**
+ * Liquid glass, as iOS 26 draws it: the page under the surface is saturated,
+ * blurred and bent at the rim like a lens, under a [tint] veil, with a light
+ * rim and a soft shadow. [shape] must be a [CornerBasedShape], because the
+ * lens shader only knows rounded rectangles.
+ *
+ * Only call it where [liquidGlassAvailable] is true.
+ */
+@Composable
+fun Modifier.liquidGlass(backdrop: Backdrop, shape: CornerBasedShape, tint: Color): Modifier {
+  val density = LocalDensity.current
+  val blurPx = with(density) { BlurRadiusDp.dp.toPx() } * ResolutionScale
+  val lensHeightPx = with(density) { LensHeightDp.dp.toPx() } * ResolutionScale
+  val lensAmountPx = with(density) { LensAmountDp.dp.toPx() } * ResolutionScale
+  return drawBackdrop(
+    backdrop = backdrop,
+    shape = { shape },
+    effects = {
+      colorControls(saturation = Saturation)
+      blur(blurPx)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        lens(
+          refractionHeight = lensHeightPx,
+          refractionAmount = lensAmountPx,
+          depthEffect = true,
+          chromaticAberration = true,
+        )
+      }
+    },
+    highlight = { Highlight.Default },
+    shadow = { Shadow.Default },
+    onDrawSurface = { drawRect(color = tint, size = size) },
+    backdropScale = ResolutionScale,
+  )
+}
