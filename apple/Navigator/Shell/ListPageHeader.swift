@@ -113,8 +113,10 @@ private struct ListPageGeometry {
         tablet = TitleLayout.isTablet(width: width, height: Double(size.height + topInset))
         let windowTop = windowTopInset.map(Double.init)
         toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet, windowTopInset: windowTop)
-        // the compact title clears Back and its gap on both sides, as on the title page.
-        let inset = gutter + 60
+        // a phone centers the title clear of Back on both sides, as on the title page.
+        // ipad leads with it 12 points after Back's glass, close enough to read
+        // as the page's name beside its way back.
+        let inset = tablet ? gutter + Double(ControlMetrics.compactHeight + Spacing.m) : gutter + 60
         var room = width - 2 * inset
         if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet) {
             // it shares the row with the centered tab bar, so it stops 12 points before the bar.
@@ -145,6 +147,10 @@ struct ListPageTitleRow: View {
                     .navigatorFont(.largeTitle)
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(2)
+                    // the row clips at its edges, and a round letter such as the s
+                    // of settings overhangs its box; 2 points keep it whole and
+                    // line it up optically with the rows' text.
+                    .padding(.leading, 2)
                     .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .bottomLeading)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)

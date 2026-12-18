@@ -78,7 +78,7 @@ struct LibraryFiltersSheet: View {
     /// glass close button. Filters apply as they change, so closing needs
     /// no confirm step.
     private func drawerHeader(close: @escaping () -> Void) -> some View {
-        HStack(alignment: .center, spacing: Spacing.m) {
+        HStack(alignment: .top, spacing: Spacing.m) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Filters")
                     .navigatorFont(TypeRole.title)
@@ -101,27 +101,41 @@ struct LibraryFiltersSheet: View {
                 .navigatorFont(TypeRole.bodyMedium.face(.semibold))
                 .foregroundStyle(Palette.primary)
                 .frame(minHeight: ControlMetrics.minHeight)
+                .padding(.top, -Self.closeLift)
             Button { close() } label: {
                 LucideIcon(.x, size: 20)
             }
             .glassIconButton(compact: true)
+            // centered on the title's line, not on the title and count together.
+            .padding(.top, -Self.closeLift)
             .accessibilityLabel("Close filters")
             .accessibilityIdentifier("library-filters-done")
         }
-        // 20 in from the panel edge on both sides, the form's inset: the
-        // button's 48-point target is 4 points wider than its glass.
+        // the close button's glass sits 20 in from the top and trailing edges,
+        // the form's side inset, so the corner reads even; its 48-point target
+        // is 4 points wider than the glass on each side.
         .padding(.leading, Spacing.xl)
         .padding(.trailing, Spacing.l)
-        .padding(.top, Spacing.m)
-        .padding(.bottom, Spacing.s)
+        .padding(.top, Spacing.xxl)
+        .padding(.bottom, Spacing.m)
     }
+
+    /// How far the close button rises so its 48-point target centers on the
+    /// title's 32-point line.
+    private static let closeLift = (ControlMetrics.minHeight - 32) / 2
+
+    /// The drawer spaces its groups wider than the sheet: in a tall narrow
+    /// panel, 28 between groups against 12 inside one keeps each group
+    /// reading as one block.
+    private var groupSpacing: CGFloat { close == nil ? Spacing.xl : 28 }
+    private var headingSpacing: CGFloat { close == nil ? Spacing.s : Spacing.m }
 
     private var form: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.xl) {
+            VStack(alignment: .leading, spacing: groupSpacing) {
                 // one of four, so the segmented control Search uses for
                 // its result type, not toggling chips.
-                VStack(alignment: .leading, spacing: Spacing.s) {
+                VStack(alignment: .leading, spacing: headingSpacing) {
                     heading("Watched")
                     Picker("Watched", selection: Binding(get: { filters.watch }, set: { watch in
                         haptics.play(.selection)
@@ -228,7 +242,7 @@ struct LibraryFiltersSheet: View {
     /// A group as the stream filter pane draws one: its heading, then the
     /// chips flowing onto as many lines as they need.
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
+        VStack(alignment: .leading, spacing: headingSpacing) {
             heading(title)
             FlowLayout(spacing: Spacing.s) {
                 content()
