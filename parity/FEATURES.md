@@ -19,7 +19,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `account.quick-connect` | Sign in with a Quick Connect code | yes | yes | |
 | `account.authorize-device` | Approve another device's Quick Connect code | yes | yes | |
 | `account.sign-out` | Sign out | yes | yes | |
-| `account.avatar-button` | Account button with the profile picture; opens Settings | no | yes | |
+| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | yes | Top trailing on Home, Library and Downloads. Account switching and sources will open from it later. |
 | `account.multiple-servers` | Saved accounts and servers, with a switcher | no | no | Streamyfin has this, with PIN protection. |
 | `account.custom-headers` | Custom request headers for a reverse proxy | no | no | For Cloudflare Zero Trust and similar. Streamyfin has this. |
 | `account.local-address` | Switch to the server's local address on the home network | no | no | Streamyfin has this. |

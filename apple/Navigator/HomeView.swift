@@ -35,7 +35,7 @@ struct HomeView: View {
             let store = displayedStore
             ZStack {
                 HomeFeed(store: store, signedIn: model.service != nil && store === model.homeStore, metrics: metrics,
-                         bottomInset: proxy.safeAreaInsets.bottom) {
+                         topInset: proxy.safeAreaInsets.top, bottomInset: proxy.safeAreaInsets.bottom) {
                     showsSignIn = true
                 }
                 .id(ObjectIdentifier(store))
@@ -177,6 +177,7 @@ private struct HomeFeed: View {
     let store: HomeStore
     let signedIn: Bool
     let metrics: LayoutMetrics
+    let topInset: CGFloat
     let bottomInset: CGFloat
     let signIn: () -> Void
 
@@ -200,6 +201,11 @@ private struct HomeFeed: View {
                         .padding(.top, firstRailGap)
                 }
             }
+            #if os(iOS)
+            // over the hero and scrolling away with it, like the hero's own
+            // controls; a fixed button would sit on the rails with no header.
+            .accountButtonOverlay(metrics: metrics, topInset: topInset)
+            #endif
             .padding(.bottom, endClearance)
         }
         .coordinateSpace(.named(HomeScrollSpace.viewport))

@@ -305,6 +305,8 @@ struct RouteDestination: View {
             MetadataCredentialView(id: id)
         case .authorizeDevice:
             AuthorizeDeviceView()
+        case .settings:
+            SettingsView()
         case let .downloadedTitle(id):
             #if os(iOS)
             DownloadedTitleScreen(titleID: id)

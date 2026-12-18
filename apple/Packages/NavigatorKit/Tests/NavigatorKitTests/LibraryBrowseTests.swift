@@ -1,0 +1,322 @@
+import Foundation
+import JellyfinAPI
+@testable import NavigatorKit
+import Testing
+
+struct LibraryViewTests {
+    @Test func keepsMovieShowAndMixedLibrariesInServerOrder() {
+        let views = LibraryView.browsable([
+            (id: "m", name: "Movies", collectionType: "movies"),
+            (id: "music", name: "Music", collectionType: "music"),
+            (id: "t", name: "Shows", collectionType: "tvshows"),
+            (id: "mixed", name: "Everything", collectionType: nil),
+            (id: "mixed2", name: "Mixed", collectionType: "mixed"),
+            (id: "books", name: "Books", collectionType: "books"),
+            (id: "photos", name: "Photos", collectionType: "photos"),
+            (id: "live", name: "Live TV", collectionType: "livetv"),
+            (id: "lists", name: "Playlists", collectionType: "playlists"),
+            (id: "sets", name: "Collections", collectionType: "boxsets"),
+            (id: "home", name: "Home videos", collectionType: "homevideos"),
+        ])
+        #expect(views.map(\.id) == ["m", "t", "mixed", "mixed2"])
+        #expect(views.map(\.kind) == [.movies, .tvshows, .mixed, .mixed])
+    }
+
+    @Test func dropsViewsWithoutAnIDOrNameAndRepeats() {
+        let views = LibraryView.browsable([
+            (id: nil, name: "Movies", collectionType: "movies"),
+            (id: "a", name: "  ", collectionType: "movies"),
+            (id: "b", name: "Films", collectionType: "MOVIES"),
+            (id: "b", name: "Films again", collectionType: "movies"),
+        ])
+        #expect(views == [LibraryView(id: "b", name: "Films", kind: .movies)])
+    }
+}
+
+struct LibraryQueryTests {
+    func value(_ items: [URLQueryItem], _ name: String) -> String? {
+        items.first { $0.name == name }?.value
+    }
+
+    @Test func pageQueryAsksForOnePageOfMoviesAndShowsWithTheLayoutsArt() {
+        let query = LibraryQuery(libraryID: "lib", sort: .title, order: .ascending, layout: .landscape)
+        let items = query.pageQuery(userID: "user", startIndex: 120)
+        #expect(value(items, "userId") == "user")
+        #expect(value(items, "parentId") == "lib")
+        #expect(value(items, "recursive") == "true")
+        #expect(value(items, "includeItemTypes") == "Movie,Series")
+        #expect(value(items, "sortBy") == "SortName")
+        #expect(value(items, "sortOrder") == "Ascending")
+        #expect(value(items, "startIndex") == "120")
+        #expect(value(items, "limit") == "60")
+        #expect(value(items, "enableTotalRecordCount") == "true")
+        #expect(value(items, "enableUserData") == "true")
+        #expect(value(items, "imageTypeLimit") == "1")
+        #expect(value(items, "enableImageTypes") == "Thumb,Backdrop,Primary")
+        #expect(value(items, "fields") == "SortName,PrimaryImageAspectRatio,ProviderIds")
+        #expect(value(items, "filters") == nil)
+        #expect(value(items, "genres") == nil)
+        #expect(LibraryQuery(libraryID: "lib", layout: .posters).pageQuery(userID: "u", startIndex: 0)
+            .first { $0.name == "enableImageTypes" }?.value == "Primary")
+    }
+
+    @Test func eachSortMapsToServerValuesWithATitleTiebreak() {
+        #expect(LibrarySort.title.serverValues == ["SortName"])
+        #expect(LibrarySort.dateAdded.serverValues == ["DateCreated", "SortName"])
+        #expect(LibrarySort.releaseDate.serverValues == ["PremiereDate", "ProductionYear", "SortName"])
+        #expect(LibrarySort.rating.serverValues == ["CommunityRating", "SortName"])
+        #expect(LibrarySort.runtime.serverValues == ["Runtime", "SortName"])
+        #expect(LibrarySort.lastPlayed.serverValues == ["DatePlayed", "SortName"])
+        let items = LibraryQuery(libraryID: "lib", sort: .releaseDate, order: .descending).pageQuery(userID: "u", startIndex: 0)
+        #expect(value(items, "sortBy") == "PremiereDate,ProductionYear,SortName")
+        #expect(value(items, "sortOrder") == "Descending")
+    }
+
+    @Test func filtersMapToServerParameters() {
+        let filters = LibraryFilters(watch: .inProgress, favoritesOnly: true, genres: ["Drama", "Action, Adventure"],
+                                     decades: [1995, 1980], officialRatings: ["R", "PG-13"])
+        let items = LibraryQuery(libraryID: "lib", filters: filters).pageQuery(userID: "u", startIndex: 0)
+        #expect(value(items, "filters") == "IsResumable,IsFavorite")
+        #expect(value(items, "genres") == "Action, Adventure|Drama")
+        #expect(value(items, "years") == "1980,1981,1982,1983,1984,1985,1986,1987,1988,1989,1990,1991,1992,1993,1994,1995,1996,1997,1998,1999")
+        #expect(value(items, "officialRatings") == "PG-13|R")
+        #expect(value(LibraryQuery(libraryID: "l", filters: LibraryFilters(watch: .watched)).pageQuery(userID: "u", startIndex: 0), "filters") == "IsPlayed")
+        #expect(value(LibraryQuery(libraryID: "l", filters: LibraryFilters(watch: .unwatched)).pageQuery(userID: "u", startIndex: 0), "filters") == "IsUnplayed")
+    }
+
+    @Test func countQueryAsksForNoItemsAndAddsTheNameBound() {
+        let query = LibraryQuery(libraryID: "lib", filters: LibraryFilters(watch: .unwatched))
+        let items = query.countQuery(userID: "u", nameLessThan: "m")
+        #expect(value(items, "limit") == "0")
+        #expect(value(items, "enableTotalRecordCount") == "true")
+        #expect(value(items, "nameLessThan") == "m")
+        #expect(value(items, "filters") == "IsUnplayed")
+        #expect(value(items, "sortBy") == "SortName")
+        #expect(value(query.countQuery(userID: "u"), "nameLessThan") == nil)
+    }
+
+    @Test func changingOnlyTheLayoutKeepsTheResultKey() {
+        let posters = LibraryQuery(libraryID: "lib", layout: .posters)
+        let list = LibraryQuery(libraryID: "lib", layout: .list)
+        #expect(posters != list)
+        #expect(posters.resultKey == list.resultKey)
+        #expect(posters.resultKey != LibraryQuery(libraryID: "lib", sort: .rating).resultKey)
+    }
+}
+
+struct LibraryFilterTests {
+    @Test func filtersStaySortedAndCountWhatIsOn() {
+        var filters = LibraryFilters.none
+        #expect(!filters.isActive)
+        filters.toggleGenre("Drama")
+        filters.toggleGenre("Comedy")
+        filters.toggleDecade(1994)
+        filters.toggleOfficialRating("R")
+        filters.favoritesOnly = true
+        #expect(filters.genres == ["Comedy", "Drama"])
+        #expect(filters.decades == [1990])
+        #expect(filters.isActive)
+        #expect(filters.activeCount == 5)
+        filters.toggleGenre("Drama")
+        filters.toggleDecade(1990)
+        #expect(filters.genres == ["Comedy"])
+        #expect(filters.decades.isEmpty)
+    }
+
+    @Test func filterOptionsGroupYearsIntoDecadesNewestFirst() {
+        let options = LibraryFilterOptions(genres: ["Drama", " ", "Action", "Drama"], years: [1999, 2003, 1991, 0, 2010],
+                                           officialRatings: ["R", "PG-13", "PG"])
+        #expect(options.genres == ["Action", "Drama"])
+        #expect(options.decades == [2010, 2000, 1990])
+        #expect(LibraryFilterOptions.decadeLabel(1990) == "1990s")
+        #expect(options.officialRatings == ["PG", "PG-13", "R"])
+    }
+
+    @Test func savedFiltersDropChoicesTheLibraryNoLongerOffers() {
+        let filters = LibraryFilters(watch: .watched, genres: ["Drama", "Western"], decades: [1950, 1990], officialRatings: ["R", "X"])
+        let options = LibraryFilterOptions(genres: ["Drama"], years: [1994], officialRatings: ["R"])
+        #expect(filters.keeping(options) == LibraryFilters(watch: .watched, genres: ["Drama"], decades: [1990], officialRatings: ["R"]))
+    }
+
+    @Test func orderLabelsFitTheSort() {
+        #expect(LibrarySort.title.orderLabel(.ascending) == "A to Z")
+        #expect(LibrarySort.title.orderLabel(.descending) == "Z to A")
+        #expect(LibrarySort.dateAdded.orderLabel(.descending) == "Newest first")
+        #expect(LibrarySort.releaseDate.orderLabel(.ascending) == "Oldest first")
+        #expect(LibrarySort.rating.orderLabel(.descending) == "Highest first")
+        #expect(LibrarySort.runtime.orderLabel(.ascending) == "Shortest first")
+        #expect(LibrarySort.lastPlayed.orders == [.descending, .ascending])
+        #expect(LibrarySort.title.orders == [.ascending, .descending])
+    }
+}
+
+struct LibraryPreferencesTests {
+    func store() -> (LibraryPreferencesStore, UserDefaults) {
+        let name = "library-prefs-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return (LibraryPreferencesStore(defaults: defaults), defaults)
+    }
+
+    @Test func preferencesRoundTripPerUserAndLibrary() {
+        let (store, _) = store()
+        var preferences = LibraryPreferences(sort: .rating, filters: LibraryFilters(genres: ["Drama"]), layout: .list)
+        preferences.order = .ascending
+        store.save(preferences, userID: "u1", libraryID: "movies")
+        #expect(store.preferences(userID: "u1", libraryID: "movies") == preferences)
+        #expect(store.preferences(userID: "u2", libraryID: "movies") == .defaults)
+        #expect(store.preferences(userID: "u1", libraryID: "shows") == .defaults)
+        #expect(LibraryPreferencesStore.key(userID: "u1", libraryID: "movies") == "library.prefs.v1.u1.movies")
+        store.setSelectedLibraryID("shows", userID: "u1")
+        #expect(store.selectedLibraryID(userID: "u1") == "shows")
+        #expect(store.selectedLibraryID(userID: "u2") == nil)
+    }
+
+    @Test func unreadablePreferencesFallBackToTheDefaults() {
+        let (store, defaults) = store()
+        defaults.set(Data("not json".utf8), forKey: LibraryPreferencesStore.key(userID: "u", libraryID: "l"))
+        #expect(store.preferences(userID: "u", libraryID: "l") == .defaults)
+        defaults.set(Data(#"{"sort":"shuffle","order":"ascending"}"#.utf8), forKey: LibraryPreferencesStore.key(userID: "u", libraryID: "l"))
+        #expect(store.preferences(userID: "u", libraryID: "l") == .defaults)
+        defaults.set("a string", forKey: LibraryPreferencesStore.key(userID: "u", libraryID: "l"))
+        #expect(store.preferences(userID: "u", libraryID: "l") == .defaults)
+    }
+
+    @Test func choosingASortStartsInItsDefaultOrder() {
+        var preferences = LibraryPreferences.defaults
+        #expect(preferences.order == .ascending)
+        preferences.select(.dateAdded)
+        #expect(preferences.order == .descending)
+        preferences.order = .ascending
+        preferences.select(.dateAdded)
+        #expect(preferences.order == .ascending)
+        preferences.select(.title)
+        #expect(preferences.order == .ascending)
+    }
+}
+
+struct LibraryLetterIndexTests {
+    // 3 titles under #, 2 under A, none under B, 5 under C, the rest (90) from D on.
+    let index = LibraryLetterIndex(total: 100, before: [3, 5, 5] + Array(repeating: 10, count: 23))
+
+    @Test func ascendingOffsetsCountTheTitlesBeforeEachLetter() {
+        #expect(index.offset(of: "#", order: .ascending) == 0)
+        #expect(index.offset(of: "A", order: .ascending) == 3)
+        #expect(index.offset(of: "B", order: .ascending) == 5)
+        #expect(index.offset(of: "C", order: .ascending) == 5)
+        #expect(index.offset(of: "D", order: .ascending) == 10)
+    }
+
+    @Test func descendingOffsetsCountFromTheEnd() {
+        #expect(index.offset(of: "Z", order: .descending) == 0)
+        // C's five titles end 10 from the start, so they start 90 from the end.
+        #expect(index.offset(of: "C", order: .descending) == 90)
+        #expect(index.offset(of: "A", order: .descending) == 95)
+        #expect(index.offset(of: "#", order: .descending) == 97)
+    }
+
+    @Test func lettersWithNoTitlesAreMarked() {
+        #expect(index.hasTitles("#"))
+        #expect(index.hasTitles("A"))
+        #expect(!index.hasTitles("B"))
+        #expect(index.hasTitles("C"))
+        #expect(!index.hasTitles("D"))
+        #expect(index.hasTitles("Z"))
+    }
+
+    @Test func theLetterAtAnIndexFollowsTheOrder() {
+        #expect(index.letter(at: 0, order: .ascending) == "#")
+        #expect(index.letter(at: 4, order: .ascending) == "A")
+        #expect(index.letter(at: 7, order: .ascending) == "C")
+        #expect(index.letter(at: 50, order: .ascending) == "Z")
+        #expect(index.letter(at: 0, order: .descending) == "Z")
+        #expect(index.letter(at: 92, order: .descending) == "C")
+        #expect(index.letter(at: 99, order: .descending) == "#")
+    }
+
+    @Test func countsAreClampedAndNeverGoBackwards() {
+        let index = LibraryLetterIndex(total: 10, before: [4, 2, 50])
+        #expect(index.before.prefix(3) == [4, 4, 10])
+        #expect(index.before.count == 26)
+        #expect(index.offset(of: "Z", order: .ascending) == 9)
+        #expect(LibraryLetterIndex(total: 0, before: []).offset(of: "M", order: .descending) == 0)
+        #expect(LibraryLetterIndex.bounds.first == "a")
+        #expect(LibraryLetterIndex.bounds.count == 26)
+        #expect(LibraryLetterIndex.letters.count == 27)
+    }
+
+    @Test func nameBoundsAreOffOnJellyfin10110To10112() {
+        #expect(!LibraryLetterIndex.supportsNameBounds(serverVersion: "10.11.0"))
+        #expect(!LibraryLetterIndex.supportsNameBounds(serverVersion: "10.11.1"))
+        #expect(!LibraryLetterIndex.supportsNameBounds(serverVersion: "10.11.2.0"))
+        #expect(LibraryLetterIndex.supportsNameBounds(serverVersion: "10.11.3"))
+        #expect(LibraryLetterIndex.supportsNameBounds(serverVersion: "10.10.7"))
+        #expect(LibraryLetterIndex.supportsNameBounds(serverVersion: "10.12.0"))
+        #expect(LibraryLetterIndex.supportsNameBounds(serverVersion: nil))
+        #expect(LibraryLetterIndex.supportsNameBounds(serverVersion: "unstable"))
+    }
+}
+
+struct LibraryGridItemTests {
+    @Test func pageRowsMapToSmallGridItems() throws {
+        let data = Data("""
+        {"Items":[
+          {"Id":"m1","Type":"Movie","Name":"The Matrix","SortName":"matrix","ProductionYear":1999,"RunTimeTicks":81600000000,
+           "OfficialRating":"R","CommunityRating":8.2,"ProviderIds":{"Imdb":"tt0133093"},"ImageTags":{"Primary":"p1","Thumb":"t1"},
+           "BackdropImageTags":["b1"],"UserData":{"Key":"k1","ItemId":"m1","Played":false,"PlaybackPositionTicks":4080000000,"PlayedPercentage":50}},
+          {"Id":"s1","Type":"Series","Name":"Show","BackdropImageTags":["b2"],"UserData":{"Key":"k2","ItemId":"s1","Played":true,"PlayedPercentage":40}},
+          {"Id":"e1","Type":"Episode","Name":"Episode"},
+          {"Id":"x","Type":"Movie","Name":"  "}
+        ],"TotalRecordCount":4}
+        """.utf8)
+        let result = try JSONDecoder().decode(BaseItemDtoQueryResult.self, from: data)
+        let rows = result.items ?? []
+        let posters = rows.compactMap { JellyfinService.gridItem($0, layout: .posters) }
+        #expect(posters.map(\.id) == ["m1", "s1"])
+        let movie = try #require(posters.first)
+        #expect(movie.sortName == "matrix")
+        #expect(movie.year == 1999)
+        #expect(movie.runtimeMinutes == 136)
+        #expect(movie.imdbID == "tt0133093")
+        #expect(movie.image == ImageRef(itemID: "m1", kind: .primary, tag: "p1"))
+        #expect(movie.progress == 0.5)
+        #expect(!movie.isPlayed)
+        #expect(movie.listDetail == "1999 · 2h 16m")
+        let show = posters[1]
+        #expect(show.sortName == "Show")
+        #expect(show.image == nil)
+        #expect(show.isPlayed)
+        #expect(show.progress == nil)
+        let landscape = rows.compactMap { JellyfinService.gridItem($0, layout: .landscape) }
+        #expect(landscape.map(\.image) == [ImageRef(itemID: "m1", kind: .thumb, tag: "t1"), ImageRef(itemID: "s1", kind: .backdrop, tag: "b2")])
+    }
+
+    @Test func listDetailShowsTheYearAndRuntimeOrRating() {
+        #expect(LibraryGridItem(id: "a", kind: .series, name: "A", year: 2020, officialRating: "TV-MA").listDetail == "2020 · TV-MA")
+        #expect(LibraryGridItem(id: "a", kind: .movie, name: "A", runtimeMinutes: 45).listDetail == "45m")
+        #expect(LibraryGridItem(id: "a", kind: .movie, name: "A", year: 2001, runtimeMinutes: 120).listDetail == "2001 · 2h")
+        #expect(LibraryGridItem(id: "a", kind: .movie, name: "A").listDetail == "")
+        #expect(LibraryGridItem(id: "a", kind: .movie, name: "A", progress: 1).progress == nil)
+    }
+}
+
+struct AccountProfileTests {
+    @Test func theInitialIsTheFirstLetterOrDigit() {
+        #expect(AccountProfile.initial(of: "ayaan") == "A")
+        #expect(AccountProfile.initial(of: "  _zoe") == "Z")
+        #expect(AccountProfile.initial(of: "42") == "4")
+        #expect(AccountProfile.initial(of: "") == "?")
+    }
+
+    @Test func theProfilePictureURLNeedsATag() throws {
+        let session = StoredSession(server: URL(string: "https://jf.example/base")!, serverName: nil, userID: "u1",
+                                    userName: "demo", accessToken: "token", deviceID: "d")
+        let service = JellyfinService(session: session, clientInfo: .init(name: "Navigator", version: "1", deviceName: "test"))
+        #expect(service.userImageURL(tag: nil, maxWidth: 120) == nil)
+        #expect(service.userImageURL(tag: " ", maxWidth: 120) == nil)
+        let url = try #require(service.userImageURL(tag: "abc", maxWidth: 120))
+        #expect(url.absoluteString == "https://jf.example/base/Users/u1/Images/Primary?tag=abc&maxWidth=120&quality=90")
+        let image = service.imageURL(ImageRef(itemID: "i", kind: .primary, tag: "t"), maxWidth: 240, quality: 75)
+        #expect(image?.absoluteString == "https://jf.example/base/Items/i/Images/Primary?tag=t&maxWidth=240&quality=75")
+    }
+}

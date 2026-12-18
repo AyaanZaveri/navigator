@@ -2,8 +2,9 @@ import NavigatorKit
 import SwiftUI
 
 // parity: settings.appearance
-/// The Settings tab: a grouped list as in the iOS Settings app. The Jellyfin
-/// account comes first, then general preferences, playback, downloads (on
+/// Settings: a grouped list as in the iOS Settings app, pushed from the
+/// account button (a tab of its own on Apple TV). The Jellyfin account
+/// comes first, then general preferences, playback, downloads (on
 /// iOS), metadata, About,
 /// and Sign out at the end, as on an Apple Account page.
 struct SettingsView: View {
@@ -145,25 +146,28 @@ private struct JellyfinSection: View {
         }
     }
 
+    /// The signed-in account at the top of Settings: the profile picture
+    /// (or its letter), the user name and the server.
     private func account(_ session: StoredSession) -> some View {
         let server = session.serverName ?? session.server.host() ?? "Jellyfin"
+        let name = model.account?.name ?? session.userName
         return HStack(spacing: Spacing.m) {
-            mark
+            AccountAvatar(size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(server)
+                Text(name)
                     .lineLimit(1)
-                    .accessibilityIdentifier("jellyfin-server-name")
-                Text("\(session.userName) · \(session.server.host() ?? session.server.absoluteString)")
+                    .accessibilityIdentifier("jellyfin-account")
+                Text(server == session.server.host() ? server : "\(server) · \(session.server.host() ?? session.server.absoluteString)")
                     .font(TypeRole.rowDetail.font)
                     .foregroundStyle(Palette.mutedForeground)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .accessibilityLabel("Signed in as \(session.userName) at \(session.server.absoluteString)")
-                    .accessibilityIdentifier("jellyfin-account")
+                    .accessibilityIdentifier("jellyfin-server-name")
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("Signed in as \(name) on \(server)")
     }
 
     /// The Jellyfin mark on a rounded tile, the size of a Settings row icon.

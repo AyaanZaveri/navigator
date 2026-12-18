@@ -22,6 +22,9 @@ public final class AppModel {
     public private(set) var phase: Phase = .launching
     public private(set) var homeState: HomeState = .idle
     public private(set) var service: JellyfinService?
+    /// The signed-in user's name and picture tag, read once per session.
+    /// Nil while it loads, when signed out, or when the server did not answer.
+    public private(set) var account: AccountProfile?
     /// Goes up each time the player closes and its last progress report is
     /// sent, so open title pages can reload what Play continues.
     public private(set) var watchProgressRevision = 0
@@ -73,6 +76,7 @@ public final class AppModel {
             service = JellyfinService(session: session, clientInfo: clientInfo)
             homeStore = makeHomeStore(library: service)
             phase = .signedIn
+            loadAccount()
         } else {
             homeStore = makeHomeStore(library: nil)
             phase = .signedOut
@@ -135,6 +139,18 @@ public final class AppModel {
         homeStore = makeHomeStore(library: service)
         homeState = .idle
         phase = .signedIn
+        loadAccount()
+    }
+
+    /// Reads the user's picture tag once for this session. A failure keeps
+    /// the letter avatar; the next launch tries again.
+    private func loadAccount() {
+        guard let service else { return }
+        account = nil
+        Task {
+            guard let profile = try? await service.loadAccountProfile(), self.service === service else { return }
+            account = profile
+        }
     }
 
     public func signOut() async {
@@ -148,6 +164,7 @@ public final class AppModel {
         try keychain.delete()
         let previousHome = homeStore
         service = nil
+        account = nil
         homeStore = makeHomeStore(library: nil)
         homeState = .idle
         phase = .signedOut
