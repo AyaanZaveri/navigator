@@ -72,12 +72,16 @@ private class FakeLibrarySource(count: Int) : LibraryBrowseSource {
       val suffix = if (random.nextInt(5) == 0) " ${digits[random.nextInt(digits.size)]}" else ""
       // a few titles start with "The", which the server sorts under their next word, as the sort name does.
       val name = if (random.nextInt(6) == 0) "The $a $b$suffix" else "$a $b$suffix"
+      val year = 1950 + random.nextInt(75)
+      val genre = genres[random.nextInt(genres.size)]
+      val rating = ratings[random.nextInt(ratings.size)]
       FakeTitle(
         number = number,
         name = name,
-        year = 1950 + random.nextInt(75),
-        genre = genres[random.nextInt(genres.size)],
-        rating = ratings[random.nextInt(ratings.size)],
+        year = year,
+        // no horror film is rated G, so Horror with G is a filter set that matches nothing.
+        genre = if (genre == "Horror" && rating == "G") "Comedy" else genre,
+        rating = rating,
         series = random.nextInt(4) == 0,
       )
     }.sortedBy { sortName(it.name) }
