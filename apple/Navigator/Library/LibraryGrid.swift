@@ -126,56 +126,37 @@ struct LibraryGrid: View {
         }
     }
 
-    /// One library of a few: Search's segmented control while every name
-    /// fits a segment, else the filter chips in a row that scrolls.
-    @ViewBuilder private var libraryPicker: some View {
-        let views = model.views
-        if views.count <= 3, views.allSatisfy({ $0.name.count <= 14 }) {
-            Picker("Library", selection: Binding(get: { model.selectedID ?? "" }, set: { id in
-                haptics.play(.selection)
-                model.select(id)
-            })) {
-                ForEach(views) { view in
-                    Text(view.name)
-                        .navigatorFont(.control)
-                        .accessibilityIdentifier("library-view-\(view.id)")
-                        .tag(view.id)
-                }
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.large)
-            .frame(minHeight: ControlMetrics.railHeight)
-            .padding(.horizontal, layout.gutter)
-            .accessibilityIdentifier("library-views")
-        } else {
-            ScrollViewReader { chips in
-                ScrollView(.horizontal) {
-                    HStack(spacing: Spacing.s) {
-                        ForEach(views) { view in
-                            FilterChip(view.name, selected: view.id == model.selectedID, identifier: "library-view-\(view.id)") {
-                                model.select(view.id)
-                            }
-                            .id(view.id)
+    /// One library of several: filter chips in a row that scrolls. Always
+    /// chips, never a segmented control, so the row looks the same on every
+    /// server. The chip plays the selection tick.
+    private var libraryPicker: some View {
+        ScrollViewReader { chips in
+            ScrollView(.horizontal) {
+                HStack(spacing: Spacing.s) {
+                    ForEach(model.views) { view in
+                        FilterChip(view.name, selected: view.id == model.selectedID, identifier: "library-view-\(view.id)") {
+                            model.select(view.id)
                         }
+                        .id(view.id)
                     }
-                    .padding(.horizontal, layout.gutter)
                 }
-                // long library names push a chosen chip past the edge; centre it, which stops at the row's ends.
-                // the restored library on first show too, without motion.
-                .onAppear {
-                    if let id = model.selectedID { chips.scrollTo(id, anchor: .center) }
-                }
-                .onChange(of: model.selectedID) { _, id in
-                    guard let id else { return }
-                    withAnimation(reduceMotion ? nil : Motion.easeOut(0.25)) { chips.scrollTo(id, anchor: .center) }
-                }
+                .padding(.horizontal, layout.gutter)
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Libraries")
-            .accessibilityIdentifier("library-views")
+            // long library names push a chosen chip past the edge; centre it, which stops at the row's ends.
+            // the restored library on first show too, without motion.
+            .onAppear {
+                if let id = model.selectedID { chips.scrollTo(id, anchor: .center) }
+            }
+            .onChange(of: model.selectedID) { _, id in
+                guard let id else { return }
+                withAnimation(reduceMotion ? nil : Motion.easeOut(0.25)) { chips.scrollTo(id, anchor: .center) }
+            }
         }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Libraries")
+        .accessibilityIdentifier("library-views")
     }
 
     /// "1,284 titles", in the person's number format.
