@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.CircleShape
@@ -475,7 +476,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
       LetterScrubber(
         index = letters,
         order = order,
-        current = { letters.letter(at = max(0, gridState.firstVisibleItemIndex - 1), order = order) },
+        current = { letters.letter(at = gridState.firstFullyVisibleTitle(), order = order) },
         onJump = { letter, final ->
           if (final) {
             pending = null
@@ -487,6 +488,15 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp) {
       )
     }
   }
+}
+
+/**
+ * The first title whose whole top edge is on screen. `firstVisibleItemIndex` counts a row that is
+ * only partly in view, so the strip would name the letter of a title the reader cannot see in full.
+ */
+private fun LazyGridState.firstFullyVisibleTitle(): Int {
+  val first = layoutInfo.visibleItemsInfo.firstOrNull { it.key is Int && it.offset.y >= 0 }?.index
+  return max(0, (first ?: firstVisibleItemIndex) - 1)
 }
 
 /** Reports where a fling will stop, as `scrollViewWillEndDragging` does, without changing it. */

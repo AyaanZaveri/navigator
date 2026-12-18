@@ -129,6 +129,8 @@ internal fun LetterScrubber(
         .padding(end = endInset)
         .width(32.dp)
         .height(stripHeight)
+        // the strip sits over artwork of any color, so it carries a soft backing for the letters to read against.
+        .background(palette.background.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
         .pointerInput(letters, pitchPx) {
           awaitEachGesture {
             val down = awaitFirstDown()
@@ -196,8 +198,9 @@ internal fun LetterScrubber(
           val y = (fingerY - half).coerceIn(-half + 36.dp.toPx(), half - 36.dp.toPx())
           IntOffset(0, y.roundToInt())
         },
-      enter = if (reduceMotion) fadeIn(tween(100)) else fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.9f),
-      exit = if (reduceMotion) fadeOut(tween(100)) else fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.9f),
+      // a small popup scales from 0.96 and leaves faster than it came.
+      enter = if (reduceMotion) fadeIn(tween(100)) else fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.96f),
+      exit = if (reduceMotion) fadeOut(tween(100)) else fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.96f),
     ) {
       var last by remember { mutableStateOf(callout ?: "") }
       if (callout != null) last = callout
