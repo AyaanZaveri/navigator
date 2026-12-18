@@ -23,8 +23,15 @@ struct TabRootTitleModifier: ViewModifier {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Where the bar puts its leading item, from the window's edge.
-    @State private var barMargin: CGFloat = 0
+    /// Where the bar puts its leading item, from the safe area's edge, as
+    /// measured on iOS 26 and 27: 16 points on a phone, 10 on a full-screen
+    /// iPad. A fixed value, not a measurement: the item's window position
+    /// moves with every tab switch, push and pop, and measuring it under a
+    /// pushed page fed the padding back into the bar's layout until it
+    /// never settled.
+    private var barMargin: CGFloat { sizeClass == .regular ? Self.regularBarMargin : Self.compactBarMargin }
+    static let compactBarMargin: CGFloat = 16
+    static let regularBarMargin: CGFloat = 10
 
     func body(content: Content) -> some View {
         content
@@ -56,9 +63,8 @@ struct TabRootTitleModifier: ViewModifier {
             .minimumScaleFactor(0.7)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .fixedSize(horizontal: true, vertical: false)
-            // the bar's margin is narrower than the page gutter on wide windows; make up the rest.
-            .padding(.leading, max(0, gutter - barMargin))
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { barMargin = $0 }
+            // the bar's margin is narrower than the page gutter on wide windows; make up the rest, never more.
+            .padding(.leading, min(gutter, max(0, gutter - barMargin)))
             .opacity(showsInline ? 0 : 1)
             .accessibilityHidden(showsInline)
             .accessibilityAddTraits(.isHeader)
