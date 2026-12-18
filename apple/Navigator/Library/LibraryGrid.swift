@@ -195,7 +195,7 @@ struct LibraryGrid: View {
         case .loaded:
             if model.views.isEmpty {
                 LibraryMessage(title: "No movie or TV libraries",
-                               hint: "Add a movies or shows library on your Jellyfin server, then pull to refresh.") { EmptyView() }
+                               hint: "Add a movies or shows library on your Jellyfin server. Then pull down to refresh.") { EmptyView() }
             } else {
                 library
             }
@@ -246,7 +246,7 @@ struct LibraryGrid: View {
         if model.content == .boxSets {
             return ("No collections yet", "Create a collection on your Jellyfin server. Then pull down to refresh.")
         }
-        return ("This library is empty", "Add movies or shows to it on your Jellyfin server, then pull to refresh.")
+        return ("This library is empty", "Add movies or shows to it on your Jellyfin server. Then pull down to refresh.")
     }
 
     private var retryButton: some View {
