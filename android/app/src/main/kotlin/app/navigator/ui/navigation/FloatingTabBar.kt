@@ -1,6 +1,8 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,6 +37,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -61,8 +65,14 @@ object FloatingTabBarMetrics {
   val height: Dp = 64.dp
   val padding: Dp = 6.dp
 
-  /** The widest an item grows. Narrow phones shrink items so four tabs fit. */
-  val itemWidth: Dp = 88.dp
+  /** The widest an item grows. Narrow phones shrink items so three places and the search circle fit. */
+  val itemWidth: Dp = 100.dp
+
+  /** The search circle is as tall as the bar, so the two read as one pair. */
+  val searchSize: Dp = height
+
+  /** Space between the bar and the search circle. */
+  val groupGap: Dp = 8.dp
 
   /** Space between tabs. */
   val gap: Dp = 4.dp
@@ -82,9 +92,9 @@ object FloatingTabBarMetrics {
   /** The room a tab screen reserves at the end of its content. */
   fun clearance(bottomInset: Dp): Dp = offset(bottomInset) + height + contentGap
 
-  /** Item width for [count] tabs in a window [windowWidth] wide, keeping 16dp side margins. */
+  /** Item width for [count] tabs in a window [windowWidth] wide, beside the search circle, keeping 16dp side margins. */
   fun itemWidth(count: Int, windowWidth: Dp): Dp {
-    val room = windowWidth - minOffset * 2 - padding * 2 - gap * (count - 1)
+    val room = windowWidth - minOffset * 2 - searchSize - groupGap - padding * 2 - gap * (count - 1)
     return min(itemWidth, room / count)
   }
 }
@@ -107,12 +117,15 @@ val LocalTabBarClearance = staticCompositionLocalOf { 0.dp }
  *   and frosts the tab screens behind it on Android 12 and later, under a
  *   light theme veil. Older versions get a near-opaque plate.
  * - A hairline border and no elevation: a shadow would show through.
- * - 88dp items with 4dp gaps; each shows a 20dp Lucide icon above a
- *   Sunghyun Sans Medium label.
+ * - The pill holds the places (Home, Library, Downloads): items up to 100dp
+ *   with 4dp gaps; each shows a 20dp Lucide icon above a Sunghyun Sans
+ *   Medium label. Search is its own circle beside it ([FloatingSearchButton]).
  * - One indicator glides to the selected tab on the Search filter's spring
  *   (240ms, critically damped). The glide and a selection haptic start on
  *   the tap, before the tab switch. It also follows tab changes from outside
- *   the bar, and is placed without motion on first composition.
+ *   the bar, and is placed without motion on first composition. While Search
+ *   is selected the indicator fades out where it stands, and it fades back in
+ *   at the chosen place, so it never crosses the gap to the circle.
  * - No ripple: it filled the item like a second indicator. A pressed tab
  *   dims to 70%.
  */
@@ -131,9 +144,12 @@ fun FloatingTabBar(
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val reduceMotion = NavigatorTheme.reduceMotion
   val scope = rememberCoroutineScope()
-  val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
+  // -1 while a tab outside the pill is selected (Search).
+  val selectedIndex = tabs.indexOf(selected)
   // placed at the selected tab without motion on first composition.
-  val position = remember { Animatable(selectedIndex.toFloat()) }
+  val position = remember { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
+  // the indicator's opacity: 0 while the selection is outside the pill.
+  val shown = remember { Animatable(if (selectedIndex >= 0) 1f else 0f) }
   val step = itemWidth + FloatingTabBarMetrics.gap
 
   fun glide(index: Int) {
@@ -142,9 +158,18 @@ fun FloatingTabBar(
     }
   }
 
-  // follows selection changes that do not come from the bar (Back to Home, a deep link).
+  // follows selection changes that do not come from the bar (Back to Home, a deep link, Search).
   LaunchedEffect(selectedIndex) {
-    if (position.targetValue != selectedIndex.toFloat()) glide(selectedIndex)
+    if (selectedIndex < 0) {
+      // fades where it stands: a glide to the circle would cross the gap between the two.
+      if (reduceMotion) shown.snapTo(0f) else shown.animateTo(0f, Motion.easeOut(150))
+    } else if (shown.targetValue < 0.5f) {
+      // coming back from Search: appear at the chosen place, no travel from the old one.
+      position.snapTo(selectedIndex.toFloat())
+      if (reduceMotion) shown.snapTo(1f) else shown.animateTo(1f, Motion.easeOut(150))
+    } else if (position.targetValue != selectedIndex.toFloat()) {
+      glide(selectedIndex)
+    }
   }
 
   val shape = CircleShape
@@ -164,6 +189,7 @@ fun FloatingTabBar(
         }
         .width(itemWidth)
         .fillMaxHeightCompat()
+        .alpha(shown.value)
         .background(palette.tabBarIndicator, CircleShape),
     )
     Row(
@@ -179,13 +205,63 @@ fun FloatingTabBar(
             if (tab != selected) {
               // glide and tick before the switch: mounting a heavy tab costs frames.
               haptics.play(HapticFeedback.selection)
-              glide(index)
+              // out of Search the indicator is hidden and appears in place, so it does not glide.
+              if (shown.targetValue > 0.5f) glide(index)
             }
             onSelect(tab)
           },
         )
       }
     }
+  }
+}
+
+/**
+ * Search in its own circle beside the bar, as iOS 26 and Apple's apps split Search from the places. It is
+ * as tall as the bar and has the same material and hairline border, so the two read as a pair. Selected,
+ * it shows the bar's indicator fill, fading in over 150ms ease-out (a spring is for movement; an
+ * opacity change has none to show). The whole 64dp circle is the target, read by TalkBack as the "Search"
+ * tab, selected or not. A pressed circle dims to 70%, as the bar's items do.
+ */
+@Composable
+fun FloatingSearchButton(
+  tab: AppTab,
+  selected: Boolean,
+  onSelect: (AppTab) -> Unit,
+  blurTarget: BlurTarget?,
+  modifier: Modifier = Modifier,
+) {
+  val palette = NavigatorTheme.palette
+  val haptics = LocalHaptics.current
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  val fill by animateFloatAsState(if (selected) 1f else 0f, if (reduceMotion) snap() else Motion.easeOut(150), label = "search circle fill")
+  val label = stringResource(tab.title)
+  Box(
+    modifier
+      .size(FloatingTabBarMetrics.searchSize)
+      .alpha(if (pressed && !selected) Motion.pressedOpacity else 1f)
+      .tabBarMaterial(CircleShape, blurTarget, tint = palette.tabBarTint, solid = palette.tabBarSolid)
+      .border(0.5.dp, palette.tabBarBorder, CircleShape)
+      .focusRing(interaction, CircleShape)
+      .selectable(
+        selected = selected,
+        interactionSource = interaction,
+        indication = null,
+        role = Role.Tab,
+        onClick = {
+          if (!selected) haptics.play(HapticFeedback.selection)
+          onSelect(tab)
+        },
+      )
+      .semantics { contentDescription = label }
+      .testTag(tab.testTag)
+      .padding(FloatingTabBarMetrics.padding),
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(Modifier.fillMaxSize().alpha(fill).background(palette.tabBarIndicator, CircleShape))
+    LucideIcon(tab.icon, size = 22.dp, strokeWidth = 2f, tint = if (selected) palette.foreground else palette.mutedForeground)
   }
 }
 
@@ -227,6 +303,22 @@ internal fun tabBarBottomOffset(): Dp {
   return FloatingTabBarMetrics.offset(inset)
 }
 
+private val previewPlaces = listOf(AppTab.home, AppTab.library, AppTab.downloads)
+
+@Composable
+private fun PreviewBar(selected: AppTab, width: Dp) {
+  Row(horizontalArrangement = Arrangement.spacedBy(FloatingTabBarMetrics.groupGap)) {
+    FloatingTabBar(
+      tabs = previewPlaces,
+      selected = selected,
+      onSelect = {},
+      blurTarget = null,
+      itemWidth = FloatingTabBarMetrics.itemWidth(previewPlaces.size, width),
+    )
+    FloatingSearchButton(AppTab.search, selected = selected == AppTab.search, onSelect = {}, blurTarget = null)
+  }
+}
+
 @Preview
 @Composable
 private fun FloatingTabBarPreview() {
@@ -236,13 +328,7 @@ private fun FloatingTabBarPreview() {
         .background(NavigatorTheme.palette.muted)
         .padding(Spacing.l),
     ) {
-      FloatingTabBar(
-        tabs = AppTab.entries,
-        selected = AppTab.search,
-        onSelect = {},
-        blurTarget = null,
-        itemWidth = FloatingTabBarMetrics.itemWidth(AppTab.entries.size, 400.dp),
-      )
+      PreviewBar(AppTab.search, 400.dp)
     }
   }
 }
@@ -252,13 +338,7 @@ private fun FloatingTabBarPreview() {
 private fun FloatingTabBarLightPreview() {
   NavigatorTheme(darkTheme = false) {
     Box(Modifier.size(width = 420.dp, height = 120.dp).background(NavigatorTheme.palette.background), contentAlignment = Alignment.Center) {
-      FloatingTabBar(
-        tabs = AppTab.entries,
-        selected = AppTab.home,
-        onSelect = {},
-        blurTarget = null,
-        itemWidth = FloatingTabBarMetrics.itemWidth(AppTab.entries.size, 420.dp),
-      )
+      PreviewBar(AppTab.home, 420.dp)
     }
   }
 }

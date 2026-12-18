@@ -188,12 +188,12 @@ class FloatingTabBarMetricsTest {
 
   @Test
   fun itemsKeepTheirWidthWhenThereIsRoom() {
-    assertEquals(88.dp, FloatingTabBarMetrics.itemWidth(count = 4, windowWidth = 600.dp))
+    assertEquals(100.dp, FloatingTabBarMetrics.itemWidth(count = 3, windowWidth = 600.dp))
   }
 
   @Test
   fun itemsShrinkOnNarrowPhones() {
-    // 360 - 32 margins - 12 padding - 12 gaps leaves 304dp for four items.
-    assertEquals(76.dp, FloatingTabBarMetrics.itemWidth(count = 4, windowWidth = 360.dp))
+    // 364 - 32 margins - 64 search circle - 8 between - 12 padding - 8 gaps leaves 240dp for three items.
+    assertEquals(80.dp, FloatingTabBarMetrics.itemWidth(count = 3, windowWidth = 364.dp))
   }
 }

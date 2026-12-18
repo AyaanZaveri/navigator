@@ -21,6 +21,16 @@ class LibraryGridLayoutTest {
   }
 
   @Test
+  fun `art grids hold one title line and gap their rows like their columns`() {
+    for (kind in listOf(LibraryLayout.posters, LibraryLayout.landscape)) {
+      val grid = layout(kind)
+      // art, the caption gap, one 20dp title line, then the 2dp and 18dp year line.
+      assertEquals(grid.artHeight.value + LibraryGridLayout.captionGap.value + 20f + 2f + 18f, grid.cellHeight.value, 0.01f)
+      assertEquals(grid.gap, grid.rowSpacing)
+    }
+  }
+
+  @Test
   fun `collection cells leave out the year line and keep one fixed row height`() {
     for (kind in listOf(LibraryLayout.posters, LibraryLayout.landscape)) {
       val titles = layout(kind)

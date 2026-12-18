@@ -84,8 +84,8 @@ private fun LibraryItemCell(item: LibraryGridItem, layout: LibraryGridLayout, im
       LibraryArt(item, layout, imageURL)
       // top-aligned: the cell keeps its fixed height, so spare room falls under the year and never between it and the title.
       Column(Modifier.padding(top = LibraryGridLayout.captionGap), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-        val lines = if (layout.kind == LibraryLayout.posters) 2 else 1
-        Text(item.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        // one line with a tail ellipsis keeps every row the same height. TalkBack reads the full name.
+        Text(item.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (layout.showsDetail) LibraryDetailLine(item.year?.toString().orEmpty())
       }
     }

@@ -19,8 +19,8 @@ import kotlin.math.roundToInt
  * of any title is known before its page arrives, and a letter jump lands
  * exactly.
  *
- * - Posters reuse Search's columns: 2:3 art with two title lines and the
- *   year.
+ * - Posters reuse Search's columns: 2:3 art with a one-line title and the
+ *   year. A long title ends in an ellipsis, and TalkBack still reads it whole.
  * - Landscape is 16:9 with fewer columns: two on a phone, about 240dp each
  *   on wider windows.
  * - List is one column (two from 900dp) with a small poster.
@@ -84,9 +84,10 @@ internal data class LibraryGridLayout(
             cellWidth = cellWidth,
             artWidth = cellWidth,
             artHeight = artHeight,
-            // two title lines and the year.
-            cellHeight = artHeight + captionGap + titleLine * 2 + detail,
-            rowSpacing = Spacing.xxl,
+            // one title line and the year.
+            cellHeight = artHeight + captionGap + titleLine + detail,
+            // as wide as the column gap, so rows and columns read as one rhythm.
+            rowSpacing = grid.gap,
             titleLine = titleLine,
             detailLine = detailLine,
             showsDetail = showsDetail,
@@ -112,7 +113,7 @@ internal data class LibraryGridLayout(
             artWidth = cellWidth,
             artHeight = artHeight,
             cellHeight = artHeight + captionGap + titleLine + detail,
-            rowSpacing = Spacing.xl,
+            rowSpacing = wide.gap,
             titleLine = titleLine,
             detailLine = detailLine,
             showsDetail = showsDetail,

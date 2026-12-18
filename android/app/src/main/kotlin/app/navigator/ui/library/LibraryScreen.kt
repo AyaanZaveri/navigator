@@ -122,9 +122,10 @@ import java.text.NumberFormat
 
 /**
  * The trailing room the A to Z strip needs: its 32dp, its 20dp inset from the edge, less the 16dp
- * gutter the grid already has, and 4dp of air. The grid's width and its trailing padding both use it.
+ * gutter the grid already has, and 12dp of air, the column gap, so the last poster column keeps a clear
+ * lane from the letters. The grid's width and its trailing padding both use it.
  */
-private val LetterStripGutter = 40.dp
+private val LetterStripGutter = 48.dp
 
 /** Lets a child measure wider than its slot by [start] and [end], so it spans the padding around it. */
 private fun Modifier.bleed(start: Dp, end: Dp): Modifier = layout { measurable, constraints ->
