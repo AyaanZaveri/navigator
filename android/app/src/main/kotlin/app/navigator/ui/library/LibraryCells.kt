@@ -31,15 +31,12 @@ import app.navigator.core.CatalogKind
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LibraryGridItem
 import app.navigator.core.LibraryLayout
-import app.navigator.core.TimeLeft
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 /**
  * One grid cell, ported from `LibraryCell.swift`. Light on purpose: a
@@ -120,13 +117,6 @@ private fun LibraryDetailLine(detail: String) {
   )
 }
 
-/** The time left on a started title, from its runtime, or null without a runtime. */
-internal fun timeLeft(item: LibraryGridItem): TimeLeft.Label? {
-  val progress = item.progress ?: return null
-  val runtime = item.runtimeMinutes ?: return null
-  return TimeLeft.format(ceil(runtime * (1.0 - progress)).toInt().coerceAtLeast(1))
-}
-
 @Composable
 private fun LibraryArt(item: LibraryGridItem, layout: LibraryGridLayout, imageURL: String?) {
   val shape = RoundedCornerShape(if (layout.kind == LibraryLayout.list) Radius.medium else Radius.large)
@@ -184,19 +174,23 @@ private fun SkeletonBar(width: Dp, height: Dp, line: Dp) {
   }
 }
 
-/** "The Matrix, 1999, watched", or "..., 40 percent watched". */
+/** "The Matrix, 1999, Watched", or "..., In progress, 34 minutes left". The cell shows no status, so TalkBack carries it. */
 @Composable
 private fun spokenLabel(item: LibraryGridItem): String {
   val watched = stringResource(R.string.library_cell_watched)
-  val left = timeLeft(item)?.spoken
-  val progress = left ?: item.progress?.let { stringResource(R.string.library_cell_progress, (it * 100).roundToInt()) }
+  val started = stringResource(R.string.library_cell_in_progress)
   val show = if (item.kind == CatalogKind.series) stringResource(R.string.media_card_tv_series) else null
-  return remember(item, watched, progress, show) {
+  return remember(item, watched, started, show) {
     buildList {
       add(item.name)
       item.year?.let { add(it.toString()) }
       show?.let { add(it) }
-      if (item.isPlayed) add(watched) else progress?.let { add(it) }
+      if (item.isPlayed) {
+        add(watched)
+      } else if (item.progress != null) {
+        add(started)
+        item.timeLeft?.let { add(it.spoken) }
+      }
     }.joinToString(", ")
   }
 }

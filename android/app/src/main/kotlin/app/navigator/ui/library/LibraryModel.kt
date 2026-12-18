@@ -200,16 +200,18 @@ internal class LibraryModel(
     if (after == before) return
     preferences.save(after, userID, libraryID)
     _state.update { it.copy(preferences = after) }
-    apply(wait = if (after.filters != before.filters) filterDelay else 0)
+    // only the view changed: keep the count and the place, and reload just for other art.
+    val viewOnly = after.copy(layout = before.layout) == before
+    apply(wait = if (after.filters != before.filters) filterDelay else 0, restyle = viewOnly)
   }
 
-  private fun apply(wait: Long) {
+  private fun apply(wait: Long, restyle: Boolean = false) {
     val query = _state.value.query ?: return
     applyJob?.cancel()
     applyJob = scope.launch {
       if (wait > 0) delay(wait)
       loadLetters(query)
-      store.reset(query)
+      if (restyle) store.restyle(query) else store.reset(query)
     }
   }
 

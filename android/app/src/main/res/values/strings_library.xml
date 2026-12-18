@@ -37,7 +37,7 @@
 
     <!-- the library browser: cells -->
     <string name="library_cell_watched">Watched</string>
-    <string name="library_cell_progress">%1$d percent watched</string>
+    <string name="library_cell_in_progress">In progress</string>
     <string name="library_cell_loading">Loading title</string>
 
     <!-- the letter strip -->
