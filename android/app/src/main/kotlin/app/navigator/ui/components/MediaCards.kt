@@ -120,6 +120,11 @@ fun MediaCard(
    * draws it.
    */
   artworkTitle: CatalogTitle? = null,
+  /**
+   * Draws a 16:9 card from these backdrop sources instead of the poster
+   * (the collection rail). The caption and the tap and hold stay the same.
+   */
+  landscapeSources: List<String>? = null,
 ) {
   val inspection = LocalInspectionMode.current
   val container = if (inspection) null else LocalAppContainer.current
@@ -213,14 +218,27 @@ fun MediaCard(
           customActions = listOf(CustomAccessibilityAction(playLabel) { menu.play(); true })
         },
     ) {
-      PosterFace(
-        item = item,
-        width = width,
-        composed = composed,
-        composedAlpha = { composedAlpha.value },
-        genre = genre,
-        posterSources = posterSources,
-      )
+      if (landscapeSources != null) {
+        val shape = RoundedCornerShape(Radius.large)
+        ArtworkImage(
+          sources = landscapeSources,
+          identity = item.id,
+          shape = shape,
+          modifier = Modifier
+            .size(width, (width.value * 9 / 16).roundToInt().dp)
+            .clip(shape)
+            .clearAndSetSemantics {},
+        )
+      } else {
+        PosterFace(
+          item = item,
+          width = width,
+          composed = composed,
+          composedAlpha = { composedAlpha.value },
+          genre = genre,
+          posterSources = posterSources,
+        )
+      }
       Column(
         Modifier
           .padding(top = Spacing.s)

@@ -39,6 +39,10 @@ struct MediaCard: View {
     /// draws. Nil for Jellyfin library artwork, which stays as the server
     /// draws it.
     var artworkTitle: CatalogTitle?
+    /// Draws the card 16:9 with this backdrop in place of the poster, as a
+    /// title page's collection rail does (the web app's landscape card).
+    /// The backdrop carries the title's own lettering, so no logo goes on it.
+    var landscapeBackdrop: URL?
 
     /// A textless poster and logo found for a title that carries none.
     @State private var foundArtwork: CardArtwork?
@@ -81,7 +85,9 @@ struct MediaCard: View {
 
     private var poster: some View {
         Group {
-            if let composed {
+            if landscapeBackdrop != nil {
+                ArtworkImage(sources: landscapeSources, identity: item.id)
+            } else if let composed {
                 ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
                     .overlay(alignment: .bottom) {
                         VStack(spacing: (width * 0.055).rounded()) {
@@ -115,7 +121,7 @@ struct MediaCard: View {
                 ArtworkImage(sources: posterSources, identity: item.id)
             }
         }
-        .frame(width: width, height: (width * 1.5).rounded())
+        .frame(width: width, height: (width * (landscapeBackdrop == nil ? 1.5 : 9 / 16)).rounded())
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .task(id: artworkLookupID) { await findArtwork() }
     }
@@ -125,7 +131,7 @@ struct MediaCard: View {
     /// 2:3 stands in, but only under a logo: a scene with the title in plain
     /// text reads worse than the studio poster.
     private var composed: (poster: URL, logo: URL?)? {
-        guard let title = artworkTitle else { return nil }
+        guard landscapeBackdrop == nil, let title = artworkTitle else { return nil }
         return Self.composed(title: title, found: foundArtwork ?? cachedArtwork)
     }
 
@@ -184,6 +190,15 @@ struct MediaCard: View {
     private var posterSources: [URL] {
         ArtworkURL.candidates([catalogPoster ?? catalog?.title.poster], usage: .poster, pixelWidth: width * displayScale)
             + [model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }
+    }
+
+    /// The landscape card's backdrop, then the catalog title's own
+    /// backdrops and poster, at the episode card's 16:9 size.
+    private var landscapeSources: [URL] {
+        let title = catalog?.title
+        return ArtworkURL.candidates([landscapeBackdrop, title?.textlessBackdrop, title?.backdrop, title?.poster],
+                                     usage: .episode, pixelWidth: width * displayScale)
+            + [model.artworkURL(item.backdrop, points: width, scale: displayScale)].compactMap { $0 }
     }
 
     private func open() {

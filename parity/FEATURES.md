@@ -41,6 +41,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `title.episodes` | Season picker and episode carousel | yes | yes | |
 | `title.cast` | Credits and cast rail | yes | yes | |
 | `title.recommendations` | More like this | yes | yes | |
+| `title.collection` | The movie's collection above More like this | yes | yes | A movie in a TMDB collection (such as Dune Collection) shows a rail named for it, above More like this: the collection's other movies, oldest first, as 16:9 cards with each movie's English backdrop (its own lettering, so no logo on top), the title on up to two lines and the year. A card opens the catalog title. Library and catalog movies both look it up, by TMDB ID or IMDb ID; it needs a TMDB token and hides for series, for a movie in no collection, and when the lookup fails. As on the web app. Core: `TMDBClient.movieCollection`. |
 | `title.mark-watched` | Mark watched and unwatched | yes | yes | |
 | `title.shuffle` | Shuffle episodes | yes | yes | |
 | `title.like` | Like (stored on the device) | yes | yes | |

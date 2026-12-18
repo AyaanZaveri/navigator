@@ -13,6 +13,7 @@ import app.navigator.core.LibraryTitleSnapshot
 import app.navigator.core.LocalLikes
 import app.navigator.core.MediaItem
 import app.navigator.core.MetadataClient
+import app.navigator.core.MovieCollection
 import app.navigator.core.SettingsStore
 import app.navigator.core.StartupCache
 import app.navigator.core.TitleDetails
@@ -235,6 +236,7 @@ class TitleModel(
     coroutineScope {
       if (usesLibrary) launch { loadRating(metadata) }
       launch { loadRelated(service) }
+      launch { loadLibraryCollection(metadata) }
     }
     save(scope, revision)
     if (current.isSeries) current.tmdbID?.let { loadSeasonFacts(metadata, it, current.season) }
@@ -281,6 +283,24 @@ class TitleModel(
   private suspend fun loadRelated(service: JellyfinService) {
     val related = runCatchingCancellable { service.loadRelatedItems(id = current.summary.id) }.getOrNull().orEmpty()
     _state.update { it.copy(related = related) }
+  }
+
+  /** A library movie's collection, looked up by the IDs its details carry. */
+  private suspend fun loadLibraryCollection(metadata: MetadataClient) {
+    if (current.isSeries) return
+    val imdbID = current.details?.imdbID
+    val tmdbID = current.tmdbID
+    // the TMDB client finds the TMDB ID from an IMDb ID when only that is known.
+    if (tmdbID == null && imdbID == null) return
+    val lookup = CatalogTitle(id = imdbID ?: "tmdb:$tmdbID", kind = CatalogKind.movie, name = current.summary.name, tmdbID = tmdbID)
+    loadCollection(metadata, lookup)
+  }
+
+  private suspend fun loadCollection(metadata: MetadataClient, title: CatalogTitle) {
+    // parity: title.collection
+    val collection: MovieCollection? = runCatchingCancellable { metadata.movieCollection(title) }.getOrNull()
+    if (!currentCoroutineContext().isActive) return
+    _state.update { it.copy(collection = collection) }
   }
 
   private suspend fun loadSeries(service: JellyfinService) {
@@ -372,6 +392,7 @@ class TitleModel(
       coroutineScope {
         // parity: title.recommendations
         val similar = async { runCatchingCancellable { metadata.related(loaded) }.getOrNull().orEmpty() }
+        if (loaded.kind == CatalogKind.movie) launch { loadCollection(metadata, loaded) }
         val facts = loaded.tmdbID
         if (current.isSeries && facts != null) loadSeasonFacts(metadata, facts, current.season)
         val related = similar.await().map { CatalogEntry(title = it) }

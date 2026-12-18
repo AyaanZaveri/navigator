@@ -13,6 +13,7 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.LibraryAvailability
 import app.navigator.core.LibraryTitleSnapshot
 import app.navigator.core.MediaItem
+import app.navigator.core.MovieCollection
 import app.navigator.core.MediaKind
 import app.navigator.core.SeriesEpisode
 import app.navigator.core.SeriesSeason
@@ -59,6 +60,8 @@ data class TitleState(
   val related: List<MediaItem> = emptyList(),
   /** Related catalog titles, for a catalog page. */
   val relatedCatalog: List<CatalogEntry> = emptyList(),
+  /** The movie's TMDB collection with this movie left out, or null for none. */
+  val collection: MovieCollection? = null,
   val loadingCatalog: Boolean = false,
   val liked: Boolean = false,
   /** The library title uses the server's details only (Jellyfin source). */

@@ -17,6 +17,8 @@ struct DownloadedTitleScreen: View {
     @Environment(HapticsService.self) private var haptics
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
+    // a regular width ipad shows the floating tab bar, whose row back joins, as on title pages.
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -152,7 +154,9 @@ struct DownloadedTitleScreen: View {
     private func page(_ title: DownloadTitle) -> some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
-            let page = TitlePageGeometry(metrics: metrics, topInset: proxy.safeAreaInsets.top, logo: logoAnalysis)
+            let page = TitlePageGeometry(metrics: metrics, topInset: proxy.safeAreaInsets.top,
+                                         windowTopInset: TitleScreen.windowTopInset,
+                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis)
             let name = displayName(title)
             let logo = logoURL(title)
             let plain = plainLogoTitle(title)

@@ -33,6 +33,8 @@ struct TitleScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    // a regular width ipad shows the floating tab bar, whose row back joins.
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(PlaybackController.self) private var playback
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
@@ -110,7 +112,10 @@ struct TitleScreen: View {
 
     /// The window's top safe area (the status bar), without the inset the
     /// iPad floating tab bar adds. Back moves into the tab bar's row.
-    private var windowTopInset: CGFloat? {
+    private var windowTopInset: CGFloat? { Self.windowTopInset }
+
+    /// The key window's top safe area, shared with the downloaded title page.
+    static var windowTopInset: CGFloat? {
         #if os(iOS)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
@@ -124,7 +129,8 @@ struct TitleScreen: View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
             let topInset = streams == nil ? proxy.safeAreaInsets.top : openTopInset
-            let page = TitlePageGeometry(metrics: metrics, topInset: topInset, windowTopInset: windowTopInset, logo: logoAnalysis)
+            let page = TitlePageGeometry(metrics: metrics, topInset: topInset, windowTopInset: windowTopInset,
+                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis)
             ZStack(alignment: .top) {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -411,6 +417,10 @@ struct TitleScreen: View {
             if let cast = model.details?.cast, !cast.isEmpty {
                 CastRail(people: cast, metrics: metrics)
             }
+            // the movie's collection, then titles like it, as on the web app.
+            if let collection = model.collection {
+                CollectionRail(collection: collection, metrics: metrics)
+            }
             if !model.related.isEmpty {
                 RelatedRail(items: model.related, metrics: metrics)
             } else if !model.relatedCatalog.isEmpty {
@@ -694,7 +704,7 @@ struct TitlePageGeometry {
     let wordmarkSlot: CGSize
     let compact: (inset: Double, width: Double, height: Double)
 
-    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, logo: WordmarkAnalysis?) {
+    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, tabBarOnTop: Bool = false, logo: WordmarkAnalysis?) {
         self.metrics = metrics
         self.topInset = topInset
         let width = Double(metrics.width)
@@ -706,10 +716,11 @@ struct TitlePageGeometry {
         let gutter = TitleLayout.gutter(width: width)
         bodyWidth = max(1, width - 2 * gutter)
         let windowTop = windowTopInset.map(Double.init)
-        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet, windowTopInset: windowTop)
+        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet,
+                                 windowTopInset: windowTop, tabBarOnTop: tabBarOnTop)
         wordmarkSlot = Wordmark.detailSize(availableWidth: Double(bodyWidth), roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds)
         var compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet)
-        if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet) {
+        if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet, tabBarOnTop: tabBarOnTop) {
             // The compact title shares the row with the centered tab bar, so
             // it stops 12 points before the bar.
             let room = width / 2 - ArtworkToolbar.tabBarHalfWidth - Spacing.m - compact.inset
@@ -934,6 +945,36 @@ private struct RelatedRail: View {
             guard !Task.isCancelled else { return }
             await CardArtWarmer.warm(rows: [catalog.map(\.title)], client: client, cardWidth: metrics.posterWidth)
         }
+    }
+}
+
+// MARK: Collection
+
+// parity: title.collection
+/// The movie's TMDB collection (such as Dune Collection), named by the
+/// collection, oldest first, without this movie. 16:9 cards with each
+/// movie's backdrop, as the web app's collection row, so it reads apart
+/// from the poster rail under it.
+private struct CollectionRail: View {
+    let collection: MovieCollection
+    let metrics: LayoutMetrics
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text(collection.name)
+                .navigatorFont(.railTitle)
+                .foregroundStyle(Palette.foreground)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, metrics.gutter)
+            HorizontalRail(items: collection.parts, metrics: metrics) { part in
+                // its own zoom source: the same movie can also be in More like this below.
+                MediaCard(item: part.title.mediaSummary, width: metrics.continueWidth, titleLines: 2,
+                          catalog: CatalogEntry(title: part.title), zoomSource: "collection-\(part.id)",
+                          landscapeBackdrop: part.backdrop)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("title-collection")
     }
 }
 

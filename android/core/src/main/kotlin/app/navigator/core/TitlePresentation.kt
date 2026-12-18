@@ -140,9 +140,10 @@ public data class ArtworkToolbar private constructor(
       gutter: Double,
       tablet: Boolean,
       windowTopInset: Double? = null,
+      tabBarOnTop: Boolean = false,
     ): ArtworkToolbar {
       val controlHeight = max(48.0, 42 * fontScale)
-      if (sharesTabBarRow(topInset = topInset, windowTopInset = windowTopInset, tablet = tablet) && windowTopInset != null) {
+      if (sharesTabBarRow(topInset = topInset, windowTopInset = windowTopInset, tablet = tablet, tabBarOnTop = tabBarOnTop) && windowTopInset != null) {
         val paddingTop = tabBarTop(windowTopInset) + (tabBarHeight - controlHeight) / 2
         val paddingBottom = 16.0
         return ArtworkToolbar(paddingTop, paddingBottom, paddingTop + controlHeight + paddingBottom, gutter)
@@ -162,9 +163,11 @@ public data class ArtworkToolbar private constructor(
     }
 
     /** Whether Back shares the row of the iPad floating tab bar. */
-    public fun sharesTabBarRow(topInset: Double, windowTopInset: Double?, tablet: Boolean): Boolean {
+    // tabBarOnTop: the window shows ipad's floating tab bar, which a page pushed
+    // under a tab root with a navigation bar does not report in its inset.
+    public fun sharesTabBarRow(topInset: Double, windowTopInset: Double?, tablet: Boolean, tabBarOnTop: Boolean = false): Boolean {
       if (!tablet || windowTopInset == null) return false
-      return topInset > windowTopInset + tabBarHeight / 2
+      return tabBarOnTop || topInset > windowTopInset + tabBarHeight / 2
     }
 
     /**

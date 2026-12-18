@@ -28,10 +28,13 @@ struct ListPageHeaderModifier: ViewModifier {
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
     @State private var offset: CGFloat = 0
     @State private var topInset: CGFloat = 0
+    // a regular width ipad shows the floating tab bar, whose row back joins.
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     func body(content: Content) -> some View {
         GeometryReader { proxy in
-            let geometry = ListPageGeometry(size: proxy.size, topInset: topInset, windowTopInset: Self.windowTopInset)
+            let geometry = ListPageGeometry(size: proxy.size, topInset: topInset, windowTopInset: Self.windowTopInset,
+                                            tabBarOnTop: sizeClass == .regular)
             let fade = progress(geometry)
             content
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, value in
@@ -107,18 +110,19 @@ private struct ListPageGeometry {
     let compactInset: CGFloat
     let compactWidth: CGFloat
 
-    init(size: CGSize, topInset: CGFloat, windowTopInset: CGFloat?) {
+    init(size: CGSize, topInset: CGFloat, windowTopInset: CGFloat?, tabBarOnTop: Bool) {
         let width = Double(size.width)
         let gutter = TitleLayout.gutter(width: width)
         tablet = TitleLayout.isTablet(width: width, height: Double(size.height + topInset))
         let windowTop = windowTopInset.map(Double.init)
-        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet, windowTopInset: windowTop)
+        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet,
+                                 windowTopInset: windowTop, tabBarOnTop: tabBarOnTop)
         // a phone centers the title clear of Back on both sides, as on the title page.
         // ipad leads with it 12 points after Back's glass, close enough to read
         // as the page's name beside its way back.
         let inset = tablet ? gutter + Double(ControlMetrics.compactHeight + Spacing.m) : gutter + 60
         var room = width - 2 * inset
-        if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet) {
+        if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet, tabBarOnTop: tabBarOnTop) {
             // it shares the row with the centered tab bar, so it stops 12 points before the bar.
             room = width / 2 - ArtworkToolbar.tabBarHalfWidth - Double(Spacing.m) - inset
         }

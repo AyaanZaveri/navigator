@@ -74,6 +74,16 @@ class ArtworkToolbarTests {
   }
 
   @Test
+  fun `tablet back joins the tab bar row when the tab bar is on top`() {
+    // a page pushed under library's bar reports only the status bar.
+    val row = ArtworkToolbar(topInset = 32.0, fontScale = 1.0, gutter = 48.0, tablet = true, windowTopInset = 32.0, tabBarOnTop = true)
+    assertEquals(54.0, row.paddingTop + 24)
+    assertEquals(48.0, row.backGutter)
+    val phone = ArtworkToolbar(topInset = 32.0, fontScale = 1.0, gutter = 16.0, tablet = false, windowTopInset = 32.0, tabBarOnTop = true)
+    assertEquals(38.0, phone.paddingTop)
+  }
+
+  @Test
   fun `tablet back shares the floating tab bar row`() {
     // Status bar 24, tab bar 32 to 76, page safe area below it.
     val row = ArtworkToolbar(topInset = 96.0, fontScale = 1.0, gutter = 32.0, tablet = true, windowTopInset = 24.0)

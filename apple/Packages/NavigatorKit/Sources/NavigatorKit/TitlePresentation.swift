@@ -98,9 +98,14 @@ public struct ArtworkToolbar: Equatable, Sendable {
     /// the page's `topInset` is larger, the floating tab bar sits at the top,
     /// and Back moves up into the tab bar's row, as a navigation bar does on
     /// iPadOS. Back then lines up with the content gutter.
-    public init(topInset: Double, fontScale: Double, gutter: Double, tablet: Bool, windowTopInset: Double? = nil) {
+    ///
+    /// `tabBarOnTop` says the window shows the floating tab bar (a regular
+    /// width iPad). A page pushed in a tab whose root shows a navigation bar
+    /// reports only the status bar as its top inset, so the inset alone
+    /// misses the tab bar there.
+    public init(topInset: Double, fontScale: Double, gutter: Double, tablet: Bool, windowTopInset: Double? = nil, tabBarOnTop: Bool = false) {
         let controlHeight = max(48, 42 * fontScale)
-        if Self.sharesTabBarRow(topInset: topInset, windowTopInset: windowTopInset, tablet: tablet), let windowTopInset {
+        if Self.sharesTabBarRow(topInset: topInset, windowTopInset: windowTopInset, tablet: tablet, tabBarOnTop: tabBarOnTop), let windowTopInset {
             paddingTop = Self.tabBarTop(windowTopInset: windowTopInset) + (Self.tabBarHeight - controlHeight) / 2
             paddingBottom = 16
             height = paddingTop + controlHeight + paddingBottom
@@ -127,9 +132,9 @@ public struct ArtworkToolbar: Equatable, Sendable {
     }
 
     /// Whether Back shares the row of the iPad floating tab bar.
-    public static func sharesTabBarRow(topInset: Double, windowTopInset: Double?, tablet: Bool) -> Bool {
+    public static func sharesTabBarRow(topInset: Double, windowTopInset: Double?, tablet: Bool, tabBarOnTop: Bool = false) -> Bool {
         guard tablet, let windowTopInset else { return false }
-        return topInset > windowTopInset + tabBarHeight / 2
+        return tabBarOnTop || topInset > windowTopInset + tabBarHeight / 2
     }
 
     /// How far the toolbar surface and the compact title have faded in, each

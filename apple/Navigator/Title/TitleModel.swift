@@ -35,6 +35,11 @@ final class TitleModel {
     private(set) var related: [MediaItem] = []
     /// Related catalog titles, for a catalog page.
     private(set) var relatedCatalog: [CatalogEntry] = []
+    // parity: title.collection
+    /// The TMDB collection a movie belongs to (such as Dune Collection),
+    /// with this movie left out. Nil for series, without a TMDB token, or
+    /// when the movie is in none.
+    private(set) var collection: MovieCollection?
     /// The public catalog entry, for a title with no library item.
     let catalog: CatalogEntry?
     private(set) var loadingCatalog = false
@@ -230,7 +235,8 @@ final class TitleModel {
         async let rating: Void = usesLibraryMetadata ? loadRating(metadata: metadata) : ()
         // parity: title.recommendations
         async let similar: Void = loadRelated(service: service)
-        _ = await (rating, similar)
+        async let collected: Void = loadCollection(metadata: metadata)
+        _ = await (rating, similar, collected)
         save(scope: scope, revision: revision)
         if isSeries, let tmdbID {
             await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
@@ -281,6 +287,20 @@ final class TitleModel {
 
     private func loadRelated(service: JellyfinService) async {
         related = (try? await service.loadRelatedItems(id: summary.id)) ?? []
+    }
+
+    /// A library movie's collection, looked up by its TMDB ID or, without
+    /// one, its IMDb ID. The server knows no collections across libraries,
+    /// so TMDB lists them, as on the web app.
+    private func loadCollection(metadata: MetadataClient) async {
+        guard !isSeries else { return }
+        let imdbID = (details?.imdbID ?? details?.metadata?.id).flatMap { $0.hasPrefix("tt") ? $0 : nil }
+        guard tmdbID != nil || imdbID != nil else { return }
+        var key = CatalogTitle(id: imdbID ?? "tmdb:\(tmdbID ?? 0)", kind: .movie, name: summary.name)
+        key.tmdbID = tmdbID
+        let found = try? await metadata.movieCollection(for: key)
+        guard !Task.isCancelled else { return }
+        collection = found
     }
 
     private func loadSeries(service: JellyfinService) async {
@@ -363,10 +383,12 @@ final class TitleModel {
         loadingCatalog = false
         let loaded = title
         async let similar = try? metadata.related(to: loaded)
+        async let collected: MovieCollection? = isSeries ? nil : try? metadata.movieCollection(for: loaded)
         if isSeries, let tmdbID = loaded.tmdbID {
             await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
         }
         relatedCatalog = (await similar ?? []).map { CatalogEntry(title: $0) }
+        collection = await collected
     }
 
     private func apply(_ title: CatalogTitle) {

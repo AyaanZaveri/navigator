@@ -70,6 +70,15 @@ struct ArtworkToolbarTests {
         #expect(ArtworkToolbar.tabBarTop(windowTopInset: 32) == 32)
     }
 
+    @Test func tabletBackJoinsTheTabBarRowWhenTheTabBarIsOnTop() {
+        // a page pushed under library's bar reports only the status bar.
+        let row = ArtworkToolbar(topInset: 32, fontScale: 1, gutter: 48, tablet: true, windowTopInset: 32, tabBarOnTop: true)
+        #expect(row.paddingTop + 24 == 54)
+        #expect(row.backGutter == 48)
+        let phone = ArtworkToolbar(topInset: 32, fontScale: 1, gutter: 16, tablet: false, windowTopInset: 32, tabBarOnTop: true)
+        #expect(phone.paddingTop == 38)
+    }
+
     @Test func tabletBackSharesTheFloatingTabBarRow() {
         // Status bar 24, tab bar 32 to 76, page safe area below it.
         let row = ArtworkToolbar(topInset: 96, fontScale: 1, gutter: 32, tablet: true, windowTopInset: 24)

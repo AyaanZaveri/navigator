@@ -72,6 +72,7 @@ import app.navigator.R
 import app.navigator.appContainer
 import app.navigator.ask.AskContext
 import app.navigator.core.ArtworkToolbar
+import app.navigator.core.ArtworkURL
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogTitle
 import app.navigator.core.EpisodeCoordinates
@@ -951,7 +952,10 @@ private fun TitleDetailsSection(
     if (cast.isNotEmpty()) CastRail(people = cast, metrics = metrics, imageURL = castImageURL)
     // RelatedRail sits below the fold; wait for the push slide to finish so its poster cards
     // do not compose and stall the middle of the opening animation.
-    if (!LocalPageTransitioning.current) RelatedRail(state, metrics)
+    if (!LocalPageTransitioning.current) {
+      CollectionRail(state, metrics)
+      RelatedRail(state, metrics)
+    }
     // TODO(networks): Swift ends a show's page with its credited networks (NetworkCredits),
     // drawn from bundled SVG marks. Port it with the MeasuredNetworkMark drawing.
   }
@@ -965,6 +969,47 @@ private fun Modifier.raise(amount: Dp): Modifier = layout { measurable, constrai
   val shift = amount.roundToPx()
   val placeable = measurable.measure(constraints)
   layout(placeable.width, maxOf(0, placeable.height - shift)) { placeable.place(0, -shift) }
+}
+
+/**
+ * The movie's collection, headed by its name: the other movies as 16:9
+ * cards, oldest first. It sits above "More like this".
+ */
+// parity: title.collection
+@Composable
+private fun CollectionRail(state: TitleState, metrics: LayoutMetrics) {
+  val collection = state.collection ?: return
+  if (state.isSeries || collection.parts.isEmpty()) return
+  val density = LocalDensity.current.density
+  val width = metrics.continueWidth
+  Column(
+    Modifier
+      .testTag("title-collection")
+      .semantics { isTraversalGroup = true },
+    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+  ) {
+    RailTitle(collection.name, metrics)
+    HorizontalRail(items = collection.parts, key = { it.id }, metrics = metrics, contentType = { "collection-part" }) { part ->
+      val title = part.title
+      // the english backdrop carries the title in its art; the rest are fallbacks for a part without one.
+      val sources = remember(part, density) {
+        ArtworkURL.candidates(
+          listOf(part.backdrop, title.textlessBackdrop, title.backdrop, title.poster),
+          ArtworkURL.Usage.episode,
+          pixelWidth = (width.value * density).toDouble(),
+        )
+      }
+      MediaCard(
+        item = title.mediaSummary,
+        width = width,
+        titleLines = 2,
+        catalog = CatalogEntry(title = title),
+        artworkTitle = null,
+        landscapeSources = sources,
+        zoomSource = "collection-${title.id}",
+      )
+    }
+  }
 }
 
 /**
