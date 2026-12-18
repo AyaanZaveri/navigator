@@ -204,7 +204,7 @@ private struct HomeFeed: View {
             #if os(iOS)
             // over the hero and scrolling away with it, like the hero's own
             // controls; a fixed button would sit on the rails with no header.
-            .accountButtonOverlay(metrics: metrics, topInset: topInset)
+            .accountButtonOverlay(metrics: metrics, topInset: topInset, scrollSpace: .named(HomeScrollSpace.viewport))
             #endif
             .padding(.bottom, endClearance)
         }

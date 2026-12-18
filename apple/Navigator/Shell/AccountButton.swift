@@ -132,14 +132,19 @@ extension View {
     /// the title page puts Back at the leading one: the same row, gutter and
     /// size, so the two pages' header controls line up. On an iPad with the
     /// tab bar at the top, it shares the tab bar's row.
-    func accountButtonOverlay(metrics: LayoutMetrics, topInset: CGFloat) -> some View {
-        modifier(AccountButtonOverlay(metrics: metrics, topInset: topInset))
+    ///
+    /// `scrollSpace` is the scroll view's viewport space. The button keeps
+    /// its place while the page is pulled down past its top, and scrolls
+    /// away with the page as normal.
+    func accountButtonOverlay(metrics: LayoutMetrics, topInset: CGFloat, scrollSpace: NamedCoordinateSpace) -> some View {
+        modifier(AccountButtonOverlay(metrics: metrics, topInset: topInset, scrollSpace: scrollSpace))
     }
 }
 
 private struct AccountButtonOverlay: ViewModifier {
     let metrics: LayoutMetrics
     let topInset: CGFloat
+    let scrollSpace: NamedCoordinateSpace
 
     func body(content: Content) -> some View {
         let width = Double(metrics.width)
@@ -151,6 +156,13 @@ private struct AccountButtonOverlay: ViewModifier {
             AccountButton(style: .floating)
                 .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
+                .visualEffect { [scrollSpace] content, proxy in
+                    // the pull-down stretches the hero but should not drag
+                    // the button with it, so cancel the overscroll. this is
+                    // the same render-time read the hero's stretch uses, not
+                    // a second scroll observer.
+                    content.offset(y: -max(0, proxy.frame(in: scrollSpace).minY))
+                }
         }
     }
 
