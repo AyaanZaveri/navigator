@@ -6,7 +6,7 @@ appId: app.navigator.apple.prototype
 ---
 - launchApp
 - tapOn:
-    id: tab-settings
+    id: account-button
 - scrollUntilVisible:
     element:
       id: settings-still-watching

@@ -4,7 +4,7 @@ appId: app.navigator.apple.prototype
 ---
 - launchApp
 - tapOn:
-    id: tab-settings
+    id: account-button
 - assertVisible:
     id: settings-haptics
 - runFlow:
@@ -21,7 +21,7 @@ appId: app.navigator.apple.prototype
       - stopApp
       - launchApp
       - tapOn:
-          id: tab-settings
+          id: account-button
       - assertVisible:
           id: settings-haptics
           checked: true
@@ -41,7 +41,7 @@ appId: app.navigator.apple.prototype
       - stopApp
       - launchApp
       - tapOn:
-          id: tab-settings
+          id: account-button
       - assertVisible:
           id: settings-haptics
           checked: false
