@@ -61,6 +61,7 @@ struct LibraryGrid: View {
         } action: { _, top in
             atTop = top
         }
+        .tabRootCollapses(!atTop)
         .onScrollPhaseChange { _, phase in
             // the anchor for rotation and resizing is where scrolling came to rest.
             if phase == .idle { model.anchorIndex = scroll.topIndex }

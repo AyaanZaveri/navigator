@@ -24,10 +24,8 @@ struct LibraryScreen: View {
                 signedOut
             }
         }
-        .navigationTitle("Library")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
-        #endif
+        // the title on the bar buttons' line, as on Downloads.
+        .tabRootTitle("Library")
         .task(id: sourceKey) { makeModel() }
         .sheet(isPresented: $showsSignIn) {
             #if os(iOS)
