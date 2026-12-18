@@ -64,6 +64,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.ui.components.FittingText
+import app.navigator.ui.components.glassRim
 import app.navigator.ui.components.FloatingSheet
 import app.navigator.core.DownloadManager
 import app.navigator.core.DownloadRecord
@@ -540,6 +541,7 @@ private fun DownloadPill(
       .defaultMinSize(minHeight = ControlMetrics.minHeight)
       .clip(CircleShape)
       .background(palette.secondary, CircleShape)
+      .glassRim(CircleShape)
       .clickable(
         interactionSource = null,
         indication = ripple(bounded = true, color = palette.foreground),

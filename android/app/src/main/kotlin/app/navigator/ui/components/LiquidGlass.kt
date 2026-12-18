@@ -137,6 +137,18 @@ fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier =
   then(HighlightElement(shapeProvider = ShapeProvider { shape }, highlight = { Highlight.Default }))
 
 /**
+ * The glass rim when the Liquid glass setting is on, for pills and round
+ * buttons inside page content (Play, Download, Like, Watched). The swift
+ * app draws all of them on glass. They scroll with the content, so a lens
+ * would have to record the page around itself; and they sit on the page
+ * fill or the artwork's fade to it, where a lens shows nothing. The rim is
+ * the part that reads as glass there.
+ */
+@Composable
+internal fun Modifier.glassRim(shape: CornerBasedShape): Modifier =
+  if (rememberUsesLiquidGlass()) liquidGlassRim(shape) else this
+
+/**
  * The page under a header's controls (Back, the account pill, the stream
  * controls), recorded for their liquid glass. A page provides it around its
  * toolbar only, never around the content it records, or the glass would

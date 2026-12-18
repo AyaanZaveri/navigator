@@ -37,6 +37,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.Lucide
 import app.navigator.ui.components.GlassIconButton
+import app.navigator.ui.components.glassRim
 import app.navigator.ui.navigation.PredictiveBackMotion
 import app.navigator.ui.navigation.PredictiveBackPreview
 import app.navigator.ui.navigation.rememberLeavingPages
@@ -168,7 +169,8 @@ fun StreamChooserButton(onClick: () -> Unit, enabled: Boolean, isChoosing: Boole
       Modifier
         .size(ControlMetrics.minHeight)
         .clip(CircleShape)
-        .background(NavigatorTheme.palette.secondary, CircleShape),
+        .background(NavigatorTheme.palette.secondary, CircleShape)
+        .glassRim(CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       CircularProgressIndicator(Modifier.size(18.dp), color = NavigatorTheme.palette.foreground, strokeWidth = 2.dp)

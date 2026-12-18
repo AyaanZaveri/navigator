@@ -32,6 +32,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +100,7 @@ fun PillButton(
       .defaultMinSize(minWidth = minWidth, minHeight = ControlMetrics.minHeight)
       .clip(CircleShape)
       .background(fill, CircleShape)
+      .glassRim(CircleShape)
       .clickable(
         interactionSource = null,
         indication = ripple(bounded = true, color = label),
@@ -366,7 +368,7 @@ fun NavigatorButton(
  * Round buttons for secondary actions (Shuffle, Like: 48dp) and compact
  * floating controls (a 40dp surface inside a 48dp target). The Swift app
  * draws them on Liquid Glass; Android uses the secondary fill with a bounded
- * ripple. Over artwork, pass the artwork's [blur] target: on Android 12 and
+ * ripple, and the glass rim when the Liquid glass setting is on. Over artwork, pass the artwork's [blur] target: on Android 12 and
  * later the fill turns translucent over a blur of the art. Always pass a
  * [contentDescription].
  */
@@ -389,6 +391,8 @@ fun GlassIconButton(
   val haptics = LocalHaptics.current
   val side = if (compact) ControlMetrics.compactHeight else ControlMetrics.minHeight
   val interaction = remember { MutableInteractionSource() }
+  // rebuilt when the setting changes: changing a chain that holds the frosted blur hangs in Haze.
+  key(rememberUsesLiquidGlass()) {
   Box(
     modifier = modifier
       .size(ControlMetrics.minHeight)
@@ -404,11 +408,13 @@ fun GlassIconButton(
         .size(side)
         .alpha(if (enabled) 1f else 0.5f)
         .controlMaterial(CircleShape, blur, if (glass) fill.copy(alpha = 0.6f) else fill, NavigatorTheme.palette.background)
+        .glassRim(CircleShape)
         .indicationFrom(interaction, tint),
       contentAlignment = Alignment.Center,
     ) {
       LucideIcon(icon, size = ControlMetrics.iconSize, strokeWidth = ControlMetrics.actionIconStroke, filled = filled, tint = tint)
     }
+  }
   }
 }
 
