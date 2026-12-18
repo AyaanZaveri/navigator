@@ -29,15 +29,22 @@ android {
     }
     // frame timing on a phone: not debuggable, so art compiles the app as it would a release, but it
     // keeps the debug id and key, so it installs over a debug build without losing the sign-in.
+    // it also runs r8 as release does: compose is a library, so without r8 and the baseline
+    // profiles compose ships (installed only for non-debuggable builds) its startup code runs
+    // interpreted, and the first frames after launch drop. this is the build to hand out for testing.
     create("profiling") {
       initWith(getByName("debug"))
       isDebuggable = false
       isProfileable = true
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("debug")
       matchingFallbacks += listOf("debug")
     }
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
