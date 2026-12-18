@@ -1,5 +1,14 @@
 package app.navigator.ui.library
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +27,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,11 +60,13 @@ import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.FloatingDrawer
 import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.FloatingSheetDefaults
+import app.navigator.ui.components.LocalSheetDismiss
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
@@ -104,6 +120,7 @@ private fun FiltersHeader(
   inDrawer: Boolean = false,
 ) {
   val palette = NavigatorTheme.palette
+  val reduceMotion = NavigatorTheme.reduceMotion
   Row(
     Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.s),
     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
@@ -115,7 +132,12 @@ private fun FiltersHeader(
       style = TypeRole.sheetHeading.style,
       color = palette.foreground,
     )
-    if (filters.isActive) {
+    // clear grows in and out, so the show button beside it never jumps.
+    AnimatedVisibility(
+      visible = filters.isActive,
+      enter = if (reduceMotion) fadeIn(snap()) else fadeIn(Motion.easeOut(200)) + expandHorizontally(Motion.easeOut(200), expandFrom = Alignment.End),
+      exit = if (reduceMotion) fadeOut(snap()) else fadeOut(Motion.easeOut(150)) + shrinkHorizontally(Motion.easeOut(150), shrinkTowards = Alignment.End),
+    ) {
       PillButton(
         onClick = { onChange(LibraryFilters.none) },
         kind = PillKind.secondary,
@@ -131,7 +153,7 @@ private fun FiltersHeader(
       Box(
         Modifier
           .size(ControlMetrics.minHeight)
-          .cardButton(onClick = onDismiss, haptic = HapticFeedback.selection)
+          .cardButton(onClick = LocalSheetDismiss.current ?: onDismiss, haptic = HapticFeedback.selection)
           .semantics { contentDescription = closeLabel }
           .testTag("library-filters-close"),
         contentAlignment = Alignment.Center,
@@ -144,24 +166,47 @@ private fun FiltersHeader(
   }
 }
 
-/** The button says what closing will show, so the filters need no Apply step. */
+/**
+ * The button says what closing will show, so the filters need no Apply step.
+ * While the next count loads it keeps the last one, as iOS does: the count
+ * used to drop to "Done" for a moment, and the header shuffled each time.
+ */
 @Composable
 private fun ShowButton(total: Int?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-  val show = when (total) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  var held by remember { mutableStateOf<Int?>(null) }
+  SideEffect { if (total != null) held = total }
+  val shown = total ?: held
+  val show = when (shown) {
     null -> stringResource(R.string.library_filters_done)
     0 -> stringResource(R.string.library_filters_show_none)
-    else -> pluralStringResource(R.plurals.library_filters_show, total, NumberFormat.getInstance().format(total))
+    else -> pluralStringResource(R.plurals.library_filters_show, shown, NumberFormat.getInstance().format(shown))
   }
   PillButton(
-    onClick = onDismiss,
+    // slides the sheet away, as a drag or a tap on the backdrop does.
+    onClick = LocalSheetDismiss.current ?: onDismiss,
     kind = PillKind.action,
-    enabled = total != 0,
+    enabled = shown != 0,
     modifier = modifier
       .testTag("library-filters-done")
       // a polite live region, so the new count is spoken after each change.
-      .semantics { if (total != null) liveRegion = LiveRegionMode.Polite },
+      .semantics { if (shown != null) liveRegion = LiveRegionMode.Polite },
   ) {
-    Text(show, maxLines = 1)
+    // the new count fades in while the pill eases to its width.
+    AnimatedContent(
+      targetState = show,
+      transitionSpec = {
+        if (reduceMotion) {
+          fadeIn(snap()) togetherWith fadeOut(snap()) using SizeTransform { _, _ -> snap() }
+        } else {
+          fadeIn(Motion.easeOut(180)) togetherWith fadeOut(Motion.easeOut(120)) using SizeTransform(clip = false) { _, _ -> Motion.easeOut(220) }
+        }
+      },
+      contentAlignment = Alignment.Center,
+      label = "show count",
+    ) { label ->
+      Text(label, maxLines = 1)
+    }
   }
 }
 
@@ -258,15 +303,15 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, ta
 
 @Composable
 private fun Group(title: String, chips: @Composable () -> Unit) {
-  Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+  Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
     Text(
       title,
       modifier = Modifier.semantics { heading() },
       style = TypeRole.bodyMedium.face(NavigatorFace.semibold).style,
       color = NavigatorTheme.palette.foreground,
     )
-    // the chips carry their own 48dp targets, so the lines need no extra gap.
-    FlowLayout(spacing = Spacing.s, lineSpacing = 0.dp) { chips() }
+    // each chip's fill covers its whole 48dp target, so the lines need the same gap as the chips.
+    FlowLayout(spacing = Spacing.s, lineSpacing = Spacing.s) { chips() }
   }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -269,6 +271,15 @@ class FloatingSheetState internal constructor() {
   }
 }
 
+/**
+ * Closes the [FloatingSheet] or [FloatingDrawer] around the caller with its
+ * exit motion, then calls its dismiss request. Null outside one. Use it for a
+ * Done or Show button, so the panel slides away instead of vanishing:
+ *
+ *     val close = LocalSheetDismiss.current ?: onDismiss
+ */
+val LocalSheetDismiss = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /** A new [FloatingSheetState]. */
 @Composable
 fun rememberFloatingSheetState(): FloatingSheetState = remember { FloatingSheetState() }
@@ -474,7 +485,8 @@ private fun SheetScaffold(
           closeLabel = closeLabel,
           onClose = { state.dismiss() },
         )
-        content()
+        // a done button inside slides the sheet away like a drag does, instead of cutting it.
+        CompositionLocalProvider(LocalSheetDismiss provides { state.dismiss() }) { content() }
       }
     }
   }

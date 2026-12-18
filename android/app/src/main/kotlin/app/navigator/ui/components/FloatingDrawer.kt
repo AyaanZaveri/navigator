@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -212,8 +213,10 @@ private fun DrawerScaffold(
             true
           }
         },
-      content = content,
-    )
+    ) {
+      // a close button inside slides the panel away like a swipe does.
+      CompositionLocalProvider(LocalSheetDismiss provides dismiss) { content() }
+    }
   }
 }
 
