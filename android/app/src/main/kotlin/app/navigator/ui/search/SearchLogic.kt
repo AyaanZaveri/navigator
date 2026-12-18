@@ -11,6 +11,7 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore
+import app.navigator.ui.components.PosterGridMath
 import app.navigator.ui.theme.Spacing
 import kotlin.math.ceil
 
@@ -121,30 +122,19 @@ data class SearchEmptyState(
  * wider cards and a stacked toolbar.
  */
 data class SearchLayout(val windowWidth: Dp, val windowHeight: Dp, val textScale: Float = 1f) {
-  val gutter: Dp
-    get() = when {
-      windowWidth >= 1024.dp -> Spacing.xxxl
-      windowWidth >= 640.dp -> Spacing.xxl
-      else -> Spacing.l
-    }
+  // the column maths are shared with Downloads and the library grid.
+  private val grid = PosterGridMath(windowWidth, textScale)
 
-  val gap: Dp get() = if (windowWidth >= 640.dp) Spacing.l else Spacing.m
+  val gutter: Dp get() = grid.gutter
 
-  val width: Dp get() = max(1.dp, windowWidth - gutter * 2)
+  val gap: Dp get() = grid.gap
+
+  val width: Dp get() = grid.width
 
   /** At most three columns on phones; wider windows fit as many as the minimum card allows. */
-  val columns: Int
-    get() {
-      val minimum = when {
-        windowWidth >= 1024.dp -> 144f
-        windowWidth >= 640.dp -> 136f
-        else -> 100f
-      }
-      val fit = ((width.value + gap.value) / (minimum * textScale.coerceIn(1f, 1.5f) + gap.value)).toInt()
-      return maxOf(1, if (windowWidth < 640.dp) minOf(3, fit) else fit)
-    }
+  val columns: Int get() = grid.columns
 
-  val cardWidth: Dp get() = (width - gap * (columns - 1)) / columns
+  val cardWidth: Dp get() = grid.cardWidth
 
   /** Rows of skeleton cards that fill a screen below the search field. */
   val skeletonRows: Int

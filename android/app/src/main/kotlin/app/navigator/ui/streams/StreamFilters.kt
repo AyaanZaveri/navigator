@@ -48,6 +48,7 @@ import app.navigator.core.Lucide
 import app.navigator.core.StreamFilterGroup
 import app.navigator.core.StreamLayout
 import app.navigator.core.StreamSelection
+import app.navigator.ui.components.FilterChip
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
@@ -151,68 +152,23 @@ internal fun StreamFilterPane(
 }
 
 /**
- * A quality toggle (`stream-filter-chip.tsx`): a 48dp capsule whose check
- * slot opens to 22dp as it turns on, so the row reflows like the web
- * filter. Selected chips invert to the action fill.
- *
- * Each part keeps the mobile timing: the slot opens over 240ms on the
- * filter ease-out curve, the check fades and moves 4dp over 180ms and the
- * fill cross-fades in 250ms. Reduce motion snaps all three. Chips keep
- * their own selection feedback and the card press scale, with no ripple.
+ * A quality toggle (`stream-filter-chip.tsx`), as [FilterChip] with the
+ * format's logo in place of its label where the app bundles one.
  */
 @Composable
 internal fun StreamFilterChip(option: StreamFilterGroup.Option, selected: Boolean, onToggle: () -> Unit) {
-  val palette = NavigatorTheme.palette
-  val reduceMotion = NavigatorTheme.reduceMotion
-  val fill by animateColorAsState(
-    if (selected) palette.action.fill else palette.muted,
-    if (reduceMotion) snap() else tween(250, easing = Motion.standardCurve),
-    label = "chip fill",
-  )
-  val ink by animateColorAsState(
-    if (selected) palette.action.label else palette.foreground,
-    if (reduceMotion) snap() else tween(250, easing = Motion.standardCurve),
-    label = "chip ink",
-  )
-  val slot by animateDpAsState(if (selected) 22.dp else 0.dp, if (reduceMotion) snap() else Motion.easeOut(240), label = "chip slot")
-  val check by animateFloatAsState(if (selected) 1f else 0f, if (reduceMotion) snap() else Motion.easeOut(180), label = "chip check")
-  val shift = with(LocalDensity.current) { 4.dp.toPx() }
   val logo = hasStreamFormatLogo(option.id)
-  Row(
-    Modifier
-      .defaultMinSize(minWidth = ControlMetrics.minHeight, minHeight = ControlMetrics.minHeight)
-      .cardButton(onClick = onToggle, haptic = HapticFeedback.selection)
-      .background(fill, CircleShape)
-      .padding(horizontal = Spacing.l, vertical = Spacing.s)
-      // the label text names the chip, or the spoken label when a logo replaces it; the state says whether it is on.
-      .semantics {
-        if (logo) contentDescription = option.label
-        this.selected = selected
-      }
+  FilterChip(
+    selected = selected,
+    onToggle = onToggle,
+    // the label text names the chip, or the spoken label when a logo replaces it; the state says whether it is on.
+    modifier = Modifier
+      .semantics { if (logo) contentDescription = option.label }
       .testTag("stream-filter-${option.id}"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.Center,
-  ) {
-    Box(
-      Modifier
-        .width(slot)
-        .clipToBounds(),
-      contentAlignment = Alignment.CenterStart,
-    ) {
-      LucideIcon(
-        Lucide.check,
-        size = 16.dp,
-        strokeWidth = 2.5f,
-        tint = ink,
-        modifier = Modifier.graphicsLayer {
-          alpha = check
-          translationX = if (reduceMotion) 0f else -shift * (1f - check)
-        },
-      )
-    }
+  ) { ink ->
     // formats with bundled artwork show the logo, as swift does.
     if (logo) {
-      StreamFormatLogo(option.id, color = ink, lightInk = palette.isDark != selected)
+      StreamFormatLogo(option.id, color = ink, lightInk = NavigatorTheme.palette.isDark != selected)
     } else {
       Text(option.label, style = TypeRole.control.face(NavigatorFace.semibold).style, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

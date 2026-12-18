@@ -83,6 +83,7 @@ import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.ProgressCapsule
 import app.navigator.ui.components.MenuChoice
 import app.navigator.ui.components.MenuDrag
 import app.navigator.ui.components.menuDragOnHold
@@ -513,7 +514,7 @@ private fun spokenFact(fact: EpisodeFact): String = when (fact.mark) {
   null -> fact.spoken ?: fact.text
 }
 
-private val factText = TypeRole(NavigatorFace.medium, 13f, 18f)
+private val factText = TypeRole.fact
 private val factSeparator = TypeRole(NavigatorFace.bold, 14f, 18f)
 
 /**
@@ -569,20 +570,7 @@ private fun FactsRow(
   Row(modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
     ring?.let { DownloadRing(it, diameter = 12.dp, tint = color, track = Color.White.copy(alpha = 0.25f), stroke = 1.5.dp, modifier = Modifier.padding(end = 6.dp)) }
     if (progress != null) {
-      Box(
-        Modifier
-          .padding(end = 6.dp)
-          .size(width = 36.dp, height = 4.dp)
-          .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.25f)),
-      ) {
-        Box(
-          Modifier
-            .fillMaxWidth(progress.coerceIn(0.0, 1.0).toFloat())
-            .height(4.dp)
-            .background(color, CircleShape),
-        )
-      }
+      ProgressCapsule(progress.toFloat(), fill = color, track = Color.White.copy(alpha = 0.25f), modifier = Modifier.padding(end = 6.dp))
     }
     facts.forEachIndexed { index, fact ->
       if (index > 0) {
