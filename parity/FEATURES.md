@@ -142,7 +142,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | --- | --- | --- | --- | --- |
 | `settings.appearance` | Appearance: system, light, dark | yes | yes | |
 | `settings.haptics` | Haptic feedback | yes | yes | |
-| `settings.liquid-glass` | Liquid Glass | yes | skip | An Apple system material. Android draws its own blur. |
+| `settings.liquid-glass` | Liquid Glass | yes | yes | On by default in both cores. iOS: the system material, with no Settings row in the store build. Android: "Glass tab bar" in Settings (Android 13 and later) turns the tab bar's liquid glass on and off; off, the bar is frosted. |
 | `settings.playback` | Autoplay, still watching, skip actions, online skip timings, prefetch, trickplay | yes | yes | |
 | `settings.streaming-quality` | Streaming quality | yes | yes | |
 | `settings.languages` | Audio and subtitle language, subtitle mode, remember choices | yes | yes | |

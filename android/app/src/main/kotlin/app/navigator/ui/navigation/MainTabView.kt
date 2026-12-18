@@ -63,6 +63,7 @@ import app.navigator.ui.ask.AskNavigatorHost
 import app.navigator.ui.ask.AskNavigatorState
 import app.navigator.ui.ask.LocalAskContextTracker
 import app.navigator.ui.ask.LocalAskNavigator
+import app.navigator.core.LiquidGlassPolicy
 import app.navigator.ui.components.LocalBlurTarget
 import app.navigator.ui.components.LocalGlassBackdrop
 import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
@@ -319,7 +320,10 @@ private fun TabsHost(router: AppRouter) {
   val blurTarget = rememberBlurTarget()
   // the page the tab bar's liquid glass bends. only the bar reads it: a glass surface inside the recorded
   // content would sample itself.
-  val glass = if (liquidGlassAvailable) rememberGlassBackdrop(palette.background) else null
+  // parity: settings.liquid-glass
+  val glassEnabled by LocalAppContainer.current.appSettings.liquidGlassEnabled.collectAsStateWithLifecycle()
+  val usesGlass = LiquidGlassPolicy.usesNativeGlass(systemSupportsGlass = liquidGlassAvailable, reduceTransparency = false, enabledInSettings = glassEnabled)
+  val glass = if (usesGlass) rememberGlassBackdrop(palette.background) else null
   val navInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
   val clearance = FloatingTabBarMetrics.clearance(navInset)
   // the bar would ride up on the keyboard; search needs that room for results.
@@ -382,6 +386,9 @@ private fun TabsHost(router: AppRouter) {
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
+      // a new bar when glass turns on or off. swapping haze in for the glass on the live bar hung the app:
+      // haze reads the bar's position while compose rebuilds its modifiers, and that walk never ended.
+      key(glass != null) {
       Row(horizontalArrangement = Arrangement.spacedBy(FloatingTabBarMetrics.groupGap), verticalAlignment = Alignment.CenterVertically) {
         FloatingTabBar(
           tabs = places,
@@ -396,6 +403,7 @@ private fun TabsHost(router: AppRouter) {
           onSelect = router::select,
           blurTarget = blurTarget,
         )
+      }
       }
     }
     }

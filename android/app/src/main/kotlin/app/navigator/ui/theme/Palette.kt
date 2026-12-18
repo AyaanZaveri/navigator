@@ -67,8 +67,10 @@ data class Palette(
   val tabBarSolid: Color,
   val tabBarBorder: Color,
   val tabBarIndicator: Color,
-  /** The veil over the tab bar's liquid glass: lighter than [tabBarTint], so the lens shows. */
+  /** The veil over the tab bar's liquid glass. */
   val tabBarGlassTint: Color,
+  /** Unselected tab labels and icons on the liquid glass bar. */
+  val tabBarGlassLabel: Color,
 ) {
   /** Text and controls drawn over artwork. */
   @Immutable
@@ -140,7 +142,10 @@ data class Palette(
       tabBarSolid = Color(0xF0FFFFFF),
       tabBarBorder = Color.Black.copy(alpha = 0.08f),
       tabBarIndicator = Color.Black.copy(alpha = 0.07f),
-      tabBarGlassTint = Color(0x66FAFAFA),
+      // 70% white and #404040 labels keep 4.5:1 for the labels even over a black poster; at 40% with the
+      // muted grey it fell to 1.1:1.
+      tabBarGlassTint = Color(0xB3FAFAFA),
+      tabBarGlassLabel = Color(0xFF404040),
     )
 
     val dark: Palette = Palette(
@@ -189,6 +194,7 @@ data class Palette(
       tabBarBorder = Color.White.copy(alpha = 0.12f),
       tabBarIndicator = Color.White.copy(alpha = 0.14f),
       tabBarGlassTint = Color(0x66121212),
+      tabBarGlassLabel = Color(0xFFA1A1A1),
     )
   }
 }

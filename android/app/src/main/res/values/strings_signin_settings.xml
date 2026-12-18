@@ -36,6 +36,8 @@
     <string name="settings_appearance_dark">Dark</string>
     <string name="settings_haptics">Haptic feedback</string>
     <string name="settings_haptics_footer">Haptic feedback plays a light tap when you select an item or press a button.</string>
+    <string name="settings_glass_tab_bar">Glass tab bar</string>
+    <string name="settings_glass_tab_bar_footer">The glass tab bar bends and blurs the page behind it. When it is off, the tab bar is frosted.</string>
     <string name="settings_about_header">About</string>
     <string name="settings_version">Version</string>
     <string name="settings_attribution">Movie and TV data by TMDB. Streaming availability by JustWatch (US). This product uses the TMDB API but is not endorsed or certified by TMDB.</string>

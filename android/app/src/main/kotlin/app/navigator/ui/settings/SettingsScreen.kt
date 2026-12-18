@@ -62,6 +62,7 @@ import app.navigator.ui.components.AccountAvatarView
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.GroupedList
 import app.navigator.ui.components.HeaderSurface
+import app.navigator.ui.components.liquidGlassAvailable
 import app.navigator.ui.components.JellyfinMark
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.groupedSection
@@ -139,6 +140,8 @@ private fun SettingsContent(
   // parity: settings.appearance
   val appearance by appSettings.appearance.collectAsStateWithLifecycle()
   val hapticsEnabled by appSettings.hapticsEnabled.collectAsStateWithLifecycle()
+  // parity: settings.liquid-glass
+  val liquidGlassEnabled by appSettings.liquidGlassEnabled.collectAsStateWithLifecycle()
   val subtitleSize by appSettings.subtitleSize.collectAsStateWithLifecycle()
   val subtitleColor by appSettings.subtitleColor.collectAsStateWithLifecycle()
   val subtitleOutline by appSettings.subtitleOutline.collectAsStateWithLifecycle()
@@ -235,6 +238,21 @@ private fun SettingsContent(
           checked = hapticsEnabled,
           onChange = appSettings::setHapticsEnabled,
         )
+      }
+
+      // only where the glass can draw (android 13 and later); elsewhere the bar is always frosted.
+      if (liquidGlassAvailable) {
+        groupedSection(
+          key = "liquid-glass",
+          footer = resources.getString(R.string.settings_glass_tab_bar_footer),
+        ) {
+          toggleRow(
+            key = "liquid-glass",
+            label = resources.getString(R.string.settings_glass_tab_bar),
+            checked = liquidGlassEnabled,
+            onChange = appSettings::setLiquidGlassEnabled,
+          )
+        }
       }
 
       // hidden without gemini nano, as swift hides it without apple intelligence.

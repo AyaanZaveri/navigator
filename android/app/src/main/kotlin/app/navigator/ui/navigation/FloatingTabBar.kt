@@ -63,6 +63,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import app.navigator.ui.components.backdrop.backdrops.LayerBackdrop
 import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
@@ -344,7 +345,7 @@ fun FloatingSearchButton(
     contentAlignment = Alignment.Center,
   ) {
     Box(Modifier.fillMaxSize().alpha(fill).background(palette.tabBarIndicator, CircleShape))
-    LucideIcon(tab.icon, size = 22.dp, strokeWidth = 2f, tint = if (selected) palette.foreground else palette.mutedForeground)
+    LucideIcon(tab.icon, size = 22.dp, strokeWidth = 2f, tint = if (selected) palette.foreground else unselectedTabColor())
   }
 }
 
@@ -353,7 +354,7 @@ private fun FloatingTabItem(tab: AppTab, selected: Boolean, width: Dp, onClick: 
   val palette = NavigatorTheme.palette
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
-  val color = if (selected) palette.foreground else palette.mutedForeground
+  val color = if (selected) palette.foreground else unselectedTabColor()
   val density = LocalDensity.current
   // labels grow with the font size up to 1.2x, as mobile's maxFontSizeMultiplier, so four tabs still fit.
   val labelStyle = TypeRole.tabLabel.style.let { style ->
@@ -391,6 +392,11 @@ private fun Modifier.tabBarSurface(shape: CornerBasedShape, blurTarget: BlurTarg
       .border(0.5.dp, palette.tabBarBorder, shape)
   }
 }
+
+/** Unselected labels and icons: darker on light glass, whose veil is thinner than the frosted bar's. */
+@Composable
+private fun unselectedTabColor(): Color =
+  if (LocalGlassBackdrop.current != null) NavigatorTheme.palette.tabBarGlassLabel else NavigatorTheme.palette.mutedForeground
 
 /** The item and indicator fill the bar's inner height. */
 private fun Modifier.fillMaxHeightCompat(): Modifier =
