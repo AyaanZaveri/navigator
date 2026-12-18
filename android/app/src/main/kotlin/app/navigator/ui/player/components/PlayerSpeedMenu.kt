@@ -130,10 +130,12 @@ object PlayerSpeedMenuMetrics {
   val width: Dp = 144.dp
   val rowHeight: Dp = 48.dp
 
-  /** The expo android anchored menu: 20dp corners, 4dp padding and inset 14dp rows. */
+  /** The expo android anchored menu: 20dp corners and 4dp padding. */
   val radius: Dp = 20.dp
-  val rowRadius: Dp = 14.dp
   val padding: Dp = 4.dp
+
+  /** Rows and the drag highlight are concentric with the menu: its corner less its padding. */
+  val rowRadius: Dp = radius - padding
 
   /** Room between the 48dp target and the menu: 10dp from the 36dp circle. */
   val gap: Dp = 4.dp
@@ -205,7 +207,8 @@ private fun PlayerSpeedMenuPopup(
           .semantics { paneTitle = title }
           .selectableGroup(),
       ) {
-        MenuDragColumn(drag, fill = PlayerColors.menuSelectedFill) {
+        // the only fill is the highlight under the finger; the chosen speed shows a check, as an ios menu does.
+        MenuDragColumn(drag, fill = PlayerColors.menuSelectedFill, radius = PlayerSpeedMenuMetrics.rowRadius) {
           for (speed in speeds) {
             val selected = abs(speed - rate) < 0.001
             Row(
@@ -214,7 +217,6 @@ private fun PlayerSpeedMenuPopup(
                 .heightIn(min = PlayerSpeedMenuMetrics.rowHeight)
                 .menuDragRow(drag, enabled = open) { onSelect(speed) }
                 .clip(rowShape)
-                .background(if (selected) PlayerColors.menuSelectedFill else Color.Transparent)
                 .selectable(
                   selected = selected,
                   role = Role.RadioButton,
@@ -236,7 +238,7 @@ private fun PlayerSpeedMenuPopup(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-              // the check is a second cue beside the fill, so the choice does not rest on colour.
+              // the check alone marks the choice, so a drag never stacks a second pill on the chosen row.
               Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
                 if (selected) PlayerIconView(PlayerIcon.check, size = 16.dp)
               }

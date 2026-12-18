@@ -50,6 +50,8 @@ internal class MenuRowContext(
   val anchored: Boolean,
   /** The drag session that owns these rows, when the trigger supports a hold. */
   val drag: MenuDrag? = null,
+  /** The row and drag-highlight corner: the menu's corner less its padding, so the two curves stay concentric. */
+  val rowRadius: Dp = MenuRowRadius,
 )
 
 internal val LocalMenuRowContext = staticCompositionLocalOf<MenuRowContext?> { null }
@@ -101,7 +103,7 @@ fun MenuItem(
         .fillMaxWidth()
         .heightIn(min = rowMinHeight(subtitle != null, context?.anchored ?: false))
         .menuDragRow(context?.drag, enabled) { context?.select?.invoke(onClick) ?: onClick() }
-        .clip(RoundedCornerShape(MenuRowRadius))
+        .clip(RoundedCornerShape(context?.rowRadius ?: MenuRowRadius))
         .clickable(
           enabled = enabled,
           role = Role.Button,
@@ -128,8 +130,9 @@ fun MenuItem(
 
 /**
  * A single-choice row in an [AnchoredMenu]: the label and a 16dp check on
- * the selected row, which also keeps a translucent fill, so the choice
- * never rests on color alone. A selection haptic plays as it closes.
+ * the selected row, as an iOS menu marks its choice. The row has no fill of
+ * its own: the only fill is the highlight under the finger, so a drag never
+ * stacks a second pill on the chosen row. A selection haptic plays as it closes.
  */
 @Composable
 fun MenuChoice(
@@ -141,15 +144,13 @@ fun MenuChoice(
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
   val context = LocalMenuRowContext.current
-  val selectedFill = menuSelectedFill(palette.isDark)
   Row(
     modifier
       .padding(horizontal = context?.inset ?: 0.dp)
       .fillMaxWidth()
       .heightIn(min = rowMinHeight(subtitle = false, anchored = true))
       .menuDragRow(context?.drag) { context?.select?.invoke(onClick) ?: onClick() }
-      .clip(RoundedCornerShape(MenuRowRadius))
-      .background(if (selected) selectedFill else Color.Transparent)
+      .clip(RoundedCornerShape(context?.rowRadius ?: MenuRowRadius))
       .selectable(
         selected = selected,
         role = Role.RadioButton,

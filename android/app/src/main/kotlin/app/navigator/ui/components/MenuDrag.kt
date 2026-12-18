@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.Dp
 import app.navigator.ui.theme.NavigatorTheme
 
 /**
@@ -225,7 +226,7 @@ internal fun Modifier.menuDragRow(drag: MenuDrag?, enabled: Boolean = true, onSe
 }
 
 @Composable
-internal fun MenuDragColumn(drag: MenuDrag?, fill: Color, content: @Composable ColumnScope.() -> Unit) {
+internal fun MenuDragColumn(drag: MenuDrag?, fill: Color, radius: Dp = MenuRowRadius, content: @Composable ColumnScope.() -> Unit) {
   if (drag == null) {
     Column(content = content)
     return
@@ -237,7 +238,7 @@ internal fun MenuDragColumn(drag: MenuDrag?, fill: Color, content: @Composable C
     }
   }
   Box(Modifier.fillMaxWidth().onPlaced { drag.containerCoordinates = it }) {
-    MenuDragHighlight(drag, fill, NavigatorTheme.reduceMotion, Modifier.matchParentSize())
+    MenuDragHighlight(drag, fill, NavigatorTheme.reduceMotion, Modifier.matchParentSize(), radius)
     Column(Modifier.fillMaxWidth(), content = content)
   }
 }

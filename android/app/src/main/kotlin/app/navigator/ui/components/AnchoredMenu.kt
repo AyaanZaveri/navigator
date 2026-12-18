@@ -203,9 +203,9 @@ private fun AnchoredMenuOverlay(
           },
       )
       MenuSurface(
+        // scale only: the surface fades its shadow and body itself (see [MenuSurface]).
         modifier = Modifier.graphicsLayer {
           val layout = placed
-          alpha = reveal()
           if (!reduceMotion && layout != null) {
             val scale = 0.94f + 0.06f * reveal()
             scaleX = scale
@@ -222,6 +222,7 @@ private fun AnchoredMenuOverlay(
         title = title,
         rows = rows,
         menuModifier = modifier,
+        alpha = reveal,
         content = content,
       )
     },
@@ -251,7 +252,13 @@ private fun AnchoredMenuOverlay(
   }
 }
 
-/** The menu's material, padding and rows. [target] null draws the solid surface. */
+/**
+ * The menu's material, padding and rows. [target] null draws the solid surface.
+ *
+ * [alpha] fades the shadow and the body separately. One graphicsLayer alpha
+ * around both rendered offscreen at the menu's size, so the shadow was cut
+ * off at the edge while the menu faded in and then popped in at full opacity.
+ */
 @Composable
 private fun MenuSurface(
   modifier: Modifier,
@@ -259,6 +266,7 @@ private fun MenuSurface(
   title: String,
   rows: MenuRowContext,
   menuModifier: Modifier,
+  alpha: () -> Float = { 1f },
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val palette = NavigatorTheme.palette
@@ -266,7 +274,8 @@ private fun MenuSurface(
   val blurs = target != null && blurAvailable
   Column(
     modifier
-      .menuShadow(AnchoredMenuRadius)
+      .menuShadow(AnchoredMenuRadius, alpha = alpha)
+      .graphicsLayer { this.alpha = alpha() }
       .layeredMaterial(
         shape = shape,
         target = target,
@@ -285,7 +294,7 @@ private fun MenuSurface(
       .then(menuModifier),
   ) {
     CompositionLocalProvider(LocalMenuRowContext provides rows) {
-      MenuDragColumn(rows.drag, menuSelectedFill(palette.isDark), content)
+      MenuDragColumn(rows.drag, menuSelectedFill(palette.isDark), content = content)
     }
   }
 }

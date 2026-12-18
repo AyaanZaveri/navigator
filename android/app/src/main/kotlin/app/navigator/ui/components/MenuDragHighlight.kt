@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import app.navigator.core.HapticFeedback
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.theme.Motion
@@ -25,9 +26,10 @@ internal fun MenuDragHighlight(
   fill: Color,
   reduceMotion: Boolean,
   modifier: Modifier = Modifier,
+  radius: Dp = MenuRowRadius,
 ) {
   val haptics = LocalHaptics.current
-  val radiusPx = with(LocalDensity.current) { MenuRowRadius.toPx() }
+  val radiusPx = with(LocalDensity.current) { radius.toPx() }
   val scope = rememberCoroutineScope()
   val position = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
   val opacity = remember { Animatable(0f) }

@@ -484,7 +484,12 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
 
   val prepared = { progress.value == 0f && dismissal.value == 0f }
   val alphas = { CardMenuGeometry.alphas(progress.value, dismissal.value, handoff.value, reduceMotion) }
-  val rows = remember(request) { MenuRowContext(select = { action -> close(action) }, inset = CardMenuGeometry.MENU_PADDING.dp, anchored = false, drag = request.drag) }
+  val menuAlpha = { if (prepared()) PREPARE_ALPHA else CardMenuGeometry.menuAlpha(progress.value, dismissal.value) }
+  // rows and the drag highlight are concentric with the 22dp menu: its corner less the 6dp inset.
+  val rowRadius = (CardMenuGeometry.LIFT_RADIUS - CardMenuGeometry.MENU_PADDING).dp
+  val rows = remember(request) {
+    MenuRowContext(select = { action -> close(action) }, inset = CardMenuGeometry.MENU_PADDING.dp, anchored = false, drag = request.drag, rowRadius = rowRadius)
+  }
   val dismissLabel = stringResource(R.string.menu_dismiss_actions)
   val menuTitle = stringResource(R.string.menu_actions_for, label)
 
@@ -534,8 +539,9 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
         Box(
           Modifier
             .fillMaxSize()
+            // the shadow fades on its own, outside the alpha layer, which would clip it to the plate.
+            .menuShadow(radius, darkBlur = 30.dp, darkOffsetY = 10.dp, darkAlpha = 0.32f, alpha = { if (prepared()) 0f else alphas().chrome })
             .graphicsLayer { alpha = if (prepared()) 0f else alphas().chrome }
-            .menuShadow(radius, darkBlur = 30.dp, darkOffsetY = 10.dp, darkAlpha = 0.32f)
             .background(plate, shape)
             .border(HairlineWidth, hairline, shape),
         )
@@ -552,7 +558,6 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
         Modifier
           .graphicsLayer {
             val g = geometry.value ?: return@graphicsLayer
-            alpha = if (prepared()) PREPARE_ALPHA else CardMenuGeometry.menuAlpha(progress.value, dismissal.value)
             if (!reduceMotion) {
               val pose = CardMenuGeometry.pose(g, start, progress.value, dismissal.value)
               val menuPose = CardMenuGeometry.surfacePose(g, pose, progress.value, dismissal.value)
@@ -564,14 +569,17 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
               transformOrigin = TransformOrigin(if (g.alignEnd) 1f else 0f, if (g.opensBelow) 0f else 1f)
             }
           }
-          .menuShadow(radius, darkBlur = 32.dp, darkOffsetY = 12.dp, darkAlpha = 0.30f)
+          // the pose layer only moves and scales. the shadow fades on its own and the menu body fades in an
+          // inner layer, because a layer below full opacity renders offscreen at its own size and clipped the shadow.
+          .menuShadow(radius, darkBlur = 32.dp, darkOffsetY = 12.dp, darkAlpha = 0.30f, alpha = menuAlpha)
+          .graphicsLayer { alpha = menuAlpha() }
           .background(plate, shape)
           .border(HairlineWidth, hairline, shape)
           .verticalScroll(rememberScrollState())
           .padding(vertical = CardMenuGeometry.MENU_PADDING.dp)
           .semantics { paneTitle = menuTitle },
       ) {
-        MenuDragColumn(request.drag, menuSelectedFill(dark)) {
+        MenuDragColumn(request.drag, menuSelectedFill(dark), rowRadius) {
           val menuContent: @Composable () -> Unit = {
             CompositionLocalProvider(LocalMenuRowContext provides rows) { source.menu() }
           }
@@ -627,26 +635,34 @@ internal fun Modifier.menuShadow(
   darkBlur: Dp = 20.dp,
   darkOffsetY: Dp = 6.dp,
   darkAlpha: Float = 0.24f,
+  alpha: () -> Float = { 1f },
 ): Modifier =
   if (NavigatorTheme.isDark) {
-    outsetShadow(corner, blur = darkBlur, offsetY = darkOffsetY, color = Color.Black.copy(alpha = darkAlpha))
+    outsetShadow(corner, blur = darkBlur, offsetY = darkOffsetY, color = Color.Black.copy(alpha = darkAlpha), alpha = alpha)
   } else {
-    outsetShadow(corner, blur = 48.dp, offsetY = 20.dp, color = Color.Black.copy(alpha = 0.105f))
-      .outsetShadow(corner, blur = 10.dp, offsetY = 3.dp, color = Color.Black.copy(alpha = 0.045f))
+    outsetShadow(corner, blur = 48.dp, offsetY = 20.dp, color = Color.Black.copy(alpha = 0.105f), alpha = alpha)
+      .outsetShadow(corner, blur = 10.dp, offsetY = 3.dp, color = Color.Black.copy(alpha = 0.045f), alpha = alpha)
   }
 
 /**
  * A CSS-style outset shadow: drawn only outside the rounded shape, so it
  * never greys a translucent surface from beneath.
+ *
+ * A fading menu passes its opacity as [alpha] instead of fading the shadow
+ * in a graphicsLayer: a layer below full opacity renders offscreen at its
+ * own size, which cut the shadow off at the menu's edge and then popped it
+ * in whole when the fade ended.
  */
-internal fun Modifier.outsetShadow(corner: Dp, blur: Dp, offsetY: Dp, color: Color): Modifier =
+internal fun Modifier.outsetShadow(corner: Dp, blur: Dp, offsetY: Dp, color: Color, alpha: () -> Float = { 1f }): Modifier =
   this.drawBehind {
+    val opacity = alpha().coerceIn(0f, 1f)
+    if (opacity <= 0f) return@drawBehind
     val radius = corner.toPx()
     val outline = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius))) }
     clipPath(outline, ClipOp.Difference) {
       drawIntoCanvas { canvas ->
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-          this.color = color.toArgb()
+          this.color = color.copy(alpha = color.alpha * opacity).toArgb()
           // a css blur is two sigma; BlurMaskFilter's radius is sigma / 0.57735.
           maskFilter = BlurMaskFilter((blur.toPx() / 2f / 0.57735f).coerceAtLeast(0.5f), BlurMaskFilter.Blur.NORMAL)
         }
