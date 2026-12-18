@@ -165,7 +165,8 @@ extension JellyfinService: LibraryBrowseSource {
             progress: kind == .movie && position > 0 ? user?.playedPercentage.map { $0 / 100 } : nil,
             runTimeTicks: dto.runTimeTicks.map(Int64.init),
             positionTicks: position > 0 ? Int64(position) : nil,
-            isBoxSet: boxSet
+            isBoxSet: boxSet,
+            titleCount: boxSet ? dto.childCount : nil
         )
     }
 

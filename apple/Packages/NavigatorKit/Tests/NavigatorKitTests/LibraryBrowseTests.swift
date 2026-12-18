@@ -143,6 +143,9 @@ struct LibraryQueryTests {
         #expect(value(items, "includeItemTypes") == "BoxSet")
         #expect(value(items, "recursive") == "true")
         #expect(value(items, "sortBy") == "DateCreated,SortName")
+        // box sets ask for their title count; movies and shows do not, as the server counts row by row.
+        #expect(value(items, "fields") == "SortName,PrimaryImageAspectRatio,ProviderIds,ChildCount")
+        #expect(value(LibraryQuery(libraryID: "lib").pageQuery(userID: "u", startIndex: 0), "fields") == LibraryQuery.fields)
         // a saved filter cannot reach the server, so it cannot empty the grid.
         #expect(value(items, "filters") == nil)
         #expect(value(items, "genres") == nil)
@@ -451,7 +454,7 @@ struct LibraryGridItemTests {
           {"Id":"s1","Type":"Series","Name":"Show","BackdropImageTags":["b2"],"UserData":{"Key":"k2","ItemId":"s1","Played":true,"PlayedPercentage":40}},
           {"Id":"e1","Type":"Episode","Name":"Episode"},
           {"Id":"x","Type":"Movie","Name":"  "},
-          {"Id":"b1","Type":"BoxSet","Name":"Netflix","ImageTags":{"Primary":"p2"}}
+          {"Id":"b1","Type":"BoxSet","Name":"Netflix","ChildCount":24,"ImageTags":{"Primary":"p2"}}
         ],"TotalRecordCount":5}
         """.utf8)
         let result = try JSONDecoder().decode(BaseItemDtoQueryResult.self, from: data)
@@ -460,6 +463,8 @@ struct LibraryGridItemTests {
         #expect(posters.map(\.id) == ["m1", "s1", "b1"])
         // a box set becomes a collection cell with the movie kind; nothing else is one.
         #expect(posters.map(\.isBoxSet) == [false, false, true])
+        // only the box set carries a title count.
+        #expect(posters.map(\.titleCount) == [nil, nil, 24])
         #expect(posters[2].kind == .movie)
         let movie = try #require(posters.first)
         #expect(movie.sortName == "matrix")

@@ -419,7 +419,8 @@ public struct LibraryQuery: Hashable, Sendable {
             URLQueryItem(name: "enableImages", value: "true"),
             URLQueryItem(name: "imageTypeLimit", value: "1"),
             URLQueryItem(name: "enableImageTypes", value: layout.imageTypes.joined(separator: ",")),
-            URLQueryItem(name: "fields", value: Self.fields),
+            // only box sets ask for a count: the server counts each row's titles, too slow for a page of movies or shows.
+            URLQueryItem(name: "fields", value: content == .boxSets ? Self.fields + ",ChildCount" : Self.fields),
         ]
     }
 
@@ -574,11 +575,14 @@ public struct LibraryGridItem: Identifiable, Hashable, Sendable {
     public var positionTicks: Int64?
     /// True for a box set: the cell opens a page of its titles, not a title page.
     public var isBoxSet: Bool
+    /// How many titles a box set holds, for its list row, or nil when the server did not say.
+    public var titleCount: Int?
 
     public init(id: String, kind: CatalogKind, name: String, sortName: String? = nil, year: Int? = nil,
                 runtimeMinutes: Int? = nil, communityRating: Double? = nil, officialRating: String? = nil,
                 imdbID: String? = nil, image: ImageRef? = nil, isPlayed: Bool = false, progress: Double? = nil,
-                runTimeTicks: Int64? = nil, positionTicks: Int64? = nil, isBoxSet: Bool = false) {
+                runTimeTicks: Int64? = nil, positionTicks: Int64? = nil, isBoxSet: Bool = false,
+                titleCount: Int? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -594,6 +598,7 @@ public struct LibraryGridItem: Identifiable, Hashable, Sendable {
         self.runTimeTicks = runTimeTicks
         self.positionTicks = positionTicks
         self.isBoxSet = isBoxSet
+        self.titleCount = titleCount
     }
 
     /// "33m left" and "33 minutes left" for a started title, rounded up to
