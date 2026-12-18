@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 #if DEBUG
 import NavigatorKit
 import UIKit
@@ -192,4 +194,5 @@ struct LibraryFakeSource: LibraryBrowseSource {
         }
     }
 }
+#endif
 #endif

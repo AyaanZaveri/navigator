@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 import NavigatorKit
 import SwiftUI
 
@@ -119,6 +121,10 @@ private struct LibraryBrowser: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     LibraryViewOptions(model: model, showsFilters: $showsFilters)
                 }
+                if #available(iOS 26, *) {
+                    // its own glass circle, apart from the avatar's.
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
             }
             AccountToolbarItem()
         }
@@ -191,18 +197,19 @@ private struct LibraryViewOptions: View {
                 }
             }
         } label: {
+            // just the icon: the bar draws its own circular glass and runs the
+            // menu's morph. the dot is an overlay, so it never changes the size.
             LucideIcon(.slidersHorizontal, size: 20)
                 .foregroundStyle(Palette.foreground)
-                .frame(width: 32, height: 32)
                 .overlay(alignment: .topTrailing) {
                     if preferences.filters.isActive {
                         Circle()
                             .fill(Palette.primary)
                             .frame(width: 8, height: 8)
-                            .offset(x: -1, y: 2)
+                            .offset(x: 3, y: -3)
+                            .allowsHitTesting(false)
                     }
                 }
-                .contentShape(Rectangle())
         }
         .accessibilityLabel("View options")
         .accessibilityValue(preferences.filters.isActive
@@ -225,3 +232,4 @@ private struct LibraryViewOptions: View {
         }
     }
 }
+#endif

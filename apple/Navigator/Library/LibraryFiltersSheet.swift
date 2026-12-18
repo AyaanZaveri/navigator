@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 import NavigatorKit
 import SwiftUI
 
@@ -66,7 +68,11 @@ struct LibraryFiltersSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    // the live count, so the sheet says what closing will show.
+                    // it holds the last count while the next one loads.
+                    Button(showLabel) { dismiss() }
+                        .monospacedDigit()
+                        .disabled(shownCount == 0)
                         .accessibilityIdentifier("library-filters-done")
                 }
             }
@@ -74,10 +80,23 @@ struct LibraryFiltersSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .task { if model.filterOptions == nil { model.loadFilterOptions() } }
+        .onChange(of: model.store.total, initial: true) { _, total in
+            if let total { lastCount = total }
+        }
         .accessibilityIdentifier("library-filters")
     }
 
     private var filters: LibraryFilters { model.preferences.filters }
+
+    /// The latest count the store has, kept while a new filter loads.
+    @State private var lastCount: Int?
+
+    private var shownCount: Int? { model.store.total ?? lastCount }
+
+    private var showLabel: String {
+        guard let count = shownCount else { return "Done" }
+        return count == 0 ? "No titles" : "Show \(LibraryGrid.count(count))"
+    }
 
     private func update(_ change: (inout LibraryFilters) -> Void) {
         var next = filters
@@ -153,3 +172,4 @@ struct LibraryFiltersSheet: View {
             .accessibilityAddTraits(.isHeader)
     }
 }
+#endif

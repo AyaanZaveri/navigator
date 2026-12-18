@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 import NavigatorKit
 import SwiftUI
 
@@ -96,3 +98,4 @@ struct LibraryGridLayout: Equatable {
         ArtworkSize.tier(forPixels: Double(art.width * scale))
     }
 }
+#endif

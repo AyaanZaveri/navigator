@@ -54,11 +54,18 @@ struct AccountAvatar: View {
 /// view.
 struct AccountButton: View {
     enum Style {
-        /// Over artwork, as on Home's hero: the title page's 40-point glass
-        /// circle inside a 48-point target.
+        /// Over artwork, as on Home's hero, centered where the title page's
+        /// header buttons sit, inside a 48-point target.
         case floating
-        /// A navigation bar item: a 36-point circle.
+        /// A navigation bar item.
         case toolbar
+    }
+
+    /// The picture's size everywhere it shows as a button: the height of
+    /// the bar's glass buttons on iOS 26, so it lines up with the one
+    /// beside it, and a plain bar button's height before that.
+    static var size: CGFloat {
+        if #available(iOS 26, *) { 44 } else { 32 }
     }
 
     @Environment(AppRouter.self) private var router
@@ -70,14 +77,16 @@ struct AccountButton: View {
         Button(action: open) {
             switch style {
             case .floating:
-                AccountAvatar(size: ControlMetrics.compactHeight, framed: false)
-            case .toolbar:
-                AccountAvatar(size: 36)
-                    .frame(width: 44, height: 44)
+                // the same picture as in the bars, in the title page's 48-point target.
+                AccountAvatar(size: Self.size)
+                    .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
                     .contentShape(Circle())
+            case .toolbar:
+                // no frame or padding: the bar centers the item on its own line.
+                AccountAvatar(size: Self.size)
             }
         }
-        .modifier(AccountButtonStyle(style: style))
+        .buttonStyle(.plain)
         .accessibilityLabel("Account and settings")
         .accessibilityIdentifier("account-button")
     }
@@ -88,24 +97,10 @@ struct AccountButton: View {
     }
 }
 
-private struct AccountButtonStyle: ViewModifier {
-    let style: AccountButton.Style
-
-    func body(content: Content) -> some View {
-        switch style {
-        case .floating:
-            // the picture fills the glass circle, so the glass shows only as
-            // its edge and press feedback; signed out, the icon sits on it.
-            content.glassIconButton(compact: true)
-        case .toolbar:
-            content.buttonStyle(.plain)
-        }
-    }
-}
-
 /// The account button as a trailing navigation bar item. On iOS 26 the
 /// bar's shared glass is hidden behind a picture, as the App Store does,
-/// so the avatar is not boxed in a second circle.
+/// so the avatar is not boxed in a second circle or merged into the glass
+/// of the item beside it.
 struct AccountToolbarItem: ToolbarContent {
     var body: some ToolbarContent {
         #if os(iOS)
