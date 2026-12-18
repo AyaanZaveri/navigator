@@ -5,7 +5,8 @@ import SwiftUI
 
 /// The A to Z index on the grid's trailing edge. Touching or dragging a
 /// letter jumps straight to it, with a tick on each new letter and a large
-/// letter beside the finger. Letters with no titles are dimmed. VoiceOver
+/// letter beside the finger. Letters with no titles are a lighter tint, and
+/// a drag over one snaps to the nearest letter that has titles. VoiceOver
 /// reads one adjustable element whose value is the current letter.
 ///
 /// A custom index, not the system's `indexTitles(for:)`: that belongs to
@@ -57,8 +58,9 @@ struct LibraryLetterScrubber: View {
         VStack(spacing: 0) {
             ForEach(letters, id: \.self) { letter in
                 Text(letter)
-                    // a fixed size: the column must fit the window at any text size.
-                    .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: min(11, pitch * 0.72)))
+                    // a fixed size: the column must fit the window at any text size. one weight for
+                    // every letter, so only color tells them apart.
+                    .font(.custom(NavigatorFace.medium.rawValue, fixedSize: min(11, pitch * 0.72)))
                     .foregroundStyle(color(letter))
                     .frame(width: 20, height: pitch)
             }
@@ -71,7 +73,9 @@ struct LibraryLetterScrubber: View {
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { value in
                     fingerY = value.location.y
-                    let position = min(letters.count - 1, max(0, Int(value.location.y / pitch)))
+                    let touched = min(letters.count - 1, max(0, Int(value.location.y / pitch)))
+                    // a letter with no titles snaps to the nearest one that has some.
+                    guard let position = nearestWithTitles(to: touched) else { return }
                     select(letters[position])
                 }
                 .onEnded { _ in dragging = nil }
@@ -86,15 +90,31 @@ struct LibraryLetterScrubber: View {
         .accessibilityIdentifier("library-letter-index")
     }
 
+    /// The accent for the current letter, then the secondary text color,
+    /// then a lighter tint of it for letters with no titles: a small step,
+    /// so the column reads as one strip.
     private func color(_ letter: String) -> Color {
         if letter == (dragging ?? current) { return Palette.primary }
-        return index.hasTitles(letter) ? Palette.foreground : Palette.mutedForeground.opacity(0.45)
+        return index.hasTitles(letter) ? Palette.mutedForeground : Palette.mutedForeground.opacity(0.55)
+    }
+
+    /// The position of the letter with titles closest to `position`, the
+    /// earlier one on a tie. Nil when no letter has titles.
+    private func nearestWithTitles(to position: Int) -> Int? {
+        for distance in 0..<letters.count {
+            for candidate in [position - distance, position + distance]
+            where letters.indices.contains(candidate) && index.hasTitles(letters[candidate]) {
+                return candidate
+            }
+        }
+        return nil
     }
 
     private func callout(_ letter: String) -> some View {
         Text(letter)
             .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: 34))
-            .foregroundStyle(Palette.foreground)
+            // the current letter in the accent color, as in the column.
+            .foregroundStyle(Palette.primary)
             .frame(width: 64, height: 64)
             .glassSurface(in: RoundedRectangle(cornerRadius: Radius.surface, style: .continuous), fallback: .surface)
             .accessibilityHidden(true)
@@ -103,8 +123,7 @@ struct LibraryLetterScrubber: View {
     private func select(_ letter: String) {
         guard letter != dragging else { return }
         dragging = letter
-        // a dimmed letter still moves the finger's place, without a tick.
-        if index.hasTitles(letter) { haptics.play(.railDot) }
+        haptics.play(.railDot)
         jump(letter)
     }
 
