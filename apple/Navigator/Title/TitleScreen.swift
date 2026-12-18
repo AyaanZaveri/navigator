@@ -970,7 +970,7 @@ private struct CollectionRail: View {
                 // its own zoom source: the same movie can also be in More like this below.
                 MediaCard(item: part.title.mediaSummary, width: metrics.continueWidth, titleLines: 2,
                           catalog: CatalogEntry(title: part.title), zoomSource: "collection-\(part.id)",
-                          landscapeBackdrop: part.backdrop)
+                          landscape: true, landscapeBackdrop: part.backdrop)
             }
         }
         .accessibilityElement(children: .contain)

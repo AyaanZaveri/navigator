@@ -220,15 +220,44 @@ fun MediaCard(
     ) {
       if (landscapeSources != null) {
         val shape = RoundedCornerShape(Radius.large)
-        ArtworkImage(
-          sources = landscapeSources,
-          identity = item.id,
-          shape = shape,
-          modifier = Modifier
-            .size(width, (width.value * 9 / 16).roundToInt().dp)
-            .clip(shape)
-            .clearAndSetSemantics {},
-        )
+        val size = Modifier.size(width, (width.value * 9 / 16).roundToInt().dp)
+        val wideBackdrop = catalog?.title?.textlessBackdrop
+        val wideLogo = catalog?.title?.logo
+        if (wideBackdrop != null && wideLogo != null) {
+          // a textless backdrop with the logo centered, as a continue watching card draws it,
+          // so the collection's cards read alike; the lettered backdrop is the fallback.
+          val pixels = width.value * LocalDensity.current.density
+          CompositionLocalProvider(LocalPalette provides Palette.dark) {
+            Box(size.clip(shape).clearAndSetSemantics {}) {
+              ProgressiveArtwork(
+                sources = remember(wideBackdrop, pixels) {
+                  ArtworkURL.candidates(listOf(wideBackdrop), ArtworkURL.Usage.episode, pixelWidth = pixels.toDouble())
+                },
+                quality = ArtworkQuality.resume,
+                identity = item.id,
+                modifier = Modifier.matchParentSize(),
+              )
+              TitleWordmark(
+                url = wideLogo,
+                title = item.name,
+                slot = DpSize((width.value * 0.78f).roundToInt().dp, (width.value * 0.2025f).roundToInt().dp),
+                alignment = Alignment.Center,
+                fallbackRole = TypeRole.resumeWordmarkFallback,
+                fallbackColor = Color.White,
+                modifier = Modifier
+                  .align(Alignment.Center)
+                  .padding(horizontal = Spacing.l),
+              )
+            }
+          }
+        } else {
+          ArtworkImage(
+            sources = landscapeSources,
+            identity = item.id,
+            shape = shape,
+            modifier = size.clip(shape).clearAndSetSemantics {},
+          )
+        }
       } else {
         PosterFace(
           item = item,

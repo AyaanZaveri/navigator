@@ -39,9 +39,12 @@ struct MediaCard: View {
     /// draws. Nil for Jellyfin library artwork, which stays as the server
     /// draws it.
     var artworkTitle: CatalogTitle?
-    /// Draws the card 16:9 with this backdrop in place of the poster, as a
-    /// title page's collection rail does (the web app's landscape card).
-    /// The backdrop carries the title's own lettering, so no logo goes on it.
+    /// Draws the card 16:9, as a title page's collection rail does (the web
+    /// app's landscape card). With a textless backdrop and a logo it looks
+    /// like a Continue Watching card: the logo centered on the backdrop.
+    /// Without them, `landscapeBackdrop`, which carries the title's own
+    /// lettering, stands in.
+    var landscape = false
     var landscapeBackdrop: URL?
 
     /// A textless poster and logo found for a title that carries none.
@@ -85,7 +88,24 @@ struct MediaCard: View {
 
     private var poster: some View {
         Group {
-            if landscapeBackdrop != nil {
+            if landscape, let wide = landscapeComposed {
+                ProgressiveArtwork(sources: ArtworkURL.candidates([wide.backdrop], usage: .episode, pixelWidth: width * displayScale),
+                                   quality: .resume, identity: item.id)
+                    .overlay {
+                        // continue watching's wordmark slot, so both 16:9 cards read alike.
+                        TitleWordmark(
+                            url: wide.logo,
+                            title: item.name,
+                            slot: CGSize(width: (width * 0.78).rounded(), height: (width * 0.2025).rounded()),
+                            alignment: .center,
+                            fallbackRole: .resumeWordmarkFallback,
+                            fallbackColor: .white
+                        )
+                        .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
+                        .padding(.horizontal, Spacing.l)
+                    }
+                    .environment(\.colorScheme, .dark)
+            } else if landscape {
                 ArtworkImage(sources: landscapeSources, identity: item.id)
             } else if let composed {
                 ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
@@ -121,7 +141,7 @@ struct MediaCard: View {
                 ArtworkImage(sources: posterSources, identity: item.id)
             }
         }
-        .frame(width: width, height: (width * (landscapeBackdrop == nil ? 1.5 : 9 / 16)).rounded())
+        .frame(width: width, height: (width * (landscape ? 9 / 16 : 1.5)).rounded())
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .task(id: artworkLookupID) { await findArtwork() }
     }
@@ -131,7 +151,7 @@ struct MediaCard: View {
     /// 2:3 stands in, but only under a logo: a scene with the title in plain
     /// text reads worse than the studio poster.
     private var composed: (poster: URL, logo: URL?)? {
-        guard landscapeBackdrop == nil, let title = artworkTitle else { return nil }
+        guard !landscape, let title = artworkTitle else { return nil }
         return Self.composed(title: title, found: foundArtwork ?? cachedArtwork)
     }
 
@@ -190,6 +210,12 @@ struct MediaCard: View {
     private var posterSources: [URL] {
         ArtworkURL.candidates([catalogPoster ?? catalog?.title.poster], usage: .poster, pixelWidth: width * displayScale)
             + [model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }
+    }
+
+    /// A landscape card's textless backdrop and logo, when the title has both.
+    private var landscapeComposed: (backdrop: URL, logo: URL)? {
+        guard let title = catalog?.title, let backdrop = title.textlessBackdrop, let logo = title.logo else { return nil }
+        return (backdrop, logo)
     }
 
     /// The landscape card's backdrop, then the catalog title's own
