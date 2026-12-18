@@ -13,6 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -35,12 +36,28 @@ public val NavigatorJson: Json = Json {
 }
 
 public object NavigatorHttp {
+  /**
+   * Gives a request that has no User-Agent the app's own, "Navigator/<version>". OkHttp would send
+   * "okhttp/<version>", and a server behind Cloudflare answers that with 403. URLSession sends the
+   * app's name and version, so Swift never hit this. A request that sets its own agent keeps it.
+   */
+  public val userAgentInterceptor: Interceptor = Interceptor { chain ->
+    val request = chain.request()
+    if (request.header("User-Agent") != null) {
+      chain.proceed(request)
+    } else {
+      chain.proceed(request.newBuilder().header("User-Agent", SkipTimingProviders.userAgent).build())
+    }
+  }
+
   /** Matches URLSessionConfiguration.default with the 15 second request timeout NavigatorKit sets. */
   public val default: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .connectTimeout(15, TimeUnit.SECONDS)
       .readTimeout(15, TimeUnit.SECONDS)
       .writeTimeout(15, TimeUnit.SECONDS)
+      // the one client carries every image, download and Jellyfin call, so one interceptor covers all of them.
+      .addInterceptor(userAgentInterceptor)
       .build()
   }
 }
