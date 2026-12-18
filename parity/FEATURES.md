@@ -54,7 +54,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `search.titles` | Search with All, Movies and TV shows filters | yes | yes | Lists the Jellyfin library's matches first, including titles with no IMDb ID. |
-| `browse.library-grid` | Library page with a grid, sort and filters | no | no | Libraries show only as Home rails. Streamyfin has per-library sort and filters. |
+| `browse.library-grid` | Library tab with a grid, sort, filters and a letter scrubber | no | yes | Posters, landscape and list views, saved per library. A debug-only 10,000 title library tests it. The Swift screen is in progress; set iOS to yes when it lands. |
 | `browse.genres` | Browse by genre | no | no | |
 | `browse.collections` | Collections (box sets) | no | no | |
 | `browse.playlists` | Playlists: view, add to, reorder | no | no | |

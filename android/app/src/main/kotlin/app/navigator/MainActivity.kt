@@ -22,6 +22,7 @@ import app.navigator.platform.SplashReveal
 import app.navigator.platform.ViewHapticPerformer
 import app.navigator.ui.RootView
 import app.navigator.ui.downloads.DownloadDemo
+import app.navigator.ui.library.LibraryDemo
 import app.navigator.ui.downloads.downloadManagerOrNull
 import app.navigator.ui.navigation.AppRouter
 import app.navigator.ui.navigation.LocalAppRouter
@@ -52,6 +53,8 @@ class MainActivity : ComponentActivity() {
     if (BuildConfig.DEBUG && intent.getBooleanExtra(DownloadDemo.EXTRA, false)) {
       downloadManagerOrNull()?.showPreview(DownloadDemo.samples)
     }
+    // debug builds can show a sample library of any size in the Library tab, as swift's -NavigatorFakeLibrary.
+    if (BuildConfig.DEBUG) LibraryDemo.count = intent.getIntExtra(LibraryDemo.EXTRA, LibraryDemo.count)
     setContent {
       val appearance by container.appSettings.appearance.collectAsStateWithLifecycle()
       val dark = appearance.isDark(isSystemInDarkTheme())

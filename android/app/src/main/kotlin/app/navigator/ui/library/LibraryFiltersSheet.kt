@@ -1,0 +1,220 @@
+package app.navigator.ui.library
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.navigator.R
+import app.navigator.core.HapticFeedback
+import app.navigator.core.LibraryFilterOptions
+import app.navigator.core.LibraryFilters
+import app.navigator.core.LibraryWatchFilter
+import app.navigator.ui.components.FilterChip
+import app.navigator.ui.components.FlowLayout
+import app.navigator.ui.components.FloatingSheet
+import app.navigator.ui.components.FloatingSheetDefaults
+import app.navigator.ui.components.PillButton
+import app.navigator.ui.components.PillKind
+import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.NavigatorFace
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Spacing
+import app.navigator.ui.theme.TypeRole
+
+/**
+ * The filters sheet, ported from `LibraryFiltersSheet.swift`: watched
+ * state, favorites, genres, decades and age ratings. Each change goes to
+ * [onChange] at once and applies to the grid behind the sheet after a
+ * short pause in the model, so there is no Apply step.
+ */
+@Composable
+internal fun LibraryFiltersSheet(
+  filters: LibraryFilters,
+  options: LibraryFilterOptions?,
+  optionsFailed: Boolean,
+  onChange: (LibraryFilters) -> Unit,
+  onLoadOptions: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val palette = NavigatorTheme.palette
+  val title = stringResource(R.string.library_filters_title)
+  LaunchedEffect(Unit) { if (options == null && !optionsFailed) onLoadOptions() }
+  FloatingSheet(onDismissRequest = onDismiss, paneTitle = title) {
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.s),
+      horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        title,
+        modifier = Modifier.weight(1f).semantics { heading() },
+        style = TypeRole.sheetHeading.style,
+        color = palette.foreground,
+      )
+      if (filters.isActive) {
+        PillButton(
+          onClick = { onChange(LibraryFilters.none) },
+          kind = PillKind.secondary,
+          haptic = HapticFeedback.selection,
+          modifier = Modifier.testTag("library-filters-clear"),
+        ) {
+          Text(stringResource(R.string.library_filters_clear), maxLines = 1)
+        }
+      }
+      PillButton(onClick = onDismiss, kind = PillKind.action, modifier = Modifier.testTag("library-filters-done")) {
+        Text(stringResource(R.string.library_filters_done), maxLines = 1)
+      }
+    }
+    Column(
+      Modifier
+        .fillMaxWidth()
+        // the choices scroll inside the sheet instead of pushing it past the status bar.
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = Spacing.xl)
+        .padding(top = Spacing.s, bottom = FloatingSheetDefaults.ContentBottomPadding),
+      verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+    ) {
+      Group(stringResource(R.string.library_filters_watched)) {
+        LibraryWatchFilter.entries.forEach { watch ->
+          ChoiceChip(
+            watch.label,
+            filters.watch == watch,
+            onClick = { onChange(filters.copy(watch = watch)) },
+            tag = "library-filter-watch-${watch.rawValue}",
+          )
+        }
+      }
+      FavoritesRow(filters.favoritesOnly) { onChange(filters.copy(favoritesOnly = it)) }
+      when {
+        options != null -> Options(filters, options, onChange)
+        optionsFailed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+          Text(stringResource(R.string.library_filters_failed), style = TypeRole.caption.style, color = palette.glassMutedForeground)
+          PillButton(onClick = onLoadOptions, kind = PillKind.secondary, modifier = Modifier.testTag("library-filters-retry")) {
+            Text(stringResource(R.string.library_try_again), maxLines = 1)
+          }
+        }
+        else -> Box(Modifier.fillMaxWidth().padding(vertical = Spacing.xxl), contentAlignment = Alignment.Center) {
+          val loading = stringResource(R.string.library_filters_loading)
+          CircularProgressIndicator(
+            Modifier.size(24.dp).semantics { contentDescription = loading },
+            color = palette.foreground,
+            strokeWidth = 2.dp,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun Options(filters: LibraryFilters, options: LibraryFilterOptions, onChange: (LibraryFilters) -> Unit) {
+  if (options.genres.isNotEmpty()) {
+    Group(stringResource(R.string.library_filters_genres)) {
+      options.genres.forEach { genre ->
+        ChoiceChip(genre, genre in filters.genres, onClick = { onChange(filters.toggleGenre(genre)) }, tag = "library-filter-genre-$genre", checks = true)
+      }
+    }
+  }
+  if (options.decades.isNotEmpty()) {
+    Group(stringResource(R.string.library_filters_decades)) {
+      options.decades.forEach { decade ->
+        ChoiceChip(
+          LibraryFilterOptions.decadeLabel(decade),
+          decade in filters.decades,
+          onClick = { onChange(filters.toggleDecade(decade)) },
+          checks = true,
+          tag = "library-filter-decade-$decade",
+        )
+      }
+    }
+  }
+  if (options.officialRatings.isNotEmpty()) {
+    Group(stringResource(R.string.library_filters_ratings)) {
+      options.officialRatings.forEach { rating ->
+        ChoiceChip(rating, rating in filters.officialRatings, onClick = { onChange(filters.toggleOfficialRating(rating)) }, tag = "library-filter-rating-$rating", checks = true)
+      }
+    }
+  }
+}
+
+/** A filter chip, the shared [FilterChip] with a text label. The watched row has no check slot. */
+@Composable
+private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, tag: String, checks: Boolean = false) {
+  FilterChip(selected = selected, onToggle = onClick, checks = checks, modifier = Modifier.testTag(tag)) { ink ->
+    Text(label, style = TypeRole.control.face(NavigatorFace.semibold).style, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
+}
+
+@Composable
+private fun Group(title: String, chips: @Composable () -> Unit) {
+  Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+    Text(
+      title,
+      modifier = Modifier.semantics { heading() },
+      style = TypeRole.bodyMedium.face(NavigatorFace.semibold).style,
+      color = NavigatorTheme.palette.foreground,
+    )
+    // the chips carry their own 48dp targets, so the lines need no extra gap.
+    FlowLayout(spacing = Spacing.s, lineSpacing = 0.dp) { chips() }
+  }
+}
+
+@Composable
+private fun FavoritesRow(on: Boolean, onChange: (Boolean) -> Unit) {
+  val palette = NavigatorTheme.palette
+  val haptic = if (on) HapticFeedback.toggleOff else HapticFeedback.toggleOn
+  val haptics = app.navigator.platform.LocalHaptics.current
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = ControlMetrics.minHeight)
+      .clickable(role = Role.Switch) {
+        haptics.play(haptic)
+        onChange(!on)
+      }
+      .testTag("library-filter-favorites"),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      stringResource(R.string.library_filters_favorites),
+      Modifier.weight(1f),
+      style = TypeRole.bodyMedium.face(NavigatorFace.semibold).style,
+      color = palette.foreground,
+    )
+    Switch(
+      checked = on,
+      // the row handles the click, so the switch and row never toggle twice.
+      onCheckedChange = null,
+      colors = SwitchDefaults.colors(uncheckedBorderColor = Color.Transparent),
+      modifier = Modifier.semantics { toggleableState = ToggleableState(on) },
+    )
+  }
+}
