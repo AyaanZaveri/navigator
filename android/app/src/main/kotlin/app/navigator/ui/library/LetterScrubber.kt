@@ -191,7 +191,7 @@ internal fun LetterScrubber(
             // tells them apart: the accent for the current one, then the secondary text color, then a lighter tint.
             style = TypeRole.control.face(NavigatorFace.medium).style.copy(fontSize = min(11f, pitch * 0.72f).sp, lineHeight = pitch.sp),
             color = when {
-              active -> palette.primary
+              active -> palette.foreground
               index.hasTitles(letter) -> palette.mutedForeground
               else -> palette.mutedForeground.copy(alpha = 0.55f)
             },
@@ -226,8 +226,8 @@ internal fun LetterScrubber(
         Text(
           last,
           style = TypeRole.largeTitle.style.copy(fontSize = 34.sp),
-          // the current letter in the accent color, as in the strip.
-          color = palette.primary,
+          // the foreground on the popover, as the current letter in the strip.
+          color = palette.popoverForeground,
         )
       }
     }
