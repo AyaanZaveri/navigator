@@ -36,6 +36,7 @@ struct DownloadsScreen: View {
         }
         .navigationTitle("Downloads")
         .navigationBarTitleDisplayMode(.large)
+        .toolbar { AccountToolbarItem() }
         .sheet(isPresented: $showsSignIn) {
             SignInView(presentation: sizeClass == .regular ? .dialog : .sheet)
         }
