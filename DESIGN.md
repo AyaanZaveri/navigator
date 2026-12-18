@@ -247,6 +247,8 @@ On native iOS and Android, use the same width for the Chapters and Audio & subti
 
 Native text subtitles default to white Sunghyun Sans Medium with a thin black outline and no background box. Use the same renderer for Navigator’s playback style and the Settings preview. Apply saved size, color, and outline choices to text subtitles. Keep picture subtitles in their authored style and position. On Android, honor the system caption text scale when captions are enabled. Apply a selected Android caption style when Navigator uses its default subtitle color and outline.
 
+On native iOS and Android, every title card uses one press-and-hold component: Swift `.titleCardMenu` and Kotlin `Modifier.titleCardMenu` (`TitleCardMenu`). This covers poster cards on Home, Search and title pages, and every Library cell in poster, landscape and list views. A tap opens the title. A hold lifts the card onto the plate with Go to Movie or Go to Series and Play. A collection has only Go to Collection, because it has nothing of its own to play. Do not give a title card its own context menu, and do not ship a title card that does not hold. Continue Watching and episode cards keep their own menus, because they offer Resume and Remove.
+
 On native Android, press and hold a card or menu trigger to open its menu. Keep the finger down, drag onto an enabled row, and lift to select it. Keep the highlight visible across dividers and move it to the next row when the finger reaches it. Lifting on a divider leaves the menu open. Keep tap selection available and use instant highlight position changes with Reduce Motion.
 
 ## Do's and Don'ts

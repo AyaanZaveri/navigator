@@ -97,8 +97,10 @@ import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.MenuNote
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.TitleCardTarget
 import app.navigator.ui.components.catalogTitleArtwork
 import app.navigator.ui.components.controlMaterial
+import app.navigator.ui.components.homeItem
 import app.navigator.ui.components.indicationFrom
 import app.navigator.ui.components.menuDragOnHold
 import app.navigator.ui.navigation.LocalAppRouter
@@ -435,7 +437,9 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
 
   androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val fontScale = density.fontScale
-    val titleLine = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }
+    // a list row's title is larger than a poster's caption, so it reserves its own role's line.
+    val titleRole = if (state.preferences.layout == LibraryLayout.list) TypeRole.episodeTitle else TypeRole.cardTitle
+    val titleLine = with(density) { titleRole.style.lineHeight.toDp() }
     val detailLine = with(density) { TypeRole.fact.style.lineHeight.toDp() }
     // the A to Z rail takes a gutter of its own on the trailing side, so no letter sits on a poster. It holds its
     // place from the first frame, before the counts arrive, so the grid never reflows for them. It leaves for an
@@ -444,8 +448,9 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
       (state.libraries as? LibraryModel.Libraries.Loaded)?.views?.isNotEmpty() != false &&
       state.libraries !is LibraryModel.Libraries.Failed
     val stripGutter = if (showsStrip) LetterStripGutter else 0.dp
-    // collections have no year, so their cells leave out the year line; a collection page's movies and shows keep it.
-    val showsDetail = state.content != LibraryContent.boxSets
+    // collections have no year, so their grid cells leave out the year line; a collection page's movies and shows
+    // keep it, and a list row always has one: the year and runtime, or a collection's title count.
+    val showsDetail = state.content != LibraryContent.boxSets || state.preferences.layout == LibraryLayout.list
     val layout = remember(state.preferences.layout, maxWidth, fontScale, titleLine, detailLine, stripGutter, showsDetail) {
       LibraryGridLayout.of(state.preferences.layout, maxWidth - stripGutter, if (fontScale >= 1.3f) 1.5f else 1f, titleLine, detailLine, showsDetail)
     }
@@ -468,6 +473,21 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
           val library = container.metadataSettings.client.usesLibraryMetadata
           val entry = current.catalogEntry(item, libraryArtwork = library)
           router.open(Route.CatalogTitle(entry), zoomSourceID = "library-${item.id}", artwork = catalogTitleArtwork(entry.title))
+        }
+      }
+    }
+    // what a held cell offers: the same Go to and Play as a Home or Search poster, or Go to collection.
+    val menuTarget = remember(service, container) {
+      { item: LibraryGridItem ->
+        val current = service
+        when {
+          item.isBoxSet -> TitleCardTarget.collection
+          current != null -> {
+            val entry = current.catalogEntry(item, libraryArtwork = container.metadataSettings.client.usesLibraryMetadata)
+            TitleCardTarget(entry.homeItem, catalog = entry)
+          }
+          // the sample library has no server to play from, so its titles only press.
+          else -> null
         }
       }
     }
@@ -556,6 +576,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
           skeletons = screenItems,
           imageURL = imageURL,
           onOpen = open,
+          menuTarget = menuTarget,
           onRetry = model::retry,
           onClearFilters = model::clearFilters,
           pushed = pushed,
@@ -691,6 +712,7 @@ private fun LazyGridScope.libraryContent(
   skeletons: Int,
   imageURL: (LibraryGridItem) -> String?,
   onOpen: (LibraryGridItem) -> Unit,
+  menuTarget: (LibraryGridItem) -> TitleCardTarget?,
   onRetry: () -> Unit,
   onClearFilters: () -> Unit,
   pushed: Boolean,
@@ -708,9 +730,9 @@ private fun LazyGridScope.libraryContent(
       else -> {
         val count = total ?: 0
         when (phase) {
-          is LibraryPageStore.Phase.Idle, is LibraryPageStore.Phase.Loading -> if (count > 0) gridCells(count, pages, pageSize, layout, imageURL, onOpen) else skeleton()
+          is LibraryPageStore.Phase.Idle, is LibraryPageStore.Phase.Loading -> if (count > 0) gridCells(count, pages, pageSize, layout, imageURL, onOpen, menuTarget) else skeleton()
           is LibraryPageStore.Phase.Failed -> if (count > 0) {
-            gridCells(count, pages, pageSize, layout, imageURL, onOpen)
+            gridCells(count, pages, pageSize, layout, imageURL, onOpen, menuTarget)
           } else {
             fullRow("message") {
               LibraryMessage(
@@ -720,7 +742,7 @@ private fun LazyGridScope.libraryContent(
             }
           }
           is LibraryPageStore.Phase.Loaded -> when {
-            count > 0 -> gridCells(count, pages, pageSize, layout, imageURL, onOpen)
+            count > 0 -> gridCells(count, pages, pageSize, layout, imageURL, onOpen, menuTarget)
             state.preferences.filters.isActive -> fullRow("message") {
               LibraryMessage(stringResource(R.string.library_no_matches_title), stringResource(R.string.library_no_matches_hint)) {
                 PillButton(onClick = onClearFilters, kind = PillKind.secondary, haptic = HapticFeedback.selection, modifier = Modifier.testTag("library-empty-clear-filters")) {
@@ -747,7 +769,7 @@ private fun LazyGridScope.libraryContent(
 /** A screen of loading cells in the grid's own sizes, so the real cells land in place. */
 private fun LazyGridScope.loadingCells(count: Int, layout: LibraryGridLayout) {
   items(count = count, key = { "skeleton-$it" }, contentType = { "cell" }) {
-    LibraryCell(item = null, layout = layout, imageURL = null, onOpen = {})
+    LibraryCell(item = null, layout = layout, imageURL = null, onOpen = {}, menuTarget = { null })
   }
 }
 
@@ -758,13 +780,14 @@ private fun LazyGridScope.gridCells(
   layout: LibraryGridLayout,
   imageURL: (LibraryGridItem) -> String?,
   onOpen: (LibraryGridItem) -> Unit,
+  menuTarget: (LibraryGridItem) -> TitleCardTarget?,
 ) {
   // keys are the position, which cannot repeat; one content type, so cells recycle freely.
   items(count = total, key = { it }, contentType = { "cell" }) { index ->
     // each cell watches only its own slot, so a page landing redraws the cells it filled.
     val item by remember(index, pages) { derivedStateOf { pages.value[index / pageSize]?.getOrNull(index % pageSize) } }
     val url = remember(item, imageURL) { item?.let(imageURL) }
-    LibraryCell(item = item, layout = layout, imageURL = url, onOpen = onOpen)
+    LibraryCell(item = item, layout = layout, imageURL = url, onOpen = onOpen, menuTarget = menuTarget)
   }
   // the count comes after the last title, so every title keeps its index-based offset.
   fullRow("count") { LibraryCount(total) }

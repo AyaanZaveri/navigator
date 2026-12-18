@@ -157,7 +157,7 @@ data class TypeRole(
     /** The "EPISODE 3" eyebrow on episode cards. 12/15 `font-nav-medium`, 0.4 letter spacing. */
     val episodeEyebrow = TypeRole(NavigatorFace.medium, 12f, 15f, 0.4f / 12f)
 
-    /** Episode card titles. 16/20 `font-nav-medium`. */
+    /** Episode card titles and Library list row titles. 16/20 `font-nav-medium`. */
     val episodeTitle = TypeRole(NavigatorFace.medium, 16f, 20f)
 
     /** Episode card synopses. 14/18 `font-nav`. */
