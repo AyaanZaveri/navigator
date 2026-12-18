@@ -1,32 +1,31 @@
 package app.navigator.core
 
 /**
- * The avatar drawn for an account with no picture. Jellyfin has no default
- * avatar, so the app draws one on the device: a gradient picked from the
- * user ID and the first letter of the name. Nothing leaves the device, so
- * no name goes to a third party. The Swift twin is `AccountAvatar.swift`,
- * and both must pick the same gradient for the same ID.
+ * The avatar drawn for an account with no Jellyfin profile picture, ported from
+ * `AccountAvatar.swift`. Jellyfin has no default avatar, and a web avatar service would send the
+ * name to a third party, so it is drawn on the device: a two-color gradient chosen from the user
+ * ID, with the name's first letter. Both apps must pick the same gradient for the same ID.
  */
-public object AccountAvatar {
-  /** One gradient, drawn from the top leading corner to the bottom trailing one. Colors are "#RRGGBB". */
-  public data class Swatch(val name: String, val top: String, val bottom: String)
+public object GeneratedAvatar {
+  /** A gradient from the top leading corner to the bottom trailing one, as 24-bit sRGB hex values. */
+  public data class Colors(val top: Int, val bottom: Int)
 
-  /** Eight gradients. The order is part of the contract, because the index picks one. */
-  public val palette: List<Swatch> = listOf(
-    Swatch("teal", "#1FA394", "#0B5F59"),
-    Swatch("sky", "#3A8EE6", "#1B4FA8"),
-    Swatch("indigo", "#6E6FE8", "#3A32A8"),
-    Swatch("violet", "#A266E0", "#5E2AA6"),
-    Swatch("rose", "#E0607F", "#A12A4E"),
-    Swatch("coral", "#E0784A", "#A8411E"),
-    Swatch("amber", "#C4841A", "#8A5208"),
-    Swatch("slate", "#7A8BA3", "#3F4B5E"),
+  /** Teal, sky, indigo, violet, rose, coral, amber and slate. The order is part of the contract. */
+  public val palette: List<Colors> = listOf(
+    Colors(0x1FA394, 0x0B5F59),
+    Colors(0x3A8EE6, 0x1B4FA8),
+    Colors(0x6E6FE8, 0x3A32A8),
+    Colors(0xA266E0, 0x5E2AA6),
+    Colors(0xE0607F, 0xA12A4E),
+    Colors(0xE0784A, 0xA8411E),
+    Colors(0xC4841A, 0x8A5208),
+    Colors(0x7A8BA3, 0x3F4B5E),
   )
 
-  /** The user ID lower cased with its dashes removed, so "F00D-BEEF" and "f00dbeef" agree. */
+  /** The user ID as the seed: lower case with dashes removed, so the dashed and plain forms agree. */
   public fun seed(userID: String): String = userID.lowercase().replace("-", "")
 
-  /** FNV-1a, 32 bits, over the UTF-8 bytes of [text]. */
+  /** FNV-1a, 32 bits, over the UTF-8 bytes. A fixed hash, not `hashCode`, which may change between runtimes. */
   public fun hash(text: String): Long {
     var value = 0x811c9dc5L
     for (byte in text.toByteArray(Charsets.UTF_8)) {
@@ -36,11 +35,10 @@ public object AccountAvatar {
     return value
   }
 
-  /** The palette index for a user ID: the hash of its seed, modulo the palette size. */
+  /** Which of the eight color pairs a user gets. */
   public fun paletteIndex(userID: String): Int = (hash(seed(userID)) % palette.size).toInt()
 
-  /** The gradient for a user ID. */
-  public fun swatch(userID: String): Swatch = palette[paletteIndex(userID)]
+  public fun colors(userID: String): Colors = palette[paletteIndex(userID)]
 
   /**
    * The first character a person sees in the trimmed name, upper case. It is a whole grapheme,

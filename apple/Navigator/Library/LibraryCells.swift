@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 import NavigatorKit
 import SwiftUI
 
@@ -212,3 +214,4 @@ private struct LibraryArtwork: View {
         }
     }
 }
+#endif

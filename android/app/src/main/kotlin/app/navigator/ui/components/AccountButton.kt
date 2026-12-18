@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
-import app.navigator.core.AccountAvatar
+import app.navigator.core.GeneratedAvatar
 import app.navigator.core.AccountProfile
 import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
@@ -125,7 +125,7 @@ fun AccountAvatarView(size: Dp, modifier: Modifier = Modifier) {
  * What an account looks like: the user icon when signed out, else a picture
  * over a drawn avatar. The drawn avatar is a gradient picked from the user ID
  * with the first letter of the name in white, or the user icon when the name
- * has no usable letter ([AccountAvatar]). It shows while the picture loads and
+ * has no usable letter ([GeneratedAvatar]). It shows while the picture loads and
  * stays if the picture fails, but not behind a picture that has loaded, since
  * a logo with a clear background would show it through.
  */
@@ -157,14 +157,14 @@ private fun AccountAvatarContent(account: AccountState, size: Dp, tint: Color) {
 /** The locally drawn avatar: no request, so no name leaves the device. */
 @Composable
 private fun DrawnAvatar(userID: String, name: String, size: Dp) {
-  val swatch = remember(userID) { AccountAvatar.swatch(userID) }
-  val initial = remember(name) { AccountAvatar.initial(of = name) }
+  val colors = remember(userID) { GeneratedAvatar.colors(userID) }
+  val initial = remember(name) { GeneratedAvatar.initial(of = name) }
   Box(
     Modifier
       .size(size)
       .background(
         // top leading to bottom trailing: an infinite end point reaches the far corner.
-        Brush.linearGradient(listOf(hex(swatch.top), hex(swatch.bottom)), start = Offset.Zero, end = Offset.Infinite),
+        Brush.linearGradient(listOf(hex(colors.top), hex(colors.bottom)), start = Offset.Zero, end = Offset.Infinite),
         CircleShape,
       ),
     contentAlignment = Alignment.Center,
@@ -182,7 +182,7 @@ private fun DrawnAvatar(userID: String, name: String, size: Dp) {
   }
 }
 
-private fun hex(color: String): Color = Color(color.removePrefix("#").toLong(16) or 0xFF000000L)
+private fun hex(color: Int): Color = Color(color.toLong() or 0xFF000000L)
 
 /** What the avatar draws, read from the model. */
 private data class AccountState(

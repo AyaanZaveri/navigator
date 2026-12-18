@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 import NavigatorKit
 import SwiftUI
 
@@ -118,3 +120,4 @@ struct LibraryLetterScrubber: View {
         AccessibilityNotification.Announcement(letter == "#" ? "Number" : letter).post()
     }
 }
+#endif

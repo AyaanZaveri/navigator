@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 import NavigatorKit
 import SwiftUI
 
@@ -32,6 +34,7 @@ struct LibraryGrid: View {
     @State private var headerHeight: CGFloat = 0
     @State private var scroll = LibraryScrollState()
     @State private var atTop = true
+    @State private var announcesCount = false
 
     private var store: LibraryPageStore { model.store }
 
@@ -66,6 +69,14 @@ struct LibraryGrid: View {
                 LetterIndexOverlay(letters: letters, order: model.preferences.order, scroll: scroll, jump: jump)
             }
         }
+        .onChange(of: model.preferences.filters) { announcesCount = true }
+        .onChange(of: store.total) { _, total in
+            // the count is only at the end of the grid, so say it after a
+            // filter change, where VoiceOver would otherwise not hear it.
+            guard announcesCount, let total else { return }
+            announcesCount = false
+            AccessibilityNotification.Announcement(Self.count(total)).post()
+        }
         .onChange(of: model.query?.resultKey) {
             // a new list starts at the top. only when scrolled: a scroll to
             // the top edge while already there lands under the large title
@@ -92,26 +103,26 @@ struct LibraryGrid: View {
 
     // MARK: Header
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            if model.viewsPhase == .loading {
-                // the libraries' control at its own size, as Search holds
-                // its filters' place, so the grid does not drop when they load.
-                Capsule()
-                    .fill(Palette.skeleton)
-                    .frame(height: ControlMetrics.railHeight)
-                    .padding(.horizontal, layout.gutter)
-                    .padding(.bottom, Spacing.xs)
-                    .accessibilityHidden(true)
-            } else if model.views.count > 1 {
-                libraryPicker
-                    .padding(.bottom, Spacing.xs)
-            }
-            countLine
+    /// The library picker when there is more than one library. The grid
+    /// follows it at the section spacing Search uses under its filters.
+    @ViewBuilder private var header: some View {
+        if model.viewsPhase == .loading {
+            // the libraries' control at its own size, as Search holds
+            // its filters' place, so the grid does not drop when they load.
+            Capsule()
+                .fill(Palette.skeleton)
+                .frame(height: ControlMetrics.railHeight)
                 .padding(.horizontal, layout.gutter)
-                .padding(.bottom, Spacing.m)
+                .padding(.top, Spacing.xs)
+                .padding(.bottom, Spacing.l)
+                .accessibilityHidden(true)
+        } else if model.views.count > 1 {
+            libraryPicker
+                .padding(.top, Spacing.xs)
+                .padding(.bottom, Spacing.l)
+        } else {
+            Color.clear.frame(height: Spacing.xs)
         }
-        .padding(.top, Spacing.xs)
     }
 
     /// One library of a few: Search's segmented control while every name
@@ -151,24 +162,6 @@ struct LibraryGrid: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Libraries")
             .accessibilityIdentifier("library-views")
-        }
-    }
-
-    @ViewBuilder private var countLine: some View {
-        if let total = store.total, model.selectedID != nil {
-            Text(Self.count(total))
-                .navigatorFont(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(Palette.mutedForeground)
-                .contentTransition(.numericText())
-                .accessibilityIdentifier("library-count")
-        } else if model.viewsPhase != .failed, !(model.viewsPhase == .loaded && model.views.isEmpty) {
-            // the line keeps its height while the count loads.
-            RoundedRectangle(cornerRadius: 5)
-                .fill(Palette.skeleton)
-                .frame(width: 72, height: 10)
-                .frame(height: TypeRole.footnote.lineHeight ?? 18)
-                .accessibilityHidden(true)
         }
     }
 
@@ -245,15 +238,25 @@ struct LibraryGrid: View {
     }
 
     private func grid(total: Int) -> some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: layout.rowSpacing) {
-            ForEach(0..<total, id: \.self) { index in
-                let item = store.item(at: index)
-                LibraryCell(item: item, layout: layout, imageURL: imageURL(item), maxPixel: maxPixel, open: open)
-                    .equatable()
+        VStack(spacing: 0) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: layout.rowSpacing) {
+                ForEach(0..<total, id: \.self) { index in
+                    let item = store.item(at: index)
+                    LibraryCell(item: item, layout: layout, imageURL: imageURL(item), maxPixel: maxPixel, open: open)
+                        .equatable()
+                }
             }
+            .padding(.leading, layout.gutter)
+            .padding(.trailing, layout.trailingInset)
+            // the count once, at the end of the grid, as Photos and Music show it.
+            Text(Self.count(total))
+                .navigatorFont(.caption)
+                .monospacedDigit()
+                .foregroundStyle(Palette.mutedForeground)
+                .frame(maxWidth: .infinity)
+                .padding(.top, Spacing.xl)
+                .accessibilityIdentifier("library-count")
         }
-        .padding(.leading, layout.gutter)
-        .padding(.trailing, layout.trailingInset)
     }
 
     /// A screen of loading cells in the grid's own sizes, so the real cells
@@ -395,3 +398,4 @@ private struct LibraryMessage<Actions: View>: View {
         .accessibilityIdentifier("library-message")
     }
 }
+#endif

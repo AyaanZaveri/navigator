@@ -1,3 +1,5 @@
+#if os(iOS)
+// the library tab is iphone and ipad only; apple tv browses from home and search.
 import ImageIO
 import NavigatorKit
 import UIKit
@@ -155,3 +157,4 @@ private extension UIImage {
         return cgImage.bytesPerRow * cgImage.height
     }
 }
+#endif
