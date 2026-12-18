@@ -19,7 +19,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `account.quick-connect` | Sign in with a Quick Connect code | yes | yes | |
 | `account.authorize-device` | Approve another device's Quick Connect code | yes | yes | |
 | `account.sign-out` | Sign out | yes | yes | |
-| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | yes | Top trailing on Home, Library and Downloads, in the same place on all three: on iOS the bar's 44-point row under the status bar at the bar's 16-point margin (Home hides its bar and draws the pill there itself); on Android one 48dp header row 16dp under the status bar, with the capsule's end on the grid's gutter. The tab root title (Library, Downloads) stays at the leading edge on both apps: Android keeps it large in its fixed header row, and iOS shrinks it to the inline title size in place once the page scrolls, never to the middle of the bar. With Ask Navigator on, one glass pill of two square slots: the Navigator mark (opens Ask) and the avatar inset 4 points. Without a picture, a gradient picked from the user ID (FNV-1a, 8 colors) with the first letter of the name. Account switching and sources will open from it later. |
+| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | yes | Top trailing on Home, Library and Downloads, in the same place on all three: on iOS the bar's 44-point row under the status bar at the bar's 16-point margin (Home hides its bar and draws the pill there itself); on Android one 48dp header row 16dp under the status bar, with the capsule's end on the grid's gutter. The tab root title (Library, Downloads) stays at the leading edge on both apps: Android keeps it large in its fixed header row, and iOS shrinks it to the inline title size in place once the page scrolls, never to the middle of the bar. With Ask Navigator on, one glass pill of two square slots: the Navigator mark (opens Ask) and the avatar inset 4 points. Without a picture, a gradient picked from the user ID (FNV-1a, 8 colors) with the first letter of the name. Title pages show it too, top trailing across from Back, in the same pill (Ask and avatar) as the tab roots. Account switching and sources will open from it later. |
 | `account.multiple-servers` | Saved accounts and servers, with a switcher | no | no | Streamyfin has this, with PIN protection. |
 | `account.custom-headers` | Custom request headers for a reverse proxy | no | no | For Cloudflare Zero Trust and similar. Streamyfin has this. |
 | `account.local-address` | Switch to the server's local address on the home network | no | no | Streamyfin has this. |
@@ -37,7 +37,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
-| `title.page` | Title page for movies and shows | yes | yes | |
+| `title.page` | Title page for movies and shows | yes | yes | The backdrop tries a list of sources in order: the handed art, the metadata backdrop, the server's backdrop (or poster) at the screen's size tier, then the metadata poster. Metahub's original-size backdrop is missing for new titles, so the page falls back instead of drawing black. |
 | `title.episodes` | Season picker and episode carousel | yes | yes | |
 | `title.cast` | Credits and cast rail | yes | yes | |
 | `title.recommendations` | More like this | yes | yes | |
@@ -156,7 +156,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `platform.splash` | Launch screen and splash reveal | yes | yes | |
-| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library and Downloads in the bar, with Search in its own circle at the end (iOS: the search role; Android: a 64 dp circle as tall as the pill, with the same material and border. Selected, it shows the pill's indicator fill and the pill's indicator fades out where it stands). No badges and no Ask button. Settings and Ask Navigator open from the account pill; title pages have an Ask button across from Back. Apple TV keeps a Settings tab and has no Library or Downloads. |
+| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library and Downloads in the bar, with Search in its own circle at the end (iOS: the search role; Android: a 64 dp circle as tall as the pill, with the same material and border. Selected, it shows the pill's indicator fill and the pill's indicator fades out where it stands). No badges and no Ask button. Settings and Ask Navigator open from the account pill; title pages show the account pill across from Back. Apple TV keeps a Settings tab and has no Library or Downloads. |
 | `platform.large-screen` | Tablet layout, rotation and window resize | yes | partial | Android locks the activity to portrait and adapts only the title page. |
 | `platform.tv` | TV app | partial | no | tvOS guards exist in the Swift app. TV is not a focus. |
 | `platform.predictive-back` | Predictive back with the title page shrink | skip | yes | Android only. iOS uses its own back swipe. |

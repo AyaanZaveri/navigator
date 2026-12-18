@@ -299,13 +299,6 @@ struct TitleScreen: View {
             ?? model.plainLogoTitle
     }
 
-    /// The handed-over backdrop, then the metadata source's, then the
-    /// server's backdrop or poster, then the catalog poster.
-    private func backdropURL(_ page: TitlePageGeometry) -> URL? {
-        Self.backdropURL(artwork: handedArtwork, details: model.details, item: model.item, service: app.service,
-                         pixels: max(page.metrics.width, page.artworkHeight * 16 / 9) * displayScale)
-    }
-
     /// The page's backdrop for a header `pixels` wide. `TitlePrefetch` loads
     /// the same one ahead of time.
     static func backdropURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem,
@@ -315,6 +308,25 @@ struct TitleScreen: View {
             ?? details?.metadata?.backdrop
             ?? backdrop.flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) }
             ?? details?.metadata?.poster
+    }
+
+    /// The handed-over backdrop, then the metadata source's, then the server's
+    /// backdrop or poster, then the catalog poster: the order of `backdropURL`,
+    /// with every later choice kept as a fallback. A handed-over Metahub
+    /// backdrop asks for the original size, which Metahub does not have for
+    /// many new titles (a 404), so the page moves on to the metadata
+    /// source's backdrop, then the server's art.
+    private func backdropSources(_ page: TitlePageGeometry) -> [URL] {
+        let pixels = max(page.metrics.width, page.artworkHeight * 16 / 9) * displayScale
+        let backdrop = model.item.backdrop ?? model.item.poster
+        let candidates = [
+            handedArtwork?.backdrop,
+            model.details?.metadata?.backdrop,
+            backdrop.flatMap { app.service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) },
+            model.details?.metadata?.poster,
+        ].compactMap { $0 }
+        var seen = Set<URL>()
+        return candidates.filter { seen.insert($0).inserted }
     }
 
     // MARK: Hero
@@ -336,7 +348,7 @@ struct TitleScreen: View {
         .background(alignment: .top) {
             TitleBackdrop(
                 header: header,
-                url: backdropURL(page),
+                sources: backdropSources(page),
                 identity: model.item.id,
                 height: page.artworkHeight + page.overlap - 4
             )
@@ -805,7 +817,7 @@ struct TitleIdentity: View {
     }
 }
 
-/// Back, Ask Navigator, the header surface and the compact title.
+/// Back, the account pill, the header surface and the compact title.
 struct TitleToolbar: View {
     let header: TitleHeaderState
     let page: TitlePageGeometry
@@ -834,8 +846,10 @@ struct TitleToolbar: View {
             BackControl(action: back)
                 .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
-            // mirrors back: the compact title already keeps the same room on both sides.
-            AskTitleControl()
+            // mirrors back: the compact title already keeps the same room on both sides. the account
+            // pill (ask and the profile picture, or the picture alone) sits here as on the tab roots,
+            // so the account is one tap away on title pages too.
+            TitleAccountControl()
                 .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
                 .frame(maxWidth: .infinity, alignment: .trailing)

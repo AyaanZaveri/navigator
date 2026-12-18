@@ -87,10 +87,10 @@ import app.navigator.core.WordmarkAnalysis
 import app.navigator.core.downloadAccount
 import app.navigator.core.PlaybackPrefetchPolicy
 import app.navigator.platform.LocalHaptics
-import app.navigator.ui.ask.AskPageControl
 import app.navigator.ui.ask.ReportAskContext
 import app.navigator.ui.ask.page
 import app.navigator.ui.components.ArtworkParallax
+import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.BlurTarget
@@ -359,7 +359,7 @@ internal fun TitlePage(
       access = access,
       notice = notice,
       logoURL = logoURL,
-      backdropURL = { pixels -> TitleArtworkRules.backdropURL(handed, state.details, state.item, service, pixels) },
+      backdropSources = { pixels -> TitleArtworkRules.backdropSources(handed, state.details, state.item, service, pixels) },
       plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
       fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
       stillURL = { episode, points -> appModel.artworkURL(episode.image, points = points, scale = density) },
@@ -428,7 +428,7 @@ internal fun TitlePageContent(
   access: CatalogAccess?,
   notice: TitleNotice?,
   logoURL: String?,
-  backdropURL: (Double) -> String?,
+  backdropSources: (Double) -> List<String>,
   plainTitle: PlainLogoTitle?,
   fallbackStill: String?,
   stillURL: (SeriesEpisode, Float) -> String?,
@@ -487,7 +487,7 @@ internal fun TitlePageContent(
         page = page,
         header = header,
         logoURL = logoURL,
-        backdropURL = backdropURL(maxOf(page.metrics.width.value, page.artworkHeight.value * 16 / 9).toDouble() * density.density),
+        backdropSources = backdropSources(maxOf(page.metrics.width.value, page.artworkHeight.value * 16 / 9).toDouble() * density.density),
         plainTitle = plainTitle,
         waitsForPlainTitle = waitsForPlainTitle,
         overscroll = overscroll,
@@ -608,7 +608,7 @@ private fun TitleHero(
   page: TitlePageGeometry,
   header: TitleHeaderState,
   logoURL: String?,
-  backdropURL: String?,
+  backdropSources: List<String>,
   plainTitle: PlainLogoTitle?,
   waitsForPlainTitle: Boolean,
   overscroll: ElasticOverscrollEffect? = null,
@@ -622,7 +622,7 @@ private fun TitleHero(
   ) {
     TitleBackdrop(
       header = header,
-      url = backdropURL,
+      sources = backdropSources,
       identity = state.item.id,
       // on tall roomy windows the fade runs past the wordmark without moving it.
       modifier = Modifier
@@ -689,7 +689,7 @@ private fun Modifier.overhang(height: Dp): Modifier = layout { measurable, const
  * scales the artwork from its top edge through [ElasticOverscrollEffect].
  */
 @Composable
-private fun TitleBackdrop(header: TitleHeaderState, url: String?, identity: String, modifier: Modifier = Modifier) {
+private fun TitleBackdrop(header: TitleHeaderState, sources: List<String>, identity: String, modifier: Modifier = Modifier) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val palette = NavigatorTheme.palette
   // the offset is read while drawing, so scrolling never recomposes the artwork.
@@ -699,7 +699,7 @@ private fun TitleBackdrop(header: TitleHeaderState, url: String?, identity: Stri
   val dark = palette.isDark
   val background = palette.background
   ProgressiveArtwork(
-    url = url,
+    sources = sources,
     quality = ArtworkQuality.full,
     identity = identity,
     parallax = parallax,
@@ -810,9 +810,10 @@ private fun TitleToolbar(
         top = toolbar.paddingTop.dp,
       ),
     )
-    // pushed pages cover the tab bar and its ask button, so ask sits across from back here
-    AskPageControl(
-      collapsed = collapsed,
+    // the account pill (ask and the profile picture, or the picture alone) sits across from back, as on the
+    // tab roots, so the account is one tap away on title pages too. over the artwork it takes back's dark glass.
+    AccountPill(
+      overArtwork = !collapsed,
       blur = blur,
       modifier = Modifier
         .align(Alignment.TopEnd)
@@ -1032,7 +1033,7 @@ private fun PreviewPage(state: TitleState, access: CatalogAccess? = null) {
     access = access,
     notice = null,
     logoURL = null,
-    backdropURL = { null },
+    backdropSources = { emptyList() },
     plainTitle = null,
     fallbackStill = null,
     stillURL = { _, _ -> null },

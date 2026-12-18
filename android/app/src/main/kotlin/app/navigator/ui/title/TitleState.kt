@@ -456,6 +456,19 @@ object TitleArtworkRules {
       ?: (item.backdrop ?: item.poster)?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) }
       ?: details?.metadata?.poster
 
+  /**
+   * The same order as [backdropURL], with every later choice kept as a fallback. A handed-over Metahub
+   * backdrop asks for the original size, which Metahub does not have for many new titles (a 404), so
+   * the page moves on to the metadata source's backdrop, then the server's art, and never stays empty.
+   */
+  fun backdropSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?, pixels: Double): List<String> =
+    listOfNotNull(
+      artwork?.backdrop,
+      details?.metadata?.backdrop,
+      (item.backdrop ?: item.poster)?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) },
+      details?.metadata?.poster,
+    ).distinct()
+
   /** The title's identity for the light-mode plain logo: the hero's or card's first, then the details'. */
   fun plainLogoTitle(artwork: TitleArtwork?, state: TitleState): PlainLogoTitle? =
     PlainLogoTitle(kind = if (state.isSeries) CatalogKind.series else CatalogKind.movie, imdbID = artwork?.imdbID, tmdbID = artwork?.tmdbID)

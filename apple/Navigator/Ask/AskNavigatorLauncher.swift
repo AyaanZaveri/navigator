@@ -9,21 +9,16 @@ extension EnvironmentValues {
     @Entry var openAskNavigator: (@MainActor () -> Void)? = nil
 }
 
-/// Ask Navigator's control on a title page, across from Back: the same
-/// 40-point glass circle, so the two read as a pair. The tab bar no longer
-/// carries Ask, and "play this" means the page under this button.
-struct AskTitleControl: View {
-    @Environment(\.openAskNavigator) private var openAsk
-
+/// The account control on a title page, across from Back. On iOS it is the
+/// account pill the tab roots show (Ask and the profile picture, or the
+/// picture alone), so the account is one tap away from a title too.
+struct TitleAccountControl: View {
     var body: some View {
-        if let openAsk {
-            Button(action: openAsk) {
-                NavigatorMark(size: ControlMetrics.iconSize, tint: Palette.foreground)
-            }
-            .glassIconButton(compact: true)
-            .accessibilityLabel("Ask Navigator")
-            .accessibilityIdentifier("title-ask-navigator")
-        }
+        #if os(iOS)
+        AccountPill()
+        #else
+        AccountButton()
+        #endif
     }
 }
 
