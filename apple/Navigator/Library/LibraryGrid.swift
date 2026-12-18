@@ -32,6 +32,7 @@ struct LibraryGrid: View {
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition(idType: Int.self)
+    @State private var chipPosition = ScrollPosition(idType: String.self)
     @State private var headerHeight: CGFloat = 0
     @State private var scroll = LibraryScrollState()
     @State private var atTop = true
@@ -130,27 +131,28 @@ struct LibraryGrid: View {
     /// chips, never a segmented control, so the row looks the same on every
     /// server. The chip plays the selection tick.
     private var libraryPicker: some View {
-        ScrollViewReader { chips in
-            ScrollView(.horizontal) {
-                HStack(spacing: Spacing.s) {
-                    ForEach(model.views) { view in
-                        FilterChip(view.name, selected: view.id == model.selectedID, identifier: "library-view-\(view.id)") {
-                            model.select(view.id)
-                        }
-                        .id(view.id)
+        ScrollView(.horizontal) {
+            HStack(spacing: Spacing.s) {
+                ForEach(model.views) { view in
+                    FilterChip(view.name, selected: view.id == model.selectedID, identifier: "library-view-\(view.id)") {
+                        model.select(view.id)
                     }
+                    .id(view.id)
                 }
-                .padding(.horizontal, layout.gutter)
             }
-            // long library names push a chosen chip past the edge; centre it, which stops at the row's ends.
-            // the restored library on first show too, without motion.
-            .onAppear {
-                if let id = model.selectedID { chips.scrollTo(id, anchor: .center) }
-            }
-            .onChange(of: model.selectedID) { _, id in
-                guard let id else { return }
-                withAnimation(reduceMotion ? nil : Motion.easeOut(0.25)) { chips.scrollTo(id, anchor: .center) }
-            }
+            .scrollTargetLayout()
+            .padding(.horizontal, layout.gutter)
+        }
+        // the row's own position, not a ScrollViewReader: that also scrolls the grid around it to the top.
+        .scrollPosition($chipPosition)
+        // long library names push a chosen chip past the edge; centre it, which stops at the row's ends.
+        // the restored library on first show too, without motion.
+        .onAppear {
+            if let id = model.selectedID { chipPosition.scrollTo(id: id, anchor: .center) }
+        }
+        .onChange(of: model.selectedID) { _, id in
+            guard let id else { return }
+            withAnimation(reduceMotion ? nil : Motion.easeOut(0.25)) { chipPosition.scrollTo(id: id, anchor: .center) }
         }
         .scrollIndicators(.hidden)
         .scrollClipDisabled()

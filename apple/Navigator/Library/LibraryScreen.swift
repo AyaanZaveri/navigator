@@ -11,6 +11,8 @@ struct LibraryScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var model: LibraryBrowserModel?
+    /// The source the model was made for.
+    @State private var modelKey: String?
     @State private var showsSignIn = false
 
     var body: some View {
@@ -52,6 +54,10 @@ struct LibraryScreen: View {
     }
 
     private func makeModel() {
+        // the task runs again whenever the tab root reappears, as after
+        // Settings closes; the same source keeps its model and its place.
+        guard modelKey != sourceKey else { return }
+        modelKey = sourceKey
         #if DEBUG
         if let count = LibraryFakeSource.requestedCount {
             model = LibraryBrowserModel(source: LibraryFakeSource(count: count), userID: "fake")
