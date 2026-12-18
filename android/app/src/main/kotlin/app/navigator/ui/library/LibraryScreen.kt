@@ -555,6 +555,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
           onOpen = open,
           onRetry = model::retry,
           onClearFilters = model::clearFilters,
+          pushed = pushed,
         )
       }
     }
@@ -689,6 +690,7 @@ private fun LazyGridScope.libraryContent(
   onOpen: (LibraryGridItem) -> Unit,
   onRetry: () -> Unit,
   onClearFilters: () -> Unit,
+  pushed: Boolean,
 ) {
   val skeleton = { loadingCells(skeletons, layout) }
   when (val libraries = state.libraries) {
@@ -709,7 +711,7 @@ private fun LazyGridScope.libraryContent(
           } else {
             fullRow("message") {
               LibraryMessage(
-                stringResource(R.string.library_failed_title),
+                stringResource(if (pushed) R.string.library_failed_collection_title else R.string.library_failed_title),
                 phase.message.ifEmpty { stringResource(R.string.library_failed_hint) },
               ) { RetryButton(onRetry) }
             }
@@ -723,8 +725,14 @@ private fun LazyGridScope.libraryContent(
                 }
               }
             }
+            // the words say what is missing: titles in a collection, collections in a collection library, or titles in a library.
             else -> fullRow("message") {
-              LibraryMessage(stringResource(R.string.library_empty_title), stringResource(R.string.library_empty_hint)) {}
+              val (title, hint) = when {
+                pushed -> R.string.library_empty_collection_title to R.string.library_empty_collection_hint
+                state.content == LibraryContent.boxSets -> R.string.library_empty_collections_title to R.string.library_empty_collections_hint
+                else -> R.string.library_empty_title to R.string.library_empty_hint
+              }
+              LibraryMessage(stringResource(title), stringResource(hint)) {}
             }
           }
         }

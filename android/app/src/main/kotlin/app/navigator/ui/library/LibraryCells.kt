@@ -190,9 +190,10 @@ private fun spokenLabel(item: LibraryGridItem): String {
       add(item.name)
       item.year?.let { add(it.toString()) }
       show?.let { add(it) }
-      if (item.isPlayed) {
+      // a collection has no watched state of its own to say.
+      if (!item.isBoxSet && item.isPlayed) {
         add(watched)
-      } else if (item.progress != null) {
+      } else if (!item.isBoxSet && item.progress != null) {
         add(started)
         item.timeLeft?.let { add(it.spoken) }
       }

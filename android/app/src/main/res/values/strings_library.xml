@@ -30,6 +30,11 @@
     <string name="library_none_hint">Add a movies or shows library on your Jellyfin server. Then pull down to refresh.</string>
     <string name="library_empty_title">This library is empty</string>
     <string name="library_empty_hint">Add movies or shows to it on your Jellyfin server. Then pull down to refresh.</string>
+    <string name="library_empty_collection_title">This collection is empty</string>
+    <string name="library_empty_collection_hint">Add movies or shows to this collection on your Jellyfin server. Then pull down to refresh.</string>
+    <string name="library_empty_collections_title">No collections yet</string>
+    <string name="library_empty_collections_hint">Create a collection on your Jellyfin server. Then pull down to refresh.</string>
+    <string name="library_failed_collection_title">Could not load this collection</string>
     <string name="library_no_matches_title">Your filters were a little too powerful</string>
     <string name="library_no_matches_hint">No titles match all of them. Clear filters to see the whole library.</string>
     <string name="library_loading">Loading library</string>
