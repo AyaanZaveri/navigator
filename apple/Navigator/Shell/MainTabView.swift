@@ -2,8 +2,9 @@ import NavigatorKit
 import SwiftUI
 
 // parity: platform.tab-shell
-/// The shell: Home, Library, Downloads and Search on iOS (Home, Search and
-/// Settings on Apple TV), each with its own navigation stack. Settings and
+/// The shell: Home, Library and Downloads on iOS, with Search in its own
+/// circle at the end of the bar (Home, Search and Settings on Apple TV),
+/// each with its own navigation stack. Settings and
 /// Ask Navigator open from the account pill on iOS, so the tab bar holds
 /// only places.
 ///
@@ -56,9 +57,10 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
             #endif
 
-            // a plain tab, not the search role: that role splits search into
-            // its own circle on ios 26, and search belongs with the other tabs.
-            Tab(value: AppTab.search) {
+            // the search role on ios: ios 26 gives search its own circle at the
+            // trailing end of the bar, apart from the places, as apple's apps do.
+            // apple tv keeps a plain tab, so its top bar does not change.
+            Tab(value: AppTab.search, role: searchRole) {
                 TabStack(tab: .search) { SearchView() }
             } label: {
                 TabLabel(tab: .search, selected: router.tab == .search)
@@ -92,6 +94,14 @@ struct MainTabView: View {
 }
 
 extension MainTabView {
+    private var searchRole: TabRole? {
+        #if os(iOS)
+        .search
+        #else
+        nil
+        #endif
+    }
+
     #if os(iOS)
     /// Nil hides Ask's buttons: off in Settings, or the device cannot run it.
     private var askAction: (@MainActor () -> Void)? {

@@ -156,7 +156,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `platform.splash` | Launch screen and splash reveal | yes | yes | |
-| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library, Downloads, Search, and nothing else in the bar: no badges and no Ask button. Settings and Ask Navigator open from the account pill; title pages have an Ask button across from Back. Apple TV keeps a Settings tab and has no Library or Downloads. |
+| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library and Downloads in the bar, with Search in its own circle at the end (iOS: the search role; Android: android-todo). No badges and no Ask button. Settings and Ask Navigator open from the account pill; title pages have an Ask button across from Back. Apple TV keeps a Settings tab and has no Library or Downloads. |
 | `platform.large-screen` | Tablet layout, rotation and window resize | yes | partial | Android locks the activity to portrait and adapts only the title page. |
 | `platform.tv` | TV app | partial | no | tvOS guards exist in the Swift app. TV is not a focus. |
 | `platform.predictive-back` | Predictive back with the title page shrink | skip | yes | Android only. iOS uses its own back swipe. |

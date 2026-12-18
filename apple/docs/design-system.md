@@ -407,8 +407,10 @@ iOS 26; the custom floating pill is Android only. The system `TabView` is
 that same bar. It becomes the top tab bar on iPad and Apple TV.
 `.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
 
-The bar holds only places. Search is a plain tab, not the search role, which
-would split it into its own circle on iOS 26. The tab bar has no badges.
+The bar holds Home, Library and Downloads. Search has the search role, so
+on iOS 26 it sits in its own circle at the trailing end of the bar, as in
+Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it
+as a plain tab. The tab bar has no badges.
 Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
 the mark and the inset avatar in one glass capsule of two 44-point slots, at
 the top trailing edge of Home, Library and Downloads) and from the round
