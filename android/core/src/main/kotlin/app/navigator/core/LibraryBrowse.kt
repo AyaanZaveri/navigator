@@ -544,11 +544,22 @@ public class LibraryPreferencesStore(private val defaults: SettingsStore) {
     if (version != null) defaults.setString("$versionPrefix.$userID", version)
   }
 
+  /**
+   * Whether this server answered the letter counts and the title sort honestly the last time it was
+   * checked, by server address. Null before the first check, so the rail holds its place until then.
+   */
+  public fun honorsLetters(server: String): Boolean? = defaults.getString("$lettersPrefix.${server.trimEnd('/').lowercase()}")?.let { it == "1" }
+
+  public fun setHonorsLetters(honors: Boolean, server: String) {
+    defaults.setString("$lettersPrefix.${server.trimEnd('/').lowercase()}", if (honors) "1" else "0")
+  }
+
   public companion object {
     // versioned, so a later shape change can start over instead of misreading.
     public const val prefix: String = "library.prefs.v1"
     public const val selectedPrefix: String = "library.selected.v1"
     public const val versionPrefix: String = "library.serverVersion.v1"
+    public const val lettersPrefix: String = "library.letters.v1"
 
     public fun key(userID: String, libraryID: String): String = "$prefix.$userID.$libraryID"
   }
@@ -658,6 +669,12 @@ public data class LibraryPage(
  * letter (`nameLessThan`). The server compares lowercased sort names, so
  * "The Matrix" counts under M.
  */
+/**
+ * The server answered, but its answers cannot place a letter: it ignores name bounds or the title
+ * sort. The screen leaves the A to Z rail out rather than show one that jumps to the wrong place.
+ */
+public class LibraryLettersUnavailable(message: String, public val total: Int) : Exception(message)
+
 public class LibraryLetterIndex(total: Int, before: List<Int>) {
   public val total: Int = maxOf(0, total)
 
@@ -697,6 +714,18 @@ public class LibraryLetterIndex(total: Int, before: List<Int>) {
     return maxOf(0, minOf(maxOf(0, total - 1), value))
   }
 
+  /**
+   * False when the counts look like a server that ignores `nameLessThan`: with more than one title,
+   * every bound returns the same number, and that number is 0 or the whole library. A real library
+   * has letters that split its titles, so the counts differ somewhere.
+   */
+  public val honorsNameBounds: Boolean
+    get() {
+      if (total <= 1) return true
+      val same = before.all { it == before.first() }
+      return !(same && (before.first() == 0 || before.first() == total))
+    }
+
   /** True when some title sorts under [letter]. */
   public fun hasTitles(letter: String): Boolean = end(letter) > start(letter)
 
@@ -727,6 +756,28 @@ public class LibraryLetterIndex(total: Int, before: List<Int>) {
      * name bound, so their counts land on the wrong titles. Other versions,
      * and an unknown one, are fine.
      */
+    // a page this short says too little about the order, so it passes.
+    public const val sortSampleMinimum: Int = 8
+
+    // a few neighbors can swap on culture-aware ordering; a server that ignores the sort swaps most of them.
+    private const val sortSampleTolerance: Double = 0.1
+
+    /**
+     * Whether a page asked for in title order came back in title order. [names] are the sort names of
+     * a page read from the top. Pairs the wrong way round may be up to a tenth of all pairs. A page
+     * under [sortSampleMinimum] titles is not judged.
+     */
+    public fun sortsByName(names: List<String>, order: LibrarySortOrder = LibrarySortOrder.ascending): Boolean {
+      if (names.size < sortSampleMinimum) return true
+      val lowered = names.map { it.lowercase() }
+      val pairs = lowered.size - 1
+      val reversed = (0 until pairs).count { index ->
+        val compared = lowered[index].compareTo(lowered[index + 1])
+        if (order == LibrarySortOrder.ascending) compared > 0 else compared < 0
+      }
+      return reversed <= pairs * sortSampleTolerance
+    }
+
     public fun supportsNameBounds(serverVersion: String?): Boolean {
       val parts = serverVersion?.split(".")?.mapNotNull { it.toIntOrNull() } ?: return true
       if (parts.size < 3) return true

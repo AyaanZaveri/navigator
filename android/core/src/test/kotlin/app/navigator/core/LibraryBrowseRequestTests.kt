@@ -456,6 +456,55 @@ class LibraryBrowseRequestTests {
     assertEquals(service(StubHttp { r -> StubResponse(200, """{"TotalRecordCount":${r.query("nameLessThan")?.let { ((it[0] - 'a') * 10).coerceAtMost(100) } ?: 100},"Items":[],"StartIndex":0}""") }).libraryLetterIndex(LibraryQuery(libraryID = jf("lib"))), index)
   }
 
+  private fun rows(names: List<String>): String =
+    names.joinToString(",", prefix = "[", postfix = "]") { """{"Id":"${jf(it)}","Type":"Movie","Name":"$it","SortName":"${it.lowercase()}"}""" }
+
+  @Test
+  fun `the letter source refuses a server that ignores name bounds`() = runTest {
+    val names = ('a'..'x').map { "$it title" }
+    val http = StubHttp { request ->
+      if (request.path != "/Items") return@StubHttp null
+      // every count is the whole library, as a server that drops nameLessThan answers.
+      val items = if (request.query("limit") == "0") "[]" else rows(names)
+      StubResponse(200, """{"TotalRecordCount":${names.size},"Items":$items,"StartIndex":0}""")
+    }
+    val source = JellyfinLibraryBrowseSource(service(http))
+    val error = runCatching { source.libraryLetterIndex(LibraryQuery(libraryID = jf("lib"))) }.exceptionOrNull()
+    assertTrue(error is LibraryLettersUnavailable)
+    assertEquals(names.size, error.total)
+  }
+
+  @Test
+  fun `the letter source refuses a server that ignores the title sort`() = runTest {
+    val names = ('a'..'x').map { "$it title" }.shuffled(java.util.Random(3))
+    val http = StubHttp { request ->
+      if (request.path != "/Items") return@StubHttp null
+      val bound = request.query("nameLessThan")
+      val count = if (bound == null) names.size else names.count { it < bound }
+      val items = if (request.query("limit") == "0") "[]" else rows(names)
+      StubResponse(200, """{"TotalRecordCount":$count,"Items":$items,"StartIndex":0}""")
+    }
+    val source = JellyfinLibraryBrowseSource(service(http))
+    assertTrue(runCatching { source.libraryLetterIndex(LibraryQuery(libraryID = jf("lib"))) }.exceptionOrNull() is LibraryLettersUnavailable)
+  }
+
+  @Test
+  fun `the letter source passes a server that sorts and counts names`() = runTest {
+    val names = ('a'..'x').map { "$it title" }
+    val http = StubHttp { request ->
+      if (request.path != "/Items") return@StubHttp null
+      val bound = request.query("nameLessThan")
+      val count = if (bound == null) names.size else names.count { it < bound }
+      val items = if (request.query("limit") == "0") "[]" else rows(names)
+      StubResponse(200, """{"TotalRecordCount":$count,"Items":$items,"StartIndex":0}""")
+    }
+    val index = JellyfinLibraryBrowseSource(service(http)).libraryLetterIndex(LibraryQuery(libraryID = jf("lib")), first = "C")
+    assertEquals(names.size, index.total)
+    assertEquals(2, index.before[2])
+    // 27 counts and one page of titles to check the order.
+    assertEquals(28, http.requests.size)
+  }
+
   @Test
   fun `filter options come from the legacy filters call`() = runTest {
     val http = StubHttp { request ->

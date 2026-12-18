@@ -44,9 +44,25 @@ public class JellyfinLibraryBrowseSource(private val service: JellyfinService) :
   override suspend fun libraryPage(query: LibraryQuery, startIndex: Int, limit: Int): LibraryPage =
     service.libraryPage(query, startIndex = startIndex, limit = limit)
 
-  override suspend fun libraryLetterIndex(query: LibraryQuery): LibraryLetterIndex = service.libraryLetterIndex(query)
+  override suspend fun libraryLetterIndex(query: LibraryQuery): LibraryLetterIndex = checkedLetterIndex(query, first = null)
 
-  override suspend fun libraryLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = service.libraryLetterIndex(query, first)
+  override suspend fun libraryLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = checkedLetterIndex(query, first)
+
+  /**
+   * The counts, vetted: a server that ignores `nameLessThan` returns one number for every letter, and one that
+   * ignores the title sort returns a page out of order. Either way a jump would land in the wrong place.
+   */
+  private suspend fun checkedLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = coroutineScope {
+    // the top of the title sort, read beside the counts so the check adds no wait.
+    val sample = async {
+      val ascending = query.copy(sort = LibrarySort.title, order = LibrarySortOrder.ascending)
+      service.libraryPage(ascending, startIndex = 0, limit = LibraryLetterIndex.sortSampleMinimum * 3)
+    }
+    val index = service.libraryLetterIndex(query, first)
+    if (!index.honorsNameBounds) throw LibraryLettersUnavailable("The server ignores name bounds.", index.total)
+    if (!LibraryLetterIndex.sortsByName(sample.await().items.map { it.sortName })) throw LibraryLettersUnavailable("The server ignores the title sort.", index.total)
+    index
+  }
 
   override suspend fun libraryFilterOptions(libraryID: String): LibraryFilterOptions = service.libraryFilterOptions(libraryID)
 

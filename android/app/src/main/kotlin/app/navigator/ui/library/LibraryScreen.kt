@@ -159,7 +159,7 @@ fun LibraryScreen() {
   val demo = BuildConfig.DEBUG && LibraryDemo.count > 0
   LaunchedEffect(service, demo) {
     val (key, source) = viewModel.sourceFor(service)
-    model.attach(key, source, viewModel.userID(service))
+    model.attach(key, source, viewModel.userID(service), viewModel.server(service))
   }
   val state by model.state.collectAsStateWithLifecycle()
   val sheetTotal by model.store.total.collectAsStateWithLifecycle()
