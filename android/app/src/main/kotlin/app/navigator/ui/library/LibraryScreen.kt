@@ -42,6 +42,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.layout.onSizeChanged
 import app.navigator.ui.components.BlurTarget
+import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
@@ -251,11 +252,14 @@ private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: 
     } else {
       LibraryBrowser(viewModel, windowHeight, pushed = onBack != null, topInset = barHeight, blur = headerBlur)
     }
+    // the hard edge, as on title pages: an even blur with 16dp of room under the buttons and a hairline at its
+    // foot. the soft edge faded out right under the buttons, so the posters there looked half blurred and cut off.
     HeaderSurface(
       modifier = Modifier.fillMaxWidth().height(barHeight + Spacing.l),
       progress = scrolled,
       fade = Spacing.l,
       target = headerBlur,
+      edge = HeaderEdge.hard,
     )
     LibraryTopBar(
       title = title,
