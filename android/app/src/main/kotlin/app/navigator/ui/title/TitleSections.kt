@@ -468,6 +468,9 @@ private fun CastCell(person: TitlePerson, layout: CastRailLayout, imageURL: Stri
           textAlign = TextAlign.Center,
           maxLines = CastRailLayout.roleLineLimit(nameLines),
           overflow = TextOverflow.Ellipsis,
+          // weighted, so it is measured after the name: the name keeps its two
+          // lines on tablets too and the role gets what is left, as on ios.
+          modifier = Modifier.weight(1f, fill = false),
         )
       }
     }

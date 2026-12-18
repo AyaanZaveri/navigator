@@ -39,7 +39,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | --- | --- | --- | --- | --- |
 | `title.page` | Title page for movies and shows | yes | yes | The backdrop tries a list of sources in order: the handed art, the metadata backdrop, the server's backdrop (or poster) at the screen's size tier, then the metadata poster. Metahub's original-size backdrop is missing for new titles, so the page falls back instead of drawing black. |
 | `title.episodes` | Season picker and episode carousel | yes | yes | |
-| `title.cast` | Credits and cast rail | yes | yes | |
+| `title.cast` | Credits and cast rail | yes | yes | A cast member's name keeps up to two lines (three with no role) on phones and tablets. The name takes its height first and the role gets the rest. |
 | `title.recommendations` | More like this | yes | yes | |
 | `title.collection` | The movie's collection above More like this | yes | yes | A movie in a TMDB collection (such as Dune Collection) shows a rail named for it, above More like this: the collection's other movies, oldest first, as 16:9 cards with the poster card's treatment (the textless backdrop, the logo near the foot over the lower blur and dark shade, so it keeps its contrast on a bright backdrop), or, without a logo or textless backdrop, the English backdrop with its own lettering; the title on up to two lines and the year under it. A card opens the catalog title. Library and catalog movies both look it up, by TMDB ID or IMDb ID; it needs a TMDB token and hides for series, for a movie in no collection, and when the lookup fails. As on the web app. Core: `TMDBClient.movieCollection`. |
 | `title.mark-watched` | Mark watched and unwatched | yes | yes | |
