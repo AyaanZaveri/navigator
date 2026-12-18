@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,18 +33,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LibraryFilterOptions
+import app.navigator.core.Lucide
 import app.navigator.core.LibraryFilters
 import app.navigator.core.LibraryWatchFilter
 import app.navigator.ui.components.FilterChip
 import app.navigator.ui.components.FlowLayout
+import app.navigator.ui.components.FloatingDrawer
 import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.FloatingSheetDefaults
+import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.cardButton
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
@@ -66,87 +72,146 @@ internal fun LibraryFiltersSheet(
   onChange: (LibraryFilters) -> Unit,
   onLoadOptions: () -> Unit,
   onDismiss: () -> Unit,
+  asDrawer: Boolean = false,
 ) {
-  val palette = NavigatorTheme.palette
   val title = stringResource(R.string.library_filters_title)
   LaunchedEffect(Unit) { if (options == null && !optionsFailed) onLoadOptions() }
-  FloatingSheet(onDismissRequest = onDismiss, paneTitle = title) {
-    Row(
-      Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.s),
-      horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        title,
-        modifier = Modifier.weight(1f).semantics { heading() },
-        style = TypeRole.sheetHeading.style,
-        color = palette.foreground,
-      )
-      if (filters.isActive) {
-        PillButton(
-          onClick = { onChange(LibraryFilters.none) },
-          kind = PillKind.secondary,
-          haptic = HapticFeedback.selection,
-          modifier = Modifier.testTag("library-filters-clear"),
-        ) {
-          Text(stringResource(R.string.library_filters_clear), maxLines = 1)
-        }
-      }
-      // the button says what closing will show, so the filters need no Apply step.
-      val show = when (total) {
-        null -> stringResource(R.string.library_filters_done)
-        0 -> stringResource(R.string.library_filters_show_none)
-        else -> pluralStringResource(R.plurals.library_filters_show, total, NumberFormat.getInstance().format(total))
-      }
-      PillButton(
-        onClick = onDismiss,
-        kind = PillKind.action,
-        enabled = total != 0,
-        modifier = Modifier
-          .testTag("library-filters-done")
-          // a polite live region, so the new count is spoken after each change.
-          .semantics { if (total != null) liveRegion = LiveRegionMode.Polite },
-      ) {
-        Text(show, maxLines = 1)
+  // tablets get the drawer on the trailing edge; the choices and the live updates are the same.
+  if (asDrawer) {
+    FloatingDrawer(onDismissRequest = onDismiss, paneTitle = title) {
+      FiltersHeader(title, filters, total, onChange, onDismiss, inDrawer = true)
+      // fills the panel, so the show button stays at the bottom edge.
+      FiltersBody(filters, options, optionsFailed, onChange, onLoadOptions, bottomPadding = Spacing.s, fill = true)
+      Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.s, bottom = Spacing.xl)) {
+        ShowButton(total, onDismiss, Modifier.fillMaxWidth())
       }
     }
-    Column(
-      Modifier
-        .fillMaxWidth()
-        // the choices scroll inside the sheet instead of pushing it past the status bar.
-        .weight(1f, fill = false)
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = Spacing.xl)
-        .padding(top = Spacing.s, bottom = FloatingSheetDefaults.ContentBottomPadding),
-      verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-    ) {
-      Group(stringResource(R.string.library_filters_watched)) {
-        LibraryWatchFilter.entries.forEach { watch ->
-          ChoiceChip(
-            watch.label,
-            filters.watch == watch,
-            onClick = { onChange(filters.copy(watch = watch)) },
-            tag = "library-filter-watch-${watch.rawValue}",
-          )
+  } else {
+    FloatingSheet(onDismissRequest = onDismiss, paneTitle = title) {
+      FiltersHeader(title, filters, total, onChange, onDismiss)
+      FiltersBody(filters, options, optionsFailed, onChange, onLoadOptions, bottomPadding = FloatingSheetDefaults.ContentBottomPadding)
+    }
+  }
+}
+
+@Composable
+private fun FiltersHeader(
+  title: String,
+  filters: LibraryFilters,
+  total: Int?,
+  onChange: (LibraryFilters) -> Unit,
+  onDismiss: () -> Unit,
+  inDrawer: Boolean = false,
+) {
+  val palette = NavigatorTheme.palette
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.s),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      title,
+      modifier = Modifier.weight(1f).semantics { heading() },
+      style = TypeRole.sheetHeading.style,
+      color = palette.foreground,
+    )
+    if (filters.isActive) {
+      PillButton(
+        onClick = { onChange(LibraryFilters.none) },
+        kind = PillKind.secondary,
+        haptic = HapticFeedback.selection,
+        modifier = Modifier.testTag("library-filters-clear"),
+      ) {
+        Text(stringResource(R.string.library_filters_clear), maxLines = 1)
+      }
+    }
+    if (inDrawer) {
+      // the drawer keeps its show button at the bottom, so a plain close stays in reach at the top.
+      val closeLabel = stringResource(R.string.sheet_close)
+      Box(
+        Modifier
+          .size(ControlMetrics.minHeight)
+          .cardButton(onClick = onDismiss, haptic = HapticFeedback.selection)
+          .semantics { contentDescription = closeLabel }
+          .testTag("library-filters-close"),
+        contentAlignment = Alignment.Center,
+      ) {
+        LucideIcon(Lucide.x, size = 22.dp, tint = palette.mutedForeground)
+      }
+    } else {
+      ShowButton(total, onDismiss)
+    }
+  }
+}
+
+/** The button says what closing will show, so the filters need no Apply step. */
+@Composable
+private fun ShowButton(total: Int?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+  val show = when (total) {
+    null -> stringResource(R.string.library_filters_done)
+    0 -> stringResource(R.string.library_filters_show_none)
+    else -> pluralStringResource(R.plurals.library_filters_show, total, NumberFormat.getInstance().format(total))
+  }
+  PillButton(
+    onClick = onDismiss,
+    kind = PillKind.action,
+    enabled = total != 0,
+    modifier = modifier
+      .testTag("library-filters-done")
+      // a polite live region, so the new count is spoken after each change.
+      .semantics { if (total != null) liveRegion = LiveRegionMode.Polite },
+  ) {
+    Text(show, maxLines = 1)
+  }
+}
+
+@Composable
+private fun ColumnScope.FiltersBody(
+  filters: LibraryFilters,
+  options: LibraryFilterOptions?,
+  optionsFailed: Boolean,
+  onChange: (LibraryFilters) -> Unit,
+  onLoadOptions: () -> Unit,
+  bottomPadding: Dp,
+  fill: Boolean = false,
+) {
+  val palette = NavigatorTheme.palette
+  Column(
+    Modifier
+      .fillMaxWidth()
+      // the choices scroll inside the sheet instead of pushing it past the status bar.
+      .weight(1f, fill = fill)
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = Spacing.xl)
+      .padding(top = Spacing.s, bottom = bottomPadding),
+    verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+  ) {
+    Group(stringResource(R.string.library_filters_watched)) {
+      LibraryWatchFilter.entries.forEach { watch ->
+        ChoiceChip(
+          watch.label,
+          filters.watch == watch,
+          onClick = { onChange(filters.copy(watch = watch)) },
+          tag = "library-filter-watch-${watch.rawValue}",
+        )
+      }
+    }
+    FavoritesRow(filters.favoritesOnly) { onChange(filters.copy(favoritesOnly = it)) }
+    when {
+      options != null -> Options(filters, options, onChange)
+      optionsFailed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Text(stringResource(R.string.library_filters_failed), style = TypeRole.caption.style, color = palette.glassMutedForeground)
+        PillButton(onClick = onLoadOptions, kind = PillKind.secondary, modifier = Modifier.testTag("library-filters-retry")) {
+          Text(stringResource(R.string.library_try_again), maxLines = 1)
         }
       }
-      FavoritesRow(filters.favoritesOnly) { onChange(filters.copy(favoritesOnly = it)) }
-      when {
-        options != null -> Options(filters, options, onChange)
-        optionsFailed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-          Text(stringResource(R.string.library_filters_failed), style = TypeRole.caption.style, color = palette.glassMutedForeground)
-          PillButton(onClick = onLoadOptions, kind = PillKind.secondary, modifier = Modifier.testTag("library-filters-retry")) {
-            Text(stringResource(R.string.library_try_again), maxLines = 1)
-          }
-        }
-        else -> Box(Modifier.fillMaxWidth().padding(vertical = Spacing.xxl), contentAlignment = Alignment.Center) {
-          val loading = stringResource(R.string.library_filters_loading)
-          CircularProgressIndicator(
-            Modifier.size(24.dp).semantics { contentDescription = loading },
-            color = palette.foreground,
-            strokeWidth = 2.dp,
-          )
-        }
+      else -> Box(Modifier.fillMaxWidth().padding(vertical = Spacing.xxl), contentAlignment = Alignment.Center) {
+        val loading = stringResource(R.string.library_filters_loading)
+        CircularProgressIndicator(
+          Modifier.size(24.dp).semantics { contentDescription = loading },
+          color = palette.foreground,
+          strokeWidth = 2.dp,
+        )
       }
     }
   }

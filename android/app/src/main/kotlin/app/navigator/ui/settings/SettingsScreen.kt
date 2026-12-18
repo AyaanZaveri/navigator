@@ -73,10 +73,10 @@ import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
 import app.navigator.ui.signin.SignInSheet
 import app.navigator.ui.signin.personFacingMessage
-import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import app.navigator.ui.theme.rememberLayoutMetrics
 import java.net.URI
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
@@ -182,7 +182,8 @@ private fun SettingsContent(
   val density = LocalDensity.current
   val listState = rememberLazyListState()
   // the bar's measured height; the first frame uses its size at the default text size, so the list starts in place.
-  var barHeight by remember { mutableStateOf(statusBarTop + ControlMetrics.minHeight + Spacing.xs * 2) }
+  val metrics = rememberLayoutMetrics()
+  var barHeight by remember { mutableStateOf(SettingsBarMetrics.initialHeight(statusBarTop, metrics)) }
   // the edge comes in after 16dp of scroll, as on library, so the large title never slides under back unblurred.
   val scrolled = remember(listState) {
     { if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
@@ -209,8 +210,9 @@ private fun SettingsContent(
         Text(
           title,
           modifier = Modifier
-            // 12dp under the bar, so the title does not crowd Back.
-            .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.m)
+            // 12dp under the bar, so the title does not crowd Back. it sits on the list cards' leading edge,
+            // inside the readable column, so on a tablet the title and the list share one edge.
+            .padding(start = Spacing.l, end = Spacing.l, top = Spacing.m)
             // it fades as it slides under the bar, where the bar's own title takes over.
             .graphicsLayer { alpha = 1f - titleHidden() }
             .semantics { heading() },
@@ -320,7 +322,8 @@ private fun SettingsContent(
       title = title,
       progress = scrolled,
       largeTitle = true,
-      gutter = Spacing.xl,
+      gutter = SettingsBarMetrics.gutter(metrics),
+      topGap = SettingsBarMetrics.topGap(metrics),
       barHeight = barHeight,
       onBarHeight = { barHeight = it },
       onBack = { router.pop() },

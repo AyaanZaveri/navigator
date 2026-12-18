@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.navigator.core.TitleLayout
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.GroupedList
@@ -50,6 +51,7 @@ import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
@@ -77,7 +79,7 @@ internal fun SettingsPage(
   val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val blur = rememberBlurTarget()
   val listState = rememberLazyListState()
-  var barHeight by remember { mutableStateOf(statusBarTop + ControlMetrics.minHeight + Spacing.xs * 2) }
+  var barHeight by remember { mutableStateOf(SettingsBarMetrics.initialHeight(statusBarTop, metrics)) }
   val scrolled = remember(listState) {
     { if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
   }
@@ -95,7 +97,8 @@ internal fun SettingsPage(
     SettingsBar(
       title = title,
       progress = scrolled,
-      gutter = metrics.gutter,
+      gutter = SettingsBarMetrics.gutter(metrics),
+      topGap = SettingsBarMetrics.topGap(metrics),
       barHeight = barHeight,
       onBarHeight = { barHeight = it },
       onBack = { router.pop() },
@@ -103,6 +106,20 @@ internal fun SettingsPage(
       actions = actions,
     )
   }
+}
+
+/**
+ * Where the Settings bar puts Back: the title page's place, so the control
+ * does not move between pages. Its circle sits on the page gutter, and the
+ * row starts 6dp under the status bar (8dp on tablets).
+ */
+internal object SettingsBarMetrics {
+  fun gutter(metrics: LayoutMetrics): Dp = TitleLayout.gutter(width = metrics.width.value.toDouble()).dp
+
+  fun topGap(metrics: LayoutMetrics): Dp = if (metrics.isTablet) 8.dp else 6.dp
+
+  /** The row's height before the first layout: the status bar, the gap, the 48dp control and 4dp below. */
+  fun initialHeight(statusBarTop: Dp, metrics: LayoutMetrics): Dp = statusBarTop + topGap(metrics) + ControlMetrics.minHeight + Spacing.xs
 }
 
 /**
@@ -126,6 +143,7 @@ internal fun SettingsBar(
   title: String,
   progress: () -> Float,
   gutter: Dp,
+  topGap: Dp,
   barHeight: Dp,
   onBarHeight: (Dp) -> Unit,
   onBack: () -> Unit,
@@ -168,7 +186,7 @@ internal fun SettingsBar(
         .fillMaxWidth()
         .statusBarsPadding()
         .heightIn(min = ControlMetrics.minHeight)
-        .padding(horizontal = gutter - Spacing.xs, vertical = Spacing.xs),
+        .padding(start = gutter - Spacing.xs, end = gutter - Spacing.xs, top = topGap, bottom = Spacing.xs),
       horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -196,8 +214,8 @@ internal fun SettingsBar(
           .align(Alignment.TopCenter)
           .statusBarsPadding()
           // clear of Back on both sides, so a long title stays centered.
-          .padding(horizontal = gutter + ControlMetrics.minHeight)
-          .heightIn(min = ControlMetrics.minHeight + Spacing.xs * 2)
+          .padding(start = gutter + ControlMetrics.minHeight, end = gutter + ControlMetrics.minHeight, top = topGap)
+          .heightIn(min = ControlMetrics.minHeight)
           .wrapContentHeight(Alignment.CenterVertically)
           .graphicsLayer {
             alpha = shown

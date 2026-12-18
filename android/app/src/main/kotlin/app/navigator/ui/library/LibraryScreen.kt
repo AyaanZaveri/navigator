@@ -126,6 +126,7 @@ import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
+import app.navigator.ui.theme.rememberLayoutMetrics
 import app.navigator.ui.theme.TypeRole
 import kotlin.math.abs
 import kotlin.math.max
@@ -295,6 +296,8 @@ private fun LibraryPage(viewModel: LibraryViewModel, signedOut: Boolean, title: 
       onChange = model::setFilters,
       onLoadOptions = model::loadFilterOptions,
       onDismiss = { viewModel.showsFilters = false },
+      // a drawer on the trailing edge on tablets; phones keep the bottom sheet.
+      asDrawer = rememberLayoutMetrics().isTablet,
     )
   }
 }
