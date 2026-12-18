@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.core.AppModel
+import app.navigator.platform.SplashReveal
 import app.navigator.ui.components.MenuOverlayHost
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
@@ -30,6 +32,14 @@ fun RootView() {
   val phase by model.phase.collectAsStateWithLifecycle()
 
   LaunchedEffect(model) { model.restore() }
+  LaunchedEffect(phase) {
+    // the launch splash opens once the tabs have drawn (swift's SplashReveal(ready:)), not on the
+    // empty launching frame, so their first heavy frames run behind the still mark.
+    if (phase == AppModel.Phase.launching) return@LaunchedEffect
+    withFrameNanos { }
+    withFrameNanos { }
+    SplashReveal.contentReady()
+  }
   LaunchedEffect(phase) {
     // stay on the current tab (settings, where sign out is) and drop the pages above every tab.
     if (phase == AppModel.Phase.signedOut) AppTab.entries.forEach { router.popToRoot(it) }

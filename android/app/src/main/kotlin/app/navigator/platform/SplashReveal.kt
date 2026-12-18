@@ -14,10 +14,14 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Choreographer
+import android.view.FrameMetrics
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.animation.PathInterpolator
 import android.window.SplashScreenView
 import androidx.annotation.RequiresApi
@@ -40,11 +44,29 @@ import kotlin.math.max
  * Android shows the splash only until the app is ready, so a settle here
  * would only add time; it belongs in the system splash once that can animate
  * without blinking at the handoff.
+ *
+ * The system hands the splash over at the app's first frame, which is the
+ * empty launching frame. As the platform guide asks, the exit waits until
+ * the app is visually stable: the mark holds still while the tabs compose,
+ * load their first images and compile their shaders behind it, and the
+ * reveal starts once the tabs have drawn ([contentReady]) and frames run
+ * on time again, or after [MAX_HOLD_MS] (swift's 2s limit). Without the
+ * wait, the reveal ran through those frames and stuttered.
  */
 object SplashReveal {
+  /** True once the app's content has drawn. [RootView] sets it. */
+  @Volatile private var content = false
+
+  /** Marks the app's content as drawn, so the reveal can start once frames settle. */
+  fun contentReady() {
+    content = true
+  }
+
   /** Hands the system splash to the reveal. Call from `onCreate` (android 12+ only). */
   fun install(activity: Activity) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    // a warm start keeps the process: the new activity's content has not drawn yet.
+    content = false
     activity.splashScreen.setOnExitAnimationListener { splash -> start(activity, splash) }
   }
 
@@ -92,15 +114,25 @@ object SplashReveal {
     root.addView(reveal, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     splash.remove()
 
-    // the first app frame can hold the main thread for a while (home composes behind the
-    // splash). the reveal opens only once the thread goes idle, so the mark holds through
-    // that frame instead of jumping ahead, but never waits longer than START_TIMEOUT_MS.
-    val ready = { reveal.ready = true }
-    Looper.myQueue().addIdleHandler {
-      ready()
-      false
+    // hold the still mark until the content has drawn and no frame has run late for QUIET_MS:
+    // frames measured end to end with the render thread, or no frames at all once the page
+    // stops changing. never hold longer than MAX_HOLD_MS.
+    val window = activity.window
+    val refresh = activity.display?.refreshRate?.takeIf { it > 0f } ?: 60f
+    val budgetNanos = (1_000_000_000L / refresh * BUDGET_FRAMES).toLong()
+    // the content's frames are counted once rendered: the first ones compile its shaders and upload
+    // its images, so the quiet window only starts after them.
+    var contentFrames = 0
+    val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+      if (content) contentFrames++
+      if (!content || metrics.getMetric(FrameMetrics.TOTAL_DURATION) > budgetNanos) reveal.lastLateFrame = SystemClock.uptimeMillis()
     }
-    reveal.postDelayed(ready, START_TIMEOUT_MS)
+    window.addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
+    reveal.isSettled = {
+      content && contentFrames >= CONTENT_FRAMES && SystemClock.uptimeMillis() - reveal.lastLateFrame >= QUIET_MS
+    }
+    reveal.onReady = { runCatching { window.removeOnFrameMetricsAvailableListener(listener) } }
+    reveal.postDelayed({ reveal.start() }, MAX_HOLD_MS)
     reveal.play { root.removeView(reveal) }
   }
 
@@ -126,8 +158,26 @@ object SplashReveal {
     private val cutoutOnScreen = Path()
     private var elapsed = 0f
 
-    /** Set once the app's first frames are done; the reveal starts then. */
+    /** Set once the app is stable (see [isSettled]); the reveal starts then. */
     var ready = false
+      private set
+
+    /** When the last frame ran over budget, in uptime milliseconds. */
+    var lastLateFrame = SystemClock.uptimeMillis()
+
+    /** True once the content has drawn and frames run on time. */
+    var isSettled: () -> Boolean = { true }
+
+    /** Runs once, as the reveal starts. */
+    var onReady: () -> Unit = {}
+
+    /** Starts the reveal, from the settle check or the hold limit. */
+    fun start() {
+      if (ready) return
+      ready = true
+      onReady()
+      invalidate()
+    }
 
     /**
      * Runs the reveal one frame at a time. Each step is capped, so a stalled
@@ -140,8 +190,13 @@ object SplashReveal {
         override fun doFrame(frameTimeNanos: Long) {
           val step = if (last == 0L) 0f else ((frameTimeNanos - last) / 1_000_000f).coerceAtMost(MAX_STEP_MS)
           last = frameTimeNanos
-          if (ready) elapsed += step
-          invalidate()
+          if (!ready && isSettled()) start()
+          // the still mark does not redraw while it holds: a redraw would render the whole window
+          // (the glass tab bar too) each frame and keep the app from settling.
+          if (ready) {
+            elapsed += step
+            invalidate()
+          }
           if (elapsed >= DRAW_BACK_MS + OPEN_MS) onEnd() else choreographer.postFrameCallback(this)
         }
       })
@@ -196,7 +251,14 @@ object SplashReveal {
   private const val OPEN_MS = 380f
   // about one and a half frames at 60hz.
   private const val MAX_STEP_MS = 24f
-  private const val START_TIMEOUT_MS = 400L
+  // the longest the mark holds for the app, as swift's 2s limit.
+  private const val MAX_HOLD_MS = 2_000L
+  // how long frames must run on time (or not run at all) before the reveal starts.
+  private const val QUIET_MS = 150L
+  // rendered frames of the content before the quiet window can start.
+  private const val CONTENT_FRAMES = 2
+  // a frame counts as on time within one and a half refresh intervals.
+  private const val BUDGET_FRAMES = 1.5f
   private const val DRAW_BACK_SCALE = 0.86f
   private const val MIN_OPEN_SCALE = 60f
   // the play cutout's inscribed circle radius, in path units.
