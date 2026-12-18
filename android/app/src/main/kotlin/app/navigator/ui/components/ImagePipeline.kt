@@ -121,8 +121,8 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
   /**
    * A blurred copy of [url] for progressive blur. [sigma] is in dp at the
    * width the whole image draws when it fills [frame]. The copy is at most
-   * 640 pixels wide, and smaller for large blurs, so it is cheap to keep:
-   * drawing it scaled up adds its own softness.
+   * 640 pixels wide, and smaller for large blurs, so it is cheap to keep,
+   * but at least a third of the width it draws at ([workingScale]).
    */
   suspend fun blurred(url: String, sigma: Float, frame: DpSize, density: Float): ImageBitmap? {
     val key = blurKey(url, sigma, frame, density)
@@ -205,17 +205,13 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
     /**
      * Blurs [source] for a frame: the sigma in source pixels follows the
      * width the image fills at, then the copy shrinks until that sigma is
-     * small, so three box passes stay cheap.
+     * small, so three box passes stay cheap, but never below a third of the
+     * width it draws at, so the stretch back up stays smooth.
      */
     internal suspend fun blur(source: Bitmap, sigma: Float, frame: DpSize, density: Float): Bitmap? =
       withContext(Dispatchers.Default) {
         if (source.width <= 0 || source.height <= 0) return@withContext null
-        val frameWidth = bucket(frame.width.value) * density
-        val frameHeight = bucket(frame.height.value) * density
-        // a fill-mode image draws at least as wide as the frame, wider for a tall frame.
-        val drawnWidth = max(frameWidth, frameHeight * source.width / source.height)
-        val sigmaPixels = sigma * density * source.width / max(1f, drawnWidth)
-        val shrink = min(1f, MAX_WORKING_SIGMA / max(0.01f, sigmaPixels))
+        val (shrink, sigmaPixels) = workingScale(source.width, source.height, sigma, frame, density)
         val width = max(1, (source.width * shrink).roundToInt())
         val height = max(1, (source.height * shrink).roundToInt())
         val working = Bitmap.createScaledBitmap(source, width, height, true).copy(Bitmap.Config.ARGB_8888, true)
@@ -226,7 +222,27 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
         working
       }
 
+    /**
+     * How far a blur source shrinks before blurring, and the blur's sigma in
+     * the source's pixels, for a copy that fills [frame].
+     */
+    internal fun workingScale(sourceWidth: Int, sourceHeight: Int, sigma: Float, frame: DpSize, density: Float): Pair<Float, Float> {
+      val frameWidth = bucket(frame.width.value) * density
+      val frameHeight = bucket(frame.height.value) * density
+      // a fill-mode image draws at least as wide as the frame, wider for a tall frame.
+      val drawnWidth = max(frameWidth, frameHeight * sourceWidth / sourceHeight)
+      val sigmaPixels = sigma * density * sourceWidth / max(1f, drawnWidth)
+      // shrinking makes a wide blur cheap, but the copy is drawn stretched back over the frame
+      // with bilinear filtering, which shows each pixel as a soft square once it is stretched far.
+      // a poster's 20-point plane shrank to about 35 pixels and drew 14 times larger, a visible
+      // grid. so keep the copy at least a third of its drawn width: 3x stretches stay smooth.
+      val floor = drawnWidth / MAX_STRETCH / sourceWidth
+      return min(1f, max(MAX_WORKING_SIGMA / max(0.01f, sigmaPixels), floor)) to sigmaPixels
+    }
+
     private const val MAX_WORKING_SIGMA = 2.5f
+    // the most a blurred copy is stretched when drawn.
+    private const val MAX_STRETCH = 3f
 
     /** Three box passes per axis approximate a Gaussian of [sigma] pixels. */
     internal fun boxBlur(pixels: IntArray, width: Int, height: Int, sigma: Float) {

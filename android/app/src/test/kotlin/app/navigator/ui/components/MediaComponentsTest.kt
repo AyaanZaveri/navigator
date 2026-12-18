@@ -1,5 +1,7 @@
 package app.navigator.ui.components
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import app.navigator.core.CatalogKind
 import app.navigator.core.InMemorySettingsStore
 import kotlin.test.assertEquals
@@ -73,6 +75,17 @@ class MediaComponentsTest {
     val edge = block[10 * width + 12] and 0xFF
     val outside = block[10 * width + 14] and 0xFF
     assertTrue(center in 1..254 && outside in 1 until edge && edge <= center, "center $center, edge $edge, outside $outside")
+  }
+
+  @Test
+  fun `blur copies stay at least a third of their drawn width`() {
+    // a poster card's widest plane: sigma 10 over a 160 by 240 point card at 3x.
+    val (shrink, sigma) = ImagePipeline.workingScale(640, 960, 10f, DpSize(160.dp, 240.dp), 3f)
+    assertTrue(640 * shrink >= 480f / 3f - 0.5f, "copy ${640 * shrink} pixels wide")
+    assertTrue(sigma * shrink > 2.5f)
+    // a light blur still shrinks only until its sigma is small, never past the source.
+    val (light, _) = ImagePipeline.workingScale(640, 960, 0.5f, DpSize(160.dp, 240.dp), 3f)
+    assertEquals(1f, light)
   }
 
   @Test
