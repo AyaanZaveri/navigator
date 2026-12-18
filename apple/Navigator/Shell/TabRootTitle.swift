@@ -7,9 +7,11 @@ import SwiftUI
 ///
 /// At rest the large title is the bar's leading item, so the bar centers it
 /// on the buttons' line inside its own margins. Once the content scrolls,
-/// it gives way to the standard inline title in the middle of the bar. The
-/// buttons stay in the bar, so sort and filters are a tap away anywhere in
-/// a long grid, and the bar keeps the system's scroll edge effect.
+/// it shrinks to the inline title's size where it stands, at the leading
+/// edge as Android keeps its title, rather than moving to the middle of the
+/// bar, where the wide trailing buttons crowd it. The buttons stay in the
+/// bar, so sort and filters are a tap away anywhere in a long grid, and the
+/// bar keeps the system's scroll edge effect.
 ///
 /// No native placement does this: `ToolbarItemPlacement.largeTitle` (iOS
 /// 26) replaces the large title's content but keeps it on its own row, and
@@ -27,9 +29,9 @@ struct TabRootTitleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // the system's own inline title once scrolled: a principal item
-            // stays squeezed by the leading item's old width.
-            .navigationTitle(showsInline ? title : "")
+            // no system title: the leading item is the title at rest and once
+            // scrolled, so it never jumps to the middle of the bar.
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if #available(iOS 26, *) {
@@ -46,21 +48,43 @@ struct TabRootTitleModifier: ViewModifier {
     /// where the inline title would go.
     private var showsInline: Bool { collapsed && sizeClass != .regular }
 
+    /// The title in the bar's leading place: large at rest, the inline
+    /// title's size once scrolled. The two sizes cross-fade while each scales
+    /// toward the other from the leading edge, so the title reads as one word
+    /// shrinking in place.
     private var large: some View {
-        Text(title)
-            .navigatorFont(.largeTitle)
-            .foregroundStyle(Palette.foreground)
-            .lineLimit(1)
-            // the bar row does not grow, so the title shrinks rather than clips at large text sizes.
-            .minimumScaleFactor(0.7)
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .fixedSize(horizontal: true, vertical: false)
-            // the bar's margin is narrower than the page gutter on wide windows; make up the rest, never more.
-            .padding(.leading, min(gutter, max(0, gutter - barMargin)))
-            .opacity(showsInline ? 0 : 1)
-            .accessibilityHidden(showsInline)
-            .accessibilityAddTraits(.isHeader)
+        ZStack(alignment: .leading) {
+            Text(title)
+                .navigatorFont(.largeTitle)
+                .lineLimit(1)
+                // the bar row does not grow, so the title shrinks rather than clips at large text sizes.
+                .minimumScaleFactor(0.7)
+                .opacity(showsInline ? 0 : 1)
+                .scaleEffect(showsInline ? Self.inlineScale : 1, anchor: .leading)
+                // a little blur on the size going away hides the moment both words show.
+                .blur(radius: showsInline ? Self.fadeBlur : 0)
+            Text(title)
+                .navigatorFont(.navigationTitle)
+                .lineLimit(1)
+                .opacity(showsInline ? 1 : 0)
+                .scaleEffect(showsInline ? 1 : 1 / Self.inlineScale, anchor: .leading)
+                .blur(radius: showsInline ? 0 : Self.fadeBlur)
+        }
+        .foregroundStyle(Palette.foreground)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .fixedSize(horizontal: true, vertical: false)
+        // the bar's margin is narrower than the page gutter on wide windows; make up the rest, never more.
+        .padding(.leading, min(gutter, max(0, gutter - barMargin)))
+        // one heading, whichever size shows.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isHeader)
     }
+
+    /// The inline title's size over the large title's, so each size scales
+    /// to the other's.
+    private static let inlineScale = TypeRole.navigationTitle.size / TypeRole.largeTitle.size
+    private static let fadeBlur: CGFloat = 2
 }
 
 /// Where a tab root's bar puts its buttons. Home hides its bar and draws
