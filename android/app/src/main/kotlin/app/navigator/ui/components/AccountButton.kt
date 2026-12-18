@@ -123,7 +123,7 @@ private fun AccountAvatarContent(account: AccountState, size: Dp, tint: Color) {
     !account.signedIn -> LucideIcon(Lucide.user, size = ControlMetrics.iconSize * size.value / 40f, tint = tint)
     else -> {
       Text(
-        profile?.initial ?: account.fallbackInitial,
+        AccountProfile.initial(of = profile?.name ?: account.userName),
         style = TypeRole.control.style.copy(fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold),
         color = tint,
         maxLines = 1,
@@ -147,28 +147,28 @@ private fun AccountAvatarContent(account: AccountState, size: Dp, tint: Color) {
 private data class AccountState(
   val signedIn: Boolean,
   val profile: AccountProfile?,
-  val fallbackInitial: String,
+  val userName: String,
   val pictureURL: String?,
 )
 
 @Composable
 private fun rememberAccount(): AccountState {
-  if (LocalInspectionMode.current) return AccountState(signedIn = false, profile = null, fallbackInitial = "", pictureURL = null)
+  if (LocalInspectionMode.current) return AccountState(signedIn = false, profile = null, userName = "", pictureURL = null)
   val model = LocalAppContainer.current.appModel
   val service by model.service.collectAsStateWithLifecycle()
-  val profile by model.profile.collectAsStateWithLifecycle()
+  val profile by model.account.collectAsStateWithLifecycle()
   // one fetch per sign in; the model keeps what it has.
-  LaunchedEffect(service) { model.loadProfile() }
+  LaunchedEffect(service) { model.loadAccount() }
   val density = LocalDensity.current.density
-  val current = service ?: return AccountState(signedIn = false, profile = null, fallbackInitial = "", pictureURL = null)
+  val current = service ?: return AccountState(signedIn = false, profile = null, userName = "", pictureURL = null)
   val shown = profile?.takeIf { it.userID == current.session.userID }
   // a request wide enough for a 48dp circle on this screen, in one of a few steps so the url repeats.
   val width = if (density >= 3f) 192 else 128
   return AccountState(
     signedIn = true,
     profile = shown,
-    fallbackInitial = current.session.userName.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty(),
-    pictureURL = shown?.let { current.profileImageURL(it, maxWidth = width) },
+    userName = current.session.userName,
+    pictureURL = shown?.let { current.userImageURL(it.imageTag, maxWidth = width) },
   )
 }
 

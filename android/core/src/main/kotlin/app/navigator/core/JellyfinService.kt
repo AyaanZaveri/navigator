@@ -98,23 +98,23 @@ public class JellyfinService internal constructor(
 
   // MARK: Account
 
-  /** The signed-in user's name and profile picture tag, for the account button. */
-  public suspend fun loadProfile(): AccountProfile {
+  /** The signed-in user's name and picture tag, read once after sign-in. */
+  public suspend fun loadAccountProfile(): AccountProfile {
     val user = client.userApi.getCurrentUser().content
     return AccountProfile(
       userID = user.id.jellyfinId(),
-      name = user.name ?: session.userName,
-      imageTag = user.primaryImageTag,
+      name = user.name?.nonBlank ?: session.userName,
+      imageTag = user.primaryImageTag?.nonBlank,
     )
   }
 
-  /** The profile picture URL, sized for [maxWidth] pixels. Null when the user has none. */
-  public fun profileImageURL(profile: AccountProfile, maxWidth: Int): String? {
-    val tag = profile.imageTag ?: return null
+  /** The signed-in user's profile picture, or null when they have none. */
+  public fun userImageURL(tag: String?, maxWidth: Int): String? {
+    val picture = tag?.nonBlank ?: return null
     return jellyfinURL(
       session.server,
-      "Users/${profile.userID}/Images/Primary",
-      listOf("tag" to tag, "maxWidth" to maxWidth.toString(), "quality" to "90"),
+      "Users/${session.userID}/Images/Primary",
+      listOf("tag" to picture, "maxWidth" to maxWidth.toString(), "quality" to "90"),
     )
   }
 
@@ -230,12 +230,16 @@ public class JellyfinService internal constructor(
 
   // MARK: Images
 
-  /** A sized image URL. Image requests need no token. */
-  public fun imageURL(image: ImageRef, maxWidth: Int): String? =
+  /**
+   * A sized image URL. Image requests need no token. [quality] is the
+   * server's JPEG quality: 90 for large art, about 75 for small grid
+   * cells, where it saves a third of the bytes with no visible loss.
+   */
+  public fun imageURL(image: ImageRef, maxWidth: Int, quality: Int = 90): String? =
     jellyfinURL(
       session.server,
       "Items/${image.itemID}/Images/${image.kind.rawValue}",
-      listOf("tag" to image.tag, "maxWidth" to maxWidth.toString(), "quality" to "90"),
+      listOf("tag" to image.tag, "maxWidth" to maxWidth.toString(), "quality" to quality.toString()),
     )
 
   // MARK: Library artwork
