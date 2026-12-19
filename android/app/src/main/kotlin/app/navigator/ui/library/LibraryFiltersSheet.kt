@@ -35,6 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -60,7 +65,6 @@ import app.navigator.ui.components.FilterChip
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.FloatingDrawer
 import app.navigator.ui.components.FloatingSheet
-import app.navigator.ui.components.FloatingSheetDefaults
 import app.navigator.ui.components.LocalSheetDismiss
 import app.navigator.ui.components.LocalSolidControls
 import app.navigator.ui.components.LucideIcon
@@ -97,17 +101,28 @@ internal fun LibraryFiltersSheet(
   // tablets get the drawer on the trailing edge; the choices and the live updates are the same.
   if (asDrawer) {
     FloatingDrawer(onDismissRequest = onDismiss, paneTitle = title) {
-      FiltersHeader(title, filters, total, onChange, onDismiss, inDrawer = true)
+      FiltersHeader(title, filters, onChange, onDismiss, inDrawer = true)
       // fills the panel, so the show button stays at the bottom edge.
-      FiltersBody(filters, options, optionsFailed, onChange, onLoadOptions, bottomPadding = Spacing.s, fill = true)
-      Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.s, bottom = Spacing.xl)) {
+      FiltersBody(filters, options, optionsFailed, onChange, onLoadOptions, bottomPadding = Spacing.xxl, fill = true)
+      // the same 20dp on every side of the button, so it sits evenly in the panel's corner.
+      Box(Modifier.fillMaxWidth().padding(Spacing.xl)) {
         ShowButton(total, onDismiss, Modifier.fillMaxWidth())
       }
     }
   } else {
     FloatingSheet(onDismissRequest = onDismiss, paneTitle = title) {
-      FiltersHeader(title, filters, total, onChange, onDismiss)
-      FiltersBody(filters, options, optionsFailed, onChange, onLoadOptions, bottomPadding = FloatingSheetDefaults.ContentBottomPadding)
+      FiltersHeader(title, filters, onChange, onDismiss)
+      // the choices scroll between the header and the show button, which stays pinned in thumb reach,
+      // as in the tablet drawer. a corner pill competed with the title and read as broken at "No titles".
+      FiltersBody(filters, options, optionsFailed, onChange, onLoadOptions, bottomPadding = Spacing.xxl)
+      Box(
+        Modifier
+          .fillMaxWidth()
+          // the same 20dp above, below and beside the button, so it sits evenly in the sheet's rounded foot.
+          .padding(Spacing.xl),
+      ) {
+        ShowButton(total, onDismiss, Modifier.fillMaxWidth())
+      }
     }
   }
 }
@@ -116,7 +131,6 @@ internal fun LibraryFiltersSheet(
 private fun FiltersHeader(
   title: String,
   filters: LibraryFilters,
-  total: Int?,
   onChange: (LibraryFilters) -> Unit,
   onDismiss: () -> Unit,
   inDrawer: Boolean = false,
@@ -124,7 +138,8 @@ private fun FiltersHeader(
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
   Row(
-    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.s),
+    // one control's height whether or not clear shows, so the choices never shift as it comes and goes.
+    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.s).heightIn(min = ControlMetrics.minHeight),
     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -162,8 +177,6 @@ private fun FiltersHeader(
       ) {
         LucideIcon(Lucide.x, size = 22.dp, tint = palette.mutedForeground)
       }
-    } else {
-      ShowButton(total, onDismiss)
     }
   }
 }
@@ -230,6 +243,16 @@ private fun ColumnScope.FiltersBody(
         .fillMaxWidth()
         // the choices scroll inside the sheet instead of pushing it past the status bar.
         .weight(1f, fill = fill)
+        // the choices fade out over the last 24dp above the show button, not a hard cut, as on ios.
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+          drawContent()
+          val fade = Spacing.xxl.toPx()
+          drawRect(
+            Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fade, endY = size.height),
+            blendMode = BlendMode.DstIn,
+          )
+        }
         .verticalScroll(rememberScrollState())
         .padding(horizontal = Spacing.xl)
         .padding(top = Spacing.s, bottom = bottomPadding),
