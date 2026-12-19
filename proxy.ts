@@ -107,9 +107,10 @@ export const config = {
      * - _next (Next.js internals)
      * - _vercel (Vercel analytics/speed-insights scripts)
      * - robots.txt (crawlers must read it to learn they are not welcome)
-     * - favicon.ico and public asset folders, so they never start a function
+     * - favicon.ico, the app icons, the manifest and public asset folders, so they never start a function
+     *   (every page load fetches the icon and manifest, so a scraper paid a proxy run for each)
      * Public assets are enumerated above; a dot in a media ID must not bypass authentication.
      */
-        "/((?!api|_next|_vercel|robots.txt|favicon.ico|logo/|flags/|images/|webgpu-player/).*)",
+        "/((?!api|_next|_vercel|robots.txt|favicon.ico|icon0.svg|icon1.png|apple-icon.png|manifest.json|manifest.webmanifest|web-app-manifest-|logo/|flags/|images/|webgpu-player/).*)",
     ],
 };

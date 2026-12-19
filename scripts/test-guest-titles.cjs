@@ -42,7 +42,8 @@ for (const file of ['app/(main)/movie/[id]/page.tsx', 'app/(main)/series/[id]/la
 assert.match(read('next.config.ts'), /key: "X-Robots-Tag", value: "noindex, nofollow"/);
 assert.match(read('app/layout.tsx'), /robots: \{ index: false, follow: false \}/);
 const matcher = new RegExp(`^${read('proxy.ts').match(/"(\/\(\(\?!.*?\)\.\*\))"/)[1]}$`);
-for (const path of ['/robots.txt', '/favicon.ico', '/logo/a.svg', '/flags/us.svg', '/images/a.webp', '/api/share']) assert.ok(!matcher.test(path), path);
-for (const path of ['/', '/movie/tt1.json', '/settings']) assert.ok(matcher.test(path), path);
+for (const path of ['/robots.txt', '/favicon.ico', '/icon0.svg', '/icon1.png', '/apple-icon.png', '/manifest.json',
+    '/web-app-manifest-192x192.png', '/logo/a.svg', '/flags/us.svg', '/images/a.webp', '/api/share']) assert.ok(!matcher.test(path), path);
+for (const path of ['/', '/movie/tt1.json', '/movie/icon0.svg', '/settings']) assert.ok(matcher.test(path), path);
 
 console.log('PASS: guests reach Home and Search, title taps open sign-in, previews get cached cards, noindex is set');
