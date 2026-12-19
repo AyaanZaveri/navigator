@@ -9,8 +9,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import app.navigator.ui.components.rememberCardSnapFling
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -902,7 +901,7 @@ private fun SavedEpisodes(
         contentPadding = PaddingValues(start = metrics.gutter, end = metrics.gutter, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(EpisodeCardLayout.gap.dp),
         verticalAlignment = Alignment.Top,
-        flingBehavior = rememberSnapFlingBehavior(listState, SnapPosition.Start),
+        flingBehavior = rememberCardSnapFling(listState),
       ) {
         items(inSeason, key = { it.id }, contentType = { "episode" }) { record ->
           val catalog = if (usesLibraryMetadata) {

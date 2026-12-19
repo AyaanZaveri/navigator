@@ -21,8 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import app.navigator.ui.components.rememberCardSnapFling
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -402,7 +401,7 @@ internal fun CastRail(people: List<TitlePerson>, metrics: LayoutMetrics, imageUR
       contentPadding = PaddingValues(horizontal = metrics.gutter),
       horizontalArrangement = Arrangement.spacedBy(layout.itemGap.dp),
       verticalAlignment = Alignment.Top,
-      flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
+      flingBehavior = rememberCardSnapFling(state),
       modifier = Modifier.height(layout.height.dp),
     ) {
       items(people, key = { it.id }, contentType = { "cast" }) { person ->

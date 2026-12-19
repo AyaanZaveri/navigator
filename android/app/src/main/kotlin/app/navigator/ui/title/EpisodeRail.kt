@@ -5,8 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import app.navigator.ui.components.rememberCardSnapFling
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -184,7 +183,7 @@ internal fun EpisodeRail(
           contentPadding = PaddingValues(start = metrics.gutter, end = metrics.gutter, bottom = 6.dp),
           horizontalArrangement = Arrangement.spacedBy(EpisodeCardLayout.gap.dp),
           verticalAlignment = Alignment.Top,
-          flingBehavior = rememberSnapFlingBehavior(listState, SnapPosition.Start),
+          flingBehavior = rememberCardSnapFling(listState),
         ) {
           items(episodes, key = { it.id }, contentType = { "episode" }) { episode ->
             // downloads: tells the card's menu and badge which show and season it belongs to (ui/downloads).

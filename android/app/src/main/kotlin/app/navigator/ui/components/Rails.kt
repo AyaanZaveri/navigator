@@ -1,8 +1,6 @@
 package app.navigator.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -60,7 +58,7 @@ fun <T> HorizontalRail(
 ) {
   val edge = gutter ?: metrics.gutter
   // snapping to the start lands the card on the content padding, which is the gutter.
-  val fling = if (snaps) rememberSnapFlingBehavior(state, SnapPosition.Start) else ScrollableDefaults.flingBehavior()
+  val fling = if (snaps) rememberCardSnapFling(state) else ScrollableDefaults.flingBehavior()
   LazyRow(
     modifier = modifier,
     state = state,
