@@ -37,6 +37,9 @@ struct LibraryFiltersSheet: View {
             } else {
                 NavigationStack {
                     form
+                        // solid chips here too: the sheet is the glass layer, and the HIG keeps
+                        // liquid glass out of the content inside it.
+                        .environment(\.usesLiquidGlass, false)
                         .navigationTitle("Filters")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
