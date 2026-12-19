@@ -42,8 +42,7 @@
   ],
   "exclude": [
     "node_modules",
-    "dist",
-    "mobile"
+    "dist"
   ],
   "rules": {
     "@typescript-eslint/no-unused-vars": "warn"
