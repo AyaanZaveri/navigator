@@ -25,7 +25,7 @@
           "buildVersion": "2",
           "date": "2026-12-19T22:14:16Z",
           "localizedDescription": "Adds a Library tab with sort, filters and an A to Z index, box set collections, a new iPad layout, and an account button for Settings and Ask Navigator.",
-          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/native-v0.2.0/Navigator-iOS-0.2.0-unsigned.ipa",
+          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.2.0/Navigator-iOS-0.2.0-unsigned.ipa",
           "size": 34338408,
           "minOSVersion": "18.0"
         },
@@ -42,7 +42,7 @@
       "version": "0.2.0",
       "versionDate": "2026-12-19T22:14:16Z",
       "versionDescription": "Adds a Library tab with sort, filters and an A to Z index, box set collections, a new iPad layout, and an account button for Settings and Ask Navigator.",
-      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/native-v0.2.0/Navigator-iOS-0.2.0-unsigned.ipa",
+      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.2.0/Navigator-iOS-0.2.0-unsigned.ipa",
       "size": 34338408,
       "appPermissions": {
         "entitlements": [],
