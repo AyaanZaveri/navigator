@@ -1,0 +1,86 @@
+name: Android release APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    name: Signed release APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      # gradle runs on the runner's jdk 21; the foojay resolver supplies the jdk 17 toolchain.
+      - name: Use JDK 21 for Gradle
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_21_X64/bin/java" -version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.gradle/jdks
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/**', 'android/gradle.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      # the key only exists in the runner's temp folder for this job.
+      # app/build.gradle.kts reads the properties file named by NAVIGATOR_ANDROID_SIGNING.
+      - name: Write the release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::The Android release signing secrets are not set."
+            exit 1
+          fi
+          umask 077
+          dir="$RUNNER_TEMP/navigator-signing"
+          mkdir -p "$dir"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$dir/android-release.p12"
+          {
+            echo "storeFile=$dir/android-release.p12"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > "$dir/android-release.properties"
+          echo "NAVIGATOR_ANDROID_SIGNING=$dir/android-release.properties" >> "$GITHUB_ENV"
+      - name: Release APK
+        run: ./gradlew :app:assembleRelease --stacktrace
+      - name: Verify the signature and name the APK
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          apk=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "::error::No signed release APK. Gradle may have built an unsigned one."
+            ls -l app/build/outputs/apk/release/
+            exit 1
+          fi
+          "$apksigner" verify --verbose --print-certs "$apk" | grep -E "Verified using|certificate SHA-256"
+          version="$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)"
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "$apk" "$RUNNER_TEMP/apk/Navigator-Android-$version-${GITHUB_SHA::8}.apk"
+          sha256sum "$RUNNER_TEMP"/apk/*.apk
+      - name: Remove the signing key
+        if: ${{ always() }}
+        run: rm -rf "$RUNNER_TEMP/navigator-signing"
+      - name: Upload release APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: navigator-android-release
+          path: ${{ runner.temp }}/apk/*.apk
+          if-no-files-found: error
