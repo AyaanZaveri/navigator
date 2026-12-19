@@ -108,3 +108,53 @@ Remaining new failures:
 - Greedy decoding in the iOS simulator does not always match the Mac run.
   In the app, "plya the fly frm breaking bad" once sent the whole phrase
   as the title.
+
+### Follow-up: play after a question, no director for a show (2026-12-13)
+
+Two problems were found on Android with Gemini Nano. iOS uses the same
+instructions text.
+
+- After a question such as "who directed severance", the request "play
+  the third episode" sometimes got a reply such as "Playing season 1,
+  episode 3", but nothing played.
+- A show's fact sheet lists only creators, so "who directed severance" got
+  "Dan Erickson directed Severance". Dan Erickson is the creator.
+
+The fix is the same text as Android:
+
+- Two instruction sentences: for play, watch, start or put on, call
+  playTitle or playEpisode, even right after a question. Say a title is
+  playing only when a play tool reports it.
+- One example: after a question about tidewater, "play the second
+  episode".
+- A show's fact sheet without a Director credit gets the line "Directors:
+  none for the whole show, each episode has its own. The creators are not
+  its directors."
+
+A case can now list earlier requests (`before`). They run in the same
+session. Only the last request is scored and timed. Six "Follow-up" cases
+were added. The mock gives shows the new director line in both columns.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Greedy, all 55 | 52 | 52 |
+| Tuned, 36 | 34 | 33 |
+| Held-out, 13 | 13 | 13 |
+| Follow-up, 6 | 5 | 6 |
+| Wrong actions | 0 | 0 |
+| Prompt size | 1,091 tokens | 1,157 tokens |
+| Median / p90 time, greedy | 1.57 s / 2.25 s | 1.60 s / 1.99 s |
+
+- Before, "ok put it on" after "how long is dune part two" sent the title
+  "Dune" with the episode name "Dune Part Two", and nothing played. After,
+  Dune: Part Two plays.
+- With the old text and no director line, "who directed severance" got
+  "Dan Erickson directed Severance." With the line, the reply says that
+  Dan Erickson created it and each episode has its own director.
+- Regression: "plya the fly frm breaking bad" now sends the whole phrase
+  as the title. In 10 sampled runs, it passed 10 times with the old text
+  and 2 times with the new text. Removing any one of the three instruction
+  changes did not bring it back (0 to 4 of 10). The text was kept as
+  Android ships it.
+- Times vary with machine load. Other builds ran during part of these
+  runs.

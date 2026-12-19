@@ -2,6 +2,7 @@
 import MediaPlayer
 import UIKit
 
+// parity: player.system-controls
 /// Lock screen artwork, decoded before MediaPlayer asks for it: MediaPlayer
 /// calls the artwork handler off the main thread.
 enum NowPlayingArtwork {

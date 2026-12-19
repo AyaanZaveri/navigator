@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- android 12 and later. the secure store's key lives in the keystore and never leaves the
+     device, so its ciphertext stays out of cloud backup and device transfer (KeystoreSecureStore). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="navigator_secure.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="navigator_secure.xml" />
+    </device-transfer>
+</data-extraction-rules>

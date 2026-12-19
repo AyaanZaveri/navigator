@@ -35,7 +35,8 @@ final class TitleDownloadState {
 
     /// Starts a download. One version starts at once; several open the
     /// Streams page to choose one.
-    func download(_ item: MediaItem, zoomSource: String? = nil, service: JellyfinService, downloads: DownloadManager,
+    func download(_ item: MediaItem, zoomSource: String? = nil, service: JellyfinService,
+                  metadata: MetadataClient? = nil, downloads: DownloadManager,
                   haptics: HapticsService) {
         guard preparing.insert(item.id).inserted else { return }
         // Set with `preparing`, so the pill never shows "Starting" first.
@@ -52,25 +53,28 @@ final class TitleDownloadState {
                     versionChoice = DownloadVersionChoice(item: item, selection: selection, zoomSource: zoomSource)
                     return
                 }
-                try await downloads.start(item, sourceID: selection.sources.first?.id, service: service)
+                try await downloads.start(item, sourceID: selection.sources.first?.id, service: service, metadata: metadata)
             } catch is CancellationError {
             } catch {
+                haptics.play(.failure)
                 errorMessage = error.localizedDescription
             }
         }
     }
 
     /// Starts the version chosen on the Streams page.
-    func download(_ item: MediaItem, source: JellyfinMediaSource, service: JellyfinService, downloads: DownloadManager,
+    func download(_ item: MediaItem, source: JellyfinMediaSource, service: JellyfinService,
+                  metadata: MetadataClient? = nil, downloads: DownloadManager,
                   haptics: HapticsService) {
         guard preparing.insert(item.id).inserted else { return }
         haptics.play(.impact)
         Task {
             defer { preparing.remove(item.id) }
             do {
-                try await downloads.start(item, sourceID: source.id, service: service)
+                try await downloads.start(item, sourceID: source.id, service: service, metadata: metadata)
             } catch is CancellationError {
             } catch {
+                haptics.play(.failure)
                 errorMessage = error.localizedDescription
             }
         }
@@ -120,6 +124,7 @@ struct TitleDownloadButton: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var removal: DownloadRecord?
@@ -174,7 +179,7 @@ struct TitleDownloadButton: View {
             set: { if !$0 { removal = nil } }
         ), titleVisibility: .visible, presenting: removal) { record in
             Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
-                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
+                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion, haptics: haptics)
                 removal = nil
             }
             Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
@@ -196,7 +201,8 @@ struct TitleDownloadButton: View {
 
     private func start() {
         guard let service = app.service else { return }
-        state.download(item, zoomSource: zoomSource, service: service, downloads: downloads, haptics: haptics)
+        state.download(item, zoomSource: zoomSource, service: service,
+                       metadata: metadataSettings?.client, downloads: downloads, haptics: haptics)
     }
 
     @ViewBuilder
@@ -360,6 +366,8 @@ struct TitleDownloadButton: View {
             }
         }
         Button("Show in Downloads", systemImage: "arrow.down.circle") {
+            // show the shelf even if the downloads tab still has a title open.
+            router.popToRoot(.downloads)
             router.tab = .downloads
         }
         Button(role: .destructive) {
@@ -432,21 +440,6 @@ enum DownloadEpisodeFacts {
     static func runtime(_ seconds: Double) -> String {
         let minutes = Int((seconds / 60).rounded())
         return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
-    }
-}
-
-/// The ring in the corner of an episode card while the episode downloads
-/// or once it is saved. Cards are always dark, so the ring sits on a dark
-/// disc in white.
-struct EpisodeDownloadBadge: View {
-    let phase: DownloadPhase
-
-    var body: some View {
-        DownloadRing(phase: phase, diameter: 20, tint: .white, track: Color.white.opacity(0.25))
-            .padding(5)
-            .background(Color.black.opacity(0.55), in: Circle())
-            .environment(\.colorScheme, .dark)
-            .accessibilityHidden(true)
     }
 }
 

@@ -4,6 +4,7 @@ import NavigatorPlayer
 import Observation
 import SwiftUI
 
+// parity: player.engine
 /// One playback: the engine, the server session and reports, and the chrome
 /// state the overlay draws. Ported from `mobile/components/playback/player-overlay.tsx`.
 @MainActor
@@ -27,6 +28,7 @@ final class PlayerModel {
     }
 
     let item: MediaItem
+    // parity: player.offline
     private let downloadID: UUID?
     /// The version to play, or nil for the server's default.
     private(set) var mediaSourceID: String?
@@ -55,8 +57,10 @@ final class PlayerModel {
     private(set) var scrubbing = false
     private(set) var scrubTime: Double?
     private(set) var seekFeedback: SeekFeedback?
+    // parity: player.hold-speed
     private(set) var speedBoost = false
     var showTotalDuration = false
+    // parity: player.progress-report
     private(set) var progressed = false
 
     let scrubPreviews = ScrubPreviewLoader()
@@ -125,7 +129,10 @@ final class PlayerModel {
         // Library artwork first, then the catalog artwork of the screen that
         // started playback (the Home hero has no library images).
         let artwork = (item.backdrop ?? item.poster).flatMap { service?.imageURL($0, maxWidth: 1920) } ?? request.artwork?.backdrop
-        let fallback = item.poster.flatMap { service?.imageURL($0, maxWidth: 1280) }
+        // the catalog backdrop backs up a library image the server lacks;
+        // it reads better than a poster stretched behind the wordmark.
+        let catalogBackdrop = request.artwork?.backdrop.flatMap { $0 == artwork ? nil : $0 }
+        let fallback = catalogBackdrop ?? item.poster.flatMap { service?.imageURL($0, maxWidth: 1280) }
         metadata = PlayerMetadata(
             title: item.kind == .episode ? (item.seriesName ?? item.name) : item.name,
             episodeTitle: item.kind == .episode ? item.name : nil,
@@ -250,6 +257,7 @@ final class PlayerModel {
         }
     }
 
+    // parity: player.error-retry
     func retry() {
         startTask?.cancel()
         startTask = nil
@@ -307,6 +315,7 @@ final class PlayerModel {
         beginOpen()
     }
 
+    // parity: player.engine-fallback
     private func open(preferAether: Bool) async {
         #if os(iOS)
         if let downloadID {
@@ -368,6 +377,10 @@ final class PlayerModel {
             loadSegments(service: service, session: session)
             self.engine = engine
             scrubPreviews.attach(engine)
+            #if os(iOS)
+            scrubPreviews.setSource(ScrubPreviewSource(trickplay: session.trickplay, preferTrickplay: preferences.preferTrickplay,
+                                                       isDownloaded: downloadID != nil))
+            #endif
             let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
             let resume = qualityResume
             if let resume {
@@ -715,11 +728,17 @@ final class PlayerModel {
             closeDrawer()
             return
         }
-        PlayerHaptics.selection()
         switch PlayerTimelineMath.doubleTapZone(x: x, width: width) {
-        case .backward: seek(by: -PlayerTimelineMath.seekStep)
-        case .forward: seek(by: PlayerTimelineMath.seekStep)
-        case .center: togglePlay()
+        case .backward:
+            PlayerHaptics.selection()
+            seek(by: -PlayerTimelineMath.seekStep)
+        case .forward:
+            PlayerHaptics.selection()
+            seek(by: PlayerTimelineMath.seekStep)
+        case .center:
+            // the same press as the play and pause button
+            PlayerHaptics.play(.impact)
+            togglePlay()
         }
     }
 
@@ -728,13 +747,14 @@ final class PlayerModel {
         savedRate = engine.rate
         speedBoost = true
         recordInput()
-        PlayerHaptics.selection()
+        PlayerHaptics.play(.hold)
         engine.setRate(2)
     }
 
     func endSpeedBoost() {
         guard speedBoost else { return }
         speedBoost = false
+        PlayerHaptics.play(.drop)
         engine?.setRate(savedRate)
         bumpAutoHide()
     }
@@ -752,6 +772,7 @@ final class PlayerModel {
         bumpAutoHide()
     }
 
+    // parity: player.video-fit
     func cycleVideoFit() {
         guard let engine else { return }
         engine.videoFit = engine.videoFit.next
@@ -812,18 +833,18 @@ final class PlayerModel {
 
     // MARK: Scrubbing
 
-    func beginScrub(at time: Double) {
+    func beginScrub(at time: Double, trackWidth: Double, windowHeight: Double, displayScale: Double) {
         recordInput()
         scrubbing = true
         scrubTime = time
         chromeVisible = true
         if let engine { scrubPreviews.attach(engine) }
-        scrubPreviews.request(time, duration: duration)
+        scrubPreviews.begin(time, duration: duration, trackWidth: trackWidth, windowHeight: windowHeight, displayScale: displayScale)
     }
 
-    func scrub(to time: Double) {
-        scrubTime = time
-        scrubPreviews.request(time, duration: duration)
+    func scrub(to time: Double, updateClock: Bool) {
+        if updateClock { scrubTime = time }
+        scrubPreviews.request(time, duration: duration, updateNative: updateClock)
     }
 
     func endScrub(commit time: Double?) {

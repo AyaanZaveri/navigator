@@ -17,12 +17,14 @@ public struct SearchResults: Equatable, Sendable {
         self.term = term
         let normalized = Self.normalized(term)
         let mixed = interleave(movies, series)
-        if normalized.isEmpty {
-            all = mixed
-        } else {
-            all = mixed.filter { Self.normalized($0.title.name) == normalized }
-                + mixed.filter { Self.normalized($0.title.name) != normalized }
+        // library titles lead: on a Jellyfin client, Search is mostly for
+        // finding your own titles. Exact name matches lead within each group.
+        func exactFirst(_ entries: [CatalogEntry]) -> [CatalogEntry] {
+            guard !normalized.isEmpty else { return entries }
+            return entries.filter { Self.normalized($0.title.name) == normalized }
+                + entries.filter { Self.normalized($0.title.name) != normalized }
         }
+        all = exactFirst(mixed.filter { $0.libraryItemID != nil }) + exactFirst(mixed.filter { $0.libraryItemID == nil })
     }
 
     public func items(for filter: SearchFilter) -> [CatalogEntry] {
@@ -38,29 +40,93 @@ public struct SearchResults: Equatable, Sendable {
     }
 }
 
+extension SearchResults {
+    /// One kind's Search list: the library's matches first, then the
+    /// catalog's other titles. A title on both lists keeps its library item.
+    /// It keeps the catalog's card unless Jellyfin is the metadata source,
+    /// so its art matches the other cards.
+    static func merged(library: [CatalogEntry], catalog: [CatalogEntry], preferLibrary: Bool) -> [CatalogEntry] {
+        var catalogByID: [String: CatalogEntry] = [:]
+        for entry in catalog where catalogByID[entry.id] == nil { catalogByID[entry.id] = entry }
+        let front = library.map { hit -> CatalogEntry in
+            guard !preferLibrary, var match = catalogByID[hit.id] else { return hit }
+            match.libraryItemID = hit.libraryItemID
+            return match
+        }
+        let shown = Set(front.map(\.id))
+        return unique(front + catalog.filter { !shown.contains($0.id) }, by: \.id)
+    }
+}
+
+/// The Search results so far from the catalog and the library. Each answer
+/// publishes the merged list for its kind, so neither side waits on the other.
+private actor SearchMerge {
+    private let preferLibrary: Bool
+    private let onResults: (@Sendable (CatalogKind, [CatalogEntry]) async -> Void)?
+    private var library: [CatalogEntry] = []
+    private var catalog: [CatalogKind: [CatalogEntry]] = [:]
+
+    init(preferLibrary: Bool, onResults: (@Sendable (CatalogKind, [CatalogEntry]) async -> Void)?) {
+        self.preferLibrary = preferLibrary
+        self.onResults = onResults
+    }
+
+    func setLibrary(_ hits: [CatalogEntry]) async {
+        library = hits
+        for kind in CatalogKind.allCases { await publish(kind) }
+    }
+
+    func setCatalog(_ kind: CatalogKind, _ entries: [CatalogEntry]) async {
+        catalog[kind] = entries
+        await publish(kind)
+    }
+
+    private func publish(_ kind: CatalogKind) async {
+        guard let onResults, !Task.isCancelled else { return }
+        let merged = SearchResults.merged(library: library.filter { $0.title.kind == kind }, catalog: catalog[kind] ?? [],
+                                          preferLibrary: preferLibrary)
+        guard !merged.isEmpty else { return }
+        await onResults(kind, merged)
+    }
+}
+
 extension MetadataClient {
+    /// Searches the catalog and, when signed in, the Jellyfin library. The
+    /// library's matches come first. Search still answers from the library
+    /// when the catalog cannot be reached.
     public func searchTitles(query: String, library: JellyfinService? = nil, index: JellyfinLibraryIndex? = nil,
                              onResults: (@Sendable (CatalogKind, [CatalogEntry]) async -> Void)? = nil) async throws -> SearchResults {
         guard let term = query.nonBlank else { return SearchResults(term: "") }
-        async let movies = try? searchKind(.movie, term: term, index: index, onResults: onResults)
-        async let series = try? searchKind(.series, term: term, index: index, onResults: onResults)
+        let preferLibrary = usesLibraryMetadata
+        let merge = SearchMerge(preferLibrary: preferLibrary, onResults: onResults)
+        async let movies = try? searchKind(.movie, term: term, index: index, merge: merge)
+        async let series = try? searchKind(.series, term: term, index: index, merge: merge)
+        async let libraryHits: [CatalogEntry]? = {
+            guard let library, let hits = try? await library.searchLibrary(term: term, libraryArtwork: preferLibrary) else { return nil }
+            await merge.setLibrary(hits)
+            return hits
+        }()
         async let libraryIndex = index == nil ? try? library?.loadLibraryIndex() : nil
-        let (movieTitles, seriesTitles, fetchedIndex) = await (movies, series, libraryIndex)
+        let (movieTitles, seriesTitles, hits, fetchedIndex) = await (movies, series, libraryHits, libraryIndex)
         try Task.checkCancellation()
-        guard movieTitles != nil || seriesTitles != nil else { throw CatalogError.unavailable }
+        let found = hits ?? []
+        guard movieTitles != nil || seriesTitles != nil || !found.isEmpty else { throw CatalogError.unavailable }
         let known = index ?? fetchedIndex
-        return SearchResults(term: term, movies: mapToLibrary(movieTitles ?? [], index: known), series: mapToLibrary(seriesTitles ?? [], index: known))
+        func list(_ kind: CatalogKind, _ catalog: [CatalogEntry]?) -> [CatalogEntry] {
+            SearchResults.merged(library: found.filter { $0.title.kind == kind }, catalog: mapToLibrary(catalog ?? [], index: known),
+                                 preferLibrary: preferLibrary)
+        }
+        return SearchResults(term: term, movies: list(.movie, movieTitles), series: list(.series, seriesTitles))
     }
 
-    private func searchKind(_ kind: CatalogKind, term: String, index: JellyfinLibraryIndex?,
-                            onResults: (@Sendable (CatalogKind, [CatalogEntry]) async -> Void)?) async throws -> [CatalogEntry] {
+    private func searchKind(_ kind: CatalogKind, term: String, index: JellyfinLibraryIndex?, merge: SearchMerge) async throws -> [CatalogEntry] {
         let titles = try await search(kind: kind, query: term) { titles in
-            guard !Task.isCancelled, let onResults else { return }
-            await onResults(kind, titles.map { index?.entry($0) ?? CatalogEntry(title: $0) })
+            guard !Task.isCancelled else { return }
+            await merge.setCatalog(kind, titles.map { index?.entry($0) ?? CatalogEntry(title: $0) })
         }
         let entries = titles.map { index?.entry($0) ?? CatalogEntry(title: $0) }
         try Task.checkCancellation()
-        if !entries.isEmpty, let onResults { await onResults(kind, entries) }
+        if !entries.isEmpty { await merge.setCatalog(kind, entries) }
         return entries
     }
 }

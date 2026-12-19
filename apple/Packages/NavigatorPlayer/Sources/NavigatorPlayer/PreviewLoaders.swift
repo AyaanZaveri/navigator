@@ -1,12 +1,15 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import NavigatorKit
 import Observation
 
+// parity: player.scrub-fallback
 /// Seek-bar previews, ported from `mobile/lib/scrub-preview.ts` and
 /// `playback-preview.ts`.
 ///
-/// After the first frame the loader opens an `OriginPreviewSession`, which
+/// When the server has trickplay, cached sheets answer directly. Otherwise,
+/// after the first frame the loader opens an `OriginPreviewSession`, which
 /// reads keyframes from the file's origin, so any position on the bar has a
 /// picture. While it opens, the newest target waits for it. When the origin
 /// cannot be read (HLS, an unknown container, a codec the device cannot
@@ -23,6 +26,11 @@ public final class ScrubPreviewLoader {
     @ObservationIgnored private var path = Path.engine
     @ObservationIgnored private var active = false
     @ObservationIgnored private var duration = 0.0
+
+    @ObservationIgnored private var source = ScrubPreviewSource()
+    @ObservationIgnored private var trickplay: TrickplayPreviewLoader?
+    @ObservationIgnored private var trickplayTime: Double?
+    @ObservationIgnored private var deferredOrigin: (url: URL, headers: [String: String])?
 
     // The engine path.
     @ObservationIgnored private var cache: [Double: CGImage] = [:]
@@ -64,9 +72,34 @@ public final class ScrubPreviewLoader {
         self.engine = engine
     }
 
+    public func setSource(_ source: ScrubPreviewSource) {
+        self.source = source
+    }
+
+    public func begin(_ time: Double, duration: Double, trackWidth: Double, windowHeight: Double, displayScale: Double) {
+        if let source = source.trickplay,
+           let variant = source.closestVariant(toPixelWidth: {
+               PlayerTimelineMath.scrubPreviewSize(trackWidth: trackWidth, windowHeight: windowHeight,
+                                                  frameWidth: Double($0.width), frameHeight: Double($0.height)).width * displayScale
+           }), trickplay?.variant != variant {
+            trickplay?.close()
+            trickplay = TrickplayPreviewLoader(source: source, variant: variant, show: { [weak self] image, time in
+                self?.show(image, at: time)
+            }, fail: { [weak self] in
+                self?.fallBackFromTrickplay()
+            })
+        }
+        request(time, duration: duration)
+    }
+
     /// Opens the origin reader for this title. Call once playback shows its
     /// first frame, so the index read does not compete with the player's own.
     public func openOrigin(url: URL, headers: [String: String], playhead: Double) {
+        if source.trickplay != nil {
+            // keep the native reader idle until there is a tile failure.
+            if deferredOrigin == nil { deferredOrigin = (url, headers) }
+            return
+        }
         guard originURL != url else { return }
         closeOrigin()
         originURL = url
@@ -95,9 +128,15 @@ public final class ScrubPreviewLoader {
     }
 
     /// Call as the finger moves. The first call starts a scrub.
-    public func request(_ time: Double, duration: Double) {
-        guard time.isFinite else { return }
+    public func request(_ time: Double, duration: Double, updateNative: Bool = true) {
+        guard time.isFinite, updateNative || trickplay != nil else { return }
         self.duration = duration
+        if let trickplay {
+            active = true
+            trickplayTime = time
+            trickplay.request(at: time)
+            return
+        }
         if !active {
             active = true
             lastDispatch = 0
@@ -122,6 +161,8 @@ public final class ScrubPreviewLoader {
     /// Call when the scrub ends. Cached frames stay for the next scrub.
     public func end() {
         active = false
+        trickplay?.end()
+        trickplayTime = nil
         target = nil
         originTarget = nil
         queued = nil
@@ -139,11 +180,32 @@ public final class ScrubPreviewLoader {
 
     public func reset() {
         end()
+        trickplay?.close()
+        trickplay = nil
+        source = ScrubPreviewSource()
+        deferredOrigin = nil
         worker?.cancel()
         worker = nil
         cache = [:]
         order = []
         closeOrigin()
+    }
+
+    private func fallBackFromTrickplay() {
+        source.trickplayFailed()
+        trickplay?.close()
+        trickplay = nil
+        image = nil
+        imageTime = nil
+        if let deferredOrigin {
+            self.deferredOrigin = nil
+            openOrigin(url: deferredOrigin.url, headers: deferredOrigin.headers, playhead: engine?.position ?? 0)
+        }
+        if active, let time = trickplayTime {
+            if path == .engine { engine?.prewarmThumbnails() }
+            route(time)
+        }
+        trickplayTime = nil
     }
 
     private func closeOrigin() {

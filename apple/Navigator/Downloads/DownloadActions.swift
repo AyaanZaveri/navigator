@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: downloads.background
 extension AppModel {
     /// The signed-in account that owns local downloads, or nil when signed out.
     var downloadAccount: DownloadAccount? { service?.downloadAccount }
@@ -27,8 +28,9 @@ extension DownloadManager {
 
     /// Resolves the authorized file and adds it to the queue. A nil source
     /// takes the server's default version.
-    func start(_ item: MediaItem, sourceID: String?, service: JellyfinService) async throws {
-        let plan = try await service.downloadPlan(for: item, mediaSourceID: sourceID)
+    func start(_ item: MediaItem, sourceID: String?, service: JellyfinService,
+               metadata: MetadataClient? = nil) async throws {
+        let plan = try await service.downloadPlan(for: item, mediaSourceID: sourceID, metadata: metadata)
         try enqueue(plan)
     }
 
@@ -62,7 +64,7 @@ extension DownloadState {
     }
 }
 
-/// Plays one success haptic, and tells VoiceOver, when a download finishes
+/// Plays one success haptic, or one failure haptic, and tells VoiceOver, when a download finishes
 /// while the app is open, wherever you are in it. Rings on screen show the
 /// visual side.
 /// It lives in its own view so progress updates redraw only this.
@@ -74,7 +76,14 @@ struct DownloadFinishHaptic: View {
     var body: some View {
         let records = downloads.records(for: app.downloadAccount)
         let pending = Set(records.filter { $0.state != .ready }.map(\.id))
+        let failed = Set(records.filter { $0.state == .failed }.map(\.id))
         Color.clear
+            // a failed download stays in `pending`, so its own set tells when
+            // one new file fails. a retry that fails again counts as new
+            .onChange(of: failed) { old, new in
+                guard !new.subtracting(old).isEmpty else { return }
+                haptics.play(.failure)
+            }
             .onChange(of: pending) { old, new in
                 let finished = old.subtracting(new)
                 let ready = records.filter { finished.contains($0.id) && $0.state == .ready }

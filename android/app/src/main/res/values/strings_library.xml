@@ -1,0 +1,70 @@
+<resources>
+    <!-- the account button and the library tab -->
+    <string name="account_button_label">Account and settings</string>
+    <string name="tab_library">Library</string>
+
+    <!-- the library browser: top bar and menu -->
+    <string name="library_view_options">View options</string>
+    <string name="library_view_options_filtered">View options, filters on</string>
+    <string name="library_menu_title">Library options</string>
+    <string name="library_menu_filters">Filters…</string>
+    <string name="library_menu_clear_filters">Clear filters</string>
+    <string name="library_menu_sort_by">Sort by</string>
+    <string name="library_menu_order">Order</string>
+    <string name="library_menu_view">View</string>
+    <string name="library_chips_label">Libraries</string>
+    <plurals name="library_count">
+        <item quantity="one">%1$s title</item>
+        <item quantity="other">%1$s titles</item>
+    </plurals>
+
+    <!-- the library browser: states -->
+    <string name="library_signed_out_title">Browse your library</string>
+    <string name="library_signed_out_hint">Sign in to Jellyfin to see your movies and shows, sorted and filtered your way.</string>
+    <string name="library_sign_in">Sign in</string>
+    <string name="library_failed_libraries_title">Could not load your libraries</string>
+    <string name="library_failed_title">Could not load this library</string>
+    <string name="library_failed_hint">Check your connection and try again.</string>
+    <string name="library_try_again">Try again</string>
+    <string name="library_none_title">No movie or TV libraries</string>
+    <string name="library_none_hint">Add a movies or shows library on your Jellyfin server. Then pull down to refresh.</string>
+    <string name="library_empty_title">This library is empty</string>
+    <string name="library_empty_hint">Add movies or shows to it on your Jellyfin server. Then pull down to refresh.</string>
+    <string name="library_empty_collection_title">This collection is empty</string>
+    <string name="library_empty_collection_hint">Add movies or shows to this collection on your Jellyfin server. Then pull down to refresh.</string>
+    <string name="library_empty_collections_title">No collections yet</string>
+    <string name="library_empty_collections_hint">Create a collection on your Jellyfin server. Then pull down to refresh.</string>
+    <string name="library_failed_collection_title">Could not load this collection</string>
+    <string name="library_no_matches_title">Your filters were a little too powerful</string>
+    <string name="library_no_matches_hint">No titles match all of them. Clear filters to see the whole library.</string>
+    <string name="library_loading">Loading library</string>
+
+    <!-- the library browser: cells -->
+    <string name="library_cell_watched">Watched</string>
+    <string name="library_cell_in_progress">In progress</string>
+    <string name="library_cell_loading">Loading title</string>
+    <string name="library_cell_collection">Collection</string>
+
+    <!-- the letter strip -->
+    <string name="library_letters_label">Jump to letter</string>
+    <string name="library_letters_next">Next letter</string>
+    <string name="library_letters_previous">Previous letter</string>
+    <string name="library_letter_symbols">Numbers and symbols</string>
+
+    <!-- the filters sheet -->
+    <string name="library_filters_title">Filters</string>
+    <string name="library_filters_clear">Clear</string>
+    <string name="library_filters_watched">Watched</string>
+    <string name="library_filters_favorites">Favorites only</string>
+    <string name="library_filters_genres">Genres</string>
+    <string name="library_filters_decades">Decades</string>
+    <string name="library_filters_ratings">Ratings</string>
+    <string name="library_filters_failed">Could not load genres, decades and ratings.</string>
+    <string name="library_filters_loading">Loading filters</string>
+    <string name="library_filters_done">Done</string>
+    <plurals name="library_filters_show">
+        <item quantity="one">Show %1$s title</item>
+        <item quantity="other">Show %1$s titles</item>
+    </plurals>
+    <string name="library_filters_show_none">No titles</string>
+</resources>

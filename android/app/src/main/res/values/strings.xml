@@ -1,0 +1,49 @@
+<resources>
+    <string name="app_name">Navigator</string>
+
+    <!-- tabs, as AppTab.title in Navigation.swift -->
+    <string name="tab_home">Home</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_downloads">Downloads</string>
+
+    <!-- shared controls -->
+    <string name="back_control">Go back</string>
+    <string name="metadata_rated">Rated %1$s</string>
+
+    <!-- anchored and held card menus, as mobile anchored-menu.tsx and card-menu.tsx -->
+    <string name="menu_options">Options</string>
+    <string name="menu_dismiss_options">Dismiss options</string>
+    <string name="menu_actions_for">Actions for %1$s</string>
+    <string name="menu_dismiss_actions">Dismiss actions</string>
+
+    <!-- screen titles -->
+    <string name="home_title">Home</string>
+    <string name="search_title">Search</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="settings_title">Settings</string>
+    <string name="signin_title">Sign in to Jellyfin</string>
+    <string name="licenses_title">Licenses</string>
+    <string name="license_title">License</string>
+    <string name="metadata_credential_title">Metadata key</string>
+    <string name="authorize_device_title">Quick Connect</string>
+    <string name="downloaded_title_title">Downloaded title</string>
+    <!-- ask navigator, as AskNavigatorOverlay.swift and the settings toggle in SettingsView.swift -->
+    <string name="ask_navigator">Ask Navigator</string>
+    <string name="ask_close">Close Ask Navigator</string>
+    <string name="ask_placeholder_title">Ask about %1$s…</string>
+    <string name="ask_placeholder">Ask about a movie or show…</string>
+    <string name="ask_composer_label">Message Navigator</string>
+    <string name="ask_send">Send message</string>
+    <string name="ask_stop">Stop response</string>
+    <string name="ask_thinking">Thinking</string>
+    <string name="ask_person_message">You: %1$s</string>
+    <string name="ask_open_title">Open title page</string>
+    <string name="ask_checking_title">Checking this device</string>
+    <string name="ask_checking_message">Ask Navigator is checking for Gemini Nano.</string>
+    <string name="ask_unsupported_title">Ask Navigator is not available</string>
+    <string name="ask_unsupported_message">Ask Navigator needs Gemini Nano, and this device does not support it.</string>
+    <string name="ask_preparing_title">Gemini Nano is getting ready</string>
+    <string name="ask_preparing_message">Ask Navigator runs on Gemini Nano, which is still downloading to this device. Try again in a few minutes.</string>
+    <string name="settings_ask_navigator">Ask Navigator</string>
+    <string name="settings_ask_footer">Adds Ask Navigator beside the tab bar. It runs on this device with Gemini Nano.</string>
+</resources>

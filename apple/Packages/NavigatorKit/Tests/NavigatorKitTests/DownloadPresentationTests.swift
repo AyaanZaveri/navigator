@@ -66,6 +66,43 @@ struct DownloadPresentationTests {
         #expect(decoded.id == record.id)
     }
 
+    @Test func aPlanCarriesTheSlimArtworkTitleAndOlderManifestsWithoutItStillDecode() throws {
+        var full = CatalogTitle(id: "tt1", kind: .movie, name: "Film")
+        full.tmdbID = 7
+        full.poster = URL(string: "https://img.test/p.jpg")
+        full.textlessPoster = URL(string: "https://img.test/tp.jpg")
+        full.textlessBackdrop = URL(string: "https://img.test/tb.jpg")
+        full.logo = URL(string: "https://img.test/l.png")
+        full.backdrop = URL(string: "https://img.test/b.jpg")
+        full.overview = "Long text"
+        full.year = 2020
+        full.genres = ["Drama"]
+        full.castNames = ["A"]
+        let plan = JellyfinDownloadPlan(
+            account: DownloadAccount(server: URL(string: "https://jellyfin.example.test")!, userID: "user"),
+            item: MediaItem(id: "item", kind: .movie, name: "Movie"), mediaSourceID: "source",
+            container: "mkv", technicalLine: nil, expectedBytes: 10, durationSeconds: nil,
+            streams: [], chapters: [], request: URLRequest(url: URL(string: "https://jellyfin.example.test/Items/source/Download")!),
+            artworkTitle: full
+        )
+        let slim = try #require(plan.artworkTitle)
+        #expect(slim.textlessPoster == full.textlessPoster)
+        #expect(slim.logo == full.logo)
+        #expect(slim.genres == ["Drama"])
+        #expect(slim.overview == nil)
+        #expect(slim.backdrop == nil)
+        #expect(slim.castNames == nil)
+
+        let record = DownloadRecord(plan: plan)
+        let encoded = try JSONEncoder().encode(record)
+        #expect(try JSONDecoder().decode(DownloadRecord.self, from: encoded).artworkTitle == slim)
+
+        var json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        json.removeValue(forKey: "artworkTitle")
+        let old = try JSONDecoder().decode(DownloadRecord.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(old.artworkTitle == nil)
+    }
+
     @MainActor
     @Test func previewSamplesReplaceTheLibraryInMemory() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

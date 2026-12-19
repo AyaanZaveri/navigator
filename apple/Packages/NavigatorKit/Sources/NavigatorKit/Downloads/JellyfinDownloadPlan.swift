@@ -19,6 +19,9 @@ public struct JellyfinDownloadPlan: Sendable {
     /// Optional artwork sidecars: poster, episode still, backdrop and logo.
     public let artworkRequests: [DownloadArtwork: URLRequest]
     public let subtitleRequests: [DownloadSubtitlePlan]
+    /// The metadata provider's title, so the Downloads card draws the same
+    /// textless poster and logo as Home's cards while online.
+    public let artworkTitle: CatalogTitle?
 
     public var posterRequest: URLRequest? { artworkRequests[.poster] }
 
@@ -27,7 +30,7 @@ public struct JellyfinDownloadPlan: Sendable {
                 durationSeconds: Double?, streams: [PlaybackStream], chapters: [PlaybackChapter],
                 request: URLRequest, posterRequest: URLRequest? = nil,
                 artworkRequests: [DownloadArtwork: URLRequest] = [:], subtitleRequests: [DownloadSubtitlePlan] = [],
-                delivery: DownloadDelivery = .serverFile) {
+                delivery: DownloadDelivery = .serverFile, artworkTitle: CatalogTitle? = nil) {
         self.account = account
         self.item = item
         self.mediaSourceID = mediaSourceID
@@ -44,6 +47,7 @@ public struct JellyfinDownloadPlan: Sendable {
         if let posterRequest, artwork[.poster] == nil { artwork[.poster] = posterRequest }
         self.artworkRequests = artwork
         self.subtitleRequests = subtitleRequests
+        self.artworkTitle = artworkTitle?.cardArt
     }
 }
 
@@ -98,8 +102,9 @@ extension JellyfinService {
     /// Resolve an original file without creating a streaming or transcoding session.
     /// An explicit version must still be present and downloadable. Never substitute
     /// another version or use a playback endpoint to bypass download permission.
-    public func downloadPlan(for item: MediaItem, mediaSourceID: String? = nil) async throws -> JellyfinDownloadPlan {
-        try await downloadPlan(for: item, mediaSourceID: mediaSourceID, head: Self.downloadHead)
+    public func downloadPlan(for item: MediaItem, mediaSourceID: String? = nil,
+                             metadata: MetadataClient? = nil) async throws -> JellyfinDownloadPlan {
+        try await downloadPlan(for: item, mediaSourceID: mediaSourceID, metadata: metadata, head: Self.downloadHead)
     }
 
     // Inject only the HEAD transport so metadata requests still use the same SDK.
@@ -118,7 +123,8 @@ extension JellyfinService {
         return artwork
     }
 
-    func downloadPlan(for item: MediaItem, mediaSourceID: String?, head: DownloadHead) async throws -> JellyfinDownloadPlan {
+    func downloadPlan(for item: MediaItem, mediaSourceID: String?,
+                      metadata: MetadataClient? = nil, head: DownloadHead) async throws -> JellyfinDownloadPlan {
         guard item.kind == .movie || item.kind == .episode,
               Self.downloadUUID(item.id) != nil else { throw DownloadResolutionError.unsupportedItem }
         // All media requests stay on the signed-in server. Do not persist
@@ -204,17 +210,87 @@ extension JellyfinService {
         let version = versions.first { $0.id == sourceID }
         let versionTitle = version?.title.flatMap { Self.downloadLabel($0, sourcePath: source.path) }
         let technicalLine = version?.technicalLine.flatMap { Self.downloadLabel($0, sourcePath: source.path) }
-        let duration = PlaybackTicks.seconds(source.runTimeTicks ?? selectedDetail.runTimeTicks)
+        var duration = PlaybackTicks.seconds(source.runTimeTicks ?? selectedDetail.runTimeTicks)
         var snapshot = item
         if let resumeTicks = detail.userData?.playbackPositionTicks {
             snapshot.playbackPositionTicks = resumeTicks
         }
-        // Jellyfin keeps genres on the series, not its episodes. Downloads
-        // shows the show's first genre, so save the series genres. The
-        // download does not depend on this request.
-        if snapshot.kind == .episode, snapshot.genres.isEmpty, let seriesID = snapshot.seriesID,
-           let series = try? await client.send(Paths.getItem(itemID: seriesID, userID: session.userID)).value {
-            snapshot.genres = series.genres ?? []
+        // Jellyfin keeps genres and external IDs on the series, not its
+        // episodes. Fetch the series item when genres are missing or when the
+        // selected metadata provider needs the show's IMDb ID.
+        let usesProviderMetadata = metadata.map { !$0.usesLibraryMetadata } ?? false
+        let seriesID = snapshot.seriesID ?? detail.seriesID
+        if snapshot.seriesID == nil { snapshot.seriesID = seriesID }
+        var seriesDetail: BaseItemDto?
+        if snapshot.kind == .episode, let seriesID, snapshot.genres.isEmpty || usesProviderMetadata {
+            seriesDetail = try? await client.send(Paths.getItem(itemID: seriesID, userID: session.userID)).value
+            if snapshot.genres.isEmpty, let genres = seriesDetail?.genres {
+                snapshot.genres = genres
+            }
+        }
+        var providerTitle: CatalogTitle?
+        var providerEpisode: CatalogEpisode?
+        if let metadata, !metadata.usesLibraryMetadata {
+            let catalogKind: CatalogKind? = switch snapshot.kind {
+            case .movie: .movie
+            case .episode: .series
+            case .series: nil
+            }
+            let imdbID = snapshot.kind == .movie ? detail.imdbID : seriesDetail?.imdbID
+            if let catalogKind, let imdbID {
+                providerTitle = try? await metadata.title(kind: catalogKind, imdbID: imdbID)
+                try Task.checkCancellation()
+            }
+            if let providerTitle {
+                if snapshot.kind == .movie {
+                    if let name = providerTitle.name.nonBlank { snapshot.name = name }
+                    if let overview = providerTitle.overview?.nonBlank { snapshot.overview = overview }
+                    if let year = providerTitle.year { snapshot.year = year }
+                    if let genres = providerTitle.genres?.compactMap(\.nonBlank), !genres.isEmpty {
+                        snapshot.genres = genres
+                    }
+                    if let certification = providerTitle.certification?.nonBlank {
+                        snapshot.officialRating = certification
+                    }
+                    if let rating = providerTitle.imdbRating { snapshot.communityRating = rating }
+                    if let minutes = providerTitle.runtimeLabel.flatMap(Self.parseRuntimeMinutes) {
+                        if snapshot.runtimeMinutes == nil { snapshot.runtimeMinutes = minutes }
+                        if duration <= 0 { duration = Double(minutes * 60) }
+                    }
+                } else if snapshot.kind == .episode {
+                    if let seriesName = providerTitle.name.nonBlank { snapshot.seriesName = seriesName }
+                    if let genres = providerTitle.genres?.compactMap(\.nonBlank), !genres.isEmpty {
+                        snapshot.genres = genres
+                    }
+                    let seasonNumber = snapshot.seasonNumber ?? detail.parentIndexNumber
+                    let episodeNumber = snapshot.episodeNumber ?? detail.indexNumber
+                    let coordinates = seasonNumber.flatMap { season in
+                        episodeNumber.flatMap { EpisodeCoordinates(season: season, episode: $0) }
+                    }
+                    let episodeMeta = coordinates.flatMap { coords in
+                        providerTitle.episodes?.first { $0.coordinates == coords }
+                    }
+                    providerEpisode = episodeMeta
+                    let tmdbID = providerTitle.tmdbID
+                        ?? seriesDetail?.providerIDs?.first { $0.key.lowercased() == "tmdb" }.flatMap { Int($0.value) }
+                    var seasonFact: EpisodeMetadata?
+                    if let tmdbID, let seasonNumber, let episodeNumber {
+                        seasonFact = (try? await metadata.seasonFacts(tmdbID: tmdbID, season: seasonNumber))?[episodeNumber]
+                        try Task.checkCancellation()
+                    }
+                    if let name = episodeMeta?.name.nonBlank { snapshot.name = name }
+                    if let overview = episodeMeta?.overview?.nonBlank { snapshot.overview = overview }
+                    if let rating = seasonFact?.rating ?? episodeMeta?.imdbRating ?? episodeMeta?.rating {
+                        snapshot.communityRating = rating
+                    }
+                    let episodeMinutes = seasonFact?.runtimeMinutes
+                        ?? episodeMeta?.runtimeLabel.flatMap(Self.parseRuntimeMinutes)
+                    if let episodeMinutes {
+                        if snapshot.runtimeMinutes == nil { snapshot.runtimeMinutes = episodeMinutes }
+                        if duration <= 0 { duration = Double(episodeMinutes * 60) }
+                    }
+                }
+            }
         }
         // Artwork is saved as a local sidecar. Do not retain online image refs
         // in records that must work without a server.
@@ -223,6 +299,27 @@ extension JellyfinService {
             guard Self.downloadUUID(image.itemID) != nil,
                   let url = imageURL(image, maxWidth: kind.maxWidth) else { continue }
             artworkRequests[kind] = downloadMediaRequest(url)
+        }
+        if let providerTitle {
+            let posterURL = ArtworkURL.candidates([providerTitle.textlessPoster, providerTitle.poster],
+                                                  usage: .poster,
+                                                  pixelWidth: Double(DownloadArtwork.poster.maxWidth)).first
+            let backdropURL = ArtworkURL.hero(providerTitle).first
+            let logoURL = providerTitle.logo
+            let stillURL = snapshot.kind == .episode
+                ? ArtworkURL.candidates([providerEpisode?.thumbnail], usage: .episode).first
+                : nil
+            let providerArtwork: [(DownloadArtwork, URL?)] = [
+                (.poster, posterURL),
+                (.backdrop, backdropURL),
+                (.logo, logoURL),
+                (.still, stillURL),
+            ]
+            for (kind, url) in providerArtwork {
+                if let url, let request = Self.publicArtworkRequest(url) {
+                    artworkRequests[kind] = request
+                }
+            }
         }
         snapshot.poster = nil
         snapshot.backdrop = nil
@@ -265,7 +362,8 @@ extension JellyfinService {
             container: container, technicalLine: technicalLine, versionTitle: versionTitle,
             expectedBytes: expectedBytes,
             durationSeconds: duration > 0 ? duration : nil, streams: streams, chapters: chapters,
-            request: mediaRequest, artworkRequests: artworkRequests, subtitleRequests: subtitles, delivery: delivery
+            request: mediaRequest, artworkRequests: artworkRequests, subtitleRequests: subtitles, delivery: delivery,
+            artworkTitle: providerTitle
         )
     }
 
@@ -291,6 +389,25 @@ extension JellyfinService {
         request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         return request
+    }
+
+    private static func publicArtworkRequest(_ url: URL) -> URLRequest? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              components.host?.isEmpty == false,
+              components.user == nil, components.password == nil, components.fragment == nil,
+              let cleanURL = components.url else { return nil }
+        var request = URLRequest(url: cleanURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.httpMethod = "GET"
+        request.httpShouldHandleCookies = false
+        return request
+    }
+
+    private static func parseRuntimeMinutes(_ label: String) -> Int? {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = trimmed.wholeMatch(of: /(?i)(\d+)\s*(?:m|min|mins|minutes)?\.?/),
+              let minutes = Int(match.1), minutes > 0 else { return nil }
+        return minutes
     }
 
     private func authorizedRemoteFile(itemID: String, sourceID: String, selectedURL: URL,

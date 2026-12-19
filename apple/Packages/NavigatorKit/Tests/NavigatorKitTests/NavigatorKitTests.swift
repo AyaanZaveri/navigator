@@ -30,6 +30,23 @@ struct ServerAddressTests {
         #expect(ServerAddress.candidates(for: "http://nas:8096/").map(\.absoluteString) == ["http://nas:8096"])
         #expect(ServerAddress.candidates(for: "   ").isEmpty)
     }
+
+    @Test func browserAddressDropsTheWebClientRoute() {
+        #expect(ServerAddress.candidates(for: "http://192.168.1.4:8096/web/#/home.html").map(\.absoluteString) == [
+            "http://192.168.1.4:8096",
+            "http://192.168.1.4:8096/web",
+        ])
+        #expect(ServerAddress.candidates(for: "https://media.example.com/jellyfin/web/index.html#!/details?id=1").map(\.absoluteString) == [
+            "https://media.example.com/jellyfin",
+            "https://media.example.com/jellyfin/web/index.html",
+        ])
+        #expect(ServerAddress.candidates(for: "nas:8096/web/index.html").map(\.absoluteString) == [
+            "https://nas:8096",
+            "http://nas:8096",
+            "https://nas:8096/web/index.html",
+            "http://nas:8096/web/index.html",
+        ])
+    }
 }
 
 struct HomeLayoutTests {

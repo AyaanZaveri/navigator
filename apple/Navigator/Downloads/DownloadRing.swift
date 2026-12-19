@@ -314,7 +314,10 @@ enum DownloadMotion {
 
     /// Cancels or removes downloads in one animated transaction.
     @MainActor
-    static func remove(_ ids: some Sequence<UUID>, from downloads: DownloadManager, reduceMotion: Bool) {
+    static func remove(_ ids: some Sequence<UUID>, from downloads: DownloadManager, reduceMotion: Bool,
+                       haptics: HapticsService) {
+        // played once here, so every cancel and remove path lands the same
+        haptics.play(.remove)
         // a fade still shows what left under reduce motion; only the movement goes
         var transaction = Transaction(animation: reduceMotion ? Motion.easeOut(0.2) : removal)
         transaction.removesDownload = true

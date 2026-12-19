@@ -1,0 +1,73 @@
+# Known gaps in the core port (NavigatorKit and NavigatorPlayerCore to android/core).
+# '# todo' means the port is pending. '# skip: reason' means it stays one-sided on purpose.
+# scripts/parity.py check fails on a gap that is not listed here, and on a listed line
+# that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
+
+apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
+android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
+android/core/src/main/kotlin/app/navigator/core/HomeTitleCaches.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
+android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
+android/core/src/main/kotlin/app/navigator/core/player/MatroskaChapters.kt  # skip: Media3 does not read Matroska chapters; AetherEngine does
+android/core/src/test/kotlin/app/navigator/core/ArtworkURLTests.kt::card logos load tmdb originals at 500 pixels and keep other hosts  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::aFailedLookupIsNotKeptAndOneLookupServesEveryCaller  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::foundArtworkSurvivesARestart  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::homeRowsLookUpTheirVisibleCardsFirst  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::oldAndEmptyEntriesExpire  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::prefetchLooksUpEachMissingTitleOnceWithBoundedRequests  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::theCacheKeepsTheNewestEntries  # todo
+android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::found artwork round trips to the next launch and old or empty entries expire  # todo
+android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::prefetch looks up each title once with at most eight in flight  # todo
+android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::refresh fills card artwork for the first cards of each row before it publishes  # todo
+android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::the cache keeps the newest 4000 entries  # todo
+android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::this launch's finds win over the file  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::artworkSidecarValidationAllowsPublicHTTPSAndRejectsOffOriginCredentials  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::fetchSidecarsDownloadsPublicHTTPSArtworkAndRejectsOffOriginCredentialsAndSubtitles  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::episodeDownloadPlanMergesProviderSeriesAndEpisodeMetadataAndSeasonFacts  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::libraryMetadataPreferenceSkipsProviderAndKeepsJellyfinMetadata  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::movieDownloadPlanMergesProviderMetadataAndPublicArtwork  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::unreachableProviderFallsBackToJellyfinWithoutFailingDownload  # todo
+android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::download plan merges selected provider metadata and credential free artwork  # todo
+android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::sidecar artwork policy allows credential free https and blocks off origin auth  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrickplaySourceTests.swift  # todo
+android/core/src/test/kotlin/app/navigator/core/HomeStartupDetailsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # skip: Kotlin tests of the Jellyfin requests and extra store cases that Swift covers with no stub server
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourcePassesAServerThatSortsAndCountsNames  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresNameBounds  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
+android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
+android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
+android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsLowAboveTheChrome  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::smallWindowsLandInBetween  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::bitmapCuesSitInThePicture  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::compactPortraitPhone  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::episodeNamesTheShowAndPutsTheEpisodeAbove  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::iPhoneDrawerFollowsTheSensorHousingAndDisplayCorner  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::landscapePhone  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::landscapePhoneTimelineSitsOnItsMargin  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::liftClearsTheVisibleChromeOnly  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::loadingWordmarkSlot  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::movieShowsItsYear  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::oneSidedCutoutKeepsTheTimelineCentered  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::styleMatchesTheWebDefault  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tablet  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tabletCornersBalance  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tinyWindowStillFits  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerPresentationTests.kt::video framing cycles through fit fill and stretch  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerTimelineTests.swift  # todo
+android/core/src/test/kotlin/app/navigator/core/player/KeyframeIndexerTests.kt  # skip: tests for the Android-only keyframe index
+android/core/src/test/kotlin/app/navigator/core/player/MatroskaChaptersTests.kt  # skip: tests for the Android-only chapter reader
+android/core/src/test/kotlin/app/navigator/core/player/PlayerClockFormatTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerLayoutMetricsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerMetadataTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerTimelineMathTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/SubtitleBitmapLayoutTests.kt  # todo

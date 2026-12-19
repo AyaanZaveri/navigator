@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: account.password-sign-in
 /// The Jellyfin mark and heading over `SignInForm`, from
 /// `mobile/components/details/jellyfin-sign-in.tsx`.
 struct SignInView: View {
@@ -15,6 +16,7 @@ struct SignInView: View {
 
     var presentation: Presentation = .page
 
+    // parity: account.quick-connect
     @Environment(\.dismiss) private var dismiss
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
     @State private var contentHeight: CGFloat = 0
@@ -307,6 +309,7 @@ struct SignInForm: View {
         error = nil
         missing = field
         shakes += 1
+        haptics.play(.failure)
         focus = field
         AccessibilityNotification.Announcement(message).post()
     }
@@ -347,7 +350,9 @@ struct SignInForm: View {
             defer { working = false }
             do {
                 try await model.signIn(address: address, username: username, password: password)
+                haptics.play(.success)
             } catch {
+                haptics.play(.failure)
                 self.error = error.localizedDescription
             }
         }
@@ -494,10 +499,12 @@ private struct QuickConnectPanel: View {
             code = issued
             AccessibilityNotification.Announcement("Quick Connect code \(QuickConnect.spokenCode(issued.code))").post()
             try await model.signIn(with: issued, on: server)
+            haptics.play(.success)
         } catch is CancellationError {
             // Cancel or the view going away stopped polling.
         } catch {
             guard !Task.isCancelled else { return }
+            haptics.play(.failure)
             withAnimation(Motion.easeOut(0.3)) {
                 code = nil
                 self.error = error.localizedDescription

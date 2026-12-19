@@ -89,6 +89,15 @@ struct HapticFeedbackTests {
         (.railPress, .softImpact),
         (.impact, .lightImpact),
         (.success, .success),
+        (.endStop, .rigidImpact),
+        (.reveal, .tick),
+        (.toggleOn, .toggleOn),
+        (.toggleOff, .toggleOff),
+        (.hold, .mediumImpact),
+        (.drop, .softImpact),
+        (.failure, .error),
+        (.remove, .heavyImpact),
+        (.summon, .summon),
         (.none, nil),
     ])
     func mapsLikeTheMobileApp(feedback: HapticFeedback, effect: HapticEffect?) {
@@ -96,9 +105,65 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success] {
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop, .reveal,
+                         .toggleOn, .toggleOff, .hold, .drop, .failure, .remove, .summon] {
             #expect(feedback.effect(enabled: false) == nil)
         }
+    }
+}
+
+struct HapticThrottleTests {
+    @Test func aRevealTicksUnlessTheLastTickWasUnderTheGapAgo() {
+        var throttle = HapticThrottle(gap: .milliseconds(70))
+        let start = ContinuousClock.now
+        var played = 0
+        for elapsed in [0, 30, 70, 139, 140] {
+            if throttle.allows(at: start + .milliseconds(elapsed)) { played += 1 }
+        }
+        // ticks at 0, 70 and 140; the reveals at 30 and 139 stay quiet
+        #expect(played == 3)
+    }
+
+    @Test func theFirstRevealAlwaysTicks() {
+        var throttle = HapticThrottle()
+        #expect(throttle.gap == .milliseconds(70))
+        let plays = throttle.allows(at: .now)
+        #expect(plays)
+    }
+}
+
+struct HapticEndStopTests {
+    @Test func playsOnceWhenTheValueReachesAnEnd() {
+        var stop = HapticEndStop()
+        #expect(stop.reached(0.5) == false)
+        #expect(stop.reached(0.9) == false)
+        #expect(stop.reached(1) == true)
+        // pushing on against the end stays quiet
+        #expect(stop.reached(1) == false)
+        #expect(stop.reached(1) == false)
+    }
+
+    @Test func jitterAtTheEndDoesNotPlayAgain() {
+        var stop = HapticEndStop()
+        #expect(stop.reached(0) == true)
+        #expect(stop.reached(0.01) == false)
+        #expect(stop.reached(0) == false)
+    }
+
+    @Test func rearmsAfterLeavingTheEnd() {
+        var stop = HapticEndStop()
+        #expect(stop.reached(1) == true)
+        #expect(stop.reached(0.5) == false)
+        #expect(stop.reached(1) == true)
+        #expect(stop.reached(0.3) == false)
+        #expect(stop.reached(0) == true)
+    }
+
+    @Test func startingAtAnEndAndPushingPlaysOnce() {
+        // a swipe that starts at full and pushes up says it is already at the top
+        var stop = HapticEndStop()
+        #expect(stop.reached(1) == true)
+        #expect(stop.reached(1) == false)
     }
 }
 
@@ -128,6 +193,12 @@ struct RouteTests {
     @Test func episodeWithoutNumbersOpensTheShow() {
         let episode = MediaItem(id: "e", kind: .episode, name: "Special", seriesID: "s", seriesName: "Show")
         #expect(Route.title(for: episode).item?.id == "s")
+    }
+
+    @Test func goToSeriesLeavesTheEpisodeUnselected() {
+        let episode = MediaItem(id: "e", kind: .episode, name: "Pilot", seriesID: "s", seriesName: "Show", seasonNumber: 2, episodeNumber: 5)
+        let show = MediaItem(id: "s", kind: .series, name: "Show")
+        #expect(Route.title(for: episode, selectEpisode: false) == .series(show))
     }
 
     @Test func onlyThePlayerCoversTheWindow() {

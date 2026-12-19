@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Downloads: the tab, the offline title page, the Download pill, the ring and the notification. -->
+<resources>
+    <!-- notification -->
+    <string name="downloads_notification_channel">Downloads</string>
+    <string name="downloads_notification_channel_description">Progress of the movies and episodes you download.</string>
+    <plurals name="downloads_notification_items">
+        <item quantity="one">Downloading %d item</item>
+        <item quantity="other">Downloading %d items</item>
+    </plurals>
+    <string name="downloads_notification_episode">%1$s · %2$s</string>
+    <string name="downloads_notification_progress">%1$d%% · %2$s of %3$s</string>
+    <string name="downloads_notification_waiting">Waiting for Wi-Fi</string>
+    <string name="downloads_action_pause">Pause</string>
+    <string name="downloads_action_cancel">Cancel</string>
+
+    <!-- phases -->
+    <string name="downloads_phase_none">Download</string>
+    <string name="downloads_phase_preparing">Starting</string>
+    <string name="downloads_phase_queued">Queued</string>
+    <string name="downloads_phase_waiting">Waiting for network</string>
+    <string name="downloads_phase_transferring">Downloading</string>
+    <string name="downloads_phase_paused">Paused</string>
+    <string name="downloads_phase_failed">Download failed</string>
+    <string name="downloads_phase_ready">Downloaded</string>
+    <string name="downloads_phase_spoken_percent">%1$s, %2$d percent</string>
+    <string name="downloads_percent">%d%%</string>
+    <!-- shared words -->
+    <plurals name="downloads_episodes">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
+    <string name="downloads_amount">%1$s of %2$s</string>
+    <string name="downloads_speed">%s/s</string>
+    <string name="downloads_percent_spoken">%d percent</string>
+    <string name="downloads_ok">OK</string>
+    <string name="downloads_error_generic">Could not download this title. Check your server connection and try again.</string>
+    <string name="downloads_sample_no_file">Sample downloads have no video file.</string>
+    <string name="downloads_file_missing">This file is no longer available. Remove it and download it again.</string>
+    <string name="downloads_finished_one">%s downloaded</string>
+    <plurals name="downloads_finished_many">
+        <item quantity="one">%d download finished</item>
+        <item quantity="other">%d downloads finished</item>
+    </plurals>
+
+    <!-- ring and menu actions -->
+    <string name="downloads_pause_download">Pause download</string>
+    <string name="downloads_pause_downloads">Pause downloads</string>
+    <string name="downloads_resume_download">Resume download</string>
+    <string name="downloads_retry_download">Retry download</string>
+    <string name="downloads_play_offline">Play offline</string>
+    <string name="downloads_resume_offline">Resume offline</string>
+    <string name="downloads_play">Play</string>
+    <string name="downloads_resume">Resume</string>
+    <string name="downloads_show_episodes">Show episodes</string>
+    <string name="downloads_show_download">Show download</string>
+    <string name="downloads_show_in_downloads">Show in Downloads</string>
+
+    <!-- downloads screen -->
+    <string name="downloads_empty_title">No downloads</string>
+    <string name="downloads_empty_signed_in">Download a movie or episode to watch it offline.</string>
+    <string name="downloads_empty_signed_out">Sign in to Jellyfin to download movies and episodes.</string>
+    <string name="downloads_browse_home">Browse Home</string>
+    <string name="downloads_sign_in">Sign in</string>
+    <string name="downloads_card_hint_series">show the downloaded episodes</string>
+    <string name="downloads_card_hint_movie">show the download</string>
+    <string name="downloads_card_options">Download options</string>
+    <string name="downloads_failed_short">Failed</string>
+    <string name="downloads_waiting_short">Waiting</string>
+    <string name="downloads_remove_failed">Could not remove every file. Try again.</string>
+
+    <!-- removal -->
+    <string name="downloads_cancel_title_one">Cancel download?</string>
+    <string name="downloads_cancel_title_many">Cancel downloads?</string>
+    <string name="downloads_remove_title">Remove %s?</string>
+    <string name="downloads_remove_one_title">Remove download?</string>
+    <string name="downloads_cancel_download">Cancel download</string>
+    <string name="downloads_cancel_count">Cancel %s</string>
+    <string name="downloads_remove_download">Remove download</string>
+    <string name="downloads_remove_count">Remove %s</string>
+    <string name="downloads_keep_downloading">Keep downloading</string>
+    <string name="downloads_keep_download">Keep download</string>
+    <string name="downloads_keep_downloads">Keep downloads</string>
+    <string name="downloads_cancel_message_one">Stop downloading %s and delete the partial file?</string>
+    <string name="downloads_cancel_message_many">Stop downloading %1$s of %2$s and delete the partial files?</string>
+    <string name="downloads_remove_message_one">Deletes the file from this device. You can download it again later.</string>
+    <string name="downloads_remove_message_many">Deletes %s from this device. You can download them again later.</string>
+    <string name="downloads_remove_one_message">Delete %s from this device? You can download it again later.</string>
+
+    <!-- title page pill -->
+    <string name="downloads_download_episode">Download episode</string>
+    <string name="downloads_finding_versions">Finding versions</string>
+    <!-- the one-word fallback when "Finding versions" does not fit the pill beside Shuffle. -->
+    <string name="downloads_finding_versions_short">Searching</string>
+    <string name="downloads_pill_downloading">Downloading %d%%</string>
+    <string name="downloads_pill_paused">Paused · %d%%</string>
+    <string name="downloads_more_episodes">Download more episodes</string>
+    <string name="downloads_pill_hint_options">show download options</string>
+    <string name="downloads_pill_hint_episode">save this episode to watch offline</string>
+    <string name="downloads_pill_hint_title">save this title to watch offline</string>
+    <string name="downloads_batch_next">Download next 3 episodes</string>
+    <string name="downloads_batch_season">Download %s</string>
+    <string name="downloads_batch_unwatched">Download unwatched episodes</string>
+    <string name="downloads_batch_all">Download all episodes</string>
+    <string name="downloads_season_number">Season %d</string>
+    <string name="downloads_specials">Specials</string>
+
+    <!-- versions -->
+    <string name="downloads_choose_version">Choose a version</string>
+    <string name="downloads_version_fallback">Version</string>
+    <string name="downloads_version_hint">download this version</string>
+
+    <!-- episode batches -->
+    <string name="downloads_batch_already">These episodes are already downloaded.</string>
+    <string name="downloads_batch_no_unwatched">There are no unwatched episodes to download.</string>
+    <string name="downloads_batch_none">There are no episodes to download.</string>
+    <string name="downloads_batch_heading">Download %s</string>
+    <string name="downloads_batch_note_one">Choose a version.</string>
+    <string name="downloads_batch_note_many">Choose a version. The other episodes use the same one.</string>
+    <string name="downloads_batch_load_failed">Could not load these episodes. Check your server connection and try again.</string>
+    <string name="downloads_batch_choose_for">Choose a version for %s</string>
+    <string name="downloads_batch_no_match">This episode has no version that matches your first choice.</string>
+    <plurals name="downloads_batch_failures">
+        <item quantity="one">%d episode could not be downloaded. Touch and hold its card to try again.</item>
+        <item quantity="other">%d episodes could not be downloaded. Touch and hold a card to try again.</item>
+    </plurals>
+    <!-- downloaded title page -->
+    <string name="downloads_manage">Manage download</string>
+    <string name="downloads_plays_file">play the downloaded file</string>
+    <string name="downloads_watched">Watched</string>
+    <string name="downloads_runtime_hours">%1$dh %2$dm</string>
+    <string name="downloads_runtime_minutes">%dm</string>
+    <!-- settings -->
+    <string name="downloads_settings_used">Used by downloads</string>
+    <string name="downloads_settings_available_phone">Available on this phone</string>
+    <string name="downloads_settings_available_tablet">Available on this tablet</string>
+    <string name="downloads_settings_footer">Downloads use Wi-Fi and pause on mobile data or a metered network.</string>
+</resources>

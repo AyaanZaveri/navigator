@@ -181,6 +181,7 @@ struct BundledLicense: Identifiable, Sendable {
     }
 }
 
+// parity: settings.licenses
 /// The open source list as a grouped list: one section per group and a row
 /// per item with its logo, version and license. Pushed with `Route.licenses`.
 struct LicensesView: View {
@@ -224,9 +225,10 @@ struct LicensesView: View {
             }
         }
         .groupedList()
-        .navigationTitle("Open source licenses")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .listPageHeader("Open source licenses")
+        #else
+        .navigationTitle("Open source licenses")
         #endif
         .accessibilityIdentifier("licenses")
     }
@@ -258,9 +260,10 @@ struct LicenseView: View {
                     .background(Palette.groupedBackground)
             }
         }
-        .navigationTitle(license?.name ?? "License")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .listPageHeader(license?.name ?? "License")
+        #else
+        .navigationTitle(license?.name ?? "License")
         #endif
         .alert("Could not open the link", isPresented: $openFailed) {}
         .accessibilityIdentifier("license")

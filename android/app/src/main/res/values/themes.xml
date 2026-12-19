@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- the window background shows before compose draws; dark keeps the launch from flashing white. -->
+    <style name="Theme.Navigator" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <!-- the splash follows light and dark mode while the launcher icon stays light. -->
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_mark</item>
+    </style>
+
+    <!-- fixed splash themes for the in-app light or dark appearance (android 13+). the system
+         persists these by name, so never rename them. -->
+    <style name="Theme.Navigator.SplashLight">
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#FFFFFFFF</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_mark_light</item>
+    </style>
+
+    <style name="Theme.Navigator.SplashDark">
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#FF0A0A0A</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_mark_dark</item>
+    </style>
+
+    <!-- the floating sheet's window: it points the dialog at a theme with no window animation. -->
+    <style name="Theme.Navigator.SheetWindow" parent="">
+        <item name="android:dialogTheme">@style/Theme.Navigator.SheetDialog</item>
+    </style>
+
+    <!-- the sheet slides and fades itself, so the platform dialog scale and dim stay off. -->
+    <style name="Theme.Navigator.SheetDialog" parent="android:Theme.DeviceDefault.Dialog">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowClipToOutline">false</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

@@ -5,10 +5,11 @@ import SwiftUI
 // The skip pill and the Up Next card, at the bottom trailing edge of the
 // player. Plan: apple/docs/skip-and-next-episode.md, section 3.
 
+// parity: player.skip-segments
 /// "Skip intro" in a glass capsule, which turns into "Undo" for 5 seconds
 /// after an auto-skip. It stays in the tree while its prompt exists and
 /// fades with `visible`, so it can leave with its label. Sized by the
-/// layout's thumb anchor: 40 points tall on a phone, 45 on a tablet.
+/// layout's thumb anchor: 40 points tall on a phone, 48 on a tablet.
 struct PlayerSkipPill: View {
     let prompt: SkipPrompt
     let visible: Bool
@@ -26,6 +27,7 @@ struct PlayerSkipPill: View {
             visible: visible,
             prominent: true,
             pill: true,
+            haptic: .impact,
             fadeIn: 0.24,
             pillHeight: anchor.pillHeight,
             action: action
@@ -89,6 +91,7 @@ private struct IconBlur: ViewModifier {
     func body(content: Content) -> some View { content.blur(radius: radius) }
 }
 
+// parity: player.up-next
 /// The next episode, offered from the credits: "S1 E3 · Title" with Watch
 /// credits, and its still with a play button in a draining ring on the
 /// trailing side, where the thumb rests. With autoplay off
@@ -196,6 +199,7 @@ struct PlayerUpNextCard: View {
 
     private var playButton: some View {
         Button {
+            PlayerHaptics.play(.impact)
             model.playNext()
         } label: {
             ZStack {
@@ -301,7 +305,11 @@ private struct UpNextTextButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            // Continue commits playback; Stop and Cancel stay quiet
+            if prominent { PlayerHaptics.play(.impact) }
+            action()
+        } label: {
             Text(title)
                 .playerFont(.upNextAction)
                 .foregroundStyle(prominent ? Color.black : Color.white)

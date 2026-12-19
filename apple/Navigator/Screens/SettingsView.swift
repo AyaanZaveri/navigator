@@ -1,8 +1,10 @@
 import NavigatorKit
 import SwiftUI
 
-/// The Settings tab: a grouped list as in the iOS Settings app. The Jellyfin
-/// account comes first, then general preferences, playback, downloads (on
+// parity: settings.appearance
+/// Settings: a grouped list as in the iOS Settings app, pushed from the
+/// account button (a tab of its own on Apple TV). The Jellyfin account
+/// comes first, then general preferences, playback, downloads (on
 /// iOS), metadata, About,
 /// and Sign out at the end, as on an Apple Account page.
 struct SettingsView: View {
@@ -15,6 +17,9 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         Form {
+            #if os(iOS)
+            ListPageTitleRow()
+            #endif
             JellyfinSection(showsSignIn: $showsSignIn)
 
             Section {
@@ -67,9 +72,11 @@ struct SettingsView: View {
             }
         }
         .groupedList()
-        .navigationTitle("Settings")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        // the title page's back and a large title on the list's own edge.
+        .listPageHeader("Settings", large: true)
+        #else
+        .navigationTitle("Settings")
         #endif
         .sheet(isPresented: $showsSignIn) {
             #if os(iOS)
@@ -85,6 +92,7 @@ struct SettingsView: View {
     }
 }
 
+// parity: home.library-only
 /// The Jellyfin account: the server and user, and the Home catalog choice.
 /// Signed out, one row opens the sign-in sheet.
 private struct JellyfinSection: View {
@@ -143,25 +151,28 @@ private struct JellyfinSection: View {
         }
     }
 
+    /// The signed-in account at the top of Settings: the profile picture
+    /// (or its letter), the user name and the server.
     private func account(_ session: StoredSession) -> some View {
         let server = session.serverName ?? session.server.host() ?? "Jellyfin"
+        let name = model.account?.name ?? session.userName
         return HStack(spacing: Spacing.m) {
-            mark
+            AccountAvatar(size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(server)
+                Text(name)
                     .lineLimit(1)
-                    .accessibilityIdentifier("jellyfin-server-name")
-                Text("\(session.userName) · \(session.server.host() ?? session.server.absoluteString)")
+                    .accessibilityIdentifier("jellyfin-account")
+                Text(server == session.server.host() ? server : "\(server) · \(session.server.host() ?? session.server.absoluteString)")
                     .font(TypeRole.rowDetail.font)
                     .foregroundStyle(Palette.mutedForeground)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .accessibilityLabel("Signed in as \(session.userName) at \(session.server.absoluteString)")
-                    .accessibilityIdentifier("jellyfin-account")
+                    .accessibilityIdentifier("jellyfin-server-name")
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("Signed in as \(name) on \(server)")
     }
 
     /// The Jellyfin mark on a rounded tile, the size of a Settings row icon.
@@ -201,6 +212,7 @@ private struct AboutSection: View {
         .groupedRows()
     }
 
+    // parity: settings.version
     /// "0.1.0 (12)", from the bundle.
     static let version: String = {
         let info = Bundle.main.infoDictionary
@@ -210,6 +222,7 @@ private struct AboutSection: View {
     }()
 }
 
+// parity: account.sign-out
 /// Sign out, alone at the end of the list in red, as on an Apple Account page.
 private struct SignOutSection: View {
     @Environment(AppModel.self) private var model
@@ -228,7 +241,10 @@ private struct SignOutSection: View {
                     defer { working = false }
                     do {
                         try await model.signOutReportingFailure()
+                        // signing out removes the account's session from this device
+                        haptics.play(.remove)
                     } catch {
+                        haptics.play(.failure)
                         self.error = "Could not sign out on this device. Try again."
                         AccessibilityNotification.Announcement("Could not sign out").post()
                     }

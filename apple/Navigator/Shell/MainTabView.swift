@@ -1,8 +1,12 @@
 import NavigatorKit
 import SwiftUI
 
-/// The shell: Home, Search, Downloads on iOS, and Settings, each with its own
-/// navigation stack.
+// parity: platform.tab-shell
+/// The shell: Home, Library and Downloads on iOS, with Search in its own
+/// circle at the end of the bar (Home, Search and Settings on Apple TV),
+/// each with its own navigation stack. Settings and
+/// Ask Navigator open from the account pill on iOS, so the tab bar holds
+/// only places.
 ///
 /// Why the system `TabView` and not a custom floating bar: the mobile app
 /// draws its own floating pill only on Android, because the Material bottom
@@ -15,74 +19,73 @@ import SwiftUI
 /// into a sidebar, as `sidebarAdaptable={false}` does on mobile.
 struct MainTabView: View {
     @Environment(AppRouter.self) private var router
-    /// Restore the router's tab in the same update that opens Ask Navigator.
-    /// This keeps the empty page behind the action off screen.
-    @State private var selection = ShellTab.app(.home)
     #if os(iOS)
-    @Environment(AppModel.self) private var app
-    @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
     @Environment(AppSettings.self) private var settings
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var askContexts = AskContextTracker()
     @State private var askShown = false
     /// The title Ask Navigator opened over, held while it is open.
     @State private var askContext = AskContext.none
-    /// The Ask button sits at the bottom on iPhone and in the top bar on iPad.
-    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     var body: some View {
-        TabView(selection: $selection) {
-            Tab(value: ShellTab.app(.home)) {
+        @Bindable var router = router
+        TabView(selection: $router.tab) {
+            Tab(value: AppTab.home) {
                 TabStack(tab: .home) { HomeView() }
             } label: {
                 TabLabel(tab: .home, selected: router.tab == .home)
             }
             .accessibilityIdentifier(AppTab.home.accessibilityIdentifier)
 
-            Tab(value: ShellTab.app(.search)) {
+            #if os(iOS)
+            Tab(value: AppTab.library) {
+                TabStack(tab: .library) { LibraryScreen() }
+            } label: {
+                TabLabel(tab: .library, selected: router.tab == .library)
+            }
+            .accessibilityIdentifier(AppTab.library.accessibilityIdentifier)
+
+            Tab(value: AppTab.downloads) {
+                TabStack(tab: .downloads) { DownloadsScreen() }
+            } label: {
+                TabLabel(tab: .downloads, selected: router.tab == .downloads)
+            }
+            // no badge: a transfer in progress is not critical news, and the
+            // red oval was the loudest thing in the bar. the downloads page
+            // and the title's ring already show progress.
+            .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
+            #endif
+
+            // the search role on ios: ios 26 gives search its own circle at the
+            // trailing end of the bar, apart from the places, as apple's apps do.
+            // apple tv keeps a plain tab, so its top bar does not change.
+            Tab(value: AppTab.search, role: searchRole) {
                 TabStack(tab: .search) { SearchView() }
             } label: {
                 TabLabel(tab: .search, selected: router.tab == .search)
             }
             .accessibilityIdentifier(AppTab.search.accessibilityIdentifier)
 
-            #if os(iOS)
-            Tab(value: ShellTab.app(.downloads)) {
-                TabStack(tab: .downloads) { DownloadsScreen() }
-            } label: {
-                TabLabel(tab: .downloads, selected: router.tab == .downloads)
-            }
-            // How many files are still on their way.
-            .badge(downloads.records(for: app.downloadAccount).filter { $0.state != .ready }.count)
-            .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
-            #endif
-
-            Tab(value: ShellTab.app(.settings)) {
+            #if os(tvOS)
+            // apple tv has no account button, so settings keeps its tab there.
+            Tab(value: AppTab.settings) {
                 TabStack(tab: .settings) { SettingsView() }
             } label: {
                 TabLabel(tab: .settings, selected: router.tab == .settings)
             }
             .accessibilityIdentifier(AppTab.settings.accessibilityIdentifier)
-
-            #if os(iOS)
-            if settings.askNavigatorEnabled && AskAvailability.current != .unsupported {
-                Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role(regularWidth: sizeClass == .regular)) {
-                    Color.clear
-                } label: {
-                    Label { Text("Ask Navigator") } icon: { Image(uiImage: AskNavigatorTabIcon.image(regularWidth: sizeClass == .regular)) }
-                }
-                .accessibilityIdentifier("ask-navigator")
-            }
             #endif
         }
         .tabViewStyle(.tabBarOnly)
         .tint(Palette.foreground)
-        .onChange(of: router.tab, initial: true) { _, tab in selection = .app(tab) }
-        .onChange(of: selection) { _, tab in select(tab) }
         #if os(iOS)
         .background { DownloadFinishHaptic() }
         .environment(askContexts)
+        // ask is an action, not a place, so it lives in the account pill
+        // and on title pages instead of the tab bar.
+        .environment(\.openAskNavigator, askAction)
         .askNavigatorCover(isPresented: $askShown, context: askContext)
         #endif
         #if DEBUG
@@ -92,23 +95,37 @@ struct MainTabView: View {
 }
 
 extension MainTabView {
-    /// Opening Ask Navigator leaves the current tab selected.
-    private func select(_ tab: ShellTab) {
-        switch tab {
-        case let .app(tab):
-            router.tab = tab
-        case .ask:
-            selection = .app(router.tab)
-            #if os(iOS)
-            haptics.play(.selection)
-            askContext = askContexts.current
-            // the overlay fades itself in instead of the system slide
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { askShown = true }
-            #endif
-        }
+    /// The role that sets Search apart at the end of the bar. iOS 26 does it
+    /// for the search role; iOS 27 keeps a search tab in line with the others
+    /// and sets apart the prominent role instead, so that role is used there.
+    /// On iPad the search role already puts Search at the trailing end of
+    /// the top bar, and the prominent role would keep it in the tab group.
+    private var searchRole: TabRole? {
+        #if os(iOS)
+        if #available(iOS 27, *), sizeClass != .regular { return .prominent }
+        return .search
+        #else
+        nil
+        #endif
     }
+
+    #if os(iOS)
+    /// Nil hides Ask's buttons: off in Settings, or the device cannot run it.
+    private var askAction: (@MainActor () -> Void)? {
+        guard settings.askNavigatorEnabled, AskAvailability.current != .unsupported else { return nil }
+        return { openAsk() }
+    }
+
+    /// Opens Ask Navigator over the current tab, about the title on screen.
+    private func openAsk() {
+        haptics.play(.summon)
+        askContext = askContexts.current
+        // the overlay fades itself in instead of the system slide
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { askShown = true }
+    }
+    #endif
 }
 
 /// The tab's symbol and title. The symbol variant is set explicitly, because

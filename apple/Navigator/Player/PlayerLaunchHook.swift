@@ -2,6 +2,7 @@ import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
+// parity: dev.launch-hooks
 /// Debug builds only: opens the player for an item named in the launch
 /// arguments once a session is signed in, so UI tests and Maestro can reach
 /// titles that are not on Home.

@@ -65,7 +65,9 @@ extension JellyfinService {
             technicalLine: Self.technicalLine(streams),
             hasSegments: source.hasSegments,
             trackDefaults: ServerTrackDefaults(audioIndex: source.defaultAudioStreamIndex, subtitleIndex: source.defaultSubtitleStreamIndex),
-            streamingQuality: streamingQuality
+            streamingQuality: streamingQuality,
+            trickplay: TrickplaySource(item: detail, server: session.server, itemID: item.id,
+                                       mediaSourceID: sourceID, authorization: authorizationHeader)
         )
     }
 
@@ -121,6 +123,8 @@ extension JellyfinService {
     /// The item with chapters and the latest resume point. Playback still
     /// opens without it.
     private func playbackDetail(itemID: String) async -> BaseItemDto? {
+        // the single item response already carries trickplay, chapters and user data
+        // (checked on jellyfin 12.4), so no field list or second query is needed.
         try? await client.send(Paths.getItem(itemID: itemID, userID: session.userID)).value
     }
 

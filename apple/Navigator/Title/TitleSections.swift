@@ -12,6 +12,7 @@ struct TitleActions: View {
     let detail: String?
     let isLoading: Bool
     let canPlay: Bool
+    // parity: title.shuffle
     let showsShuffle: Bool
     let canShuffle: Bool
     let liked: Bool
@@ -116,7 +117,8 @@ struct TitleActions: View {
     private var markButtons: some View {
         if let watched, !missing {
             Button {
-                haptics.play(.selection)
+                // the state the tap is about to set
+                haptics.play(watched ? .toggleOff : .toggleOn)
                 toggleWatched()
             } label: {
                 LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
@@ -129,7 +131,7 @@ struct TitleActions: View {
         }
 
         Button {
-            haptics.play(.selection)
+            haptics.play(liked ? .toggleOff : .toggleOn)
             like()
         } label: {
             LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
@@ -277,6 +279,7 @@ private struct SynopsisPressStyle: ButtonStyle {
 
 // MARK: Credits
 
+// parity: title.cast
 /// Creator, Director and Writer beside a label column as wide as
 /// the longest label. The block fills the content column and reads from the
 /// leading edge, even on phones where the facts above it are centered. At
@@ -398,6 +401,10 @@ private struct CastCell: View {
                 Text(person.name)
                     .navigatorFont(.castName)
                     .lineLimit(person.role == nil ? 3 : 2)
+                    // the name keeps its two lines; the copy area's fixed height was a point
+                    // short of two name lines and a role, so the stack cut the name to one.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .onGeometryChange(for: Int.self) { proxy in
                         max(1, min(2, Int((proxy.size.height / layout.lineHeight).rounded())))
                     } action: { nameLines = $0 }

@@ -1,0 +1,167 @@
+# Feature parity: iOS and Android
+
+This file lists every user-facing feature of the two native apps: the Swift app in [`apple/`](../apple) and the Kotlin app in [`android/`](../android). The Expo app in `mobile/` is not tracked. The process that keeps this file correct is in [README.md](README.md).
+
+Status values:
+
+- `yes`: the feature works on this platform.
+- `partial`: some of the feature works. The Notes column says what is missing.
+- `no`: the feature is missing and should come. This is a gap.
+- `skip`: the feature stays off this platform on purpose. The Notes column says why.
+
+Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's code, at the main type or function of the feature. `python3 scripts/parity.py check` enforces this, and `python3 scripts/parity.py gaps` lists the gaps.
+
+## Account
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `account.password-sign-in` | Sign in with server, user and password | yes | yes | |
+| `account.quick-connect` | Sign in with a Quick Connect code | yes | yes | |
+| `account.authorize-device` | Approve another device's Quick Connect code | yes | yes | |
+| `account.sign-out` | Sign out | yes | yes | |
+| `account.avatar-button` | Account button with the profile picture; opens Settings | yes | yes | Top trailing on Home, Library and Downloads, in the same place on all three: on iOS the bar's 44-point row under the status bar at the bar's 16-point margin (Home hides its bar and draws the pill there itself); on Android one 48dp header row 6dp under the status bar (the gap title pages leave above Back and the pill, so the pill does not move when a title opens), with the capsule's end on the grid's gutter. With liquid glass on, Android's pill is liquid glass over artwork (Home's hero and title pages: a dark veil and white glyphs in both themes, as Back has) and scrolls away with Home's hero; on Library and Downloads it keeps its fill and gains the glass rim. The tab root title (Library, Downloads) stays at the leading edge on both apps: Android keeps it large in its pinned header row, and iOS shrinks it to the inline title size in place once the page scrolls, never to the middle of the bar (see `platform.page-headers`). With Ask Navigator on, one glass pill of two square slots: the Navigator mark (opens Ask) and the avatar inset 4 points. Without a picture, a gradient picked from the user ID (FNV-1a, 8 colors) with the first letter of the name. Title pages show it too, top trailing across from Back, in the same pill (Ask and avatar) as the tab roots. On Android 4dp of touch space leads the pill, so Library's view options button sits 8dp from it, the gap two round buttons keep. On tablets (iPad and Android tablets) the pill's trailing end sits on the page gutter (40 or 48 on wide windows), centered on the floating tab bar's row on iPad, so it lines up with the content's trailing edge. Account switching and sources will open from it later. |
+| `account.multiple-servers` | Saved accounts and servers, with a switcher | no | no | Streamyfin has this, with PIN protection. |
+| `account.custom-headers` | Custom request headers for a reverse proxy | no | no | For Cloudflare Zero Trust and similar. Streamyfin has this. |
+| `account.local-address` | Switch to the server's local address on the home network | no | no | Streamyfin has this. |
+
+## Home
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `home.hero` | Hero carousel | yes | yes | |
+| `home.rails` | Home rails and pull to refresh | yes | yes | |
+| `home.continue-watching-menu` | Card menu: go to the title, remove from Continue Watching | yes | yes | Every title card holds the same way through one shared component (Swift `.titleCardMenu`, Kotlin `Modifier.titleCardMenu`): Home, Search and title page posters, and every Library cell. Go to and Play, or Go to Collection for a box set. |
+| `home.library-only` | Only library titles on Home | yes | yes | |
+
+## Title
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `title.page` | Title page for movies and shows | yes | yes | The backdrop tries a list of sources in order: the handed art, the metadata backdrop, the server's backdrop (or poster) at the screen's size tier, then the metadata poster. Metahub's original-size backdrop is missing for new titles, so the page falls back instead of drawing black. |
+| `title.episodes` | Season picker and episode carousel | yes | yes | |
+| `title.cast` | Credits and cast rail | yes | yes | A cast member's name keeps up to two lines (three with no role) on phones and tablets. The name takes its height first and the role gets the rest. |
+| `title.recommendations` | More like this | yes | yes | |
+| `title.collection` | The movie's collection above More like this | yes | yes | A movie in a TMDB collection (such as Dune Collection) shows a rail named for it, above More like this: the collection's other movies, oldest first, as 16:9 cards with the poster card's treatment (the textless backdrop, the logo near the foot over the lower blur and dark shade, so it keeps its contrast on a bright backdrop), or, without a logo or textless backdrop, the English backdrop with its own lettering; the title on up to two lines and the year under it. A card opens the catalog title. Library and catalog movies both look it up, by TMDB ID or IMDb ID; it needs a TMDB token and hides for series, for a movie in no collection, and when the lookup fails. As on the web app. Core: `TMDBClient.movieCollection`. |
+| `title.mark-watched` | Mark watched and unwatched | yes | yes | |
+| `title.shuffle` | Shuffle episodes | yes | yes | |
+| `title.like` | Like (stored on the device) | yes | yes | |
+| `title.networks` | Facts, badges and network marks | yes | yes | |
+| `title.catalog` | Page for a catalog title that is not in the library | yes | yes | |
+| `title.server-favorite` | Jellyfin favorites, synced with the server | no | no | `JellyfinService.setFavorite` exists in both cores, but no screen uses it. |
+| `title.trailers` | Play a trailer | no | no | |
+
+## Search and browse
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `search.titles` | Search with All, Movies and TV shows filters | yes | yes | Lists the Jellyfin library's matches first, including titles with no IMDb ID. |
+| `browse.library-grid` | Library page with a grid, sort and filters | yes | yes | Library tab: movie and TV libraries, posters, landscape or list, six sorts, watched, favorites, genre, decade and rating filters, and an A to Z index for title sort. Merged "Movies" and "TV shows" chips start the row (every title across libraries, only when the server has two or more libraries of that kind; saved as `all-movies` and `all-shows`). Poster and landscape titles are one line with a tail ellipsis, the row gap equals the column gap (16 points on every width, as in Search and Downloads), and the A to Z rail has its own lane. A list row centers its title (episode title role, up to two lines) and its detail line (facts role) on the poster. A held list row lifts without the row's own air above and below, so the plate's padding is even on all sides. The grid scrolls under the header, which frosts the posters behind it (iOS: the bar's scroll edge; Android: the title page's hard header edge, an even blur with 16dp under the buttons and a hairline at its foot, shown after 16dp of scroll). The title sits 12 points over the chips and the chips sit twice the row gap (at least 24) over the grid. On tablets the filters open in a floating glass drawer from the trailing edge (8 from the screen edges, under the tab bar) with the title, the live title count, Clear and a close button (its glass 20 from the panel's top and trailing edges), solid chips, and 28 between groups; the grid behind stays in view so each change shows at once. Phones keep the sheet. On iPad the Library and Downloads titles are the page's first row on the content gutter, under the tab bar. Saved per user and library. Pages load sparsely, so 10,000 titles scroll smoothly. Core: `LibraryBrowse`, `LibraryPageStore`. |
+| `browse.genres` | Browse by genre | no | no | |
+| `browse.collections` | Collections (box sets) | yes | yes | Box set libraries from the server are chips after the libraries. A chip shows its box sets as posters (Title and Date added sorts, no filters, A to Z rail). A box set opens a page of its movies and shows with sort, filters and the rail, a Back button and no chips. The page does not save the chip choice or the server letter check. A collection cell shows its poster and title with no year line, and speaks its name, "Collection" and its title count. In list view its second line is the title count, such as "24 titles", when the server reports one (dynamic catalogs such as AIOMetadata's do not, so those rows show only the name). Core: `LibraryView.collections`, `LibraryContent.boxSets`, `Route.Collection` (Swift `Route.collection`), `LibraryGridItem.isBoxSet`, `LibraryGridItem.titleCount` (from Jellyfin's `ChildCount`). |
+| `browse.playlists` | Playlists: view, add to, reorder | no | no | |
+| `browse.requests` | Request missing titles through Seerr (Jellyseerr) | no | no | Streamyfin's most used extra. |
+| `browse.live-tv` | Live TV and guide | no | no | |
+
+## Streams
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `streams.picker` | Stream and version picker | yes | yes | This is also the version chooser on the title page. |
+| `streams.filters` | Stream filters | yes | yes | |
+
+## Downloads
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `downloads.screen` | Downloads list and queue | yes | yes | |
+| `downloads.offline-title` | Downloaded title page that works offline | yes | yes | |
+| `downloads.episode-batch` | Download several episodes at once | yes | yes | |
+| `downloads.storage` | Storage use in Settings | yes | yes | |
+| `downloads.network-policy` | Wait for Wi-Fi, pause in Low Data Mode | yes | yes | |
+| `downloads.background` | Downloads continue in the background | yes | yes | |
+| `downloads.notifications` | Download progress notification | no | yes | iOS could use a Live Activity. |
+| `downloads.transcoded` | Download at a lower quality (server transcode) | no | no | Streamyfin has this. |
+
+## Player
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `player.engine` | Main engine | yes | yes | iOS: AetherEngine. Android: Media3 with the Jellyfin FFmpeg audio decoder. |
+| `player.engine-fallback` | One fallback to the server's HLS transcode | yes | yes | |
+| `player.tracks` | Audio and subtitle drawer | yes | yes | |
+| `player.remembered-tracks` | Remember track choices per series | yes | yes | |
+| `player.subtitle-text` | Text subtitles in the Navigator style | yes | yes | |
+| `player.subtitle-bitmap` | Picture subtitles (PGS, DVB) | yes | partial | Android lets Media3 draw them, so they do not use the Navigator placement rules. |
+| `player.subtitle-external` | External subtitle files | yes | yes | |
+| `player.audio-delay` | Audio delay | yes | yes | Android adds silence or drops decoded samples (`AudioDelayProcessor`). It hides the control for Dolby or DTS sent untouched to a receiver. |
+| `player.subtitle-delay` | Subtitle delay | yes | yes | Android moves the text renderer's clock (`DelayedTextRenderer`). After a seek, a positive delay leaves a gap as long as the delay. |
+| `player.speed` | Speed menu | yes | yes | |
+| `player.hold-speed` | Hold for 2x speed | yes | yes | |
+| `player.double-tap-seek` | Double-tap to seek, with feedback | yes | yes | |
+| `player.brightness-volume` | Swipe for brightness and volume | yes | yes | |
+| `player.scrub-keyframes` | Scrub previews from the file's keyframes | yes | yes | |
+| `player.scrub-trickplay` | Scrub previews from Jellyfin trickplay | yes | yes | |
+| `player.scrub-fallback` | Scrub previews when the origin cannot be read | yes | partial | iOS falls back to AetherEngine thumbnails. Android has no engine thumbnail tier. |
+| `player.chapters` | Chapters drawer | yes | yes | Android reads Matroska chapters itself. |
+| `player.skip-segments` | Skip intro, recap and credits | yes | yes | |
+| `player.up-next` | Up Next card and autoplay | yes | yes | |
+| `player.still-watching` | Ask if still watching | yes | yes | |
+| `player.prefetch` | Load before you press Play | yes | yes | |
+| `player.progress-report` | Resume point and progress reports | yes | yes | |
+| `player.pip` | Picture in Picture | yes | yes | |
+| `player.background-audio` | Audio continues in the background | yes | yes | |
+| `player.system-controls` | Lock screen and system media controls | yes | yes | |
+| `player.airplay` | AirPlay | yes | skip | Apple only. Android needs `player.cast`. |
+| `player.cast` | Google Cast (Chromecast) | no | no | |
+| `player.video-fit` | Cycle fit, fill and stretch | yes | yes | |
+| `player.orientation` | Landscape in the player on phones | yes | yes | |
+| `player.offline` | Play a download offline | yes | yes | |
+| `player.quality-picker` | Streaming quality in the player | yes | yes | |
+| `player.error-retry` | Error state with Try again | yes | yes | |
+| `player.loading-view` | Loading screen with artwork | yes | yes | |
+| `player.subtitle-search` | Search and download subtitles (OpenSubtitles) | no | no | Streamyfin has this. |
+| `player.sleep-timer` | Sleep timer | no | no | |
+| `player.pinch-zoom` | Pinch to zoom the picture | no | no | |
+| `player.swipe-seek` | Swipe sideways to seek | no | no | |
+| `player.screen-lock` | Lock the controls against touches | no | no | |
+| `player.audio-boost` | Dialogue boost and volume boost | no | no | |
+| `player.syncplay` | SyncPlay (watch together) | no | no | |
+
+## Ask Navigator
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `ask.overlay` | Ask Navigator chat | yes | yes | |
+| `ask.actions` | Tools that open and play titles | yes | yes | |
+| `ask.engine` | On-device model | yes | yes | iOS: Apple Intelligence. Android: Gemini Nano through ML Kit. |
+| `ask.page-context` | Ask about the title on screen | yes | yes | |
+| `ask.availability` | Message when the model is not available | yes | yes | |
+
+## Settings
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `settings.appearance` | Appearance: system, light, dark | yes | yes | |
+| `settings.haptics` | Haptic feedback | yes | yes | |
+| `settings.liquid-glass` | Liquid Glass | yes | yes | On by default in both cores. iOS: the system material, with no Settings row in the store build. Android: "Liquid glass" in Settings (Android 13 and later) turns the liquid glass of the tab bar, the menus (anchored menus over the page, held card menus over their blurred backdrop) and the header buttons (Back, the account pill, Library's view options, the stream controls) on and off; off, they are frosted. With it on, the pills, round buttons and other surfaces swift draws on glass inside pages (Play, Download, Watched, Like, the hero's buttons and dots, title fact chips, stream cards, filter chips, the search field) keep their fill and gain the glass rim, as the swift app draws them on glass. Stream cards take the rim at half strength, and their format badges take none, so a list of cards stays calm. |
+| `settings.playback` | Autoplay, still watching, skip actions, online skip timings, prefetch, trickplay | yes | yes | |
+| `settings.streaming-quality` | Streaming quality | yes | yes | |
+| `settings.languages` | Audio and subtitle language, subtitle mode, remember choices | yes | yes | |
+| `settings.subtitle-appearance` | Subtitle size, color, outline and reset | yes | yes | |
+| `settings.metadata-sources` | Metadata provider, TMDB token, MDBList key | yes | yes | |
+| `settings.licenses` | Licenses | yes | yes | |
+| `settings.version` | App version | yes | yes | |
+
+## Platform
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `platform.splash` | Launch screen and splash reveal | yes | yes | |
+| `platform.tab-shell` | Tab bar shell | yes | yes | Home, Library and Downloads in the bar, with Search in its own circle at the end (iOS: the search role; Android: a 64 dp circle as tall as the pill, with the same material and border. On Android 13 and later the pill and the circle are liquid glass, as iOS 26 draws them: the page bends at their rim, under a light veil, with a glass rim and soft shadow; Android 12 keeps the frosted blur. There a tap or a sideways drag lifts the selection indicator into a glass lens that stands past the bar, squashes as it speeds up and brakes, and settles flat on the new tab, with a tick at each tab it crosses. Selected, it shows the pill's indicator fill and the pill's indicator fades out where it stands). No badges and no Ask button. Settings and Ask Navigator open from the account pill; title pages show the account pill across from Back. Apple TV keeps a Settings tab and has no Library or Downloads. |
+| `platform.large-screen` | Tablet layout, rotation and window resize | yes | partial | Android locks the activity to portrait and adapts only the title page. |
+| `platform.tv` | TV app | partial | no | tvOS guards exist in the Swift app. TV is not a focus. |
+| `platform.page-headers` | Pinned page headers with a scroll edge | yes | yes | Library, Downloads, Settings and the pages under Settings keep their bar while the page scrolls under it. Once the page scrolls, the bar blurs it behind a hard edge with a hairline, as the iOS bar's scroll edge effect does. The tab root title stays large on Android, as Android top bars keep a fixed title; iOS shrinks it to the inline size at the leading edge. Settings has a large title in the list, 12dp under Back on Android. It fades as it scrolls under the bar, and the bar shows the title at its middle as the edge comes in, as the iOS inline title takes over. The pages under Settings keep an inline title after Back. Android draws the edge with its own header surface. iOS tab roots use the system bar on a phone. On iPad no page shows the system bar, because a shown bar beside the floating tab bar can drop to a second row after a push or a dismiss: Library and Downloads draw their view options and account pill on the tab bar's row at the grid's gutter, with the soft scroll edge the bar drew, and a collection page draws Back, its name and view options as Settings does. Settings and its pages draw their own bar with the title page's round glass Back on the gutter, so a back swipe moves the whole page and its header together. On iPad the compact title is 20 points, 12 after Back's glass, and Back centers on the floating tab bar. |
+| `platform.predictive-back` | Predictive back with the title page shrink | skip | yes | Android only. iOS uses its own back swipe. |
+| `platform.deep-links` | Open a title from a link | no | no | |
+| `platform.widgets` | Home screen widgets | no | no | |
+| `dev.launch-hooks` | Debug launch arguments: play an item, fake segments, start time | yes | no | Android has the `debugFakeSegments` hook point but no implementation. |

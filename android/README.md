@@ -1,0 +1,46 @@
+# Navigator for Android
+
+A Kotlin and Jetpack Compose port of the Swift app in [`../apple`](../apple). The Expo app in [`../mobile`](../mobile) stays as a reference for Android playback and gesture behavior.
+
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `core/` | Plain Kotlin port of `apple/Packages/NavigatorKit`: Jellyfin, metadata, stores, skip segments, downloads logic. It has no Android types, so its tests run on the JVM. |
+| `app/` | The Android app: Compose UI, Media3 player, platform services. Depends on `:core`. |
+| `gradle/libs.versions.toml` | All dependency versions. |
+
+Package names: `app.navigator.core` for the core module, `app.navigator` for the app. The debug build installs as `app.navigator.android.debug`, so it can sit beside a release build.
+
+## Requirements
+
+- JDK 17 or newer.
+- The Android SDK with `platforms/android-37.2`. Install it with Google's [`android` CLI](https://developer.android.com/tools/agents/android-cli): `android sdk install platform-tools platforms/android-37.2 build-tools/37.0.0`.
+- A `local.properties` file with `sdk.dir=/path/to/Android/sdk`, or `ANDROID_HOME` set.
+
+## Commands
+
+```sh
+./gradlew :core:test                            # offline unit tests for the core module
+NAVIGATOR_LIVE_DEMO=1 ./gradlew :core:test      # also runs live tests against the demo server
+./gradlew :app:assembleDebug                    # builds the debug APK
+./gradlew :app:installDebug                     # installs it on a connected device or emulator
+```
+
+## Debug library
+
+The debug build can show a fake library of 10,000 titles, to test scrolling, the letter scrubber and filters. Start the app with an intent extra. Release builds ignore it.
+
+```sh
+adb shell am start -n app.navigator.android.debug/app.navigator.MainActivity --ei app.navigator.FAKE_LIBRARY 10000
+```
+
+The titles, years, genres and watch states are the same on every run. The images are flat colours.
+
+## Porting rules
+
+- Port concepts and behavior, not Swift syntax. Keep the Swift type and member names so the two apps stay easy to compare.
+- Each NavigatorKit test file has a Kotlin counterpart with the same test cases and fixtures. When both apps get the same input, they must give the same output.
+- Swift `async` becomes `suspend`, `@Observable` stores become classes that expose `StateFlow`, and `Codable` becomes `kotlinx.serialization`.
+- Platform services (Keychain, haptics, on-device models) are interfaces in `core` with Android implementations in `app`.
+- Feature parity with the Swift app is tracked in [`../parity`](../parity/README.md). Run `python3 scripts/parity.py check` from the repository root before you commit, and end a commit that changes only `android/` with a `Parity:` trailer.

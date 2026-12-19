@@ -162,6 +162,14 @@ extension JellyfinService {
         return episodes.first { $0.coordinates.season == season }?.coordinates
     }
 
+    /// The requested episode's file, or the first episode of the play season.
+    public static func playEpisode(_ episodes: [SeriesEpisode], season: Int,
+                                   requested: EpisodeCoordinates? = nil) -> SeriesEpisode? {
+        guard let target = selectedEpisode(episodes, season: season, requested: requested) else { return nil }
+        return episodes.first { $0.coordinates.episode <= target.episode && target.episode <= $0.lastEpisodeNumber }
+            ?? episodes.first
+    }
+
     func loadNextUpItems(seriesID: String? = nil, limit: Int = 24) async throws -> [BaseItemDto] {
         let parameters = Paths.GetNextUpParameters(
             userID: session.userID, limit: limit, fields: Self.listFields,

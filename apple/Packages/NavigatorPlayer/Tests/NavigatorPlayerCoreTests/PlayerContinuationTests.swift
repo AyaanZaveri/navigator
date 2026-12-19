@@ -80,18 +80,19 @@ struct PlayerContinuationTests {
         expectInBounds(layout, anchor, height: 420)
     }
 
-    @Test func iPadAnchorsHigher() {
+    @Test func iPadAnchorsLowAboveTheChrome() {
         // 11-inch iPad, landscape and portrait.
         let (landscape, wide) = anchor(1194, 834, insets: PlayerInsets(top: 24, bottom: 20))
-        #expect(wide.centerFromBottom == (834 * 0.4).rounded())
-        #expect(wide.pillHeight == 45)
-        #expect(wide.touchHeight == 53)
-        #expect(wide.fontSize == 17)
+        #expect(wide.centerFromBottom == (834 * 0.2).rounded())
+        #expect(wide.pillHeight == 48)
+        #expect(wide.touchHeight == 56)
+        #expect(wide.fontSize == 18)
+        #expect(wide.iconSize == 26)
         #expect(wide.trailing == 32)
         expectInBounds(landscape, wide, height: 834)
 
         let (portrait, tall) = anchor(834, 1194, insets: PlayerInsets(top: 24, bottom: 20))
-        #expect(tall.centerFromBottom == (1194 * 0.4).rounded())
+        #expect(tall.centerFromBottom == (1194 * 0.2).rounded())
         expectInBounds(portrait, tall, height: 1194)
     }
 
@@ -99,7 +100,7 @@ struct PlayerContinuationTests {
         // A small Stage Manager window: between the phone and tablet shares.
         let (layout, anchor) = anchor(700, 500)
         let share = anchor.centerFromBottom / 500
-        #expect(share > PlayerSkipAnchor.shortShare && share < PlayerSkipAnchor.tallShare)
+        #expect(share < PlayerSkipAnchor.shortShare && share > PlayerSkipAnchor.tallShare)
         #expect(anchor.pillHeight == 40)
         expectInBounds(layout, anchor, height: 500)
     }

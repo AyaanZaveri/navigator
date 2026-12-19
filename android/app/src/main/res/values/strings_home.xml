@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home feed -->
+    <string name="home_continue_watching">Continue Watching</string>
+    <string name="home_error_library">Could not load your library</string>
+    <string name="home_error_featured">Featured titles are unavailable</string>
+    <string name="home_error_message">Check your connection and try again.</string>
+    <string name="home_retry">Try again</string>
+    <string name="home_empty_library">Nothing in your library yet</string>
+    <string name="home_empty_library_message">Add movies and shows to your Jellyfin server. Navigator shows titles that have an IMDb ID.</string>
+    <string name="home_empty_public">Browse movies and TV shows</string>
+    <string name="home_loading_featured">Loading featured titles</string>
+    <string name="home_loading_catalogs">Loading catalogs</string>
+    <string name="home_remove_failed">Could not update Continue Watching</string>
+    <string name="home_ok">OK</string>
+
+    <!-- Hero carousel -->
+    <string name="home_hero_play">Play</string>
+    <string name="home_hero_play_title">Play %1$s</string>
+    <string name="home_hero_view_title">View %1$s</string>
+    <string name="home_hero_open_hint">Open title details</string>
+    <string name="home_hero_play_failed">Could not start playback</string>
+    <string name="home_hero_dots">Featured titles</string>
+    <string name="home_hero_dots_value">%1$d of %2$d</string>
+    <string name="home_hero_dot">Featured title %1$d: %2$s</string>
+</resources>

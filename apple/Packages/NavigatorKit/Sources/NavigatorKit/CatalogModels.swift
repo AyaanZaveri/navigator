@@ -39,7 +39,20 @@ public struct CatalogTitle: Identifiable, Hashable, Codable, Sendable {
         self.name = name
     }
 
-    public var imdbRatingLabel: String? {
+    /// Only what a poster card draws, so a download's manifest stays small.
+    public var cardArt: CatalogTitle {
+        var title = CatalogTitle(id: id, kind: kind, name: name)
+        title.tmdbID = tmdbID
+        title.poster = poster
+        title.textlessPoster = textlessPoster
+        title.textlessBackdrop = textlessBackdrop
+        title.logo = logo
+        title.genres = genres
+        title.year = year
+        return title
+    }
+
+        public var imdbRatingLabel: String? {
         imdbRating.map { $0.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(1))) }
     }
 

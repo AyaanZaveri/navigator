@@ -1,0 +1,120 @@
+package app.navigator.ui.search
+
+import androidx.compose.ui.unit.dp
+import app.navigator.R
+import app.navigator.core.CatalogEntry
+import app.navigator.core.CatalogKind
+import app.navigator.core.CatalogTitle
+import app.navigator.core.SearchFilter
+import app.navigator.core.SearchResults
+import app.navigator.core.SearchStore.Phase
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Test
+
+class SearchLogicTest {
+  private fun entry(id: String, kind: CatalogKind, name: String = id) = CatalogEntry(CatalogTitle(id = id, kind = kind, name = name))
+
+  private fun request(term: String, attempt: Int = 0) = SearchRequest(term = term, discoveryRevision = 0, service = null, attempt = attempt)
+
+  @Test
+  fun `the term drops surrounding spaces`() {
+    assertEquals("dune", SearchQuery.term("  dune \n"))
+    assertEquals("", SearchQuery.term("   "))
+    assertEquals("dune part two", SearchQuery.term("dune part two"))
+  }
+
+  @Test
+  fun `a term the store has not reached shows as loading`() {
+    val dune = request("dune")
+    assertEquals(Phase.idle, SearchQuery.phase(request(""), resultsTerm = "dune", lastSearch = null, storePhase = Phase.results))
+    // the old term's results stay in the store until the debounced search starts.
+    assertEquals(Phase.loading, SearchQuery.phase(dune, resultsTerm = "dun", lastSearch = request("dun"), storePhase = Phase.results))
+    // a cancelled debounce leaves the store idle with the right term.
+    assertEquals(Phase.loading, SearchQuery.phase(dune, resultsTerm = "dune", lastSearch = null, storePhase = Phase.idle))
+    assertEquals(Phase.results, SearchQuery.phase(dune, resultsTerm = "dune", lastSearch = dune, storePhase = Phase.results))
+    assertEquals(Phase.failed, SearchQuery.phase(dune, resultsTerm = "dune", lastSearch = null, storePhase = Phase.failed))
+  }
+
+  @Test
+  fun `the filter shows once results for the term arrive, with a skeleton while loading`() {
+    assertEquals(FilterSlot.filter, SearchQuery.filterSlot("dune", "dune", Phase.results, Phase.results))
+    assertEquals(FilterSlot.filter, SearchQuery.filterSlot("dune", "dune", Phase.empty, Phase.empty))
+    assertEquals(FilterSlot.filter, SearchQuery.filterSlot("dune", "dune", Phase.filteredEmpty, Phase.filteredEmpty))
+    assertEquals(FilterSlot.skeleton, SearchQuery.filterSlot("dune", "dun", Phase.results, Phase.loading))
+    assertEquals(FilterSlot.none, SearchQuery.filterSlot("dune", "dune", Phase.failed, Phase.failed))
+    assertEquals(FilterSlot.none, SearchQuery.filterSlot("", "", Phase.idle, Phase.idle))
+  }
+
+  @Test
+  fun `placeholders finish the last row and add one more while searching`() {
+    assertEquals(0, SearchQuery.trailingPlaceholders(count = 4, columns = 3, searching = false))
+    assertEquals(5, SearchQuery.trailingPlaceholders(count = 4, columns = 3, searching = true))
+    assertEquals(3, SearchQuery.trailingPlaceholders(count = 6, columns = 3, searching = true))
+    assertEquals(3, SearchQuery.trailingPlaceholders(count = 0, columns = 3, searching = true))
+  }
+
+  @Test
+  fun `filters map to their labels and counts`() {
+    val results = SearchResults(
+      term = "dune",
+      movies = listOf(entry("tt1", CatalogKind.movie), entry("tt2", CatalogKind.movie)),
+      series = listOf(entry("tt3", CatalogKind.series)),
+    )
+    assertEquals(
+      listOf(
+        FilterLabel(SearchFilter.all, R.string.search_filter_all, 3),
+        FilterLabel(SearchFilter.movie, R.string.search_filter_movies, 2),
+        FilterLabel(SearchFilter.series, R.string.search_filter_series, 1),
+      ),
+      FilterLabel.all(results),
+    )
+  }
+
+  @Test
+  fun `each empty phase has its own copy and actions`() {
+    assertEquals(SearchEmptyState(R.string.search_failed_title, R.string.search_failed_hint, retry = true, showAll = false), SearchEmptyState.of(Phase.failed))
+    assertEquals(SearchEmptyState(R.string.search_filtered_title, R.string.search_filtered_hint, retry = false, showAll = true), SearchEmptyState.of(Phase.filteredEmpty))
+    assertEquals(SearchEmptyState(R.string.search_empty_title, R.string.search_empty_hint, retry = false, showAll = false), SearchEmptyState.of(Phase.empty))
+  }
+
+  @Test
+  fun `grid entries keep one card per id`() {
+    val dune = entry("tt1", CatalogKind.movie)
+    assertEquals(listOf(dune, entry("tt1", CatalogKind.series)), SearchQuery.gridEntries(listOf(dune, entry("tt1", CatalogKind.series), dune)))
+  }
+
+  @Test
+  fun `phones get three columns and wide windows put the filter beside the field`() {
+    val phone = SearchLayout(390.dp, 844.dp)
+    assertEquals(16.dp, phone.gutter)
+    assertEquals(3, phone.columns)
+    assertEquals((358f - 32f) / 3f, phone.cardWidth.value, 0.01f)
+    assertFalse(phone.horizontalToolbar)
+    assertEquals(358.dp, phone.fieldWidth)
+
+    val tablet = SearchLayout(1194.dp, 834.dp)
+    assertEquals(40.dp, tablet.gutter)
+    assertEquals(7, tablet.columns)
+    assertTrue(tablet.horizontalToolbar)
+    assertEquals(320.dp, tablet.filterWidth)
+    assertEquals(560.dp, tablet.fieldWidth)
+  }
+
+  @Test
+  fun `large text widens cards and stacks the toolbar`() {
+    val normal = SearchLayout(1194.dp, 834.dp)
+    val large = SearchLayout(1194.dp, 834.dp, textScale = 1.5f)
+    assertTrue(large.columns < normal.columns)
+    assertFalse(large.horizontalToolbar)
+    // a small phone still fits at least one column.
+    assertEquals(1, SearchLayout(320.dp, 640.dp, textScale = 2f).columns)
+  }
+
+  @Test
+  fun `skeletons fill at least three rows`() {
+    assertEquals(3, SearchLayout(390.dp, 300.dp).skeletonRows)
+    assertTrue(SearchLayout(390.dp, 1400.dp).skeletonRows > 3)
+  }
+}

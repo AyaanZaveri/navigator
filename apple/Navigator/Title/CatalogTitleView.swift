@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: title.catalog
 /// A Search or catalog title. It need not be in the library, and there
 /// need not be a signed-in server.
 ///
@@ -64,11 +65,7 @@ struct CatalogTitleView: View {
         failed = false
         availability = nil
         do {
-            let found = if let id = entry.libraryItemID {
-                LibraryAvailability.available(itemID: id)
-            } else {
-                try await service.libraryAvailability(for: entry.title)
-            }
+            let found = try await service.libraryAvailability(for: entry)
             try Task.checkCancellation()
             availability = found
             guard case let .available(id) = found else { return }

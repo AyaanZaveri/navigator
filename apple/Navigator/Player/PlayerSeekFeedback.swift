@@ -1,6 +1,7 @@
 import NavigatorPlayer
 import SwiftUI
 
+// parity: player.double-tap-seek
 /// Double-tap seek feedback: a glass circle with the transport's own seek
 /// glyph on the side that was tapped, level with the transport, and the
 /// running total under it.

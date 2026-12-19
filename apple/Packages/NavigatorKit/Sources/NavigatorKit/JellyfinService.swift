@@ -137,33 +137,20 @@ public final class JellyfinService: Sendable {
         return item
     }
 
-    /// The episode Play starts for a show: the first one the user has not
-    /// finished, or the first episode.
-    /// What Play starts for a title, the same as the title page's Play: a
-    /// movie or episode itself, and for a show the Next Up episode (one in
-    /// progress, else the next unwatched one). A special in Next Up does
-    /// not count, as on the title page; the show's order decides then.
+    /// Resolves the title page's default Play target without opening the page.
     public func playTarget(for item: MediaItem) async throws -> MediaItem {
         guard item.kind == .series else { return item }
-        if let next = try? await loadNextUpEpisode(seriesID: item.id), next.coordinates.season > 0 {
-            return next.item
+        async let seasonList = try? loadSeasons(seriesID: item.id)
+        async let nextUp = try? loadNextUpEpisode(seriesID: item.id)
+        let (seasons, next) = await (seasonList, nextUp)
+        try Task.checkCancellation()
+        // use the title page's season and episode rules, including multi-episode files.
+        let season = Self.selectedSeason(seasons ?? [], resume: next?.coordinates)
+        let episodes = try await loadEpisodes(seriesID: item.id, season: season)
+        guard let target = Self.playEpisode(episodes, season: season, requested: next?.coordinates) else {
+            throw ServiceError.noPlayableSource
         }
-        var parameters = Paths.GetEpisodesParameters()
-        parameters.userID = session.userID
-        parameters.enableUserData = true
-        parameters.fields = Self.listFields
-        let result = try await client.send(Paths.getEpisodes(seriesID: item.id, parameters: parameters)).value
-        guard let next = Self.nextEpisode(result.items ?? []), let episode = Self.mediaItem(next) else { throw ServiceError.noPlayableSource }
-        return episode
-    }
-
-    /// The first unplayed episode in the server's order. Specials (season 0)
-    /// count only when a show has nothing else: servers list them first, and
-    /// extras such as sneak peeks often have no file.
-    static func nextEpisode(_ episodes: [BaseItemDto]) -> BaseItemDto? {
-        let regular = episodes.filter { ($0.parentIndexNumber ?? 1) != 0 }
-        let pool = regular.isEmpty ? episodes : regular
-        return pool.first { $0.userData?.isPlayed != true } ?? pool.first
+        return target.item
     }
 
     // MARK: Playback
@@ -231,15 +218,36 @@ public final class JellyfinService: Sendable {
 
     // MARK: Images
 
-    /// A sized image URL. Image requests need no token.
-    public func imageURL(_ image: ImageRef, maxWidth: Int) -> URL? {
+    /// A sized image URL. Image requests need no token. `quality` is the
+    /// server's JPEG quality: 90 for large art, about 75 for small grid
+    /// cells, where it saves a third of the bytes with no visible loss.
+    public func imageURL(_ image: ImageRef, maxWidth: Int, quality: Int = 90) -> URL? {
         var components = URLComponents(url: session.server.appending(path: "Items/\(image.itemID)/Images/\(image.kind.rawValue)"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "tag", value: image.tag),
             URLQueryItem(name: "maxWidth", value: String(maxWidth)),
+            URLQueryItem(name: "quality", value: String(quality)),
+        ]
+        return components?.url
+    }
+
+    /// The signed-in user's profile picture, or nil when they have none.
+    public func userImageURL(tag: String?, maxWidth: Int) -> URL? {
+        guard let tag = tag?.nonBlank else { return nil }
+        var components = URLComponents(url: session.server.appending(path: "Users/\(session.userID)/Images/Primary"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "tag", value: tag),
+            URLQueryItem(name: "maxWidth", value: String(maxWidth)),
             URLQueryItem(name: "quality", value: "90"),
         ]
         return components?.url
+    }
+
+    /// The signed-in user's name and picture tag, read once after sign-in.
+    public func loadAccountProfile() async throws -> AccountProfile {
+        let user = try await client.send(Paths.getCurrentUser).value
+        return AccountProfile(userID: user.id ?? session.userID, name: user.name?.nonBlank ?? session.userName,
+                              imageTag: user.primaryImageTag?.nonBlank)
     }
 
     // MARK: Mapping

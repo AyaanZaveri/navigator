@@ -14,6 +14,7 @@ public struct OriginStill {
     }
 }
 
+// parity: player.scrub-keyframes
 /// Seek bar and chapter stills read straight from the file's origin with HTTP
 /// range requests, as the mobile and desktop apps do. It reads the container
 /// index once (Matroska cues or MP4 sample tables) and decodes single

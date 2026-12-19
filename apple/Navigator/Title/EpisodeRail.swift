@@ -6,6 +6,7 @@ import UIKit
 
 // MARK: Rail
 
+// parity: title.episodes
 /// The season menu and the selected season's episode cards
 /// (`episode-rail.tsx`). The rail starts at the gutter and scrolls through
 /// it to the window edge. It moves on its own only for the episode route
@@ -17,6 +18,7 @@ struct EpisodeRail: View {
     let play: (SeriesEpisode) -> Void
     let selectSeason: (Int) -> Void
     #if os(iOS)
+    var access: CatalogAccess?
     /// Opens the stream page for one episode, from its context menu. A tap
     /// plays the default version, as Play does.
     var chooseVersion: ((SeriesEpisode) -> Void)?
@@ -25,6 +27,7 @@ struct EpisodeRail: View {
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     #endif
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -87,6 +90,13 @@ struct EpisodeRail: View {
             play: { play(episode) }
         )
         #if os(iOS)
+        // catalog episodes may offer sign-in or a retry while the library match is unavailable.
+        switch access {
+        case .checking?, .missing?: card.primaryEnabled = false
+        case .unknown?: card.primary = ("Try again", "arrow.clockwise")
+        case .signedOut?: break
+        case nil: card.primaryEnabled = episode.isPlayable
+        }
         if let chooseVersion, episode.isPlayable { card.chooseVersion = { chooseVersion(episode) } }
         if let downloadState, episode.isPlayable {
             let phase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
@@ -101,10 +111,10 @@ struct EpisodeRail: View {
                     card.factsAlternatives = DownloadEpisodeFacts.shorter(record)
                 }
             }
-            card.download = { [app, downloads, haptics] in
+            card.download = { [app, downloads, haptics, metadataSettings] in
                 guard let service = app.service else { return }
                 downloadState.download(episode.item, zoomSource: StreamZoom.episode(episode.coordinates), service: service,
-                                       downloads: downloads, haptics: haptics)
+                                       metadata: metadataSettings?.client, downloads: downloads, haptics: haptics)
             }
             // The whole season is offered on every card while another
             // episode of it is missing from the device.
@@ -341,6 +351,7 @@ struct EpisodeCard: View {
     /// The context menu's first item, when a tap does something other than
     /// play, as on a download that is still on its way.
     var primary: (title: String, systemImage: String)?
+    var primaryEnabled = true
     /// Removes the saved file, from the context menu.
     var remove: (title: String, systemImage: String, action: () -> Void)?
     /// A small download ring at the start of the facts line.
@@ -356,8 +367,13 @@ struct EpisodeCard: View {
     private var size: CGSize { CGSize(width: layout.width, height: layout.height) }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card, style: .continuous) }
 
-    private var stillURL: URL? {
-        episode.image.flatMap { model.artworkURL($0, points: layout.width, scale: displayScale) } ?? catalog?.thumbnail ?? fallback
+    private var stillSources: [URL] {
+        let primary = episode.image.flatMap { model.artworkURL($0, points: layout.width, scale: displayScale) }
+        var sources: [URL] = []
+        for url in [primary, catalog?.thumbnail, fallback].compactMap({ $0 }) where !sources.contains(url) {
+            sources.append(url)
+        }
+        return sources
     }
 
     var body: some View {
@@ -372,6 +388,7 @@ struct EpisodeCard: View {
         #if os(iOS)
         .contextMenu {
             Button(primary?.title ?? "Play", systemImage: primary?.systemImage ?? "play.fill", action: play)
+                .disabled(!primaryEnabled)
             if let chooseVersion {
                 // the same words as the chevron beside the title's Play button
                 Button("Choose a version", systemImage: "list.bullet", action: chooseVersion)
@@ -393,7 +410,7 @@ struct EpisodeCard: View {
         .accessibilityLabel(accessibilityText)
         .accessibilityHint(hint)
         .accessibilityIdentifier("episode-card-\(episode.coordinates.season)-\(episode.coordinates.episode)")
-        .task(id: stillURL) { await loadMaterial() }
+        .task(id: stillSources) { await loadMaterial() }
     }
 
     private var face: some View {
@@ -425,8 +442,8 @@ struct EpisodeCard: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-        } else if let stillURL {
-            ArtworkImage(url: stillURL, placeholder: Color(hex: 0x171717), identity: episode.id, symbol: false)
+        } else if !stillSources.isEmpty {
+            ArtworkImage(sources: stillSources, placeholder: Color(hex: 0x171717), identity: episode.id, symbol: false)
                 .frame(width: size.width, height: layout.imageHeight)
                 .frame(maxHeight: .infinity, alignment: .top)
             // Feathers the still into the card while the glass renders.
@@ -518,16 +535,21 @@ struct EpisodeCard: View {
     }
 
     private func loadMaterial() async {
-        guard let stillURL else { return }
+        guard !stillSources.isEmpty else { return }
         let contentStart = layout.artworkHeight / layout.height
-        if let cached = EpisodeGlassCache.shared.cached(stillURL, size: size, imageHeight: layout.imageHeight) {
-            material = cached
-            return
+        for stillURL in stillSources {
+            if let cached = EpisodeGlassCache.shared.cached(stillURL, size: size, imageHeight: layout.imageHeight) {
+                material = cached
+                return
+            }
+            if let rendered = await EpisodeGlassCache.shared.material(stillURL, size: size, imageHeight: layout.imageHeight,
+                                                                      contentStart: contentStart, scale: displayScale) {
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : Motion.revealGentle) { material = rendered }
+                return
+            }
+            guard !Task.isCancelled else { return }
         }
-        guard let rendered = await EpisodeGlassCache.shared.material(stillURL, size: size, imageHeight: layout.imageHeight,
-                                                                      contentStart: contentStart, scale: displayScale),
-              !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? nil : Motion.revealGentle) { material = rendered }
     }
 }
 
@@ -576,7 +598,7 @@ struct EpisodeFactsLine: View {
     var ring: DownloadPhase?
     #endif
 
-    private static let text = TypeRole(face: .medium, size: 13, lineHeight: 18, textStyle: .footnote)
+    private static let text = TypeRole.facts
     private static let separator = TypeRole(face: .bold, size: 14, lineHeight: 18, textStyle: .footnote)
 
     var body: some View {
@@ -604,13 +626,8 @@ struct EpisodeFactsLine: View {
             }
             #endif
             if let progress {
-                Capsule()
-                    .fill(Color.white.opacity(0.25))
-                    .frame(width: 36, height: 4)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(color).frame(width: 36 * min(1, max(0, progress)), height: 4)
-                    }
-                    .padding(.trailing, 6)
+                ProgressCapsule(progress: progress, track: Color.white.opacity(0.25), fill: color)
+                    .padding(.trailing, ProgressCapsule.gap)
             }
             ForEach(Array(facts.enumerated()), id: \.element) { index, fact in
                 if index > 0 {

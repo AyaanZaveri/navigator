@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 #endif
 
+// parity: home.hero
 struct HeroCarousel: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
@@ -228,8 +229,11 @@ struct HeroCarousel: View {
     }
 
     private func merged(_ entry: CatalogEntry) -> CatalogEntry {
-        CatalogEntry(title: CatalogTitle.merge(entry.title, details[entry.id]) ?? entry.title,
-                     libraryItemID: entry.libraryItemID)
+        // the memory copy covers a hero made again (Back to Home, a resize)
+        // until this slide's own load lands.
+        let detail = details[entry.id] ?? entry.memoryDetail(metadata: model.metadataSettings.client)
+        return CatalogEntry(title: CatalogTitle.merge(entry.title, detail) ?? entry.title,
+                            libraryItemID: entry.libraryItemID)
     }
 
     private func isPending(_ index: Int) -> Bool {
@@ -287,7 +291,10 @@ struct HeroCarousel: View {
         // The hero's catalog artwork stands in for the library's on the
         // player's loading screen: the catalog summary has no library images.
         let shown = merged(current).title
-        let artwork = PlayerArtwork(backdrop: ArtworkURL.hero(shown).first, logo: shown.logo)
+        // the backdrop on screen, not the first candidate: when that one
+        // failed the hero fell back to a later one, and the player would
+        // load the failed one and draw black.
+        let artwork = PlayerArtwork.catalog(shown)
         haptics.play(.impact)
         resolving = true
         defer { resolving = false }

@@ -2,6 +2,7 @@ import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
+// parity: player.subtitle-text
 /// Host-drawn text subtitles: Sunghyun Sans Medium with a black outline and
 /// a faint halo, no box. Size, color and outline follow the viewer's
 /// Subtitles settings, with the same choices as the web player.
@@ -41,6 +42,7 @@ struct PlayerSubtitleText: View {
     }
 }
 
+// parity: player.subtitle-bitmap
 /// Picture subtitles placed where they were authored in the picture.
 struct PlayerSubtitleBitmaps: View {
     let engine: any PlayerEngine

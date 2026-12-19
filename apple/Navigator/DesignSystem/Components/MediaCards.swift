@@ -39,11 +39,16 @@ struct MediaCard: View {
     /// draws. Nil for Jellyfin library artwork, which stays as the server
     /// draws it.
     var artworkTitle: CatalogTitle?
+    /// Draws the card 16:9, as a title page's collection rail does (the web
+    /// app's landscape card). With a textless backdrop and a logo it looks
+    /// like a Continue Watching card: the logo centered on the backdrop.
+    /// Without them, `landscapeBackdrop`, which carries the title's own
+    /// lettering, stands in.
+    var landscape = false
+    var landscapeBackdrop: URL?
 
-    @State private var resolving = false
     /// A textless poster and logo found for a title that carries none.
     @State private var foundArtwork: CardArtwork?
-    @State private var playError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -64,25 +69,12 @@ struct MediaCard: View {
             .prefetchesTitle(catalog?.title, item: catalog == nil ? item : nil,
                              artwork: catalog.map { .catalog($0.title) })
             #if os(iOS)
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
-            .contextMenu {
-                menu
-            } preview: {
-                // Mobile lifts the poster and its caption onto a plate.
+            // the same hold as every title card: go to the title, or play it.
+            .titleCardMenu(TitleCardTarget(item: item, catalog: catalog, artworkTitle: artworkTitle), onOpen: onOpen, open: open) {
                 VStack(alignment: .leading, spacing: 0) {
                     poster
                     caption
                 }
-                .padding(14)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
-            }
-            .alert("Could not start playback", isPresented: Binding(
-                get: { playError != nil },
-                set: { if !$0 { playError = nil } }
-            )) {
-                Button("OK") { playError = nil }
-            } message: {
-                Text(playError ?? "")
             }
             #endif
             #if os(tvOS)
@@ -96,12 +88,33 @@ struct MediaCard: View {
 
     private var poster: some View {
         Group {
-            if let composed {
+            if landscape, let wide = landscapeComposed {
+                // the poster card's treatment turned 16:9: the logo near the foot over the
+                // lower blur and dark shade. a centered logo sat on the brightest part of a
+                // sunlit backdrop and lost its contrast.
+                ProgressiveArtwork(sources: ArtworkURL.candidates([wide.backdrop], usage: .episode, pixelWidth: width * displayScale),
+                                   quality: .poster, identity: item.id)
+                    .overlay(alignment: .bottom) {
+                        TitleWordmark(
+                            url: wide.logo,
+                            title: item.name,
+                            slot: CGSize(width: (width * 0.56).rounded(), height: (width * 0.15).rounded()),
+                            alignment: .bottom,
+                            fallbackRole: .resumeWordmarkFallback,
+                            fallbackColor: .white
+                        )
+                        .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                        .padding(.bottom, (width * 0.05).rounded())
+                    }
+                    .environment(\.colorScheme, .dark)
+            } else if landscape {
+                ArtworkImage(sources: landscapeSources, identity: item.id)
+            } else if let composed {
                 ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
                     .overlay(alignment: .bottom) {
                         VStack(spacing: (width * 0.055).rounded()) {
                             TitleWordmark(
-                                url: composed.logo,
+                                url: composed.logo.map(ArtworkURL.cardLogo),
                                 title: item.name,
                                 slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
                                 alignment: .bottom,
@@ -130,7 +143,7 @@ struct MediaCard: View {
                 ArtworkImage(sources: posterSources, identity: item.id)
             }
         }
-        .frame(width: width, height: (width * 1.5).rounded())
+        .frame(width: width, height: (width * (landscape ? 9 / 16 : 1.5)).rounded())
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .task(id: artworkLookupID) { await findArtwork() }
     }
@@ -140,22 +153,31 @@ struct MediaCard: View {
     /// 2:3 stands in, but only under a logo: a scene with the title in plain
     /// text reads worse than the studio poster.
     private var composed: (poster: URL, logo: URL?)? {
-        guard let title = artworkTitle else { return nil }
-        if let poster = title.textlessPoster { return (poster, title.logo ?? foundArtwork?.logo) }
-        let logo = foundArtwork?.logo ?? title.logo
-        if let poster = foundArtwork?.textlessPoster { return (poster, logo) }
-        if let logo, let crop = croppedBackdrop { return (crop, logo) }
+        guard !landscape, let title = artworkTitle else { return nil }
+        return Self.composed(title: title, found: foundArtwork ?? cachedArtwork)
+    }
+
+    static func composed(title: CatalogTitle, found: CardArtwork?) -> (poster: URL, logo: URL?)? {
+        if let poster = title.textlessPoster { return (poster, title.logo ?? found?.logo) }
+        let logo = found?.logo ?? title.logo
+        if let poster = found?.textlessPoster { return (poster, logo) }
+        if let logo, let crop = (found?.textlessBackdrop ?? title.textlessBackdrop).flatMap(PosterCrop.url(backdrop:)) {
+            return (crop, logo)
+        }
         return nil
     }
 
-    private var croppedBackdrop: URL? {
-        (foundArtwork?.textlessBackdrop ?? artworkTitle?.textlessBackdrop).flatMap(PosterCrop.url(backdrop:))
+    // read synchronously on every layout, so a card made again (rail
+    // recycling, scrolling back) draws the composed poster on its first
+    // frame instead of the plain one and then a dissolve.
+    private var cachedArtwork: CardArtwork? {
+        guard let title = artworkTitle, MetadataClient.needsCardArtwork(title) else { return nil }
+        return model.metadataSettings.client.cachedCardArtwork(for: title)
     }
 
     /// A TMDB title carries its textless art. A Cinemeta title looks it up.
     private var needsArtworkLookup: Bool {
-        guard let title = artworkTitle else { return false }
-        return title.textlessPoster == nil && title.textlessBackdrop == nil
+        artworkTitle.map(MetadataClient.needsCardArtwork) ?? false
     }
 
     private var artworkLookupID: String? {
@@ -166,11 +188,14 @@ struct MediaCard: View {
 
     private func findArtwork() async {
         guard let title = artworkTitle, needsArtworkLookup else { return }
-        let settings = model.metadataSettings
-        let client = settings.client
+        let client = model.metadataSettings.client
         guard client.findsCardArtwork else { foundArtwork = nil; return }
-        let key = "\(title.kind.rawValue):\(title.id)-\(settings.tmdbRevision)"
-        let found = await CardArtworkCache.shared.artwork(key: key) { try? await client.cardArtwork(for: title) }
+        // Home and Search usually found it before the card drew.
+        if let cached = client.cachedCardArtwork(for: title) {
+            foundArtwork = cached
+            return
+        }
+        let found = await client.sharedCardArtwork(for: title)
         // Swap in the textless poster or crop only once it can draw on the
         // first frame, so the card never blanks between the two posters.
         let poster = found?.textlessPoster
@@ -182,46 +207,26 @@ struct MediaCard: View {
         withAnimation(reduceMotion ? nil : Motion.reveal) { foundArtwork = found }
     }
 
-    /// Mobile's `posterCardMenu`: the title page, then Play.
-    @ViewBuilder private var menu: some View {
-        Button(action: open) {
-            Label(item.kind == .series ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
-        }
-        .accessibilityIdentifier("poster-menu-details")
-
-        Button {
-            Task { await play() }
-        } label: {
-            Label("Play", systemImage: "play.fill")
-        }
-        .disabled(resolving)
-        .accessibilityIdentifier("poster-menu-play")
-    }
-
-    /// Plays the library item as the hero's Play does. Without a server
-    /// session, or for a title outside the library, it opens the title page.
-    private func play() async {
-        // Library items carry Jellyfin IDs; catalog-only titles keep their IMDb ID.
-        guard let service = model.service, !item.id.hasPrefix("tt") else { return open() }
-        haptics.play(.impact)
-        resolving = true
-        defer { resolving = false }
-        do {
-            let target = try await service.playTarget(for: item)
-            guard model.service?.session == service.session else { return }
-            // A Home rail card's summary has no library images.
-            let artwork = catalog.map { PlayerArtwork(backdrop: ArtworkURL.hero($0.title).first, logo: $0.title.logo) }
-            router.open(.player(target, artwork: artwork))
-        } catch {
-            playError = error.localizedDescription
-        }
-    }
-
     /// The catalog poster at mobile's display size (Metahub medium on
     /// phones), then the original URL, then the server's own poster.
     private var posterSources: [URL] {
         ArtworkURL.candidates([catalogPoster ?? catalog?.title.poster], usage: .poster, pixelWidth: width * displayScale)
             + [model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }
+    }
+
+    /// A landscape card's textless backdrop and logo, when the title has both.
+    private var landscapeComposed: (backdrop: URL, logo: URL)? {
+        guard let title = catalog?.title, let backdrop = title.textlessBackdrop, let logo = title.logo else { return nil }
+        return (backdrop, logo)
+    }
+
+    /// The landscape card's backdrop, then the catalog title's own
+    /// backdrops and poster, at the episode card's 16:9 size.
+    private var landscapeSources: [URL] {
+        let title = catalog?.title
+        return ArtworkURL.candidates([landscapeBackdrop, title?.textlessBackdrop, title?.backdrop, title?.poster],
+                                     usage: .episode, pixelWidth: width * displayScale)
+            + [model.artworkURL(item.backdrop, points: width, scale: displayScale)].compactMap { $0 }
     }
 
     private func open() {
@@ -295,25 +300,58 @@ struct PosterCardSkeleton: View {
     }
 }
 
-/// Card artwork lookups for titles without a textless poster, shared by
-/// every card, so a title in several rows looks up once.
-actor CardArtworkCache {
-    static let shared = CardArtworkCache()
-    private var found: [String: CardArtwork] = [:]
-    private var pending: [String: Task<CardArtwork?, Never>] = [:]
-
-    /// A failed lookup is not kept, so the next card tries again.
-    func artwork(key: String, lookup: @escaping @Sendable () async -> CardArtwork?) async -> CardArtwork? {
-        if let artwork = found[key] { return artwork }
-        let task = pending[key] ?? Task { await lookup() }
-        pending[key] = task
-        let artwork = await task.value
-        pending[key] = nil
-        if let artwork {
-            if found.count >= 600 { found.removeAll(keepingCapacity: true) }
-            found[key] = artwork
+/// Gets poster cards' art ready before they scroll into view: the cards
+/// near the screen get their logo decoded and measured and their poster
+/// decoded with its blur planes, so they draw whole on the first frame.
+/// The rest are downloaded to the disk cache only, which keeps memory low
+/// and still skips the network when they appear.
+@MainActor
+enum CardArtWarmer {
+    /// Warms `rows` of titles. `memory` cards at the start of each row are
+    /// decoded; every card is downloaded.
+    static func warm(rows: [[CatalogTitle]], client: MetadataClient, cardWidth: CGFloat, memory: Int = 10) async {
+        var decoded: [(poster: URL, logo: URL?)] = []
+        var downloaded: [URL] = []
+        for row in rows {
+            for (index, title) in row.enumerated() {
+                let found = MetadataClient.needsCardArtwork(title) ? client.cachedCardArtwork(for: title) : nil
+                guard let composed = MediaCard.composed(title: title, found: found) else { continue }
+                let logo = composed.logo.map(ArtworkURL.cardLogo)
+                if index < memory {
+                    decoded.append((composed.poster, logo))
+                } else {
+                    // a cropped backdrop is made on device from its source.
+                    downloaded.append(PosterCrop.source(of: composed.poster) ?? composed.poster)
+                    if let logo { downloaded.append(logo) }
+                }
+            }
         }
-        return artwork
+        let size = CGSize(width: cardWidth, height: (cardWidth * 1.5).rounded())
+        var jobs: [@Sendable @MainActor () async -> Void] = []
+        for art in decoded {
+            if let logo = art.logo, ImagePipeline.shared.cachedWordmark(logo) == nil {
+                jobs.append { _ = await ImagePipeline.shared.wordmark(for: logo) }
+            }
+            if ImagePipeline.shared.cached(art.poster) == nil {
+                jobs.append { await ProgressiveArtwork.prewarm(art.poster, quality: .poster, size: size) }
+            }
+        }
+        var seen = Set<URL>()
+        for url in downloaded where seen.insert(url).inserted && ImagePipeline.shared.cached(url) == nil {
+            jobs.append { await ImagePipeline.shared.download(url) }
+        }
+        // six at a time keeps the visible cards' own loads ahead.
+        await withTaskGroup(of: Void.self) { group in
+            var queue = jobs.makeIterator()
+            for _ in 0..<6 {
+                guard let job = queue.next() else { break }
+                group.addTask { await job() }
+            }
+            for await _ in group {
+                guard !Task.isCancelled, let job = queue.next() else { continue }
+                group.addTask { await job() }
+            }
+        }
     }
 }
 
@@ -338,11 +376,13 @@ struct ContinueCard: View {
 
     private var item: MediaItem { entry.playableItem }
     private var catalog: CatalogTitle {
-        CatalogTitle.merge(entry.entry.title, detail) ?? entry.entry.title
+        // the memory copy draws on a recycled card's first frame, before its task runs.
+        CatalogTitle.merge(entry.entry.title, detail ?? entry.entry.memoryDetail(metadata: model.metadataSettings.client))
+            ?? entry.entry.title
     }
 
     var body: some View {
-        Button(action: open) {
+        Button(action: { open(selectEpisode: true) }) {
             face
                 .environment(\.colorScheme, .dark)
                 .zoomSource(zoomID, cornerRadius: Radius.card)
@@ -394,7 +434,8 @@ struct ContinueCard: View {
         }
         .accessibilityIdentifier("continue-resume")
 
-        Button(action: open) {
+        // the menu names the series, so leave the title page on its default episode.
+        Button(action: { open(selectEpisode: false) }) {
             Label(item.kind == .episode ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
         }
         .accessibilityIdentifier("continue-view-details")
@@ -450,14 +491,7 @@ struct ContinueCard: View {
             HStack(spacing: 6) {
                 LucideIcon(.play, size: 12, filled: true)
                 if let progress = entry.progress {
-                    Capsule()
-                        .fill(Palette.Resume.track)
-                        .frame(width: 36, height: 4)
-                        .overlay(alignment: .leading) {
-                            Capsule()
-                                .fill(Palette.Resume.fill)
-                                .frame(width: 36 * min(1, max(0, progress)), height: 4)
-                        }
+                    ProgressCapsule(progress: progress, track: Palette.Resume.track, fill: Palette.Resume.fill)
                 }
                 if let code = entry.caption {
                     Text(code)
@@ -490,11 +524,11 @@ struct ContinueCard: View {
         return artwork
     }
 
-    private func open() {
+    private func open(selectEpisode: Bool) {
         haptics.play(.selection)
         // The card's logo is already decoded; the backdrop is the full-size
         // one the title page draws, not the card's 16:9 crop.
-        router.open(.title(for: item), zoomSourceID: zoomID, artwork: pageArtwork)
+        router.open(.title(for: item, selectEpisode: selectEpisode), zoomSourceID: zoomID, artwork: pageArtwork)
     }
 
     private func resume() {

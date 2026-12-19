@@ -2,6 +2,7 @@ import Foundation
 import NavigatorKit
 import NavigatorPlayer
 
+// parity: player.remembered-tracks
 /// One engine load's initial selection and the indices to send back to Jellyfin.
 @MainActor
 final class PlayerTrackSelection {

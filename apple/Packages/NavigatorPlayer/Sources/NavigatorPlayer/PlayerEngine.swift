@@ -32,6 +32,7 @@ public struct PlayerTrack: Identifiable, Hashable, Sendable {
     public var codec: String?
     public var isDefault: Bool
     public var isForced: Bool
+    // parity: player.subtitle-external
     public var isExternal: Bool
     public var serverStreamIndex: Int?
 

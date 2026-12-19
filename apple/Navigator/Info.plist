@@ -4,10 +4,9 @@
 <dict>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- Home Jellyfin servers often use plain HTTP on the local network or a private address. -->
+		<!-- Home Jellyfin servers often use plain HTTP, by address or by host name (jellyfin.lan, DuckDNS, Tailscale).
+		     Do not add NSAllowsLocalNetworking here: with it, iOS ignores NSAllowsArbitraryLoads and blocks HTTP to host names. -->
 		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<!-- Sunghyun Sans, the Navigator typeface. Files live in DesignSystem/Fonts. -->
@@ -23,6 +22,15 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- the launch screen shows the still mark on the app background; SplashReveal takes over
+	     from it at the same size and position, so the handoff does not jump. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
+	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Navigator connects to your Jellyfin server on the local network.</string>
 </dict>

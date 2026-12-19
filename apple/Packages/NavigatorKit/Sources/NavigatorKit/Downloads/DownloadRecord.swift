@@ -99,6 +99,9 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
     /// decode; they have only `posterAvailable`.
     var artwork: Set<DownloadArtwork>?
     var subtitles: [SavedDownloadSubtitle] = []
+    /// The provider title whose card art the Downloads card draws while
+    /// online. Nil for library metadata and for older manifests.
+    public let artworkTitle: CatalogTitle?
 
     init(plan: JellyfinDownloadPlan, id: UUID = UUID(), createdAt: Date = Date()) {
         self.id = id
@@ -118,6 +121,7 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
         streams = plan.streams
         chapters = plan.chapters.map { PlaybackChapter(name: $0.name, startSeconds: $0.startSeconds) }
         positionSeconds = PlaybackTicks.seconds(plan.item.playbackPositionTicks)
+        artworkTitle = plan.artworkTitle
         self.createdAt = createdAt
     }
 
@@ -127,7 +131,7 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
         case expectedBytes, receivedBytes, bytesPerSecond, state, errorMessage
         case durationSeconds, streams, chapters, positionSeconds, isPlayed, createdAt
         case lastPlayedAt, progressSyncedAt, attempt, credentialDigest, retryCount
-        case posterAvailable, artwork, subtitles
+        case posterAvailable, artwork, subtitles, artworkTitle
     }
 
     // The extension has no path separators or other user-supplied components.

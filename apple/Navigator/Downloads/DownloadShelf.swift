@@ -71,6 +71,11 @@ struct DownloadTitle: Identifiable {
         return ready.min { $0.positionSeconds > $1.positionSeconds }
     }
 
+    /// The provider title the first file saved, for Home's card art.
+    var artworkTitle: CatalogTitle? {
+        records.lazy.compactMap(\.artworkTitle).first
+    }
+
     /// The first saved artwork of `kind` among the title's files.
     @MainActor
     func artwork(_ kind: DownloadArtwork, in downloads: DownloadManager) -> URL? {
@@ -112,10 +117,12 @@ struct DownloadTitle: Identifiable {
 
 // MARK: Card
 
-/// A downloaded title as a Home poster card: the backdrop cropped to 2:3
-/// under the progressive blur, the logo and the first genre. While files
-/// download, a small ring and the percent take the genre's place. Without
-/// a saved backdrop, the saved poster shows as it is.
+/// A downloaded title as a Home poster card: the textless poster or a
+/// backdrop cropped to 2:3 under the progressive blur, the logo and the
+/// first genre. While files download, a small ring and the percent take the
+/// genre's place. Online, the art comes from the metadata provider exactly
+/// as on Home's `MediaCard`; offline, the saved files stand in. Without
+/// either, the plain poster shows with the same status at its foot.
 struct DownloadShelfCard: View {
     let title: DownloadTitle
     let width: CGFloat
@@ -129,11 +136,18 @@ struct DownloadShelfCard: View {
     @Environment(DownloadManager.self) private var downloads
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
 
     /// Keeps "Downloaded" on the card for a moment after the last file
     /// finishes, before the genre returns.
     @State private var holdsRing = false
     @State private var confirmsRemoval = false
+    /// Card art the provider lookup found, as `MediaCard` keeps it.
+    @State private var foundArtwork: CardArtwork?
+    /// The art on screen. It changes only once the next art has loaded, so
+    /// the card never blanks or shows a half-built poster.
+    @State private var shownArt: PosterArt?
 
     private var phase: DownloadPhase { title.phase }
     private var showsStatus: Bool { phase != .ready || holdsRing }
@@ -175,34 +189,128 @@ struct DownloadShelfCard: View {
 
     // MARK: Poster
 
+    /// What the poster draws: art under the logo, or the plain poster.
+    struct PosterArt: Hashable {
+        var sources: [URL]
+        var logo: URL?
+        var composed: Bool
+    }
+
     private var poster: some View {
-        let backdrop = title.artwork(.backdrop, in: downloads)
-        let crop = backdrop.flatMap(PosterCrop.url(backdrop:))
-        let plain = title.artwork(.poster, in: downloads)
-        return Group {
-            if let crop {
-                ProgressiveArtwork(sources: [crop], quality: .poster, identity: title.id)
-                    .overlay(alignment: .bottom) { band }
-                    .environment(\.colorScheme, .dark)
-            } else {
-                ArtworkImage(url: plain ?? title.artwork(.still, in: downloads), identity: title.id)
-                    .overlay(alignment: .topTrailing) {
-                        if showsStatus {
-                            EpisodeDownloadBadge(phase: phase)
-                                .padding(Spacing.xs)
-                        }
-                    }
+        let art = displayedArt
+        return ZStack {
+            // an empty card until the first art has loaded, so it fades in
+            // once instead of showing one poster and then another.
+            Palette.muted
+            Group {
+                if let art, art.composed {
+                    ProgressiveArtwork(sources: art.sources, quality: .poster, identity: title.id)
+                        .overlay(alignment: .bottom) { band(logo: art.logo) }
+                        .environment(\.colorScheme, .dark)
+                } else if let art {
+                    ArtworkImage(sources: art.sources, identity: title.id)
+                        .overlay(alignment: .bottom) { plainBand }
+                }
             }
+            // a new art crossfades over the old one, as home's cards do.
+            .id(art)
+            .transition(.opacity)
         }
         .frame(width: width, height: (width * 1.5).rounded())
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+        .task(id: artworkLookupID) { await findArtwork() }
+        .task(id: artCandidates) { await settle(artCandidates) }
+    }
+
+    /// The provider title, unless the library's own metadata is chosen.
+    private var catalogTitle: CatalogTitle? {
+        guard metadataSettings?.preferences.usesLibraryMetadata != true else { return nil }
+        return title.artworkTitle
+    }
+
+    private var cachedArtwork: CardArtwork? {
+        guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle) else { return nil }
+        return metadataSettings?.client.cachedCardArtwork(for: catalogTitle)
+    }
+
+    /// The art in order of preference: the provider's composed poster, the
+    /// saved backdrop under the saved logo, then the plain poster. A crop
+    /// needs a logo, as on Home: a scene with the title as text reads worse
+    /// than the studio poster.
+    private var artCandidates: [PosterArt] {
+        var candidates: [PosterArt] = []
+        if let catalogTitle, let composed = MediaCard.composed(title: catalogTitle, found: foundArtwork ?? cachedArtwork) {
+            candidates.append(PosterArt(sources: [composed.poster], logo: composed.logo.map(ArtworkURL.cardLogo), composed: true))
+        }
+        if let logo = title.artwork(.logo, in: downloads),
+           let crop = title.artwork(.backdrop, in: downloads).flatMap(PosterCrop.url(backdrop:)) {
+            candidates.append(PosterArt(sources: [crop], logo: logo, composed: true))
+        }
+        let provider = catalogTitle?.poster.map {
+            ArtworkURL.candidates([$0], usage: .poster, pixelWidth: width * displayScale)
+        } ?? []
+        let saved = [title.artwork(.poster, in: downloads), title.artwork(.still, in: downloads)].compactMap { $0 }
+        candidates.append(PosterArt(sources: provider + saved, logo: nil, composed: false))
+        return candidates
+    }
+
+    /// The art on screen: what settled, else composed art already in
+    /// memory, so a card made again draws its poster on the first frame.
+    /// Nil until then.
+    private var displayedArt: PosterArt? {
+        if let shownArt { return shownArt }
+        return artCandidates.first { art in
+            art.composed && art.sources.first.map { ImagePipeline.shared.cached($0) != nil } == true
+        }
+    }
+
+    /// Shows the best art that loads. The poster and the logo load before
+    /// the swap, so both draw on the swap's first frame and fade in together.
+    private func settle(_ candidates: [PosterArt]) async {
+        for art in candidates {
+            if art == displayedArt { break }
+            if art.composed {
+                guard let poster = art.sources.first else { continue }
+                if ImagePipeline.shared.cached(poster) == nil, await ImagePipeline.shared.load(poster) == nil { continue }
+                if let logo = art.logo, ImagePipeline.shared.cached(logo) == nil { _ = await ImagePipeline.shared.load(logo) }
+            } else if let poster = art.sources.first, ImagePipeline.shared.cached(poster) == nil {
+                // the plain poster is the last resort: it shows even when this
+                // load fails, and the image view tries its other sources.
+                _ = await ImagePipeline.shared.load(poster)
+            }
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.reveal) { shownArt = art }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        // pin what is on screen, so later cache changes never swap it unanimated.
+        if shownArt == nil, let displayedArt { shownArt = displayedArt }
+    }
+
+    private var artworkLookupID: String? {
+        guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle), let metadataSettings else { return nil }
+        return "\(catalogTitle.kind.rawValue):\(catalogTitle.id)-\(metadataSettings.titleRevision)-\(metadataSettings.tmdbRevision)"
+    }
+
+    /// A Cinemeta title looks up its textless poster and logo, sharing
+    /// Home's cache, so the card matches the title's card on Home.
+    private func findArtwork() async {
+        guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle),
+              let client = metadataSettings?.client, client.findsCardArtwork else { return }
+        if let cached = client.cachedCardArtwork(for: catalogTitle) {
+            foundArtwork = cached
+            return
+        }
+        let found = await client.sharedCardArtwork(for: catalogTitle)
+        guard !Task.isCancelled else { return }
+        foundArtwork = found
     }
 
     /// The logo with the genre, or the download status, under it.
-    private var band: some View {
+    private func band(logo: URL?) -> some View {
         VStack(spacing: (width * 0.055).rounded()) {
             TitleWordmark(
-                url: title.artwork(.logo, in: downloads),
+                url: logo,
                 title: title.name,
                 slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
                 alignment: .bottom,
@@ -212,31 +320,52 @@ struct DownloadShelfCard: View {
                     Wordmark.posterCardSize(cardWidth: Double(width), aspect: aspect, bounds: bounds)
                 }
             )
-            // Each label replaces the one before it whole: the old one fades
-            // out, then the new one fades in. Letters never morph between
-            // labels of different widths, and two centered labels never
-            // show over each other.
-            ZStack {
-                Group {
-                    switch bandLabel {
-                    case .progress: status
-                    case .finished: finished
-                    case .genre(let genre): Text(genre)
-                    case nil: EmptyView()
-                    }
-                }
-                .id(bandLabel)
-                .transition(labelSwap)
-            }
-            .animation(reduceMotion ? Motion.easeOut(0.2) : Self.labelSpring, value: bandLabel)
-            .navigatorFont(.chip)
-            .foregroundStyle(.white.opacity(0.8))
-            .lineLimit(1)
-            // The card has a fixed size, so the label grows only so far.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            label(bandLabel)
         }
         .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
         .padding(.bottom, (width * 0.07).rounded())
+    }
+
+    /// The download status at the foot of a saved poster, where the
+    /// composed poster puts it. The poster already shows its own title and
+    /// genre, so only the status shows, on a scrim that keeps it readable.
+    private var plainBand: some View {
+        // status always sits at the bottom of a poster, never in a corner
+        label(showsStatus ? bandLabel : nil)
+            .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+            .padding(.bottom, (width * 0.07).rounded())
+            .frame(maxWidth: .infinity)
+            .background(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: (width * 0.4).rounded())
+                    .opacity(showsStatus ? 1 : 0)
+                    .animation(Motion.easeOut(0.2), value: showsStatus)
+            }
+            .environment(\.colorScheme, .dark)
+    }
+
+    /// Each label replaces the one before it whole: the old one fades out,
+    /// then the new one fades in. Letters never morph between labels of
+    /// different widths, and two centered labels never show over each other.
+    private func label(_ shown: BandLabel?) -> some View {
+        ZStack {
+            Group {
+                switch shown {
+                case .progress: status
+                case .finished: finished
+                case .genre(let genre): Text(genre)
+                case nil: EmptyView()
+                }
+            }
+            .id(shown)
+            .transition(labelSwap)
+        }
+        .animation(reduceMotion ? Motion.easeOut(0.2) : Self.labelSpring, value: shown)
+        .navigatorFont(.chip)
+        .foregroundStyle(.white.opacity(0.8))
+        .lineLimit(1)
+        // The card has a fixed size, so the label grows only so far.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private enum BandLabel: Hashable {

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- circle-flags (MIT, HatScripts): the same TH flag as web and PlayerFlags.xcassets. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:fillColor="#FFD80027"
+        android:pathData="M0 0h512v89l-79.2 163.7L512 423v89H0v-89l82.7-169.6L0 89z" />
+    <path
+        android:fillColor="#FFEEEEEE"
+        android:pathData="M0 89h512v78l-42.6 91.2L512 345v78H0v-78l40-92.5L0 167z" />
+    <path
+        android:fillColor="#FF0052B4"
+        android:pathData="M0 167h512v178H0z" />
+</vector>

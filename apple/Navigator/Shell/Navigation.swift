@@ -1,49 +1,54 @@
 import NavigatorKit
 import SwiftUI
 
-/// The top-level tabs, as in `mobile/app/(tabs)/_layout.tsx`.
+/// The top-level tabs. On iOS: Home, Library, Downloads and Search, with
+/// Settings behind the account button. Apple TV has no account button, so
+/// Settings stays a tab there, and the library and downloads are iOS only.
 enum AppTab: String, Hashable, CaseIterable {
     case home
-    case search
     #if os(iOS)
+    case library
     case downloads
     #endif
+    case search
+    #if os(tvOS)
     case settings
+    #endif
 
     var title: String {
         switch self {
         case .home: "Home"
-        case .search: "Search"
         #if os(iOS)
+        case .library: "Library"
         case .downloads: "Downloads"
         #endif
+        case .search: "Search"
+        #if os(tvOS)
         case .settings: "Settings"
+        #endif
         }
     }
 
     /// The SF Symbol for each state. The tab bar is the one place besides
-    /// native menus that uses SF Symbols, as mobile's native tabs do. Only
-    /// Home fills when selected.
+    /// native menus that uses SF Symbols, as mobile's native tabs do. Every
+    /// tab fills when selected; magnifyingglass has no fill.
     func systemImage(selected: Bool) -> String {
         switch self {
         case .home: selected ? "house.fill" : "house"
-        case .search: "magnifyingglass"
         #if os(iOS)
-        case .downloads: "arrow.down.circle"
+        // one rule for every tab, so the selected state reads the same on each.
+        case .library: selected ? "rectangle.stack.fill" : "rectangle.stack"
+        case .downloads: selected ? "arrow.down.circle.fill" : "arrow.down.circle"
         #endif
+        case .search: "magnifyingglass"
+        #if os(tvOS)
         case .settings: "gearshape"
+        #endif
         }
     }
 
     /// Stable accessibility IDs, such as `tab-downloads`.
     var accessibilityIdentifier: String { "tab-\(rawValue)" }
-}
-
-/// The tab bar offers the app's tabs and, on iOS, an Ask Navigator action.
-/// The action opens over the current tab and leaves it selected.
-enum ShellTab: Hashable {
-    case app(AppTab)
-    case ask
 }
 
 /// One pushed route plus the card it zooms out of, if any, and the artwork
@@ -305,9 +310,17 @@ struct RouteDestination: View {
             MetadataCredentialView(id: id)
         case .authorizeDevice:
             AuthorizeDeviceView()
+        case .settings:
+            SettingsView()
         case let .downloadedTitle(id):
             #if os(iOS)
             DownloadedTitleScreen(titleID: id)
+            #else
+            EmptyView()
+            #endif
+        case let .collection(id, name):
+            #if os(iOS)
+            CollectionScreen(id: id, name: name)
             #else
             EmptyView()
             #endif

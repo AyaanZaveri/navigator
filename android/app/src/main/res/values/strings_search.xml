@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the search tab, ported from SearchView.swift. the screen title is search_title in strings.xml. -->
+<resources>
+    <string name="search_field_placeholder">Search titles</string>
+    <string name="search_clear">Clear search</string>
+
+    <string name="search_filters_label">Result type</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_movies">Movies</string>
+    <string name="search_filter_series">TV shows</string>
+    <!-- a filter segment read by TalkBack, for example "Movies, 12 titles". -->
+    <plurals name="search_filter_spoken">
+        <item quantity="one">%1$s, %2$d title</item>
+        <item quantity="other">%1$s, %2$d titles</item>
+    </plurals>
+
+    <string name="search_discovery_trending">Trending movies</string>
+    <string name="search_discovery_popular">Popular movies</string>
+    <string name="search_loading_discovery">Loading movies</string>
+    <string name="search_discovery_refresh_failed">Could not refresh movies.</string>
+    <string name="search_discovery_unavailable">Movies are unavailable.</string>
+    <string name="search_discovery_empty">No movies to show. Search for a title.</string>
+
+    <string name="search_loading">Searching titles</string>
+    <string name="search_loading_more">Finding more titles</string>
+
+    <string name="search_failed_title">Search is unavailable</string>
+    <string name="search_failed_hint">Check your connection and try again.</string>
+    <string name="search_filtered_title">No results for this type</string>
+    <string name="search_filtered_hint">Choose another result type.</string>
+    <string name="search_empty_title">No titles found</string>
+    <string name="search_empty_hint">Try another title or spelling.</string>
+
+    <string name="search_try_again">Try again</string>
+    <string name="search_show_all">Show all types</string>
+    <string name="search_browse">Browse titles</string>
+</resources>

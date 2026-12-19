@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: search.titles
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
@@ -37,6 +38,14 @@ struct SearchView: View {
                                 .accessibilityIdentifier("search-discovery-heading")
                         }
                         results(layout: layout, phase: phase(for: request), discoveryReady: finishedDiscovery?.revision == discovery.revision)
+                        .task(id: cardTitles.map(\.id)) {
+                            // card art for the grid as results arrive, so cards draw composed.
+                            let client = model.metadataSettings.client
+                            await client.prefetchCardArtwork(cardTitles)
+                            guard !Task.isCancelled else { return }
+                            // the grid is one long row, so decode the first two screens.
+                            await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth, memory: 24)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, layout.gutter)
@@ -203,6 +212,12 @@ struct SearchView: View {
         scrollPosition.scrollTo(edge: .top)
     }
 
+    /// The titles the grid shows: the results, else the discovery row.
+    private var cardTitles: [CatalogTitle] {
+        let results = store.results.items(for: store.filter)
+        return (results.isEmpty ? store.discovery?.items ?? [] : results).map(\.title)
+    }
+
     @ViewBuilder
     private func results(layout: SearchLayout, phase: SearchStore.Phase, discoveryReady: Bool) -> some View {
         switch phase {
@@ -354,23 +369,12 @@ private struct SearchLayout {
     let metrics: LayoutMetrics
     let textScale: CGFloat
 
-    var gutter: CGFloat {
-        if LayoutMetrics.isTV { return metrics.gutter }
-        if metrics.width >= 1024 { return Spacing.xxxl }
-        if metrics.width >= 640 { return Spacing.xxl }
-        return Spacing.l
-    }
-
-    var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
-    var width: CGFloat { max(1, metrics.width - gutter * 2) }
-
-    var columns: Int {
-        let minimum: CGFloat = LayoutMetrics.isTV ? 220 : metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100
-        let fit = Int((width + gap) / (minimum * min(max(textScale, 1), 1.5) + gap))
-        return max(1, metrics.width < 640 ? min(3, fit) : fit)
-    }
-
-    var cardWidth: CGFloat { (width - CGFloat(columns - 1) * gap) / CGFloat(columns) }
+    private var grid: PosterGridLayout { PosterGridLayout(metrics: metrics, textScale: textScale) }
+    var gutter: CGFloat { grid.gutter }
+    var gap: CGFloat { grid.gap }
+    var width: CGFloat { grid.width }
+    var columns: Int { grid.columns }
+    var cardWidth: CGFloat { grid.cardWidth }
 
     /// Rows of skeleton cards that fill a screen below the search field.
     var skeletonRows: Int {

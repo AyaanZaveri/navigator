@@ -56,6 +56,9 @@ final class AskNavigatorConversation {
     private(set) var destination: AskDestination?
 
     @ObservationIgnored let actions: AskNavigatorActions
+    /// Plays the outcome haptics: success when a tool opens a page or
+    /// starts playback, failure when an error reaches the reply.
+    @ObservationIgnored var haptics: HapticsService?
     @ObservationIgnored private var session: LanguageModelSession
     @ObservationIgnored private var task: Task<Void, Never>?
     /// The reply being written, which picked titles attach to.
@@ -74,6 +77,9 @@ final class AskNavigatorConversation {
         actions.onDestination = { [weak self] destination in
             guard let self, self.destination == nil else { return }
             self.destination = destination
+            // only a tool the model ran counts; a tapped result row opens
+            // a page while no reply is being written
+            if self.isResponding { self.haptics?.play(.success) }
             // the overlay is closing; the model's closing sentence would go unseen
             self.task?.cancel()
         }
@@ -138,9 +144,11 @@ final class AskNavigatorConversation {
                 await stream(prompt: prompt, retryOnOverflow: false)
                 return
             }
+            haptics?.play(.failure)
             update(reply.id) { $0.text = Self.message(for: error) }
         } catch {
             if Task.isCancelled { return removeIfEmpty(reply.id) }
+            haptics?.play(.failure)
             update(reply.id) { $0.text = "Ask Navigator could not answer. Try again." }
         }
     }

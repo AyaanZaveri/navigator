@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- android 11 and earlier. the secure store's key lives in the keystore and never leaves the
+     device, so its ciphertext must not be restored elsewhere (KeystoreSecureStore). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="navigator_secure.xml" />
+</full-backup-content>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The player engine's TalkBack announcements. -->
+<resources>
+    <string name="player_skipped_intro">Intro skipped</string>
+    <string name="player_skipped_recap">Recap skipped</string>
+    <string name="player_skipped_credits">Credits skipped</string>
+    <string name="player_skipped_preview">Preview skipped</string>
+    <string name="player_skipped_ad">Ad skipped</string>
+    <string name="player_skip_available">%1$s available</string>
+    <string name="player_up_next_named">Up next: %1$s</string>
+</resources>

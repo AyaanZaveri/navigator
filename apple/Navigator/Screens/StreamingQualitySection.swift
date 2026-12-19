@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.streaming-quality
 struct StreamingQualitySection: View {
     @Environment(PlaybackPreferences.self) private var preferences
     @Environment(HapticsService.self) private var haptics

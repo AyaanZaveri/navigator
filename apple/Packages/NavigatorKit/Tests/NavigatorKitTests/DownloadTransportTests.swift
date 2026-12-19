@@ -344,4 +344,159 @@ struct DownloadTransportTests {
         manager.activate(account: record.account)
         #expect(manager.records.first?.state == .paused)
     }
+
+    @Test func artworkSidecarValidationAllowsPublicHTTPSAndRejectsOffOriginCredentials() throws {
+        let server = Self.account.server
+
+        // Same-origin Jellyfin artwork with Authorization is allowed.
+        var jellyfinArtwork = URLRequest(url: server.appending(path: "Items/1/Images/Primary"))
+        jellyfinArtwork.setValue("Token secret", forHTTPHeaderField: "Authorization")
+        #expect(DownloadManager.isAllowedArtworkRequest(jellyfinArtwork, server: server))
+
+        // Off-origin credential-free HTTPS artwork (TMDB / Metahub) is allowed.
+        var tmdbPoster = URLRequest(url: try #require(URL(string: "https://image.tmdb.org/t/p/w500/poster.jpg")))
+        tmdbPoster.httpShouldHandleCookies = false
+        #expect(DownloadManager.isAllowedArtworkRequest(tmdbPoster, server: server))
+
+        // Off-origin artwork with any credential header is rejected.
+        for header in ["Authorization", "authorization", "Cookie", "Proxy-Authorization", "X-Emby-Token", "X-MediaBrowser-Token"] {
+            var leaked = tmdbPoster
+            leaked.setValue("Token secret", forHTTPHeaderField: header)
+            #expect(!DownloadManager.isAllowedArtworkRequest(leaked, server: server))
+        }
+
+        // Off-origin HTTP, userinfo, fragment or non-GET are rejected.
+        for bad in [
+            "http://image.tmdb.org/t/p/w500/poster.jpg",
+            "https://user:pass@image.tmdb.org/t/p/w500/poster.jpg",
+            "https://image.tmdb.org/t/p/w500/poster.jpg#frag",
+        ] {
+            let req = URLRequest(url: try #require(URL(string: bad)))
+            #expect(!DownloadManager.isAllowedArtworkRequest(req, server: server))
+        }
+        var post = tmdbPoster
+        post.httpMethod = "POST"
+        #expect(!DownloadManager.isAllowedArtworkRequest(post, server: server))
+    }
+
+    @MainActor
+    @Test func fetchSidecarsDownloadsPublicHTTPSArtworkAndRejectsOffOriginCredentialsAndSubtitles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        SidecarFixtureProtocol.reset()
+        defer { SidecarFixtureProtocol.reset() }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SidecarFixtureProtocol.self]
+        let manager = DownloadManager(directory: directory, configuration: config)
+        manager.activate(account: Self.account)
+
+        let mediaRequest = Self.plan().request
+        var publicPoster = URLRequest(url: try #require(URL(string: "https://image.tmdb.org/t/p/w500/poster.jpg")))
+        publicPoster.httpShouldHandleCookies = false
+        var leakedBackdrop = URLRequest(url: try #require(URL(string: "https://image.tmdb.org/t/p/original/backdrop.jpg")))
+        leakedBackdrop.setValue("Token secret", forHTTPHeaderField: "Authorization")
+        let insecureLogo = URLRequest(url: try #require(URL(string: "http://image.tmdb.org/t/p/w500/logo.png")))
+
+        var offOriginSubtitle = URLRequest(url: try #require(URL(string: "https://subtitles.example.test/sub.vtt")))
+        offOriginSubtitle.httpShouldHandleCookies = false
+        var sameOriginSubtitle = URLRequest(url: Self.account.server.appending(path: "Videos/item/\(Self.source)/Subtitles/2/Stream.vtt"))
+        sameOriginSubtitle.setValue("Token test-credential-never-save", forHTTPHeaderField: "Authorization")
+
+        let plan = JellyfinDownloadPlan(
+            account: Self.account,
+            item: MediaItem(id: "item-sidecar", kind: .movie, name: "Sidecar Test"),
+            mediaSourceID: Self.source,
+            container: "mkv",
+            technicalLine: "HEVC",
+            expectedBytes: 64,
+            durationSeconds: 600,
+            streams: [.init(index: 0, kind: .video, codec: "hevc")],
+            chapters: [],
+            request: mediaRequest,
+            artworkRequests: [
+                .poster: publicPoster,
+                .backdrop: leakedBackdrop,
+                .logo: insecureLogo,
+            ],
+            subtitleRequests: [
+                DownloadSubtitlePlan(streamIndex: 1, language: "eng", title: "Off-origin", codec: "webvtt",
+                                     isForced: false, isDefault: false, request: offOriginSubtitle),
+                DownloadSubtitlePlan(streamIndex: 2, language: "eng", title: "Same-origin", codec: "webvtt",
+                                     isForced: false, isDefault: true, request: sameOriginSubtitle),
+            ],
+            delivery: .serverFile
+        )
+
+        try manager.enqueue(plan)
+        let recordID = try #require(manager.records.first?.id)
+
+        // Wait for media + sidecar tasks to settle.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
+            if manager.records.first?.state == .ready,
+               manager.artworkURL(for: recordID, kind: .poster) != nil,
+               manager.localPlaybackSession(for: recordID)?.externalSubtitles.count == 1 {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+
+        #expect(manager.artworkURL(for: recordID, kind: .poster)?.isFileURL == true)
+        #expect(manager.artworkURL(for: recordID, kind: .backdrop) == nil)
+        #expect(manager.artworkURL(for: recordID, kind: .logo) == nil)
+        let savedSubtitles = manager.localPlaybackSession(for: recordID)?.externalSubtitles ?? []
+        #expect(savedSubtitles.map(\.streamIndex) == [2])
+
+        let requestedURLs = SidecarFixtureProtocol.requestedURLs()
+        #expect(requestedURLs.contains("https://image.tmdb.org/t/p/w500/poster.jpg"))
+        #expect(!requestedURLs.contains("https://image.tmdb.org/t/p/original/backdrop.jpg"))
+        #expect(!requestedURLs.contains("http://image.tmdb.org/t/p/w500/logo.png"))
+        #expect(!requestedURLs.contains("https://subtitles.example.test/sub.vtt"))
+    }
+
+    private final class SidecarFixtureProtocol: URLProtocol, @unchecked Sendable {
+        private static let lock = NSLock()
+        private nonisolated(unsafe) static var seen: [String] = []
+
+        static func reset() {
+            lock.withLock { seen.removeAll() }
+        }
+
+        static func requestedURLs() -> [String] {
+            lock.withLock { seen }
+        }
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            guard let url = request.url else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+                return
+            }
+            Self.lock.withLock { Self.seen.append(url.absoluteString) }
+            let body: Data
+            let mime: String
+            if url.path().hasSuffix("/Download") {
+                body = Data(repeating: 0x42, count: 64)
+                mime = "video/x-matroska"
+            } else if url.path().hasSuffix(".vtt") {
+                body = Data("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n".utf8)
+                mime = "text/vtt"
+            } else {
+                // Minimal valid PNG signature + payload.
+                body = Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00])
+                mime = "image/png"
+            }
+            let response = HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": mime, "Content-Length": "\(body.count)"]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
 }

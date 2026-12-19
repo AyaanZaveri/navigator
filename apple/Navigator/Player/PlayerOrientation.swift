@@ -2,6 +2,7 @@ import NavigatorKit
 import SwiftUI
 import UIKit
 
+// parity: player.orientation
 /// The app's orientation rule: an iPhone stays in portrait except in the
 /// player, which turns it to landscape, as the mobile app does. iPad follows
 /// the device. Apple TV has no orientation.

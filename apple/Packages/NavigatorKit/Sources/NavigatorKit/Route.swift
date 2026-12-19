@@ -25,9 +25,15 @@ public enum Route: Hashable, Sendable {
     /// A downloaded movie or show, drawn from the files on the device. The
     /// ID is the movie's item ID or the show's series ID.
     case downloadedTitle(id: String)
+    /// A box set (collection) opened from the Library tab: a grid of its
+    /// movies and shows with its own sort and filters. `id` is the box set's
+    /// item ID and `name` is the title in the top bar.
+    case collection(id: String, name: String)
     /// The Quick Connect form in Settings that approves another device's
     /// code for the signed-in user.
     case authorizeDevice
+    /// Settings, pushed on the current tab from the account button.
+    case settings
     /// Full-screen playback of a movie or an episode. `mediaSourceID` picks
     /// one version (media source) of a title that has several, as the
     /// stream page does; nil lets the server choose. `artwork` is the
@@ -37,7 +43,7 @@ public enum Route: Hashable, Sendable {
 
     /// The title page for a library item. An episode opens its show with the
     /// episode selected.
-    public static func title(for item: MediaItem) -> Route {
+    public static func title(for item: MediaItem, selectEpisode: Bool = true) -> Route {
         switch item.kind {
         case .movie:
             return .movie(item)
@@ -53,7 +59,7 @@ public enum Route: Hashable, Sendable {
                 poster: item.poster,
                 logo: item.logo
             )
-            guard let season = item.seasonNumber, let episode = item.episodeNumber else { return .series(show) }
+            guard selectEpisode, let season = item.seasonNumber, let episode = item.episodeNumber else { return .series(show) }
             return .episode(series: show, season: season, episode: episode)
         }
     }
@@ -69,7 +75,7 @@ public enum Route: Hashable, Sendable {
         switch self {
         case let .movie(item), let .series(item), let .player(item, _, _): item
         case let .episode(series, _, _): series
-        case .catalogTitle, .licenses, .license, .metadataCredential, .authorizeDevice, .downloadedTitle: nil
+        case .catalogTitle, .licenses, .license, .metadataCredential, .authorizeDevice, .downloadedTitle, .collection, .settings: nil
         }
     }
 }

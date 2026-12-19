@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: downloads.episode-batch
 /// Saves several episodes of a show as one release ("Match selected
 /// release"), on the same Streams page as a single download.
 ///
@@ -37,6 +38,7 @@ final class EpisodeBatchDownload {
     private var stopMessage: String?
     private var task: Task<Void, Never>?
     private var service: JellyfinService?
+    private var metadata: MetadataClient?
     private var downloads: DownloadManager?
     private var haptics: HapticsService?
     private weak var state: TitleDownloadState?
@@ -46,10 +48,12 @@ final class EpisodeBatchDownload {
     /// Loads the episodes in `scope` and starts the first choice. `anchor`
     /// is the item on the Download pill, which shows the lookup.
     func start(_ scope: EpisodeDownloadScope, series: MediaItem, account: DownloadAccount, anchor: String?,
-               service: JellyfinService, downloads: DownloadManager, haptics: HapticsService, state: TitleDownloadState) {
+               service: JellyfinService, metadata: MetadataClient? = nil, downloads: DownloadManager,
+               haptics: HapticsService, state: TitleDownloadState) {
         guard !isRunning else { return }
         reset()
         self.service = service
+        self.metadata = metadata
         self.downloads = downloads
         self.haptics = haptics
         self.state = state
@@ -191,7 +195,7 @@ final class EpisodeBatchDownload {
     private func save(_ item: MediaItem, sourceID: String) async {
         guard stopMessage == nil, let service, let downloads else { return }
         do {
-            try await downloads.start(item, sourceID: sourceID, service: service)
+            try await downloads.start(item, sourceID: sourceID, service: service, metadata: metadata)
         } catch DownloadError.alreadyDownloaded {
         } catch let error as DownloadError where [.insufficientSpace, .unavailableStorage, .accountMismatch].contains(error) {
             // The rest of the batch cannot succeed either.

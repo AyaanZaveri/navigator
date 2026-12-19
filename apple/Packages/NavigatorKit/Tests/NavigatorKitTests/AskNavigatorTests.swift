@@ -119,6 +119,16 @@ struct AskNavigatorTests {
         #expect(AskTitleFacts.choiceLabel(title) == "Oppenheimer (2023 movie)")
     }
 
+    @Test func showFactSheetSaysNoDirectorIsListedForTheWholeShow() {
+        var show = CatalogTitle(id: "tt11280740", kind: .series, name: "Severance")
+        show.people = [TitlePerson(id: "1", name: "Dan Erickson", credit: "Creator")]
+        let sheet = AskTitleFacts.sheet(show)
+        #expect(sheet.contains("Creators: Dan Erickson"))
+        #expect(sheet.contains("Directors: none for the whole show"))
+        let movie = CatalogTitle(id: "tt0816692", kind: .movie, name: "Interstellar")
+        #expect(!AskTitleFacts.sheet(movie).contains("Directors:"))
+    }
+
     @Test func episodeSheetNamesTheEpisode() {
         let show = CatalogTitle(id: "tt2467372", kind: .series, name: "Brooklyn Nine-Nine")
         let episode = CatalogEpisode(id: "tt2467372:6:1", coordinates: EpisodeCoordinates(season: 6, episode: 1)!,

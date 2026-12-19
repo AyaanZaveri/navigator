@@ -193,7 +193,9 @@ Liquid Glass tab bar ignores the `UITabBarItem` proxy, so the fonts go on a
 Use `NavigatorMark(size:)` for the Spindle S11 mark in Ask Navigator. Its
 template image is a copy of [the approved SVG](../../assets/identity/navigator-mark.svg).
 Keep the full square canvas and the transparent play cutout. The mark uses
-`Palette.brand` on glass and the system tint in the tab bar.
+`Palette.brand` in Ask's own messages and `Palette.foreground` on controls
+(the account pill and the title page's Ask button), so it reads as an icon
+beside the other bar icons.
 
 Standard icons come from `lucide-react-native` 1.82.0, the version in
 `mobile/package-lock.json`. Each icon is drawn as a SwiftUI shape, so the
@@ -339,6 +341,11 @@ styles.
 
 - `MediaCard(item:width:showType:titleLines:)` is a poster card. It opens the
   title page with a zoom transition. Sets `poster-<id>`.
+- `.titleCardMenu(_:cornerRadius:onOpen:open:preview:)` is the press and hold
+  for every title card. The card lifts onto the plate with Go to Movie or Go
+  to Series and Play. A collection (`TitleCardTarget.collection`) has only Go
+  to Collection. `MediaCard` and `LibraryCell` use it, so do not add a second
+  context menu to a title card. Sets `poster-menu-details` and `poster-menu-play`.
 - `ContinueCard(item:width:)` is a dark 16:9 resume card with a progress row
   and time left. Tapping it plays. Sets `continue-<id>`.
 - `HorizontalRail(items:metrics:card:)` lays out a horizontal rail.
@@ -398,14 +405,26 @@ Each online provider row reuses its logo and name from `BundledLicense`.
 
 ### Tabs
 
-`MainTabView` uses the system `TabView` with Home, Search and Settings. On
-iOS, mobile uses native tabs (`NativeTabs`), which are the floating Liquid
-Glass tab bar on iOS 26; the custom floating pill is Android only. The system
-`TabView` is that same bar. It becomes the top tab bar on iPad and Apple TV.
+`MainTabView` uses the system `TabView` with Home, Library, Downloads and
+Search on iOS (Home, Search and Settings on Apple TV). On iOS, mobile uses
+native tabs (`NativeTabs`), which are the floating Liquid Glass tab bar on
+iOS 26; the custom floating pill is Android only. The system `TabView` is
+that same bar. It becomes the top tab bar on iPad and Apple TV.
 `.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
 
-The tab items set `tab-home`, `tab-search` and `tab-settings`. The tab roots
-set `home`, `search` and `settings`.
+The bar holds Home, Library and Downloads. Search has the search role, so
+on iOS 26 it sits in its own circle at the trailing end of the bar, as in
+Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it
+as a plain tab. The tab bar has no badges.
+Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
+the mark and the inset avatar in one glass capsule of two 44-point slots, at
+the top trailing edge of Home, Library and Downloads) and from the round
+button across from Back on title pages (`AskTitleControl`). Both call the
+`openAskNavigator` environment action, which is nil when Ask is off or not
+supported, so the buttons hide.
+
+The tab items set `tab-home`, `tab-library`, `tab-downloads`, `tab-search`
+and, on Apple TV, `tab-settings`.
 
 ### Routes and the router
 

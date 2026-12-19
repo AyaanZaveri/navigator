@@ -90,14 +90,14 @@ struct MetadataDataTests {
         #expect(facts[3] == nil)
     }
 
-    @Test func searchKeepsUnmatchedTitlesAndSortsExactCompatibilityNormalizedTitlesFirst() {
+    @Test func searchListsLibraryTitlesFirstAndSortsExactCompatibilityNormalizedTitlesFirst() {
         let index = JellyfinLibraryIndex(movies: ["tt1": "movie"], series: ["tt3": "show"])
         let movies = [CatalogTitle(id: "tt1", kind: .movie, name: "Zulu"), CatalogTitle(id: "tt2", kind: .movie, name: "Ｆ１")]
         let series = [CatalogTitle(id: "tt3", kind: .series, name: "F1"), CatalogTitle(id: "tt4", kind: .series, name: "Later")]
         let result = SearchResults(term: " f1 ", movies: movies.map(index.entry), series: series.map(index.entry))
-        #expect(result.all.map(\.title.id) == ["tt3", "tt2", "tt1", "tt4"])
-        #expect(result.all.map(\.libraryItemID) == ["show", nil, "movie", nil])
-        #expect(result.items(for: .movie).map(\.title.id) == ["tt2", "tt1"])
+        #expect(result.all.map(\.title.id) == ["tt3", "tt1", "tt2", "tt4"])
+        #expect(result.all.map(\.libraryItemID) == ["show", "movie", nil, nil])
+        #expect(result.items(for: .movie).map(\.title.id) == ["tt1", "tt2"])
         #expect(result.movieCount == 2 && result.seriesCount == 2)
     }
 

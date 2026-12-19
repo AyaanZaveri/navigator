@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: account.authorize-device
 /// Approves another device's Quick Connect code for the signed-in user
 /// (`Route.authorizeDevice`, from the Jellyfin section of Settings). A
 /// grouped form: the code field, then the Authorize button. The footer
@@ -60,9 +61,10 @@ struct AuthorizeDeviceView: View {
             .groupedRows()
         }
         .groupedList()
-        .navigationTitle("Authorize a device")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .listPageHeader("Authorize a device")
+        #else
+        .navigationTitle("Authorize a device")
         #endif
         .onAppear { editing = true }
     }
@@ -84,6 +86,7 @@ struct AuthorizeDeviceView: View {
     private func submit() {
         guard !working, let service = model.service else { return }
         guard QuickConnect.isComplete(code) else {
+            haptics.play(.failure)
             outcome = .failed(QuickConnectError.incompleteCode.localizedDescription)
             return
         }
@@ -97,10 +100,12 @@ struct AuthorizeDeviceView: View {
                 try await service.authorizeQuickConnect(code: submitted)
                 code = ""
                 outcome = .authorized
+                haptics.play(.success)
                 AccessibilityNotification.Announcement("Device authorized").post()
             } catch is CancellationError {
                 return
             } catch {
+                haptics.play(.failure)
                 outcome = .failed(error.localizedDescription)
                 AccessibilityNotification.Announcement(error.localizedDescription).post()
             }

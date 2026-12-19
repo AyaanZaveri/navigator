@@ -1,3 +1,4 @@
+import NavigatorKit
 import SwiftUI
 
 /// A round glass control over video, as in the mobile `PlayerChromeButton`.
@@ -18,6 +19,9 @@ struct PlayerChromeButton<Label: View>: View {
     var prominent = false
     var disabled = false
     var pill = false
+    /// What the press plays. Play, pause, skip and retry commit an action and
+    /// ask for an impact; the rest are choices and tick.
+    var haptic: HapticFeedback = .selection
     /// How long the control takes to fade in. The skip pill uses 0.24.
     var fadeIn: Double = 0.2
     /// A pill's visible height. Its touch target is 8 points taller.
@@ -37,7 +41,7 @@ struct PlayerChromeButton<Label: View>: View {
             }
             guard !inert else { return }
             player?.recordInput()
-            PlayerHaptics.selection()
+            PlayerHaptics.play(haptic)
             action()
         } label: {
             label()

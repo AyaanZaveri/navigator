@@ -15,7 +15,9 @@ struct StreamRequest: Identifiable {
     /// The synopsis is the show's because the episode has none ("About the show").
     let synopsisIsShow: Bool
     var artwork: ImageRef?
+    var providerArtwork: URL?
     let logo: ImageRef?
+    let providerLogo: URL?
     /// For the plain logo light mode draws (`PlainLogos`).
     let plainTitle: PlainLogoTitle?
     /// Play opens the player; download saves the chosen file.
@@ -28,6 +30,7 @@ struct StreamRequest: Identifiable {
     enum Purpose { case play, download }
 
     var id: String { item.id }
+    var hasArtwork: Bool { providerArtwork != nil || artwork != nil }
 }
 
 extension StreamRequest {
@@ -35,15 +38,20 @@ extension StreamRequest {
     @MainActor
     init(target: MediaItem, model: TitleModel, selection: StreamSelection) {
         let show = model.item
+        let provider = model.usesLibraryMetadata ? nil : model.details?.metadata
+        let providerName = provider?.name.trimmingCharacters(in: .whitespacesAndNewlines)
         item = target
         self.selection = selection
-        title = show.name
+        title = providerName?.isEmpty == false ? providerName! : show.name
         isMovie = !model.isSeries
         let showArtwork = show.backdrop ?? show.poster
+        let providerHero = provider.flatMap { ArtworkURL.hero($0).first }
         logo = show.logo
+        providerLogo = provider?.logo
         plainTitle = model.plainLogoTitle
         guard model.isSeries else {
             artwork = showArtwork
+            providerArtwork = providerHero
             episodeCode = nil
             episodeTitle = nil
             facts = TitleFacts.Content(model: model)
@@ -56,6 +64,7 @@ extension StreamRequest {
         // the page is about one episode, so it shows that episode's still
         artwork = episode?.image ?? showArtwork
         let catalog = episode.flatMap(model.catalogEpisode)
+        providerArtwork = ArtworkURL.candidates([catalog?.thumbnail], usage: .episode).first ?? providerHero
         let coordinates = episode?.coordinates ?? EpisodeCoordinates(season: target.seasonNumber ?? 0, episode: target.episodeNumber ?? 0)
         episodeCode = coordinates.map { TitleFormat.episodeCode(season: $0.season, episode: $0.episode) }
         episodeTitle = catalog?.name ?? target.name
@@ -82,6 +91,7 @@ extension StreamRequest {
     }
 }
 
+// parity: streams.picker
 /// The stream (version) page for a title with several files
 /// (`mobile/components/details/stream-results-screen.tsx`).
 ///
@@ -115,6 +125,9 @@ struct StreamScreen: View {
     /// Whether the header's scroll edge effect shows. Kept apart from
     /// `header` so the page body updates only when it changes.
     @State private var scrollEdgeShown = false
+    /// The filter page's scroll edge: it shows only once the filters
+    /// scroll under the header, so the page has no divider at rest.
+    @State private var filterEdgeShown = false
     @State private var logoAnalysis: WordmarkAnalysis?
     private static let space = "stream-content"
 
@@ -130,12 +143,12 @@ struct StreamScreen: View {
     private var results: [JellyfinMediaSource] { selection.filtered(options: filters) }
 
     private var logoURL: URL? {
-        request.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
+        request.providerLogo ?? request.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let page = StreamPageGeometry(proxy: proxy, hasArtwork: request.artwork != nil,
+            let page = StreamPageGeometry(proxy: proxy, hasArtwork: request.hasArtwork,
                                           fontScale: TypeRole.body.fontScale(at: dynamicTypeSize), logo: logoAnalysis)
             // The page lays out edge to edge and pads by the insets itself.
             pageBody(page)
@@ -144,6 +157,13 @@ struct StreamScreen: View {
                 .onExitCommand(perform: back)
                 #endif
                 .ignoresSafeArea()
+                // on a phone the filters are a page of their own, pushed
+                // over the list, so the system swipe back previews the
+                // list and closes them. the ipad keeps them in its column.
+                .navigationDestination(isPresented: Binding(
+                    get: { filterPane && page.columns == nil },
+                    set: { if !$0 { filterPane = false } }
+                )) { filterPage }
         }
         .background(Palette.background)
         // A pushed page: the system back swipe, swipe down and pinch close
@@ -184,7 +204,7 @@ struct StreamScreen: View {
     private func pageBody(_ page: StreamPageGeometry) -> some View {
         ZStack(alignment: .top) {
             if page.fullBackdrop {
-                FullBackdrop(url: artworkURL(page), identity: request.item.id, columns: page.columns != nil)
+                FullBackdrop(sources: artworkSources(page), identity: request.item.id, columns: page.columns != nil)
             }
             if let columns = page.columns {
                 HStack(alignment: .top, spacing: columns.gap) {
@@ -194,20 +214,10 @@ struct StreamScreen: View {
                 }
                 .padding(.leading, page.insets.leading + columns.inset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if filterPane {
-                ScrollView {
-                    filterContent(page, minHeight: page.window.height - page.toolbar.height - 12 - page.insets.bottom - 24)
-                        .padding(.top, page.toolbar.height + 12)
-                        .padding(.bottom, page.insets.bottom + 24)
-                        .padding(.horizontal, page.sidePadding)
-                        .underHeaderScrollEdge(height: page.toolbar.height)
-                }
-                .scrollIndicators(.hidden)
-                .headerScrollEdge(height: page.toolbar.height, shown: true) { toolbar(page) }
             } else {
                 singleColumn(page)
             }
-            // The single column and the filter pane carry the header as
+            // The single column and the filter page carry the header as
             // their scroll view's bar.
             if page.columns != nil {
                 toolbar(page)
@@ -249,12 +259,46 @@ struct StreamScreen: View {
             let shown = header.progress(toolbarHeight: page.toolbar.height).surface > 0
             if shown != scrollEdgeShown { withAnimation(.easeOut(duration: 0.2)) { scrollEdgeShown = shown } }
         }
-        .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) { toolbar(page) }
+        .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) { toolbar(page, filterPane: false) }
         .accessibilityIdentifier("stream-results")
     }
 
+    /// The phone's filter page, pushed over the list. Its header keeps
+    /// the collapsed bar with "Filters" as its title.
+    private var filterPage: some View {
+        GeometryReader { proxy in
+            let page = StreamPageGeometry(proxy: proxy, hasArtwork: request.hasArtwork,
+                                          fontScale: TypeRole.body.fontScale(at: dynamicTypeSize), logo: logoAnalysis)
+            ScrollView {
+                filterContent(page, minHeight: page.window.height - page.toolbar.height - 12 - page.insets.bottom - 24)
+                    .padding(.top, page.toolbar.height + 12)
+                    .padding(.bottom, page.insets.bottom + 24)
+                    .padding(.horizontal, page.sidePadding)
+                    .underHeaderScrollEdge(height: page.toolbar.height)
+            }
+            .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0 } action: { _, scrolled in
+                withAnimation(.easeOut(duration: 0.2)) { filterEdgeShown = scrolled }
+            }
+            .headerScrollEdge(height: page.toolbar.height, shown: filterEdgeShown) { toolbar(page, filterPane: true) }
+            .background(Palette.background)
+            .ignoresSafeArea()
+        }
+        .background(Palette.background)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        // the bar is hidden, so the swipe back needs the same help the
+        // stream page gets. no tab bar helper here: popping this page
+        // returns to the list, which keeps the tab bar hidden.
+        .background { InteractivePopGesture(isEnabled: true) }
+        #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { back() }
+        .accessibilityIdentifier("stream-filters")
+    }
+
     private func phoneHeader(_ page: StreamPageGeometry) -> some View {
-        let artwork = request.artwork != nil && !page.fullBackdrop
+        let artwork = request.hasArtwork && !page.fullBackdrop
         return StreamLargeTitle(request: request, header: header, page: page, logoURL: logoURL, space: Self.space)
             .padding(.horizontal, page.sidePadding)
             .padding(.top, page.toolbar.height + 12)
@@ -262,7 +306,7 @@ struct StreamScreen: View {
             .frame(maxWidth: .infinity, minHeight: page.artworkHeight, alignment: .bottom)
             .background(alignment: .top) {
                 if artwork {
-                    StreamArtworkStage(header: header, url: artworkURL(page), identity: request.item.id)
+                    StreamArtworkStage(header: header, sources: artworkSources(page), identity: request.item.id)
                 }
             }
     }
@@ -447,8 +491,11 @@ struct StreamScreen: View {
         }
     }
 
-    private func toolbar(_ page: StreamPageGeometry) -> some View {
-        StreamToolbar(
+    private func toolbar(_ page: StreamPageGeometry, filterPane: Bool? = nil) -> some View {
+        // the list's header keeps its own state while the filter page
+        // pushes over it and pops back.
+        let filterPane = filterPane ?? self.filterPane
+        return StreamToolbar(
             request: request,
             header: header,
             page: page,
@@ -460,8 +507,13 @@ struct StreamScreen: View {
         )
     }
 
-    private func artworkURL(_ page: StreamPageGeometry) -> URL? {
-        app.artworkURL(request.artwork, points: max(page.window.width, page.artworkHeight * 16 / 9), scale: displayScale)
+    private func artworkSources(_ page: StreamPageGeometry) -> [URL] {
+        let server = app.artworkURL(request.artwork, points: max(page.window.width, page.artworkHeight * 16 / 9), scale: displayScale)
+        var sources: [URL] = []
+        for url in [request.providerArtwork, server].compactMap({ $0 }) where !sources.contains(url) {
+            sources.append(url)
+        }
+        return sources
     }
 
     // MARK: Actions
@@ -479,8 +531,13 @@ struct StreamScreen: View {
     }
 
     private func setFilterPane(_ open: Bool) {
-        header.offset = 0
-        filterPane = open
+        if open { filterEdgeShown = false }
+        // on a phone the navigation push animates it. the ipad's column
+        // cross-fades, where an instant swap read as a blink. opacity
+        // only, so it also suits reduce motion.
+        withAnimation(.easeOut(duration: 0.25)) {
+            filterPane = open
+        }
     }
 
     private func back() {
@@ -667,7 +724,7 @@ private struct TabletIdentity: View {
 /// the black status bar text does not sit on a dark band.
 private struct StreamArtworkStage: View {
     let header: TitleHeaderState
-    let url: URL?
+    let sources: [URL]
     let identity: String
 
     @Environment(\.colorScheme) private var colorScheme
@@ -677,7 +734,7 @@ private struct StreamArtworkStage: View {
         GeometryReader { proxy in
             let pull = max(0, -header.offset)
             let height = proxy.size.height
-            ProgressiveArtwork(url: url, quality: .full, identity: identity,
+            ProgressiveArtwork(sources: sources, quality: .full, identity: identity,
                                parallax: reduceMotion ? nil : .fixed(Motion.backdropParallaxOffset(scrolled: header.offset)))
                 .frame(width: proxy.size.width, height: height)
                 .overlay {
@@ -713,7 +770,7 @@ private struct StreamArtworkStage: View {
 /// The iPad backdrop behind both columns, under a scrim that darkens (or
 /// lightens) toward the results.
 private struct FullBackdrop: View {
-    let url: URL?
+    let sources: [URL]
     let identity: String
     let columns: Bool
 
@@ -724,7 +781,7 @@ private struct FullBackdrop: View {
         let stops: [Gradient.Stop] = dark
             ? [.init(color: .black.opacity(0xA8 / 255), location: 0), .init(color: .black.opacity(0xC4 / 255), location: 0.35), .init(color: .black.opacity(0xC4 / 255), location: 1)]
             : [.init(color: .white.opacity(0xD2 / 255), location: 0), .init(color: .white.opacity(0xD9 / 255), location: 0.35), .init(color: .white.opacity(0xD9 / 255), location: 1)]
-        ProgressiveArtwork(url: url, quality: .full, identity: identity)
+        ProgressiveArtwork(sources: sources, quality: .full, identity: identity)
             .overlay {
                 LinearGradient(stops: stops, startPoint: columns ? .leading : .top, endPoint: columns ? .trailing : .bottom)
             }

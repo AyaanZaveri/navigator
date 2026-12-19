@@ -30,6 +30,33 @@ struct DataServiceTests {
         #expect(selection.sources.map(\.id) == ["source-a", "source-b"])
     }
 
+    @Test func catalogPlayResolvesTheLibraryShowAndItsNextUpEpisode() async throws {
+        let service = mockService()
+        let entry = CatalogEntry(title: CatalogTitle(id: "tt500", kind: .series, name: "Show"))
+        let found = try await service.libraryAvailability(for: entry)
+        guard case let .available(id) = found else {
+            Issue.record("Expected a Jellyfin library match")
+            return
+        }
+        #expect(id == "show")
+        let target = try await service.playTarget(for: MediaItem(id: id, kind: .series, name: entry.title.name))
+        #expect(target.id == "episode")
+        #expect(target.seasonNumber == 2)
+    }
+
+    @Test func playUsesTheFileCoveringTheRequestedEpisode() async throws {
+        let service = mockService()
+        let episodes = try await service.loadEpisodes(seriesID: "show", season: 2)
+        let requested = try #require(EpisodeCoordinates(season: 2, episode: 2))
+        let special = try #require(EpisodeCoordinates(season: 0, episode: 1))
+        let seasons = try await service.loadSeasons(seriesID: "show")
+        let season = JellyfinService.selectedSeason(seasons, resume: special)
+        #expect(season == 2)
+        #expect(JellyfinService.playEpisode(episodes, season: season, requested: requested)?.id == "episode")
+        #expect(JellyfinService.playEpisode(episodes, season: season, requested: special)?.id == "episode")
+        #expect(JellyfinService.playEpisode([], season: season, requested: requested) == nil)
+    }
+
     @Test @MainActor func homeRefreshRestoresAndKeepsADismissedNextUpEpisodeHidden() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -164,6 +191,25 @@ struct DataServiceTests {
         #expect(discovery?.items.map(\.libraryItemID) == [nil, "jellyfin-41", nil, nil])
     }
 
+    @Test func searchListsLibraryMatchesFirstWithTheCatalogsOtherTitles() async throws {
+        let metadata = MetadataClient(preferences: .init(provider: .tmdb, tmdbToken: "fixture-token"), session: mockSession())
+        let results = try await metadata.searchTitles(query: "a+b/c", library: mockService(), index: .init())
+        let movies = results.items(for: .movie)
+        #expect(movies.map(\.title.id) == ["tt41", "home", "tt40"])
+        #expect(movies.map(\.libraryItemID) == ["movie", "home", nil])
+        // TMDB is the source, so the library's match keeps the catalog's card.
+        #expect(movies.first?.title.name == "Second")
+        #expect(movies[1].title.poster?.absoluteString.contains("/Items/home/Images/Primary") == true)
+        #expect(results.items(for: .series).map(\.libraryItemID) == ["show"])
+        // A title with no IMDb ID has nothing to look up in the catalog.
+        await #expect(throws: CatalogError.self) { try await metadata.title(kind: .movie, imdbID: "home") }
+    }
+
+    @Test func recentRowsAskForTheImagesTheirCardsDraw() async throws {
+        let movies = try await mockService().loadRecentlyAdded(kind: .movie, libraryArtwork: true)
+        #expect(movies.first?.title.poster?.absoluteString.contains("/Items/movie/Images/Primary") == true)
+    }
+
     private func mockSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [DataFixtureProtocol.self]
@@ -230,11 +276,15 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
                 return (200, episodeResult)
             case ("GET", "/Items") where value("anyProviderIdEquals") == "imdb.tt500":
                 return (200, #"{"Items":[{"Id":"show","Type":"Series","ProviderIds":{"Imdb":"tt500"}}]}"#)
+            case ("GET", "/Items") where value("searchTerm") == "a+b/c" && value("enableImages") == "true":
+                return (200, #"{"Items":[{"Id":"movie","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt41"}},{"Id":"home","Type":"Movie","Name":"Home video","ImageTags":{"Primary":"p"}},{"Id":"show","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}}]}"#)
             case ("GET", "/Items") where value("limit") == "24" && value("sortBy") == "DateCreated":
+                // Cards draw the server's image tags, which the server leaves out unless asked.
+                let tags = value("enableImages") == "true" ? #","ImageTags":{"Primary":"p"},"BackdropImageTags":["b"]"# : ""
                 if value("includeItemTypes") == "Movie" {
-                    return (200, #"{"Items":[{"Id":"movie","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt40"}}]}"#)
+                    return (200, #"{"Items":[{"Id":"movie","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt40"}"# + tags + "}]}")
                 } else if value("includeItemTypes") == "Series" {
-                    return (200, #"{"Items":[{"Id":"show","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}}]}"#)
+                    return (200, #"{"Items":[{"Id":"show","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}"# + tags + "}]}")
                 }
                 return (422, "{}")
             case ("GET", "/Items") where value("recursive") == "true" && value("enableUserData") == "false":

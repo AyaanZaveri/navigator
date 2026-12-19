@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: downloads.screen
 /// Downloads as a shelf of poster cards, one per movie or show, with the
 /// most recently added first. A card opens the title's offline page,
 /// which plays the files and manages them. The page reads only what is on
@@ -18,6 +19,8 @@ struct DownloadsScreen: View {
 
     @State private var showsSignIn = false
     @State private var errorMessage: String?
+    @State private var scrolled = false
+    @State private var emptyWidth: CGFloat = 0
 
     var body: some View {
         let saved = downloads.records(for: app.downloadAccount)
@@ -33,8 +36,13 @@ struct DownloadsScreen: View {
                 }
             }
         }
-        .navigationTitle("Downloads")
-        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            // ipad hides the bar; the pill goes on the tab bar's row below.
+            if sizeClass != .regular { AccountToolbarItem() }
+        }
+        .tabBarRowControls { AccountPill() }
+        // the title on the bar buttons' line, as on Library.
+        .tabRootTitle("Downloads")
         .sheet(isPresented: $showsSignIn) {
             SignInView(presentation: sizeClass == .regular ? .dialog : .sheet)
         }
@@ -70,6 +78,11 @@ struct DownloadsScreen: View {
             .pillButton(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            // ipad: the title stays at the top of an empty page too.
+            TabRootLargeTitle(gutter: LayoutMetrics(size: CGSize(width: emptyWidth, height: 0)).gutter)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { emptyWidth = $0 }
         .background(Palette.background)
     }
 
@@ -79,6 +92,8 @@ struct DownloadsScreen: View {
     /// shelf holds nothing but the titles.
     private func shelf(_ titles: [DownloadTitle], layout: ShelfLayout) -> some View {
         ScrollView(.vertical) {
+            // ipad: the tab root's title, under the tab bar on the shelf's edge.
+            TabRootLargeTitle(gutter: layout.gutter)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.fixed(layout.cardWidth), spacing: layout.gap, alignment: .topLeading),
                                count: layout.columns),
@@ -103,6 +118,12 @@ struct DownloadsScreen: View {
             .padding(.bottom, Spacing.xxl)
         }
         .scrollIndicators(.hidden)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y > -geometry.contentInsets.top + 1
+        } action: { _, scrolled in
+            self.scrolled = scrolled
+        }
+        .tabRootCollapses(scrolled)
         .background(Palette.background)
     }
 
@@ -147,7 +168,7 @@ struct DownloadsScreen: View {
     private func remove(_ title: DownloadTitle) {
         let ids = Set(title.records.map(\.id))
         // the card fades out and the shelf closes the gap in one move, not a jump cut
-        DownloadMotion.remove(ids, from: downloads, reduceMotion: reduceMotion)
+        DownloadMotion.remove(ids, from: downloads, reduceMotion: reduceMotion, haptics: haptics)
         if downloads.records.contains(where: { ids.contains($0.id) }) {
             errorMessage = "Could not remove every file. Try again."
         }
@@ -156,27 +177,7 @@ struct DownloadsScreen: View {
 
 /// The poster grid: the Search grid's columns, so a card is the size it
 /// is everywhere else. Three columns on a phone.
-private struct ShelfLayout {
-    let metrics: LayoutMetrics
-    let textScale: CGFloat
-
-    var gutter: CGFloat {
-        if metrics.width >= 1024 { return Spacing.xxxl }
-        if metrics.width >= 640 { return Spacing.xxl }
-        return Spacing.l
-    }
-
-    var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
-    var width: CGFloat { max(1, metrics.width - gutter * 2) }
-
-    var columns: Int {
-        let minimum: CGFloat = metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100
-        let fit = Int((width + gap) / (minimum * min(max(textScale, 1), 1.5) + gap))
-        return max(1, metrics.width < 640 ? min(3, fit) : fit)
-    }
-
-    var cardWidth: CGFloat { (width - CGFloat(columns - 1) * gap) / CGFloat(columns) }
-}
+private typealias ShelfLayout = PosterGridLayout
 
 /// The words for removing a title's files, shared by the shelf and the
 /// offline title page.

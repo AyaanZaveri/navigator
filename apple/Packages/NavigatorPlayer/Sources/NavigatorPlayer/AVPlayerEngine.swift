@@ -48,6 +48,7 @@ public final class AVPlayerEngine: PlayerEngine {
         didSet { layerView?.playerLayer.videoGravity = videoFit.gravity }
     }
 
+    // parity: player.background-audio
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var layerView: PlayerLayerView?
     @ObservationIgnored private var request: PlayerLoadRequest?

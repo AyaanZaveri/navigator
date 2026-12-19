@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.playback
 /// Playback settings: the server's next-episode autoplay, the still
 /// watching check, what to do with each kind of skip segment, and
 /// online skip timings. Plan: apple/docs/skip-and-next-episode.md, section 4.
@@ -14,6 +15,9 @@ struct PlaybackSettingsSection: View {
         }
         StillWatchingSection(showsHeader: !signedIn)
         StreamingQualitySection()
+        #if os(iOS)
+        TrickplaySection()
+        #endif
         if signedIn {
             AudioSubtitleSettingsSection()
         }
@@ -24,6 +28,25 @@ struct PlaybackSettingsSection: View {
         PrefetchSection()
     }
 }
+
+#if os(iOS)
+private struct TrickplaySection: View {
+    @Environment(PlaybackPreferences.self) private var preferences
+
+    var body: some View {
+        Section {
+            Toggle("Prefer trickplay", isOn: Binding(
+                get: { preferences.preferTrickplay },
+                set: { preferences.preferTrickplay = $0 }
+            ))
+            .accessibilityIdentifier("settings-prefer-trickplay")
+        } footer: {
+            ListFooter("Use the server’s preview images when it has them. Otherwise previews come from the video.")
+        }
+        .groupedRows()
+    }
+}
+#endif
 
 /// "Load before you press Play": the title page and stream list start the
 /// lookup and the first bytes early. On by default, as on desktop.

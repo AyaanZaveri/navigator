@@ -11,11 +11,13 @@ struct PlayerTimelineView: View {
     let engine: any PlayerEngine
     let visible: Bool
     let windowHeight: CGFloat
+    let tablet: Bool
 
     static let hitHeight: CGFloat = 44
     static let restTrack: CGFloat = 7
     static let activeTrack: CGFloat = 11
     static let previewBottom: CGFloat = 88
+    private static let previewInset: CGFloat = 8
 
     @State private var width: CGFloat = 0
     @State private var holding = false
@@ -30,7 +32,8 @@ struct PlayerTimelineView: View {
         let playback = duration > 0 ? min(1, max(0, time / duration)) : 0
         let buffered = duration > 0 ? min(1, max(0, engine.buffered / duration)) : 0
         let shown = holding ? fraction : playback
-        let marks = PlayerTimelineMath.chapterMarks(model.chapters, duration: duration)
+        let chapters = model.chapters
+        let marks = PlayerTimelineMath.chapterMarks(chapters, duration: duration)
         let ranges = Self.segmentRanges(model.timelineSegments, duration: duration)
         let trackHeight = holding ? Self.activeTrack : Self.restTrack
 
@@ -67,7 +70,10 @@ struct PlayerTimelineView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         #if os(iOS)
         .gesture(scrubGesture(duration: duration, marks: marks), including: interactive(duration) ? .all : .subviews)
-        .overlay(alignment: .bottomLeading) { preview }
+        .overlay(alignment: .bottom) {
+            ZStack { preview(duration: duration, chapters: chapters) }
+                .animation(.easeOut(duration: holding ? 0.15 : 0.1), value: holding)
+        }
         #endif
         .accessibilityElement()
         .accessibilityLabel("Playback timeline")
@@ -120,7 +126,8 @@ struct PlayerTimelineView: View {
                     segment = PlayerTimelineMath.chapterSegment(fraction: next, marks: marks)
                     lastSecond = Int(next * duration)
                     PlayerHaptics.railPress()
-                    model.beginScrub(at: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0)
+                    model.beginScrub(at: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0,
+                                     trackWidth: width, windowHeight: windowHeight, displayScale: displayScale)
                     return
                 }
                 fraction = next
@@ -130,22 +137,23 @@ struct PlayerTimelineView: View {
                     PlayerHaptics.railDot()
                 }
                 let second = Int(next * duration)
-                if second != lastSecond {
-                    lastSecond = second
-                    model.scrub(to: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0)
-                }
+                let updateClock = second != lastSecond
+                if updateClock { lastSecond = second }
+                model.scrub(to: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0, updateClock: updateClock)
             }
             .onEnded { value in
                 let end = width > 0 ? min(1, max(0, value.location.x / width)) : fraction
                 fraction = end
                 withAnimation(reduceMotion ? nil : PlayerStyle.ease(0.15)) { holding = false }
                 lastSecond = -1
+                // the finger let go and the seek runs, so the press ends with a drop
+                PlayerHaptics.play(.drop)
                 model.endScrub(commit: PlayerTimelineMath.seekTarget(duration: duration, fraction: end))
             }
     }
 
-    @ViewBuilder private var preview: some View {
-        if holding, width > 0 {
+    @ViewBuilder private func preview(duration: Double, chapters: [PlayerChapter]) -> some View {
+        if holding, width > 2 * Self.previewInset {
             let image = model.scrubPreviews.image
             let size = PlayerTimelineMath.scrubPreviewSize(
                 trackWidth: width,
@@ -153,21 +161,57 @@ struct PlayerTimelineView: View {
                 frameWidth: image.map { Double($0.width) } ?? 16,
                 frameHeight: image.map { Double($0.height) } ?? 9
             )
-            let left = PlayerTimelineMath.scrubTooltipOffset(fraction: fraction, trackWidth: width, tooltipWidth: size.width)
-            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-            ZStack {
-                shape.fill(Color(white: 180 / 255).opacity(0.24))
-                if let image {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .accessibilityIdentifier("player-scrub-thumbnail")
+            let previewWidth = min(CGFloat(size.width), width - 2 * Self.previewInset)
+            let previewHeight = size.width > 0 ? CGFloat(size.height / size.width) * previewWidth : 0
+            let left = PlayerTimelineMath.scrubTooltipOffset(fraction: fraction, trackWidth: width,
+                                                             tooltipWidth: previewWidth, inset: Self.previewInset)
+            let time = fraction * duration
+            let chapter = chapters.last { $0.time <= time } ?? chapters.first
+            let shape = RoundedRectangle(cornerRadius: tablet ? 16 : 12, style: .continuous)
+
+            VStack(spacing: 6) {
+                if let chapter {
+                    ZStack {
+                        Text(verbatim: chapter.title)
+                            .playerFont(.metadata)
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.65), radius: 3, y: 1)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .id(chapter.time)
+                            .transition(.opacity)
+                    }
+                    .animation(.easeOut(duration: 0.12), value: chapter.time)
+                }
+                ZStack {
+                    shape.fill(Color(white: 180 / 255).opacity(0.24))
+                    if let image {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .accessibilityIdentifier("player-scrub-thumbnail")
+                    }
+                }
+                .frame(width: previewWidth, height: previewHeight)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 1 / displayScale))
+
+                PlayerStatusPill {
+                    Text(PlayerClockFormat.clock(time, duration: duration))
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                 }
             }
-            .frame(width: size.width, height: size.height)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 1 / displayScale))
-            .offset(x: left, y: -Self.previewBottom)
+            .frame(width: previewWidth)
+            .fixedSize(horizontal: false, vertical: true)
+            .transition(.asymmetric(
+                insertion: reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)),
+                removal: .opacity
+            ))
+            .offset(x: CGFloat(left) + (previewWidth - width) / 2, y: -Self.previewBottom)
             .allowsHitTesting(false)
             .accessibilityIdentifier("player-scrub-preview")
         }

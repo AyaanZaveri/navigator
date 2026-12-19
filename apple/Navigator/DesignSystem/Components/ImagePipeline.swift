@@ -29,7 +29,8 @@ final class ImagePipeline {
 
     init() {
         images.totalCostLimit = 256 << 20
-        logos.countLimit = 400
+        // by decoded size, not count: card logos are small, title page logos are not.
+        logos.totalCostLimit = 96 << 20
         derived.totalCostLimit = 64 << 20
     }
 
@@ -159,12 +160,13 @@ final class ImagePipeline {
         if let analysis = wordmarks[url] { return analysis }
         if let task = wordmarksInFlight[url] { return await task.value }
         guard let image = await image(for: url) else { return nil }
-        logos.setObject(image, forKey: url as NSURL)
+        logos.setObject(image, forKey: url as NSURL, cost: image.memoryCost)
         let task = Task { await Self.analyze(LoadedImage(image: image, fromCache: true)) }
         wordmarksInFlight[url] = task
         let analysis = await task.value
         wordmarksInFlight[url] = nil
-        if wordmarks.count > 256 { wordmarks.removeAll() }
+        // measurements are a few numbers each, so many rails' worth stay.
+        if wordmarks.count > 2000 { wordmarks.removeAll() }
         wordmarks[url] = analysis
         return analysis
     }

@@ -5,6 +5,7 @@ import Foundation
 // title, decides when a name is ambiguous and formats facts, because the
 // small model gets those wrong (see apple/Evals/AskNavigatorOnDevice).
 
+// parity: ask.engine
 /// A title as a person named it, with the year they gave, if any.
 public struct AskTitleQuery: Hashable, Sendable {
     public var name: String
@@ -173,6 +174,11 @@ public enum AskTitleFacts {
         for credit in ["Creator", "Director", "Writer"] {
             let names = people.filter { $0.credit == credit }.map(\.name)
             if !names.isEmpty { lines.append("\(credit)s: \(unique(names) { $0 }.prefix(3).joined(separator: ", "))") }
+        }
+        // a show credits its creators; without this line the model names a
+        // creator when asked who directed it
+        if title.kind != .movie, !people.contains(where: { $0.credit == "Director" }) {
+            lines.append("Directors: none for the whole show, each episode has its own. The creators are not its directors.")
         }
         let cast = people.filter { $0.credit == "Actor" }.map { person in
             person.role.map { "\(person.name) as \($0)" } ?? person.name

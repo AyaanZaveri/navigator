@@ -56,6 +56,7 @@ final class PlayerAirPlayRoutes {
     }
 }
 
+// parity: player.airplay
 /// The AirPlay control in the player's top bar: a glass circle with the
 /// Lucide glyph, white while a receiver plays. It opens the system route
 /// picker, which no public API presents without its own button.

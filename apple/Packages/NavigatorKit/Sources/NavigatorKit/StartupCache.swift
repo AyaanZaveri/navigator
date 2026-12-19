@@ -48,6 +48,12 @@ public actor StartupCache {
 
     private let directory: URL
     private static let maxFileBytes = 1_600_000
+    // titles get a larger file: they are the shared metadata every screen reads.
+    static let maxTitlesFileBytes = 4_000_000
+    static let maxTitles = 128
+    /// The decoded titles file by revision, so a lookup does not read and
+    /// decode the file again. Writes replace it.
+    private var titleMemo: [Int: [TitleRecord]] = [:]
     private static let maxTitleBytes = 96 * 1024
     private static let maxLibraryTitleBytes = 192 * 1024
 
@@ -99,10 +105,11 @@ public actor StartupCache {
         }
         guard try JSONEncoder().encode(merged).count <= Self.maxTitleBytes else { return }
         records.insert(.init(updatedAt: now, title: merged), at: 0)
-        records = Array(records.prefix(32))
+        records = Array(records.prefix(Self.maxTitles))
         let encoder = JSONEncoder()
-        while try encoder.encode(records).count > Self.maxFileBytes { records.removeLast() }
-        try write(records, to: file("titles", scope: .publicDiscovery, revision: titleRevision))
+        while try encoder.encode(records).count > Self.maxTitlesFileBytes { records.removeLast() }
+        try write(records, to: file("titles", scope: .publicDiscovery, revision: titleRevision), limit: Self.maxTitlesFileBytes)
+        titleMemo[titleRevision] = records
     }
 
     /// The library title page last saved for this account and metadata
@@ -164,8 +171,14 @@ public actor StartupCache {
     }
 
     private func titles(revision: Int, now: Date) -> [TitleRecord] {
-        let records: [TitleRecord]? = read(file("titles", scope: .publicDiscovery, revision: revision))
-        return (records ?? []).filter { Self.valid($0.updatedAt, now: now) && $0.title.id.isIMDbID }
+        let records: [TitleRecord]
+        if let memo = titleMemo[revision] {
+            records = memo
+        } else {
+            records = read(file("titles", scope: .publicDiscovery, revision: revision), limit: Self.maxTitlesFileBytes) ?? []
+            titleMemo[revision] = records
+        }
+        return records.filter { Self.valid($0.updatedAt, now: now) && $0.title.id.isIMDbID }
     }
 
     private static func valid(_ saved: Date, now: Date) -> Bool {
@@ -183,17 +196,17 @@ public actor StartupCache {
         return directory.appending(path: "\(name)-\(hash)-\(revision).json")
     }
 
-    private func read<Value: Decodable>(_ url: URL?) -> Value? {
+    private func read<Value: Decodable>(_ url: URL?, limit: Int = StartupCache.maxFileBytes) -> Value? {
         guard let url, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path()),
-              let length = attributes[.size] as? NSNumber, length.intValue <= Self.maxFileBytes,
+              let length = attributes[.size] as? NSNumber, length.intValue <= limit,
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Value.self, from: data)
     }
 
-    private func write<Value: Encodable>(_ value: Value, to url: URL?) throws {
+    private func write<Value: Encodable>(_ value: Value, to url: URL?, limit: Int = StartupCache.maxFileBytes) throws {
         guard let url else { throw CocoaError(.fileWriteInvalidFileName) }
         let data = try JSONEncoder().encode(value)
-        guard data.count <= Self.maxFileBytes else { throw CacheError.entryTooLarge }
+        guard data.count <= limit else { throw CacheError.entryTooLarge }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
     }

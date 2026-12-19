@@ -1,6 +1,8 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: ask.page-context
+// parity: title.page
 /// A movie or show page (`mobile/components/details/media-detail-screen.tsx`).
 ///
 /// The backdrop runs under the status bar with progressive blur and the
@@ -31,6 +33,8 @@ struct TitleScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    // a regular width ipad shows the floating tab bar, whose row back joins.
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(PlaybackController.self) private var playback
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
@@ -108,7 +112,10 @@ struct TitleScreen: View {
 
     /// The window's top safe area (the status bar), without the inset the
     /// iPad floating tab bar adds. Back moves into the tab bar's row.
-    private var windowTopInset: CGFloat? {
+    private var windowTopInset: CGFloat? { Self.windowTopInset }
+
+    /// The key window's top safe area, shared with the downloaded title page.
+    static var windowTopInset: CGFloat? {
         #if os(iOS)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
@@ -122,7 +129,8 @@ struct TitleScreen: View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
             let topInset = streams == nil ? proxy.safeAreaInsets.top : openTopInset
-            let page = TitlePageGeometry(metrics: metrics, topInset: topInset, windowTopInset: windowTopInset, logo: logoAnalysis)
+            let page = TitlePageGeometry(metrics: metrics, topInset: topInset, windowTopInset: windowTopInset,
+                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis)
             ZStack(alignment: .top) {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -185,7 +193,8 @@ struct TitleScreen: View {
             downloadState.batch = nil
             guard let account = app.downloadAccount, let service = app.service else { return }
             downloadState.episodes.start(scope, series: model.item, account: account, anchor: model.playTarget?.id,
-                                         service: service, downloads: downloads, haptics: haptics, state: downloadState)
+                                         service: service, metadata: metadata, downloads: downloads, haptics: haptics,
+                                         state: downloadState)
         }
         .onChange(of: downloadState.episodes.choice?.id) {
             guard let choice = downloadState.episodes.choice else { return }
@@ -196,6 +205,7 @@ struct TitleScreen: View {
             request.note = choice.note
             // a batch covers several episodes, so it keeps the show's artwork
             request.artwork = model.item.backdrop ?? model.item.poster
+            request.providerArtwork = model.usesLibraryMetadata ? nil : model.details?.metadata.flatMap { ArtworkURL.hero($0).first }
             streamSource = StreamZoom.download
             streams = request
         }
@@ -295,13 +305,6 @@ struct TitleScreen: View {
             ?? model.plainLogoTitle
     }
 
-    /// The handed-over backdrop, then the metadata source's, then the
-    /// server's backdrop or poster, then the catalog poster.
-    private func backdropURL(_ page: TitlePageGeometry) -> URL? {
-        Self.backdropURL(artwork: handedArtwork, details: model.details, item: model.item, service: app.service,
-                         pixels: max(page.metrics.width, page.artworkHeight * 16 / 9) * displayScale)
-    }
-
     /// The page's backdrop for a header `pixels` wide. `TitlePrefetch` loads
     /// the same one ahead of time.
     static func backdropURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem,
@@ -311,6 +314,25 @@ struct TitleScreen: View {
             ?? details?.metadata?.backdrop
             ?? backdrop.flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) }
             ?? details?.metadata?.poster
+    }
+
+    /// The handed-over backdrop, then the metadata source's, then the server's
+    /// backdrop or poster, then the catalog poster: the order of `backdropURL`,
+    /// with every later choice kept as a fallback. A handed-over Metahub
+    /// backdrop asks for the original size, which Metahub does not have for
+    /// many new titles (a 404), so the page moves on to the metadata
+    /// source's backdrop, then the server's art.
+    private func backdropSources(_ page: TitlePageGeometry) -> [URL] {
+        let pixels = max(page.metrics.width, page.artworkHeight * 16 / 9) * displayScale
+        let backdrop = model.item.backdrop ?? model.item.poster
+        let candidates = [
+            handedArtwork?.backdrop,
+            model.details?.metadata?.backdrop,
+            backdrop.flatMap { app.service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) },
+            model.details?.metadata?.poster,
+        ].compactMap { $0 }
+        var seen = Set<URL>()
+        return candidates.filter { seen.insert($0).inserted }
     }
 
     // MARK: Hero
@@ -332,7 +354,7 @@ struct TitleScreen: View {
         .background(alignment: .top) {
             TitleBackdrop(
                 header: header,
-                url: backdropURL(page),
+                sources: backdropSources(page),
                 identity: model.item.id,
                 height: page.artworkHeight + page.overlap - 4
             )
@@ -394,6 +416,10 @@ struct TitleScreen: View {
             }
             if let cast = model.details?.cast, !cast.isEmpty {
                 CastRail(people: cast, metrics: metrics)
+            }
+            // the movie's collection, then titles like it, as on the web app.
+            if let collection = model.collection {
+                CollectionRail(collection: collection, metrics: metrics)
             }
             if !model.related.isEmpty {
                 RelatedRail(items: model.related, metrics: metrics)
@@ -495,6 +521,7 @@ struct TitleScreen: View {
             selectSeason: selectSeason
         )
         #if os(iOS)
+        rail.access = access
         // Library titles only: a catalog page has no versions to choose yet.
         if access == nil, app.service != nil {
             rail.chooseVersion = { chooseEpisodeVersion($0) }
@@ -513,6 +540,7 @@ struct TitleScreen: View {
             do {
                 try await model.setWatched(watched, service: service, metadata: metadata)
             } catch {
+                haptics.play(.failure)
                 playError = watched ? "Could not mark as watched." : "Could not mark as unwatched."
             }
         }
@@ -622,7 +650,8 @@ struct TitleScreen: View {
         guard access == nil, app.service != nil else { return nil }
         return { request, source in
             guard let service = app.service else { return }
-            downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+            downloadState.download(request.item, source: source, service: service, metadata: metadata,
+                                   downloads: downloads, haptics: haptics)
         }
         #else
         return nil
@@ -643,7 +672,8 @@ struct TitleScreen: View {
                 $0.item.id == request.item.id && $0.mediaSourceID == source.id
             }
             if !saved, let service = app.service {
-                downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+                downloadState.download(request.item, source: source, service: service, metadata: metadata,
+                                       downloads: downloads, haptics: haptics)
             }
             streams = nil
             return
@@ -674,7 +704,7 @@ struct TitlePageGeometry {
     let wordmarkSlot: CGSize
     let compact: (inset: Double, width: Double, height: Double)
 
-    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, logo: WordmarkAnalysis?) {
+    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, tabBarOnTop: Bool = false, logo: WordmarkAnalysis?) {
         self.metrics = metrics
         self.topInset = topInset
         let width = Double(metrics.width)
@@ -683,13 +713,14 @@ struct TitlePageGeometry {
         artworkHeight = TitleLayout.artworkHeight(width: width, height: Double(metrics.height), roomy: roomy)
         overlap = TitleLayout.artworkOverlap(roomy: roomy, height: Double(metrics.height))
         identityGap = TitleLayout.identityGap(roomy: roomy)
-        let gutter = TitleLayout.gutter(roomy: roomy)
+        let gutter = TitleLayout.gutter(width: width)
         bodyWidth = max(1, width - 2 * gutter)
         let windowTop = windowTopInset.map(Double.init)
-        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet, windowTopInset: windowTop)
+        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet,
+                                 windowTopInset: windowTop, tabBarOnTop: tabBarOnTop)
         wordmarkSlot = Wordmark.detailSize(availableWidth: Double(bodyWidth), roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds)
         var compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet)
-        if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet) {
+        if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet, tabBarOnTop: tabBarOnTop) {
             // The compact title shares the row with the centered tab bar, so
             // it stops 12 points before the bar.
             let room = width / 2 - ArtworkToolbar.tabBarHalfWidth - Spacing.m - compact.inset
@@ -722,16 +753,27 @@ final class TitleHeaderState {
 /// the page, under the fixed fade.
 struct TitleBackdrop: View {
     let header: TitleHeaderState
-    let url: URL?
+    let sources: [URL]
     let identity: String
     let height: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(header: TitleHeaderState, url: URL?, identity: String, height: CGFloat) {
+        self.init(header: header, sources: url.map { [$0] } ?? [], identity: identity, height: height)
+    }
+
+    init(header: TitleHeaderState, sources: [URL], identity: String, height: CGFloat) {
+        self.header = header
+        self.sources = sources
+        self.identity = identity
+        self.height = height
+    }
+
     var body: some View {
         let pull = max(0, -header.offset)
-        ProgressiveArtwork(url: url, quality: .full, identity: identity,
+        ProgressiveArtwork(sources: sources, quality: .full, identity: identity,
                            parallax: reduceMotion ? nil : .fixed(Motion.backdropParallaxOffset(scrolled: header.offset)))
             .frame(height: height)
             .frame(maxWidth: .infinity)
@@ -786,7 +828,7 @@ struct TitleIdentity: View {
     }
 }
 
-/// Back, the header surface and the compact title.
+/// Back, the account pill, the header surface and the compact title.
 struct TitleToolbar: View {
     let header: TitleHeaderState
     let page: TitlePageGeometry
@@ -815,6 +857,16 @@ struct TitleToolbar: View {
             BackControl(action: back)
                 .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
+            // mirrors back: the compact title already keeps the same room on both sides. the account
+            // pill (ask and the profile picture, or the picture alone) sits here as on the tab roots,
+            // so the account is one tap away on title pages too.
+            TitleAccountControl()
+                // in a box as tall as back's touch target, so their centers match.
+                .frame(height: ControlMetrics.minHeight)
+                // the pill has no touch margin around its glass, unlike back, so it sits on the gutter itself.
+                .padding(.trailing, toolbar.backGutter)
+                .padding(.top, toolbar.paddingTop)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: toolbar.height)
         .ignoresSafeArea(edges: .top)
@@ -850,6 +902,7 @@ struct TitleToolbar: View {
 /// "More like this": titles similar to this one, as poster cards. A
 /// catalog page lists catalog titles, which open their own catalog page.
 private struct RelatedRail: View {
+    @Environment(AppModel.self) private var model
     private let items: [MediaItem]
     private let catalog: [CatalogEntry]
     let metrics: LayoutMetrics
@@ -885,6 +938,43 @@ private struct RelatedRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-recommendations")
+        .task(id: catalog.map(\.id)) {
+            // card art before the cards scroll in, so they draw composed.
+            let client = model.metadataSettings.client
+            await client.prefetchCardArtwork(catalog.map(\.title))
+            guard !Task.isCancelled else { return }
+            await CardArtWarmer.warm(rows: [catalog.map(\.title)], client: client, cardWidth: metrics.posterWidth)
+        }
+    }
+}
+
+// MARK: Collection
+
+// parity: title.collection
+/// The movie's TMDB collection (such as Dune Collection), named by the
+/// collection, oldest first, without this movie. 16:9 cards with each
+/// movie's backdrop, as the web app's collection row, so it reads apart
+/// from the poster rail under it.
+private struct CollectionRail: View {
+    let collection: MovieCollection
+    let metrics: LayoutMetrics
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text(collection.name)
+                .navigatorFont(.railTitle)
+                .foregroundStyle(Palette.foreground)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, metrics.gutter)
+            HorizontalRail(items: collection.parts, metrics: metrics) { part in
+                // its own zoom source: the same movie can also be in More like this below.
+                MediaCard(item: part.title.mediaSummary, width: metrics.continueWidth, titleLines: 2,
+                          catalog: CatalogEntry(title: part.title), zoomSource: "collection-\(part.id)",
+                          landscape: true, landscapeBackdrop: part.backdrop)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("title-collection")
     }
 }
 

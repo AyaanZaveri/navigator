@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.liquid-glass
 @main
 struct NavigatorApp: App {
     @UIApplicationDelegateAdaptor(NavigatorAppDelegate.self) private var appDelegate
@@ -29,7 +30,9 @@ struct NavigatorApp: App {
         _model = State(initialValue: AppModel(clientInfo: info))
         #endif
         _settings = State(initialValue: settings)
-        _haptics = State(initialValue: HapticsService(settings: settings))
+        let haptics = HapticsService(settings: settings)
+        _haptics = State(initialValue: haptics)
+        PlayerHaptics.service = haptics
         _playback = State(initialValue: playback)
         _router = State(initialValue: AppRouter(playback: playback))
         #if os(iOS)
@@ -132,6 +135,10 @@ struct RootView: View {
             }
         }
         .background(Palette.background)
+        #if os(iOS)
+        // the launch mark opens into the app once there is content behind it.
+        .overlay { SplashReveal(ready: model.phase != .launching) }
+        #endif
         .font(TypeRole.body.font)
         .environment(\.usesLiquidGlass, LiquidGlassPolicy.usesNativeGlass(
             systemSupportsGlass: LiquidGlass.isSupported,
@@ -167,8 +174,8 @@ struct RootView: View {
             #if os(tvOS)
             router.reset()
             #else
-            // Mobile stays on the current tab (Settings, where Sign out is)
-            // and shows its sign-in form there.
+            // stays on the current tab and returns to its root, which
+            // offers sign-in; the pushed settings page closes with the rest.
             for tab in AppTab.allCases { router.popToRoot(tab) }
             #endif
         }

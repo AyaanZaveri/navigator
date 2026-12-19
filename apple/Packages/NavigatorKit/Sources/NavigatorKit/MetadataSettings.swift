@@ -50,7 +50,8 @@ public final class MetadataSettings {
     }
 
     public var client: MetadataClient {
-        MetadataClient(preferences: preferences, session: session, cache: .shared, titleRevision: titleRevision)
+        MetadataClient(preferences: preferences, session: session, cache: .shared, titleRevision: titleRevision,
+                       tmdbRevision: tmdbRevision)
     }
 
     public func restore() {

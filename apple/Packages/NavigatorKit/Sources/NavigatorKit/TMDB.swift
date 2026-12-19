@@ -18,7 +18,7 @@ public struct MovieCollection: Hashable, Codable, Sendable {
 }
 
 /// The art a poster card draws: a textless poster with the logo over it.
-public struct CardArtwork: Hashable, Sendable {
+public struct CardArtwork: Hashable, Codable, Sendable {
     public var textlessPoster: URL?
     /// A backdrop with no language, for a card when no textless poster exists.
     public var textlessBackdrop: URL?
