@@ -48,7 +48,7 @@ val liquidGlassAvailable: Boolean
  */
 @Composable
 fun rememberUsesLiquidGlass(): Boolean {
-  if (!liquidGlassAvailable) return false
+  if (!liquidGlassAvailable || LocalSolidControls.current) return false
   val enabled by LocalAppContainer.current.appSettings.liquidGlassEnabled.collectAsStateWithLifecycle()
   return LiquidGlassPolicy.usesNativeGlass(systemSupportsGlass = true, reduceTransparency = false, enabledInSettings = enabled)
 }
@@ -175,6 +175,14 @@ internal fun Modifier.glassRim(shape: CornerBasedShape, alpha: Float = 1f): Modi
  * sample itself. Null where the controls sit on a plain page.
  */
 val LocalControlGlass = compositionLocalOf<Backdrop?> { null }
+
+/**
+ * True inside a panel that is already glass, such as the filters sheet:
+ * controls there draw solid, with no glass rim, as iOS turns
+ * `usesLiquidGlass` off in its filters drawer. Glass on the glass panel
+ * picked up the posters behind it, and a red one read as selected.
+ */
+val LocalSolidControls = compositionLocalOf { false }
 
 /**
  * The surface of a round header control. With liquid glass off it is the

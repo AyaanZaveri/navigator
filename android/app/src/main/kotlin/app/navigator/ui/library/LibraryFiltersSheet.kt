@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +62,7 @@ import app.navigator.ui.components.FloatingDrawer
 import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.FloatingSheetDefaults
 import app.navigator.ui.components.LocalSheetDismiss
+import app.navigator.ui.components.LocalSolidControls
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
@@ -221,42 +223,45 @@ private fun ColumnScope.FiltersBody(
   fill: Boolean = false,
 ) {
   val palette = NavigatorTheme.palette
-  Column(
-    Modifier
-      .fillMaxWidth()
-      // the choices scroll inside the sheet instead of pushing it past the status bar.
-      .weight(1f, fill = fill)
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = Spacing.xl)
-      .padding(top = Spacing.s, bottom = bottomPadding),
-    verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-  ) {
-    Group(stringResource(R.string.library_filters_watched)) {
-      LibraryWatchFilter.entries.forEach { watch ->
-        ChoiceChip(
-          watch.label,
-          filters.watch == watch,
-          onClick = { onChange(filters.copy(watch = watch)) },
-          tag = "library-filter-watch-${watch.rawValue}",
-        )
-      }
-    }
-    FavoritesRow(filters.favoritesOnly) { onChange(filters.copy(favoritesOnly = it)) }
-    when {
-      options != null -> Options(filters, options, onChange)
-      optionsFailed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-        Text(stringResource(R.string.library_filters_failed), style = TypeRole.caption.style, color = palette.glassMutedForeground)
-        PillButton(onClick = onLoadOptions, kind = PillKind.secondary, modifier = Modifier.testTag("library-filters-retry")) {
-          Text(stringResource(R.string.library_try_again), maxLines = 1)
+  // solid chips on the glass panel, as the ios filters drawer draws them.
+  CompositionLocalProvider(LocalSolidControls provides true) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        // the choices scroll inside the sheet instead of pushing it past the status bar.
+        .weight(1f, fill = fill)
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = Spacing.xl)
+        .padding(top = Spacing.s, bottom = bottomPadding),
+      verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+    ) {
+      Group(stringResource(R.string.library_filters_watched)) {
+        LibraryWatchFilter.entries.forEach { watch ->
+          ChoiceChip(
+            watch.label,
+            filters.watch == watch,
+            onClick = { onChange(filters.copy(watch = watch)) },
+            tag = "library-filter-watch-${watch.rawValue}",
+          )
         }
       }
-      else -> Box(Modifier.fillMaxWidth().padding(vertical = Spacing.xxl), contentAlignment = Alignment.Center) {
-        val loading = stringResource(R.string.library_filters_loading)
-        CircularProgressIndicator(
-          Modifier.size(24.dp).semantics { contentDescription = loading },
-          color = palette.foreground,
-          strokeWidth = 2.dp,
-        )
+      FavoritesRow(filters.favoritesOnly) { onChange(filters.copy(favoritesOnly = it)) }
+      when {
+        options != null -> Options(filters, options, onChange)
+        optionsFailed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+          Text(stringResource(R.string.library_filters_failed), style = TypeRole.caption.style, color = palette.glassMutedForeground)
+          PillButton(onClick = onLoadOptions, kind = PillKind.secondary, modifier = Modifier.testTag("library-filters-retry")) {
+            Text(stringResource(R.string.library_try_again), maxLines = 1)
+          }
+        }
+        else -> Box(Modifier.fillMaxWidth().padding(vertical = Spacing.xxl), contentAlignment = Alignment.Center) {
+          val loading = stringResource(R.string.library_filters_loading)
+          CircularProgressIndicator(
+            Modifier.size(24.dp).semantics { contentDescription = loading },
+            color = palette.foreground,
+            strokeWidth = 2.dp,
+          )
+        }
       }
     }
   }
@@ -324,7 +329,9 @@ private fun FavoritesRow(on: Boolean, onChange: (Boolean) -> Unit) {
     Modifier
       .fillMaxWidth()
       .heightIn(min = ControlMetrics.minHeight)
-      .clickable(role = Role.Switch) {
+      // no ripple: the row is not a card here, so a pressed fill flashed a grey band across the
+      // sheet. the switch's own slide and the haptic answer the tap.
+      .clickable(interactionSource = null, indication = null, role = Role.Switch) {
         haptics.play(haptic)
         onChange(!on)
       }
