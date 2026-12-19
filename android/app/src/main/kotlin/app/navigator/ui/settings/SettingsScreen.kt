@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.navigator.BuildConfig
@@ -173,6 +175,7 @@ private fun SettingsContent(
     }
   }
   val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
   // downloads: measured here because the section's rows are built outside composition.
   val downloadsStorage = rememberDownloadsStorage()
 
@@ -204,7 +207,8 @@ private fun SettingsContent(
     GroupedList(
       modifier = Modifier.blurTarget(headerBlur),
       state = listState,
-      contentPadding = PaddingValues(top = barHeight, bottom = LocalTabBarClearance.current + Spacing.l),
+      // settings is pushed without the tab bar, so the last row clears the gesture bar, as its sub-pages do.
+      contentPadding = PaddingValues(top = barHeight, bottom = max(LocalTabBarClearance.current + Spacing.l, metrics.endClearance(bottomInset))),
     ) {
       item(key = "title", contentType = "title") {
         Text(
