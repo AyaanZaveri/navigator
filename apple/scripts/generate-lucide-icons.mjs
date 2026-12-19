@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // Generates Navigator's Lucide icon data for the native Apple app.
 //
-// It reads every icon the Expo app imports from `lucide-react-native`
-// (mobile/app, mobile/components, mobile/lib), takes each icon's SVG
-// elements from the same package version mobile/package-lock.json pins, and
-// writes them as Swift to NavigatorKit. The SwiftUI view `LucideIcon` strokes
+// It takes each icon's SVG elements from lucide-react-native at the version
+// in LUCIDE_VERSION, and writes them as Swift to NavigatorKit. The SwiftUI view `LucideIcon` strokes
 // them at any size and stroke width. It also copies Lucide's ISC license
 // next to the other bundled licenses.
 //
@@ -12,13 +10,28 @@
 //
 //   node apple/scripts/generate-lucide-icons.mjs [path/to/lucide-react-native]
 //
-// The package path defaults to mobile/node_modules/lucide-react-native, or
-// LUCIDE_DIR when set. To add an icon the Apple app needs that mobile does
-// not import, add its Lucide component name to EXTRA_ICONS and run again.
+// Pass the package path, or set LUCIDE_DIR. To get the package:
+//
+//   npm pack lucide-react-native@1.82.0 && tar -xzf lucide-react-native-1.82.0.tgz
+//   node apple/scripts/generate-lucide-icons.mjs package
+//
+// To add an icon, add its Lucide component name to EXTRA_ICONS and run again.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const LUCIDE_VERSION = '1.82.0';
+
+// The icons the Expo app imported. It was archived at the archive/expo-app
+// tag, so the list is kept here.
+const EXPO_ICONS = [
+  'ArrowRight', 'Captions', 'CaptionsOff', 'Check', 'ChevronLeft', 'ChevronRight', 'ChevronsLeft',
+  'ChevronsRight', 'ChevronsUpDown', 'CircleHelp', 'CircleMinus', 'Clapperboard', 'Crop', 'ExternalLink',
+  'FastForward', 'Film', 'Gauge', 'Globe2', 'Heart', 'House', 'Info', 'ListVideo', 'Lock', 'Moon',
+  'MoveHorizontal', 'Pause', 'Play', 'RefreshCw', 'RotateCcw', 'Scan', 'Search', 'SearchX', 'Server',
+  'ServerOff', 'Settings', 'Shuffle', 'SlidersHorizontal', 'Star', 'Sun', 'Tv', 'User', 'X', 'Zap',
+];
 
 const EXTRA_ICONS = [
   // Genre chips on the title page (NavigatorKit `GenreIcon`).
@@ -47,7 +60,7 @@ const LAB_ICONS = {
   },
 };
 
-// Navigator's own glyphs on the Lucide grid, from
+// Navigator's own glyphs on the Lucide grid, from the Expo app's
 // mobile/components/playback/player-icons.tsx (Back 10 and Forward 10).
 const CUSTOM_ICONS = {
   Seek10Backward: {
@@ -74,8 +87,7 @@ const CUSTOM_ICONS = {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
-const mobile = path.join(repo, 'mobile');
-const lucideDir = path.resolve(process.argv[2] ?? process.env.LUCIDE_DIR ?? path.join(mobile, 'node_modules/lucide-react-native'));
+const lucideArg = process.argv[2] ?? process.env.LUCIDE_DIR;
 const output = path.join(repo, 'apple/Packages/NavigatorKit/Sources/NavigatorKit/LucideIcons.swift');
 const licenseOutput = path.join(repo, 'apple/Navigator/DesignSystem/Licenses/Lucide-LICENSE.txt');
 
@@ -84,35 +96,12 @@ function fail(message) {
   process.exit(1);
 }
 
-// The package must be the version the Expo app ships.
-const lock = JSON.parse(fs.readFileSync(path.join(mobile, 'package-lock.json'), 'utf8'));
-const expected = lock.packages?.['node_modules/lucide-react-native']?.version;
+if (!lucideArg) fail(`Pass the path to lucide-react-native ${LUCIDE_VERSION}, or set LUCIDE_DIR.`);
+const lucideDir = path.resolve(lucideArg);
 const installed = JSON.parse(fs.readFileSync(path.join(lucideDir, 'package.json'), 'utf8')).version;
-if (!expected) fail('mobile/package-lock.json does not list lucide-react-native.');
-if (installed !== expected) fail(`${lucideDir} is lucide-react-native ${installed}; mobile pins ${expected}.`);
+if (installed !== LUCIDE_VERSION) fail(`${lucideDir} is lucide-react-native ${installed}; Navigator pins ${LUCIDE_VERSION}.`);
 
-function sourceFiles(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : sourceFiles(full);
-    return /\.(ts|tsx)$/.test(entry.name) ? [full] : [];
-  });
-}
-
-const names = new Set(EXTRA_ICONS);
-for (const folder of ['app', 'components', 'lib']) {
-  for (const file of sourceFiles(path.join(mobile, folder))) {
-    const text = fs.readFileSync(file, 'utf8');
-    for (const match of text.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s*from\s*['"]lucide-react-native['"]/g)) {
-      if (match[1]) continue;
-      for (const part of match[2].split(',')) {
-        const name = part.trim().split(/\s+as\s+/)[0].trim();
-        if (!name || name.startsWith('type ') || name === 'LucideIcon' || name === 'LucideProps') continue;
-        names.add(name);
-      }
-    }
-  }
-}
+const names = new Set([...EXPO_ICONS, ...EXTRA_ICONS]);
 
 const iconsDir = path.join(lucideDir, 'dist/esm/icons');
 

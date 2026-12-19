@@ -1,6 +1,7 @@
 # Navigator design system (Apple)
 
-The native app looks and feels like the Expo app in `mobile/`. This guide
+The native app keeps the look and feel of the Expo app, which is archived at
+the `archive/expo-app` tag. This guide
 lists the shared tokens, components and shell APIs, and the rules every
 screen follows. The code lives in `Navigator/DesignSystem`, `Navigator/Shell`
 and `Packages/NavigatorKit`.
@@ -197,8 +198,8 @@ Keep the full square canvas and the transparent play cutout. The mark uses
 (the account pill and the title page's Ask button), so it reads as an icon
 beside the other bar icons.
 
-Standard icons come from `lucide-react-native` 1.82.0, the version in
-`mobile/package-lock.json`. Each icon is drawn as a SwiftUI shape, so the
+Standard icons come from `lucide-react-native` 1.82.0, the version the
+Expo app pinned. Each icon is drawn as a SwiftUI shape, so the
 stroke width stays live:
 
 ```swift
@@ -221,20 +222,19 @@ including the player's icons and the custom `seek10Backward` and
 
 `scripts/generate-lucide-icons.mjs` regenerates
 `Packages/NavigatorKit/Sources/NavigatorKit/LucideIcons.swift`. It scans
-every `lucide-react-native` import in `mobile/app`, `mobile/components` and
-`mobile/lib`, checks that the installed package matches the locked version,
-and copies Lucide's ISC license to `DesignSystem/Licenses/Lucide-LICENSE.txt`.
+the icons the Expo app imported (`EXPO_ICONS`) and the Apple app's own
+(`EXTRA_ICONS`), checks that the package is the pinned version, and copies Lucide's ISC license to `DesignSystem/Licenses/Lucide-LICENSE.txt`.
 
 Run it from the repository root:
 
 ```sh
-node apple/scripts/generate-lucide-icons.mjs [path/to/lucide-react-native]
+npm pack lucide-react-native@1.82.0 && tar -xzf lucide-react-native-1.82.0.tgz
+node apple/scripts/generate-lucide-icons.mjs package
 ```
 
-The package path defaults to `mobile/node_modules/lucide-react-native`, or to
-`LUCIDE_DIR` when you set it.
+You can also set `LUCIDE_DIR` to the package path.
 
-To add an icon that mobile does not import yet, add its name to
+To add an icon, add its name to
 `EXTRA_ICONS` in the script. `SVGPath` in NavigatorKit parses the path data
 (every SVG command, including arcs) into a `CGPath`.
 
