@@ -38,13 +38,17 @@ Managed rulesets:
 
 Custom rules. The Hobby plan allows 3:
 
-1. **Deny cloud scraper networks.** Deny AS45102 (Alibaba Cloud), AS132203 (Tencent Cloud) and AS150436 (BytePlus) for 1 hour. These networks sent a third of the scraper traffic in December 2026.
-2. **Challenge guests on server-rendered pages.** Challenge requests to `^/((movie|series|person|season|episode|library)(/|$)|search/?$|$)` that have none of the `stremio-auth`, `navigator-nuvio` and `navigator-jellyfin` cookies and whose user agent is not a link-preview bot. Signed-in users never see the challenge.
+1. **Deny cloud networks and guests on title pages.** Two condition groups, either one denies the request:
+   - The network is AS45102 (Alibaba Cloud), AS132203 (Tencent Cloud) or AS150436 (BytePlus). These networks sent a third of the scraper traffic in December 2026.
+   - The path matches `^/(movie|series|person|season|episode)(/|$)`, the request has none of the `stremio-auth`, `navigator-nuvio` and `navigator-jellyfin` cookies, and the user agent is not a link-preview bot.
+
+   The scraper passed the challenge on a small share of its requests. Each pass cost a proxy run, a redirect and two Home renders, so title pages get a deny, not a challenge. A guest who opens a shared title link sees a 403 page. Guests who tap a title on Home or Search stay on the page and see the sign-in sheet, so they do not reach this rule.
+2. **Challenge guests on Home, Search and Library.** Challenge requests to `^/(library(/|$)|search/?$|$)` with the same cookie and user-agent conditions. Signed-in users never see the challenge.
 3. **Let media players open TorBox play links.** Bypass for paths that start with `/api/debrid/torbox/play/`. External players open these links without a browser, so Bot Protection must not challenge them.
 
 Rules for these settings:
 
-- Do not add a time (a persistent action) to the challenge rule. A persistent action marks the client IP for the whole site, before the bypass rule runs. Other clients on that IP, such as an external player on the same home network, then get the challenge on every path.
+- Do not add a time (a persistent action) to the deny or challenge rule. A persistent action marks the client IP for the whole site, before the bypass rule runs. Other clients on that IP, such as an external player on the same home network, then get the same action on every path.
 - Active rules reject the `(?i)` regex flag. Write each case of a name instead, for example `[Dd]iscordbot`.
 - Requests that the firewall denies or challenges do not count toward CDN Requests or Fast Data Transfer.
 - On the Pro plan, also set Spend Management. The Hobby plan pauses the project at its limit and never charges.
