@@ -1,11 +1,11 @@
 {
   "name": "Navigator",
-  "subtitle": "A free and open-source Jellyfin app for iPhone and iPad.",
-  "description": "The official source for Navigator. Source code and releases: https://github.com/AyaanZaveri/navigator",
-  "iconURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/icon.png",
-  "headerURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/5f67a9f1f54569ec58362cafb5245d4c0997cade/docs/media/reddit/dark/overview.png",
+  "subtitle": "Navigator, a free and open-source Jellyfin app.",
+  "description": "Navigator plays your Jellyfin library on iPhone and iPad. It plays MKV and HEVC files directly, downloads titles to watch offline, skips intros and recaps, and shows seek previews.\n\nThis source gets each beta as soon as it is published. Navigator is free and open source.\n\nSource code and releases: https://github.com/AyaanZaveri/navigator",
+  "iconURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/app-icon.png",
+  "headerURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/header.png",
   "website": "https://github.com/AyaanZaveri/navigator",
-  "tintColor": "#14857A",
+  "tintColor": "#0E8F84",
   "featuredApps": [
     "app.navigator.apple.prototype"
   ],
@@ -15,9 +15,9 @@
       "bundleIdentifier": "app.navigator.apple.prototype",
       "developerName": "Ayaan Zaveri",
       "subtitle": "Jellyfin for iPhone and iPad.",
-      "localizedDescription": "Navigator is a free and open-source Jellyfin app for iPhone and iPad.\n\n• Download an episode, or hold to download a whole season\n• Plays MKV and HEVC directly, and uses your server's transcode when a file cannot play\n• Skip intros and recaps, with timings from Jellyfin or online sources\n• Seek previews as you drag the timeline\n• Ask Navigator: ask about a movie or show, and it can open or play it. On iOS 26 or later it runs on your device with Apple Intelligence\n\nYour Jellyfin server must allow downloads for the Download button to work. This app is in beta.",
-      "iconURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/icon.png",
-      "tintColor": "#14857A",
+      "localizedDescription": "Navigator is a free and open-source Jellyfin app for iPhone and iPad.\n\n• Browse each library in a grid or list, with sort, filters and an A to Z index\n• Box set collections, and a movie's collection on its title page\n• Download an episode, or hold to download a whole season, and watch offline\n• Plays MKV and HEVC directly, and uses your server's transcode when a file cannot play\n• Skip intros and recaps, with timings from Jellyfin or online sources\n• Seek previews as you drag the timeline\n• Picture in Picture and AirPlay\n• Ask Navigator: ask about a movie or show, and it can open or play it. On iOS 26 or later it runs on your device with Apple Intelligence\n\nYour Jellyfin server must allow downloads for the Download button to work. This app is in beta.",
+      "iconURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/app-icon.png",
+      "tintColor": "#0E8F84",
       "category": "entertainment",
       "versions": [
         {
@@ -52,5 +52,27 @@
       }
     }
   ],
-  "news": []
+  "news": [
+    {
+      "title": "Navigator 0.2.0",
+      "identifier": "navigator-0.2.0",
+      "caption": "A Library tab, collections, a new iPad layout and an account button for Settings and Ask Navigator.",
+      "date": "2026-12-19T22:14:16Z",
+      "tintColor": "#0E8F84",
+      "imageURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/header.png",
+      "notify": false,
+      "url": "https://github.com/AyaanZaveri/navigator/releases/tag/mobile-v0.2.0",
+      "appID": "app.navigator.apple.prototype"
+    },
+    {
+      "title": "The first beta is here",
+      "identifier": "navigator-0.1.0",
+      "caption": "Sign in to Jellyfin, browse your library, download titles and play them offline.",
+      "date": "2026-12-16T07:07:12Z",
+      "tintColor": "#0E8F84",
+      "notify": false,
+      "url": "https://github.com/AyaanZaveri/navigator/releases/tag/ios-v0.1.0",
+      "appID": "app.navigator.apple.prototype"
+    }
+  ]
 }
