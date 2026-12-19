@@ -73,7 +73,7 @@ for source, copy in [
     (MASTER, native_assets / 'navigator-mark.imageset/navigator-mark.svg'),
 ]:
     assert source.read_bytes() == copy.read_bytes(), f'{copy} must match {source}'
-# Xcode uses the master package directly. Expo needs an identical local copy.
+# Xcode uses the master package directly.
 composer = ICONS / 'apple/Navigator.icon'
 document = json.loads((composer / 'icon.json').read_text())
 assert document['supported-platforms']['squares'] == 'shared', 'Use one source on iOS, iPadOS and macOS'
@@ -105,36 +105,6 @@ assert '../assets/icons/apple/Navigator.icon' in project
 for sdk in ('iphoneos', 'iphonesimulator'):
     setting = f'"ASSETCATALOG_COMPILER_APPICON_NAME[sdk={sdk}*]" = {composer.stem};'
     assert project.count(setting) == 2, f'Check the Debug and Release icon for {sdk}'
-mobile_config = json.loads((ROOT / 'mobile/app.json').read_text())['expo']
-expo_package = ROOT / 'mobile' / mobile_config['ios']['icon']
-for source in composer.rglob('*'):
-    if source.is_file() and source.name != '.DS_Store':
-        copy = expo_package / source.relative_to(composer)
-        assert source.read_bytes() == copy.read_bytes(), f'Stale Expo icon file: {copy}'
-
-# The general Expo fallback remains a full-bleed, opaque PNG.
-fallback = ROOT / 'mobile' / mobile_config['icon']
-check_png(fallback, 1024, opaque=True, mode='RGB')
-with Image.open(fallback) as image:
-    for edge in ((0, 0, 1024, 1), (0, 1023, 1024, 1024), (0, 0, 1, 1024), (1023, 0, 1024, 1024)):
-        assert all(max(image.getpixel((x, y))) < 160 for x in range(edge[0], edge[2]) for y in range(edge[1], edge[3])), f'Unexpected bright or white border: {edge}'
-assert fallback.read_bytes() == (ICONS / 'ios/navigator-1024.png').read_bytes(), 'Expo fallback must match the flat icon'
-
-# The Expo Android adaptive icon uses the same layers as the launcher resources.
-adaptive = mobile_config['android']['adaptiveIcon']
-assert 'backgroundColor' not in adaptive, 'Use the teal background layer, not a flat color'
-mobile_layers = {layer: ROOT / 'mobile' / adaptive[f'{layer}Image'] for layer in ['foreground', 'background', 'monochrome']}
-check_png(mobile_layers['background'], 1024, opaque=True, mode='RGB')
-for layer in ['foreground', 'monochrome']:
-    check_png(mobile_layers[layer], 1024, mode='RGBA')
-    check_mark(mobile_layers[layer], 452)
-    with Image.open(mobile_layers[layer]) as image:
-        layer_alpha = image.getchannel('A').resize((432, 432))
-    assert layer_alpha.getbbox() is not None, layer
-    for y in range(432):
-        for x in range(432):
-            if layer_alpha.getpixel((x, y)) > 16:
-                assert math.hypot(x + 0.5 - 216, y + 0.5 - 216) <= 132, (layer, x, y)
 play = ICONS / 'android/play-store-512.png'
 check_png(play, 512, opaque=True, mode='RGBA')
 assert play.stat().st_size <= 1024 * 1024, 'Play Store PNG exceeds 1MB'

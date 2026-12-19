@@ -18,7 +18,6 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets/icons'
 RES = OUT / 'android/res'
-MOBILE_IMAGES = ROOT / 'mobile/assets/images'
 MASTER = ROOT / 'assets/identity/navigator-mark.svg'
 SVG_NS = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', SVG_NS)
@@ -153,7 +152,8 @@ def generate_android():
     render(OUT / 'android/background.svg', OUT / 'android/background-432.png', 432, opaque=True)
     for name in ['ic_launcher_foreground', 'ic_launcher_background', 'ic_launcher_monochrome']:
         shutil.copyfile(RES / f'drawable/{name}.xml', OUT / f'android/{name}.xml')
-    generate_mobile_android()
+    # Both adaptive and themed icons use the same white alpha mask.
+    shutil.copyfile(OUT / 'android/foreground.svg', OUT / 'android/monochrome.svg')
     generate_splash()
 
 
@@ -224,9 +224,6 @@ def generate_apple_icon():
     # Keep the appearance settings editable in Icon Composer. Only the SVG is generated.
     composer = OUT / 'apple/Navigator.icon'
     write(composer / 'Assets/Spindle.svg', svg(spindle(COMPOSER_WIDTH)))
-    shutil.copytree(composer, MOBILE_IMAGES / composer.name, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('.DS_Store'))
-    shutil.copyfile(OUT / 'ios/navigator-1024.png', MOBILE_IMAGES / 'icon.png')
 
 
 def generate_macos():
@@ -254,11 +251,6 @@ def generate_macos():
                 image.save(iconset / f'icon_{points}x{points}{suffix}.png', optimize=True, icc_profile=SRGB_PROFILE)
     shutil.copyfile(iconset / 'icon_512x512@2x.png', mac / 'navigator.png')
     shutil.copyfile(mac / 'navigator.png', ROOT / 'public/logo/desktop/navigator.png')
-
-
-def generate_mobile_splash():
-    for color, target in [('ink', 'splash.png'), ('white', 'splash-dark.png')]:
-        shutil.copyfile(MASTER.parent / f'png/navigator-mark-{color}.png', MOBILE_IMAGES / target)
 
 
 def generate_apple_previews():
@@ -289,17 +281,9 @@ def generate_apple_previews():
                              optimize=True, icc_profile=SRGB_PROFILE)
 
 
-def generate_mobile_android():
-    # Both adaptive and themed icons use the same white alpha mask.
-    shutil.copyfile(OUT / 'android/foreground.svg', OUT / 'android/monochrome.svg')
-    render(OUT / 'android/foreground.svg', MOBILE_IMAGES / 'android-icon-foreground.png', 1024)
-    render(OUT / 'android/background.svg', MOBILE_IMAGES / 'android-icon-background.png', 1024, opaque=True)
-    shutil.copyfile(MOBILE_IMAGES / 'android-icon-foreground.png', MOBILE_IMAGES / 'android-icon-monochrome.png')
-
-
 def preview(target, items, gap=48):
     """Show each exported icon at its labeled size on light and dark surfaces."""
-    font = ImageFont.truetype(str(ROOT / 'mobile/assets/fonts/SunghyunSans-Medium.otf'), 16)
+    font = ImageFont.truetype(str(ROOT / 'apple/Navigator/DesignSystem/Fonts/SunghyunSans-Medium.otf'), 16)
     width = sum(max(30, size) + gap for _, _, size in items)
     height = max(size for _, _, size in items) + 104
     sheet = Image.new('RGB', (width, 2 * height))
@@ -378,7 +362,6 @@ def generate():
 
     generate_apple_icon()
     generate_macos()
-    generate_mobile_splash()
     generate_android()
     generate_windows()
     # Leave both tips inside the maskable icon's 40% safe radius.
@@ -401,11 +384,11 @@ if __name__ == '__main__':
     platform = parser.add_mutually_exclusive_group()
     platform.add_argument('--android-only', action='store_true', help='Regenerate only Android resources')
     platform.add_argument('--windows-only', action='store_true', help='Regenerate only Windows resources')
-    platform.add_argument('--mobile-ios-only', action='store_true', help='Refresh the Icon Composer layer and Expo icons')
+    platform.add_argument('--apple-only', action='store_true', help='Refresh the Icon Composer layer')
     args = parser.parse_args()
-    if args.mobile_ios_only:
+    if args.apple_only:
         generate_apple_icon()
-        print('Updated the Spindle layer, Expo icon package and PNG fallback.')
+        print('Updated the Spindle layer in the Icon Composer package.')
     elif args.windows_only:
         generate_windows()
         print('Generated Windows icon resources.')

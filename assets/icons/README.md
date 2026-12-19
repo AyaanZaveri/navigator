@@ -10,7 +10,7 @@ Open [Navigator.icon](apple/Navigator.icon) in Icon Composer to edit the colors 
 
 The foreground spans 636 pixels on the 1024 × 1024 canvas. Keep the SVG unmasked and let the system apply the corners, highlights and shadow. Edit the shape in `assets/identity/navigator-mark.svg`. The generator replaces `Assets/Spindle.svg` and preserves the settings in `icon.json`.
 
-Xcode reads the package directly for iPhone and iPad. Expo uses a copy at `mobile/assets/images/Navigator.icon`. Run `python3 scripts/generate-app-icons.py --mobile-ios-only` after editing the package. Check both design generations in Icon Composer. Use the default, dark, clear and tinted previews at Home Screen, Dock and notification sizes.
+Xcode reads the package directly for iPhone and iPad. Run `python3 scripts/generate-app-icons.py --apple-only` after editing the package. Check both design generations in Icon Composer. Use the default, dark, clear and tinted previews at Home Screen, Dock and notification sizes.
 
 The [saved Apple previews](apple/previews/) show the default and dark appearances from Icon Composer. Use these images for comparison only. One package serves both design generations. The system applies the 26 or 27 appearance. Mac packaging runs `scripts/generate-macos-icon.sh` to compile the layered `Assets.car` and the `Navigator.icns` fallback together. It registers the name `Navigator` for both resources. To export just those files, run `sh scripts/generate-macos-icon.sh build/icons` from the repository root.
 
@@ -19,9 +19,9 @@ The [saved Apple previews](apple/previews/) show the default and dark appearance
 | Platform | Files | Use |
 | --- | --- | --- |
 | Apple platforms | `apple/Navigator.icon` | Shared Icon Composer source for iPhone, iPad and Mac. Xcode generates the icons for older systems. |
-| Flat Apple exports | `ios/navigator-1024.png`, `ios/AppIcon.appiconset`, `ios/layers/`, `macos/layers/` | The general Expo fallback uses the opaque PNG. The flat exports keep the 612-pixel mark. The web touch icon is a separate 180 × 180 render. |
+| Flat Apple exports | `ios/navigator-1024.png`, `ios/AppIcon.appiconset`, `ios/layers/`, `macos/layers/` | The flat exports keep the 612-pixel mark. The web touch icon is a separate 180 × 180 render. |
 | macOS | `macos/Navigator.icns`, `macos/Navigator.iconset`, `macos/navigator.png` | Xcode generates the ICNS from the shared source. The icon set and `public/logo/desktop/navigator.png` are flat copies of this fallback. |
-| Android | `android/res/`, `android/foreground.svg`, `android/background.svg`, `android/monochrome.svg` | Android and Expo use a teal gradient background and the same white mask for the foreground and themed icon. |
+| Android | `android/res/`, `android/foreground.svg`, `android/background.svg`, `android/monochrome.svg` | Android uses a teal gradient background and the same white mask for the foreground and themed icon. |
 | Windows | `windows/Navigator.ico`, `windows/navigator.svg`, `windows/navigator-small.svg`, `windows/png/` | The desktop app, installer and shortcuts use the ICO. Each of its 15 sizes has a separate render. |
 
 The [Android previews](android/optical-review.png) show the round, rounded square and Play Store assets. The centered mark spans 47.5 dp on a 108 dp adaptive canvas. This keeps both diagonal tips inside the 66 dp safe circle. The adaptive layers have no baked corner mask or shadow. The Play Store export is a 512 × 512 PNG. The `android/splash/` folder retains the 1152-pixel splash mark and two previews for the retired WebView app.
@@ -44,9 +44,9 @@ cp assets/identity/navigator-mark.svg "$apple_assets/navigator-mark.imageset/nav
 python3 scripts/test-app-icons.py
 ```
 
-The web script refreshes the adaptive header marks and the inline Ask Navigator symbol. The platform export refreshes the tab icons, maskable web icons, public logo, Expo assets, desktop PNG, web touch icon, previews and ZIP. Expo uses the full-bleed iOS icon as its fallback. Its launch screens use the transparent ink and white PNGs from `assets/identity/png/`.
+The web script refreshes the adaptive header marks and the inline Ask Navigator symbol. The platform export refreshes the tab icons, maskable web icons, public logo, desktop PNG, web touch icon, previews and ZIP.
 
-For local changes, use `--windows-only`, `--android-only` or `--mobile-ios-only`. Run the full export before committing to keep the previews and ZIP in sync.
+For local changes, use `--windows-only`, `--android-only` or `--apple-only`. Run the full export before committing to keep the previews and ZIP in sync.
 
 The test checks the original path, the play cutout, the Android safe circle, the native Apple copies, the ICO and ICNS images, and every file in the ZIP. Installed apps need a new native build to show the updated launcher icons.
 
