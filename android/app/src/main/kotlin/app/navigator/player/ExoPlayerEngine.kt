@@ -23,6 +23,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioCapabilities
@@ -67,6 +68,12 @@ class ExoPlayerEngine(
 
   /** The player, for the video surface and the media session. */
   val player: ExoPlayer = ExoPlayer.Builder(this.context, renderersFactory(this.context, sync))
+    // the default buffer target is 131 MB of java heap, which fills a 192 MB heap on a high bitrate file.
+    .setLoadControl(
+      DefaultLoadControl.Builder()
+        .setTargetBufferBytes(PlayerBufferBudget.targetBytes(Runtime.getRuntime().maxMemory()))
+        .build(),
+    )
     // audio focus: other apps pause for the movie, and calls pause it.
     .setAudioAttributes(
       AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -481,4 +488,20 @@ private class SyncRenderersFactory(
     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
     .setAudioProcessors(arrayOf(sync.audio))
     .build()
+}
+
+/**
+ * How many bytes of media the player may buffer ahead. ExoPlayer holds them
+ * in 64 KB byte arrays on the java heap, and its default of 131 MB is more
+ * than a 192 MB heap can take next to the app's own memory.
+ */
+internal object PlayerBufferBudget {
+  private const val MIN_BYTES = 16 shl 20
+
+  /**
+   * 40% of the heap limit, from 16 MB up to ExoPlayer's own default, so a
+   * large heap buffers as before and only a small one gets less.
+   */
+  fun targetBytes(maxHeapBytes: Long): Int =
+    (maxHeapBytes * 2 / 5).coerceIn(MIN_BYTES.toLong(), DefaultLoadControl.DEFAULT_VIDEO_BUFFER_SIZE.toLong()).toInt()
 }
