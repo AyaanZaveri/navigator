@@ -1,6 +1,6 @@
 # Feature parity: iOS and Android
 
-This file lists every user-facing feature of the two native apps: the Swift app in [`apple/`](../apple) and the Kotlin app in [`android/`](../android). The Expo app in `mobile/` is not tracked. The process that keeps this file correct is in [README.md](README.md).
+This file lists every user-facing feature of the two native apps: the Swift app in [`apple/`](../apple) and the Kotlin app in [`android/`](../android). The process that keeps this file correct is in [README.md](README.md).
 
 Status values:
 

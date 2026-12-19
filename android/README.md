@@ -1,6 +1,6 @@
 # Navigator for Android
 
-A Kotlin and Jetpack Compose port of the Swift app in [`../apple`](../apple). The Expo app in [`../mobile`](../mobile) stays as a reference for Android playback and gesture behavior.
+A Kotlin and Jetpack Compose port of the Swift app in [`../apple`](../apple). Some values in comments come from the Expo app, which is archived at the `archive/expo-app` tag.
 
 ## Layout
 
