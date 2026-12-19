@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -17,9 +19,27 @@ android {
     // android 10: the oldest release with the media codec and inset apis the player needs.
     minSdk = 29
     targetSdk = 37
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = 2
+    versionName = "0.2.0"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  // the release key lives outside the repo (default ~/.navigator-signing/android-release.properties,
+  // or the path in NAVIGATOR_ANDROID_SIGNING). without it, release builds stay unsigned.
+  val releaseSigning = (System.getenv("NAVIGATOR_ANDROID_SIGNING")
+    ?: "${System.getProperty("user.home")}/.navigator-signing/android-release.properties")
+    .let(::File)
+    .takeIf { it.isFile }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
+  signingConfigs {
+    if (releaseSigning != null) {
+      create("release") {
+        storeFile = File(releaseSigning.getProperty("storeFile"))
+        storePassword = releaseSigning.getProperty("storePassword")
+        keyAlias = releaseSigning.getProperty("keyAlias")
+        keyPassword = releaseSigning.getProperty("keyPassword")
+      }
+    }
   }
 
   buildTypes {
@@ -43,6 +63,7 @@ android {
       matchingFallbacks += listOf("debug")
     }
     release {
+      if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
