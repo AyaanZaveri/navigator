@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { load, hooks } = require('./test-support/react-hooks.cjs');
 const pure = load('lib/library-page.ts', {}, { URLSearchParams });
 const { INITIAL_LIBRARY_QUERY: initial, selectLibraryPage } = pure;
-const items = Array.from({ length: 120 }, (_, i) => ({ id: `tt${i}`, type: 'movie', name: `Title ${String(i).padStart(3, '0')}`, releaseInfo: String(2000 + i), description: 'Large synopsis' }));
+const items = Array.from({ length: 120 }, (_, i) => ({ id: `tt${i}`, type: 'movie', name: `Title ${String(i).padStart(3, '0')}`, releaseInfo: String(2000 + i), poster: `https://images.metahub.space/poster/small/tt${i}/img`, description: 'Large synopsis' }));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   assert.equal(selectLibraryPage(items, initial).items.length, 48);
@@ -19,7 +19,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   let account = 'A', calls = 0, clock = 0, installed = true;
   const core = load('lib/server/library-page.ts', {
     'server-only': {},
-    '@/app/actions/auth': { getAuthData: async () => ({ authKey: account }), getInstalledAddons: async () => installed ? [{ transportUrl: 'addon', manifest: { catalogs: [{ id: 'top' }] } }] : [] }, "@/lib/server/auth": { getAuthData: async () => ({ authKey: account }) },
+    '@/app/actions/auth': { getAuthData: async () => ({ authKey: account, scopeKey: account }), getInstalledAddons: async () => installed ? [{ transportUrl: 'addon', manifest: { catalogs: [{ id: 'top' }] } }] : [] }, "@/lib/server/auth": { getAuthData: async () => ({ authKey: account, scopeKey: account }) },
     '@/app/actions/media': { fetchLibraryItems: async () => { calls++; await tick(); return { items: account === 'empty' ? [] : items, totalRecordCount: items.length }; } },
     '@/lib/library-page': pure,
   }, { Date: { now: () => clock } });
@@ -27,6 +27,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1, 'Concurrent page reads share one snapshot');
   assert.equal(pages[0].items.length, 48);
   assert.equal(pages[0].items[0].description, undefined, 'Pages contain only card metadata');
+  assert.equal(pages[0].items[0].poster, 'https://images.metahub.space/poster/small/tt0/img', 'Cards keep their poster');
   assert.equal(pages[0].totalLibraryCount, 120);
   await core.loadLibraryPage('addon', { ...initial, search: 'Title 119' });
   assert.equal(calls, 1, 'Paging/searching reuse the short-lived catalog read');
