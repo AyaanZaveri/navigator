@@ -10,6 +10,7 @@ struct NavigatorApp: App {
     @State private var haptics: HapticsService
     @State private var playback: PlaybackController
     @State private var router: AppRouter
+    @State private var seerr = SeerrAccount()
 
     init() {
         // Artwork is fetched once per size and reused across launches.
@@ -53,6 +54,7 @@ struct NavigatorApp: App {
                 .environment(haptics)
                 .environment(playback)
                 .environment(router)
+                .environment(seerr)
                 #if os(iOS)
                 .environment(DownloadManager.shared)
                 #endif

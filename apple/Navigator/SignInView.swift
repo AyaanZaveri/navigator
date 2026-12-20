@@ -558,7 +558,7 @@ private extension AnyTransition {
 /// Trims a text's empty space above its cap height and below its baseline,
 /// as CSS `text-box-trim` does, so a padding next to it is the visible gap
 /// between ink, not between the font's ascender and descender.
-private struct TextBoxTrim: ViewModifier {
+struct TextBoxTrim: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let role: TypeRole
     var edges: VerticalEdge.Set = .all
@@ -580,7 +580,7 @@ private struct TextBoxTrim: ViewModifier {
 /// translucent fill without glass) that a missing value tints red, as in the
 /// iOS 27 Apple Account sheet. tvOS keeps the ordinary focusable field. A
 /// missing value shakes it once.
-private struct SignInFieldShell: ViewModifier {
+struct SignInFieldShell: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let focused: Bool
     let invalid: Bool

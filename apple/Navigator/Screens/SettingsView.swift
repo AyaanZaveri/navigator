@@ -22,6 +22,10 @@ struct SettingsView: View {
             #endif
             JellyfinSection(showsSignIn: $showsSignIn)
 
+            #if os(iOS)
+            SeerrSettingsSection()
+            #endif
+
             Section {
                 Picker("Appearance", selection: $settings.appearance) {
                     ForEach(AppearancePreference.allCases, id: \.self) { mode in
