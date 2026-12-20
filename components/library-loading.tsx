@@ -19,7 +19,7 @@ export function LibraryLoading() {
     const [layout] = useLibraryLayout(libraryKey(pathname));
     const landscape = layout === "landscape";
     return (
-        <div role="status" aria-label="Loading library" className="flex flex-col gap-5">
+        <div role="status" aria-label="Loading library" className="flex flex-col gap-6">
             <div>
                 <Skeleton className="mb-1 h-9 w-56 rounded-lg" />
                 <Skeleton className="h-5 w-20" />

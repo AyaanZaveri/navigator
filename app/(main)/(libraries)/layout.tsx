@@ -8,10 +8,12 @@ export default async function LibrariesLayout({ children }: { children: ReactNod
     const { links } = await currentLibraryLinks().catch(() => ({ links: [] }));
     return (
         <div className="relative px-[var(--page-gutter)] py-6 max-w-full overflow-hidden">
-            {/* 20px under the header keeps the count with the controls it describes. */}
-            <div className="relative z-10 flex flex-col gap-5">
-                {links.length > 1 && <LibraryChips links={links} />}
-                {children}
+            {/* Spacing shows the groups: 32px sets the chip row (navigation) apart from
+                the library, 24px sets the title apart from the toolbar, and the toolbar
+                stays 16px above the grid it controls. */}
+            <div className="relative z-10">
+                {links.length > 1 && <div className="mb-8"><LibraryChips links={links} /></div>}
+                <div className="flex flex-col gap-6">{children}</div>
             </div>
         </div>
     );
