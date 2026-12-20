@@ -327,6 +327,11 @@ export async function POST(req: Request) {
         };
         const model = usingChatGPT ? await createChatGPTModel(user._id, chatGPTModel) : selectModel();
 
+        if (requestPayload.chapterRequest) {
+            const { generateChapters } = await import("@/lib/server/generate-chapters");
+            return Response.json(await generateChapters(model, requestPayload.chapterRequest, req.signal));
+        }
+
         let tools = createAllTools(currentMedia, currentTimestamp, model, req.signal, undefined, [], context.currentSubtitles);
         let validatedMessages;
         try {
