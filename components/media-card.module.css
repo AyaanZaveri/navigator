@@ -502,8 +502,9 @@
 }
 
 /* Library landscape cards, as on iOS: the title logo centered at the foot,
-   56% of the card wide and 15% of it tall, 5% above the bottom edge. The
-   blur planes and shade under it come from .artworkGlass. */
+   5% of the card width above the bottom edge, over the blur planes and
+   shade from .artworkGlass. HeroWordmark trims transparent padding and gives
+   compact logos more height. Sizes are in card widths (cqi). */
 .backdropWordmark {
   position: absolute;
   inset: 0;
@@ -511,26 +512,23 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  container-type: inline-size;
   /* Percentage padding resolves against the card width, as iOS measures it. */
   padding-bottom: 5%;
   pointer-events: none;
 }
 
+/* Up to 70% of the card wide. The 16cqi box keeps the tallest logos below
+   the centered Play button. */
 .backdropWordmarkSlot {
-  position: relative;
-  inline-size: 56%;
-  aspect-ratio: 56 / 15;
-}
-
-.backdropWordmarkSlot .backdropWordmarkImage {
-  position: absolute;
-  inset: 0;
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: contain;
-  object-position: center bottom;
-  background-color: transparent;
+  inline-size: 70%;
+  --hero-wordmark-height: 12cqi;
+  --hero-wordmark-box-height: 16cqi;
+  --hero-wordmark-align: end;
+  --hero-wordmark-justify: center;
+  --hero-wordmark-origin: center bottom;
+  --hero-wordmark-scale: 1;
+  --hero-wordmark-dense-scale: .88;
   filter: drop-shadow(0 1px 4px rgb(0 0 0 / 40%));
 }
 
