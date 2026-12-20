@@ -532,6 +532,21 @@
   filter: drop-shadow(0 1px 4px rgb(0 0 0 / 40%));
 }
 
+/* Library logos can start at about 63% of the card height, above where the
+   Continue Watching blur and shade begin. Start both higher here so thin
+   logos keep their contrast on busy artwork. */
+.backdropGlass {
+  --glass-tint: linear-gradient(to bottom, transparent 48%, rgb(40 40 44 / 18%) 62%, rgb(40 40 44 / 44%) 80%, rgb(40 40 44 / 62%) 100%);
+}
+
+.backdropGlass .resumeBlurPlane[data-resume-blur="soft"] {
+  --resume-blur-mask: linear-gradient(to bottom, transparent 52%, rgb(0 0 0 / 50%) 61%, black 70%);
+}
+
+.backdropGlass .resumeBlurPlane[data-resume-blur="strong"] {
+  --resume-blur-mask: linear-gradient(to bottom, transparent 62%, rgb(0 0 0 / 50%) 76%, black 90%);
+}
+
 /* The blur copies zoom with the artwork on hover, so they stay in register. */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .backdropGlass .resumeBlurImage {
