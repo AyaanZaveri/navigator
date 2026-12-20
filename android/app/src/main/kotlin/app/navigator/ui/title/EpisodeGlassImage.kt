@@ -20,6 +20,9 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -39,8 +42,15 @@ class EpisodeGlassMaterial(val image: ImageBitmap, val veil: EpisodeGlass.Veil)
  * thread; rendering runs on [Dispatchers.Default].
  */
 object EpisodeGlassCache {
-  // by bytes, not count: a card is about a megabyte, and the swift NSCache also yields to memory pressure.
-  private val materials = object : LruCache<String, EpisodeGlassMaterial>(24 shl 20) {
+  /**
+   * By bytes, not count: a card is about a megabyte, and the swift NSCache
+   * also yields to memory pressure. An eighth of the heap, from 24 to 48 MB,
+   * holds a whole season of 20 to 40 cards, so [EpisodeGlassWarmer] can
+   * render it before it scrolls in.
+   */
+  val capacityBytes: Int = (Runtime.getRuntime().maxMemory() / 8).coerceIn(24L shl 20, 48L shl 20).toInt()
+
+  private val materials = object : LruCache<String, EpisodeGlassMaterial>(capacityBytes) {
     override fun sizeOf(key: String, value: EpisodeGlassMaterial): Int = value.image.width * value.image.height * 4
   }
   private val inFlight = HashMap<String, Deferred<EpisodeGlassMaterial?>>()
@@ -90,6 +100,7 @@ object EpisodeGlassCache {
     // a hardware bitmap cannot be drawn into a software canvas.
     val source = if (input.config == Bitmap.Config.HARDWARE) input.copy(Bitmap.Config.ARGB_8888, false) else input
     // at most 2x and 520 pixels wide: the still's sharp detail sits above the blur, and the lower card only needs soft color.
+    // EpisodeGlassWarmer.materialBytes uses the same scale.
     val pixelScale = minOf(density, 2f, 520f / cardWidth)
     val width = max(1, (cardWidth * pixelScale).roundToInt())
     val height = max(2, (cardHeight * pixelScale).roundToInt())
@@ -185,6 +196,98 @@ object EpisodeGlassCache {
         sums[2] += (c and 0xFF).toDouble()
       }
       sums.map { it / 8 / 255 }
+    }
+  }
+}
+
+/**
+ * Renders a season's episode glass before the cards scroll in, so each card
+ * shows its still and glass on its first frame. Web requests every card's
+ * glass at once, nearest the focused card first (`season-episodes.tsx`);
+ * this does the same in a small pool.
+ *
+ * - The cards nearest [focus] go first, then outward, favoring the cards to
+ *   the right, which a swipe reveals next.
+ * - It renders only as many cards as the cache holds with room to spare,
+ *   so warming never evicts the cards on screen. The stills past that are
+ *   downloaded to the disk cache, so their glass waits for a disk decode
+ *   and a render, not the network.
+ * - Rendering runs on [Dispatchers.Default]; every call here runs on the
+ *   main thread, as [EpisodeGlassCache] requires.
+ */
+object EpisodeGlassWarmer {
+  /** Glass renders at once. Each is six blur passes, so two keep the cores free for scrolling. */
+  private const val PARALLEL_RENDERS = 2
+
+  /** Disk downloads at once, for the stills past the cache's room. */
+  private const val PARALLEL_DOWNLOADS = 4
+
+  /** The order to warm [count] cards in: [focus] first, then outward, right before left. */
+  fun order(count: Int, focus: Int): List<Int> {
+    if (count <= 0) return emptyList()
+    val start = focus.coerceIn(0, count - 1)
+    val order = ArrayList<Int>(count)
+    order += start
+    var step = 1
+    while (order.size < count) {
+      if (start + step < count) order += start + step
+      if (start - step >= 0) order += start - step
+      step += 1
+    }
+    return order
+  }
+
+  /** The bytes of one rendered card, as [EpisodeGlassCache] sizes it. */
+  fun materialBytes(cardWidth: Float, cardHeight: Float, density: Float): Int {
+    if (cardWidth <= 0f || cardHeight <= 0f) return 0
+    val pixelScale = minOf(density, 2f, 520f / cardWidth)
+    return max(1, (cardWidth * pixelScale).roundToInt()) * max(2, (cardHeight * pixelScale).roundToInt()) * 4
+  }
+
+  /** How many cards of [materialBytes] to render ahead: three quarters of [capacityBytes], at least the few on screen. */
+  fun budget(capacityBytes: Int, materialBytes: Int): Int {
+    if (materialBytes <= 0) return 0
+    return max(4, (capacityBytes.toLong() * 3 / 4 / materialBytes).toInt())
+  }
+
+  /**
+   * Warms [stills] (one per card, in rail order; null for a card with no
+   * still) for cards [width] by [height] whose sharp still is [imageHeight]
+   * tall. Cancelling stops new work; a render already started finishes and
+   * is cached.
+   */
+  suspend fun warm(
+    stills: List<String?>,
+    focus: Int,
+    width: Dp,
+    height: Dp,
+    imageHeight: Dp,
+    contentStart: Double,
+    density: Float,
+  ) {
+    val pipeline = ImagePipeline.shared ?: return
+    val ordered = order(stills.size, focus).mapNotNull { stills[it] }.distinct()
+    if (ordered.isEmpty()) return
+    val budget = budget(EpisodeGlassCache.capacityBytes, materialBytes(width.value, height.value, density))
+    val rendered = ordered.take(budget).filter { EpisodeGlassCache.cached(it, width, height, imageHeight) == null }
+    val downloaded = ordered.drop(budget).filter { !pipeline.isCached(it) }
+    coroutineScope {
+      val renders = Channel<String>(Channel.UNLIMITED)
+      rendered.forEach { renders.trySend(it) }
+      renders.close()
+      repeat(PARALLEL_RENDERS) {
+        launch {
+          for (url in renders) {
+            runCatchingCancellable { EpisodeGlassCache.material(url, width, height, imageHeight, contentStart, density) }
+          }
+        }
+      }
+      val downloads = Channel<String>(Channel.UNLIMITED)
+      downloaded.forEach { downloads.trySend(it) }
+      downloads.close()
+      repeat(PARALLEL_DOWNLOADS) {
+        launch { for (url in downloads) runCatchingCancellable { pipeline.download(url) } }
+      }
     }
   }
 }
