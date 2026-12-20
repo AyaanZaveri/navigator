@@ -130,6 +130,7 @@ assert.equal(rated.items[0].id, 'tt2');
     assert.equal(first.items.length, 48);
     assert.equal(second.items.length, 12);
     assert.equal(first.items[0].description, undefined, 'Pages carry only card metadata');
+    assert.match(first.items[0].logo, /^https:\/\/images\.metahub\.space\/logo\//, 'Cards keep the logo for the landscape view');
     assert.equal(calls.filter(call => call.path === '/Items').length, 1, 'Paging reuses one library read');
     const merged = calls.length;
     await library.loadJellyfinLibraryPage(session, 'all-movies', page.INITIAL_LIBRARY_QUERY);

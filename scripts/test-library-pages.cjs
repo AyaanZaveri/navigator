@@ -29,6 +29,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(pages[0].items[0].description, undefined, 'Pages contain only card metadata');
   assert.equal(pages[0].items[0].poster, 'https://images.metahub.space/poster/small/tt0/img', 'Cards keep their poster');
   assert.equal(pages[0].items[0].background, 'https://images.metahub.space/background/medium/tt0/img', 'Cards without a backdrop use the Cinemeta one');
+  assert.equal(pages[0].items[0].logo, 'https://images.metahub.space/logo/medium/tt0/img', 'Cards without a logo use the Cinemeta one');
   assert.equal(pages[0].totalLibraryCount, 120);
   await core.loadLibraryPage('addon', { ...initial, search: 'Title 119' });
   assert.equal(calls, 1, 'Paging/searching reuse the short-lived catalog read');
