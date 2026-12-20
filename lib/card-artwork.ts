@@ -26,6 +26,11 @@ export function cachedCardArtwork(title: Title): CardArtwork | null | undefined 
     return results.get(cardArtworkKey(title));
 }
 
+/** Forgets every result, after a metadata setting changes. */
+export function clearCardArtwork() {
+    results.clear();
+}
+
 function pump() {
     scheduled = false;
     while (running < PARALLEL && waiting.size) {
