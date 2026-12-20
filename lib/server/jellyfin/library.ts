@@ -163,8 +163,8 @@ function libraryTitles(session: JellyfinSession, library: JellyfinLibrary): Prom
         ]).then(([items, titles]) => {
             // Only card metadata belongs in this cache and its pages.
             const list = jellyfinMediaItems(items, titles)
-                .map(({ id, type, name, year, releaseInfo, communityRating, poster, background, logo }) =>
-                    ({ id, type, name, year, releaseInfo, communityRating, poster, background, logo }));
+                .map(({ id, type, name, year, releaseInfo, communityRating, poster, background, logo, genres }) =>
+                    ({ id, type, name, year, releaseInfo, communityRating, poster, background, logo, genres: genres?.slice(0, 1) }));
             snapshots.set(key, { expires: Date.now() + SNAPSHOT_TTL_MS, items: list });
             if (snapshots.size > SNAPSHOT_LIMIT) snapshots.delete(snapshots.keys().next().value!);
             return list;

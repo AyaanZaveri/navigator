@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { load, hooks } = require('./test-support/react-hooks.cjs');
 const pure = load('lib/library-page.ts', {}, { URLSearchParams });
 const { INITIAL_LIBRARY_QUERY: initial, selectLibraryPage } = pure;
-const items = Array.from({ length: 120 }, (_, i) => ({ id: `tt${i}`, type: 'movie', name: `Title ${String(i).padStart(3, '0')}`, releaseInfo: String(2000 + i), poster: `https://images.metahub.space/poster/small/tt${i}/img`, description: 'Large synopsis' }));
+const items = Array.from({ length: 120 }, (_, i) => ({ id: `tt${i}`, type: 'movie', name: `Title ${String(i).padStart(3, '0')}`, releaseInfo: String(2000 + i), poster: `https://images.metahub.space/poster/small/tt${i}/img`, description: 'Large synopsis', genres: ['Drama', 'Crime'] }));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   assert.equal(selectLibraryPage(items, initial).items.length, 48);
@@ -27,6 +27,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1, 'Concurrent page reads share one snapshot');
   assert.equal(pages[0].items.length, 48);
   assert.equal(pages[0].items[0].description, undefined, 'Pages contain only card metadata');
+  assert.deepEqual([...pages[0].items[0].genres], ['Drama'], 'Poster cards keep the first genre');
   assert.equal(pages[0].items[0].poster, 'https://images.metahub.space/poster/small/tt0/img', 'Cards keep their poster');
   assert.equal(pages[0].items[0].background, 'https://images.metahub.space/background/medium/tt0/img', 'Cards without a backdrop use the Cinemeta one');
   assert.equal(pages[0].items[0].logo, 'https://images.metahub.space/logo/medium/tt0/img', 'Cards without a logo use the Cinemeta one');
