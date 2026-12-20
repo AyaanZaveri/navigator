@@ -240,6 +240,7 @@ private struct SkipActionsSection: View {
     }
 }
 
+// parity: settings.skip-timing-order
 /// The switch for online skip timings, then one row per provider
 /// with its logo. Names and logos come from the licenses list, so both
 /// screens show the same credit.
@@ -293,6 +294,11 @@ private struct OnlineSkipTimingsSection: View {
             set: { preferences.setEnabled($0, for: source) }
         )) {
             HStack(spacing: Spacing.m) {
+                // The whole row still lifts with onMove. Keep the grip away from the switch.
+                Image(systemName: "line.3.horizontal")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 if let logo = credit?.logo {
                     CreditLogoView(logo: logo, size: Self.logoSize)
                         .frame(width: LicensesView.logoSize)

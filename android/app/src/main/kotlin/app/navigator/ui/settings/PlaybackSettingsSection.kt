@@ -2,6 +2,7 @@ package app.navigator.ui.settings
 
 import android.content.res.Resources
 import android.os.SystemClock
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -219,6 +221,7 @@ private val SkipKinds = listOf(SkipSegment.Kind.intro, SkipSegment.Kind.recap, S
  * logo. Names and logos come from the licenses list, so both screens show
  * the same credit.
  */
+// parity: settings.skip-timing-order
 private fun LazyListScope.onlineSkipTimingsSection(
   resources: Resources,
   haptics: HapticsService,
@@ -250,7 +253,10 @@ private fun LazyListScope.onlineSkipTimingsSection(
           checked = source in values.enabledOnlineSources,
           // releasing a long press without moving would otherwise flip the switch.
           onChange = { if (!reorder.blocksToggle()) preferences.setEnabled(it, source) },
-          leading = { CreditLogoView(logo, size = ProviderLogoSize, modifier = Modifier.width(LicenseLogoSize)) },
+          leading = {
+            ProviderDragIndicator()
+            CreditLogoView(logo, size = ProviderLogoSize, modifier = Modifier.width(LicenseLogoSize))
+          },
           rowModifier = {
             Modifier
               .providerDrag(source, reorder, preferences, haptics)
@@ -351,6 +357,19 @@ private fun Modifier.providerDrag(
       reorder.offset = offset
     },
   )
+}
+
+/** The Material drag indicator is decorative. The row owns dragging and TalkBack actions. */
+@Composable
+private fun ProviderDragIndicator() {
+  val tint = NavigatorTheme.palette.mutedForeground
+  Canvas(Modifier.size(20.dp)) {
+    val unit = size.minDimension / 24f
+    for (y in 6..18 step 6) {
+      drawCircle(tint, 2 * unit, Offset(9 * unit, y * unit))
+      drawCircle(tint, 2 * unit, Offset(15 * unit, y * unit))
+    }
+  }
 }
 
 /** Match the 20dp service icons in the web credits. */

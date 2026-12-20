@@ -146,6 +146,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `settings.haptics` | Haptic feedback | yes | yes | |
 | `settings.liquid-glass` | Liquid Glass | yes | yes | On by default in both cores. iOS: the system material, with no Settings row in the store build. Android: "Liquid glass" in Settings (Android 13 and later) turns the liquid glass of the tab bar, the menus (anchored menus over the page, held card menus over their blurred backdrop) and the header buttons (Back, the account pill, Library's view options, the stream controls) on and off; off, they are frosted. With it on, the pills, round buttons and other surfaces swift draws on glass inside pages (Play, Download, Watched, Like, the hero's buttons and dots, title fact chips, stream cards, filter chips, the search field) keep their fill and gain the glass rim, as the swift app draws them on glass. Stream cards take the rim at half strength, and their format badges take none, so a list of cards stays calm. |
 | `settings.playback` | Autoplay, still watching, skip actions, online skip timings, prefetch, trickplay | yes | yes | |
+| `settings.skip-timing-order` | Online skip source priority | yes | yes | Visible grip on each source. Hold and drag the row or use the Move up and Move down accessibility actions. |
 | `settings.streaming-quality` | Streaming quality | yes | yes | |
 | `settings.languages` | Audio and subtitle language, subtitle mode, remember choices | yes | yes | |
 | `settings.subtitle-appearance` | Subtitle size, color, outline and reset | yes | yes | |
