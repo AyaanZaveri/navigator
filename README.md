@@ -30,6 +30,8 @@ You can browse before signing in. To watch, connect your Jellyfin server or use 
 
 If Jellyfin is your only service, Home, Search and **Libraries** show only the titles on your server, so everything you see can play.
 
+Run [Seerr](https://github.com/seerr-team/seerr), Jellyseerr or Overseerr? Connect it in **Settings → Connections → Requests** to request movies and shows your server doesn't have, right from their title pages. See [how requests work](docs/seerr-requests.md).
+
 <!-- the spaces after Platform widen the column so each icon stays on the same line as its name -->
 | Platform&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Getting started |
 | :--- | :--- |

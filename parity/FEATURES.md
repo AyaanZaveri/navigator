@@ -149,6 +149,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `settings.languages` | Audio and subtitle language, subtitle mode, remember choices | yes | yes | |
 | `settings.subtitle-appearance` | Subtitle size, color, outline and reset | yes | yes | |
 | `settings.metadata-sources` | Metadata provider, TMDB token, MDBList key | yes | yes | |
+| `settings.seerr-requests` | Connect Seerr (Jellyseerr, Overseerr) and request missing movies and shows from title pages | no | no | Web and desktop have it (Settings, Connections, Requests). See [docs/seerr-requests.md](../docs/seerr-requests.md) for what the native apps need. |
 | `settings.licenses` | Licenses | yes | yes | |
 | `settings.version` | App version | yes | yes | |
 
