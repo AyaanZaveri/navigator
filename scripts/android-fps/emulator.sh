@@ -10,19 +10,28 @@ yes | "$tools/sdkmanager" --licenses > /dev/null || true
 "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
 echo no | "$tools/avdmanager" create avd --force --name fps --package "$image" --device pixel_7 > /dev/null
 
+ls -l /dev/kvm || true
+"$ANDROID_HOME/emulator/emulator" -accel-check || true
 "$ANDROID_HOME/emulator/emulator" -avd fps -no-window -gpu swiftshader_indirect -no-snapshot -noaudio \
-  -no-boot-anim -cores 4 -memory 4096 > emulator.log 2>&1 &
+  -no-boot-anim -no-metrics -cores 4 -memory 4096 -accel on > emulator.log 2>&1 &
+pid=$!
 
 adb="$ANDROID_HOME/platform-tools/adb"
-"$adb" wait-for-device
-for _ in $(seq 1 180); do
+"$adb" start-server
+# wait-for-device has no timeout, and waits forever for an emulator that crashed.
+for _ in $(seq 1 240); do
+  if ! kill -0 "$pid" 2>/dev/null; then
+    echo "The emulator exited."
+    cat emulator.log
+    exit 1
+  fi
   if [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
     "$adb" shell input keyevent 82 || true
     echo "Emulator booted."
     exit 0
   fi
-  sleep 2
+  sleep 3
 done
-echo "The emulator did not boot in 6 minutes."
-tail -50 emulator.log
+echo "The emulator did not boot in 12 minutes."
+tail -80 emulator.log
 exit 1
