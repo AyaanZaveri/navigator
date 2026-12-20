@@ -2,6 +2,18 @@
 # user "demo" has an empty password.
 appId: app.navigator.android.debug
 ---
+# The episode part leaves a title page open, which has no tab bar, so go
+# back until the tabs show.
+- repeat:
+    while:
+      notVisible: "Library"
+    times: 4
+    commands:
+      - back
+      - extendedWaitUntil:
+          visible: "Library"
+          timeout: 4000
+          optional: true
 - tapOn: "Library"
 - tapOn: "Sign in"
 - tapOn: "Server address"
