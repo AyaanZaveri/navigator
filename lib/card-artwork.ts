@@ -1,4 +1,5 @@
 import { fetchCardArtwork } from "@/app/actions/media";
+import { prepareWordmark } from "@/components/hero-wordmark";
 
 /** A poster card's textless poster and title logo, as the native apps draw them. */
 export interface CardArtwork { poster: string; logo?: string }
@@ -29,6 +30,42 @@ export function cachedCardArtwork(title: Title): CardArtwork | null | undefined 
 /** Forgets every result, after a metadata setting changes. */
 export function clearCardArtwork() {
     results.clear();
+}
+
+// Textless posters decoded this session. A card that mounts again with one
+// of these draws it, its blur and its logo on the first frame.
+const prepared = new Set<string>();
+const preparing = new Map<string, Promise<boolean>>();
+
+/** True when the poster has decoded and the logo is measured. */
+export function isCardArtworkPrepared(artwork: CardArtwork) {
+    return prepared.has(artwork.poster);
+}
+
+/**
+ * Decodes the textless poster and measures its logo (or `fallbackLogo`),
+ * so the card can show poster, logo and genre together. Resolves false
+ * when the poster cannot load; a missing logo does not fail it.
+ */
+export function prepareCardArtwork(artwork: CardArtwork, fallbackLogo?: string): Promise<boolean> {
+    if (prepared.has(artwork.poster)) return Promise.resolve(true);
+    if (typeof Image === "undefined") return Promise.resolve(false);
+    const running = preparing.get(artwork.poster);
+    if (running) return running;
+    const logo = artwork.logo ?? fallbackLogo;
+    const poster = new Promise<boolean>(resolve => {
+        const image = new Image();
+        image.src = artwork.poster;
+        if (typeof image.decode === "function") void image.decode().then(() => resolve(true), () => resolve(false));
+        else { image.onload = () => resolve(true); image.onerror = () => resolve(false); }
+    });
+    const task = Promise.all([poster, logo ? prepareWordmark(logo) : undefined]).then(([ok]) => {
+        preparing.delete(artwork.poster);
+        if (ok) prepared.add(artwork.poster);
+        return ok;
+    });
+    preparing.set(artwork.poster, task);
+    return task;
 }
 
 function pump() {
