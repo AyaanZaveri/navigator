@@ -3,7 +3,7 @@ import { getAuthData } from "@/lib/server/auth";
 import { resolveArtworkList } from "@/lib/server/media-artwork";
 import { selectLibraryPage, type LibraryPageData, type LibraryQuery } from "@/lib/library-page";
 import {
-    isMergedLibrary, jellyfinMediaItems, libraryChips, libraryItemTypes,
+    isMergedLibrary, jellyfinMediaItems, libraryChips, libraryItemTypes, providerTitleIds,
     type JellyfinItem, type JellyfinLibrary, type JellyfinView,
 } from "@/lib/jellyfin-library";
 import type { MediaItem } from "@/types/stremio";
@@ -56,6 +56,17 @@ async function withLegacyRoute<T>(current: () => Promise<T>, legacy: () => Promi
 const titleIndex = (session: JellyfinSession, signal: AbortSignal) =>
     jellyfinTitleIds(session, signal).catch(() => new Map<string, string[]>());
 
+/** The title IDs for shows of episodes that the library index does not list.
+ * Some servers, such as AIOMetadata, index only part of a large catalog. */
+async function withShowIds(session: JellyfinSession, items: JellyfinItem[], titles: Map<string, string[]>, signal: AbortSignal) {
+    const missing = [...new Set(items.flatMap(item => item.Type === "Episode" && item.SeriesId && !titles.has(item.SeriesId) ? [item.SeriesId] : []))];
+    if (!missing.length) return titles;
+    const shows = await listItems(session, { ids: missing.join(","), fields: "ProviderIds" }, signal).catch(() => []);
+    const known = new Map(titles);
+    for (const show of shows) if (show.Id) known.set(show.Id, providerTitleIds(show.ProviderIds));
+    return known;
+}
+
 /** Cards for items, with TMDB art for titles that have no IMDb ID. */
 async function cards(items: JellyfinItem[], titles: Map<string, string[]>): Promise<MediaItem[]> {
     const mapped = jellyfinMediaItems(items, titles);
@@ -87,7 +98,13 @@ export async function loadJellyfinRecentlyAdded(session: JellyfinSession): Promi
         ),
         titleIndex(session, signal),
     ]);
-    return cards(Array.isArray(latest) ? latest : [], titles);
+    const items = Array.isArray(latest) ? latest : [];
+    const found = await cards(items, await withShowIds(session, items, titles, signal));
+    if (found.length) return found;
+    // Some servers, such as AIOMetadata, answer Latest with nothing. Sort by the date added instead, as the Swift app does.
+    return cards(await listItems(session, {
+        includeItemTypes: "Movie,Series", sortBy: "DateCreated,SortName", sortOrder: "Descending,Ascending", limit: ROW_LIMIT,
+    }, signal), titles);
 }
 
 /** Jellyfin's Next Up: the next episode of each show in progress. Each card opens its show. */
@@ -102,7 +119,8 @@ export async function loadJellyfinNextUp(session: JellyfinSession): Promise<Medi
         }),
         titleIndex(session, signal),
     ]);
-    return cards(result?.Items ?? [], titles);
+    const items = result?.Items ?? [];
+    return cards(items, await withShowIds(session, items, titles, signal));
 }
 
 /** A Home row for one library: its best-rated titles. "See all" opens the full library. */
