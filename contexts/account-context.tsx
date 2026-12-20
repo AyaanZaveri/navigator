@@ -9,8 +9,6 @@ export interface AccountAccess {
     requestSignIn: () => void;
     /** True when this path needs an account that the visitor does not have. */
     requiresSignIn: (_path: string) => boolean;
-    /** True when Jellyfin is the only service signed in. Home and Search then use the Jellyfin library. */
-    jellyfinOnly?: boolean;
 }
 
 export const AccountContext = createContext<AccountAccess>({
