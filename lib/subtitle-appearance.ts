@@ -38,3 +38,19 @@ export function normalizeSubtitlePosition(value: number): number {
     ? Math.round(Math.min(SUBTITLE_POSITION.max, Math.max(SUBTITLE_POSITION.min, value)))
     : SUBTITLE_POSITION.default;
 }
+
+/** A second text track shown alongside the main one. Color, weight and outline follow the main track. */
+export const SECONDARY_SUBTITLE_PLACEMENTS = [
+  { value: "top", label: "Top" },
+  { value: "above", label: "Above main" },
+] as const;
+export type SecondarySubtitlePlacement = typeof SECONDARY_SUBTITLE_PLACEMENTS[number]["value"];
+export const SECONDARY_SUBTITLE_DEFAULTS = { placement: "top", size: "small", opacity: 80 } as const satisfies {
+  placement: SecondarySubtitlePlacement; size: SubtitleSize; opacity: number;
+};
+export const SECONDARY_SUBTITLE_OPACITY = { min: 30, max: 100, step: 10 } as const;
+export function normalizeSecondarySubtitleOpacity(value: number): number {
+  if (!Number.isFinite(value)) return SECONDARY_SUBTITLE_DEFAULTS.opacity;
+  const { min, max, step } = SECONDARY_SUBTITLE_OPACITY;
+  return Math.min(max, Math.max(min, Math.round(value / step) * step));
+}

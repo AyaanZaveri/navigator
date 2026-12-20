@@ -4,7 +4,7 @@ import type { OpenAIAuthMethod } from "@/lib/chatgpt-provider";
 import React, { createContext, useContext, useState, useEffect } from "react";
 
 import { SUBTITLE_SIZES, SUBTITLE_OUTLINES, SUBTITLE_WEIGHTS, SUBTITLE_COLORS, type SubtitleSize, type SubtitleOutline, type SubtitleWeight, type SubtitleColor } from "@/lib/subtitle-appearance";
-import { SUBTITLE_POSITION, normalizeSubtitlePosition } from "@/lib/subtitle-appearance";
+import { SUBTITLE_POSITION, normalizeSubtitlePosition, SECONDARY_SUBTITLE_DEFAULTS, SECONDARY_SUBTITLE_PLACEMENTS, normalizeSecondarySubtitleOpacity, type SecondarySubtitlePlacement } from "@/lib/subtitle-appearance";
 
 import { DEFAULT_PLAYBACK_PREFERENCES, readPlaybackPreferences, savePlaybackPreferences, normalizePlaybackPreferences, type PlaybackPreferences } from "@/lib/media/playback-preferences";
 
@@ -55,6 +55,12 @@ interface SettingsContextType {
   setSubtitleWeight: (weight: SubtitleWeight) => void;
   subtitleColor: SubtitleColor;
   setSubtitleColor: (color: SubtitleColor) => void;
+  secondarySubtitlePlacement: SecondarySubtitlePlacement;
+  setSecondarySubtitlePlacement: (placement: SecondarySubtitlePlacement) => void;
+  secondarySubtitleSize: SubtitleSize;
+  setSecondarySubtitleSize: (size: SubtitleSize) => void;
+  secondarySubtitleOpacity: number;
+  setSecondarySubtitleOpacity: (opacity: number) => void;
   resetSubtitleAppearance: () => void;
   videoBitrate: string;
   setVideoBitrate: (bitrate: string) => void;
@@ -150,7 +156,26 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     setSubtitleColorState(value);
     try { localStorage.setItem("navigator-subtitle-color", value); } catch { /* Keep the current preference when storage is unavailable. */ }
   };
+  const [secondarySubtitlePlacement, setSecondarySubtitlePlacementState] = useState<SecondarySubtitlePlacement>(SECONDARY_SUBTITLE_DEFAULTS.placement);
+  const [secondarySubtitleSize, setSecondarySubtitleSizeState] = useState<SubtitleSize>(SECONDARY_SUBTITLE_DEFAULTS.size);
+  const [secondarySubtitleOpacity, setSecondarySubtitleOpacityState] = useState<number>(SECONDARY_SUBTITLE_DEFAULTS.opacity);
+  const setSecondarySubtitlePlacement = (value: SecondarySubtitlePlacement) => {
+    setSecondarySubtitlePlacementState(value);
+    try { localStorage.setItem("navigator-secondary-subtitle-placement", value); } catch { /* Keep the current preference when storage is unavailable. */ }
+  };
+  const setSecondarySubtitleSize = (value: SubtitleSize) => {
+    setSecondarySubtitleSizeState(value);
+    try { localStorage.setItem("navigator-secondary-subtitle-size", value); } catch { /* Keep the current preference when storage is unavailable. */ }
+  };
+  const setSecondarySubtitleOpacity = (value: number) => {
+    const opacity = normalizeSecondarySubtitleOpacity(value);
+    setSecondarySubtitleOpacityState(opacity);
+    try { localStorage.setItem("navigator-secondary-subtitle-opacity", String(opacity)); } catch { /* Keep the current preference when storage is unavailable. */ }
+  };
   const resetSubtitleAppearance = () => {
+    setSecondarySubtitlePlacement(SECONDARY_SUBTITLE_DEFAULTS.placement);
+    setSecondarySubtitleSize(SECONDARY_SUBTITLE_DEFAULTS.size);
+    setSecondarySubtitleOpacity(SECONDARY_SUBTITLE_DEFAULTS.opacity);
     setSubtitlePosition(SUBTITLE_POSITION.default);
     setSubtitleSize("standard");
     setSubtitleOutline("thin");
@@ -207,6 +232,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       const outline = localStorage.getItem("navigator-subtitle-outline");
       if (SUBTITLE_SIZES.some(option => option.value === size)) setSubtitleSizeState(size as SubtitleSize);
       if (SUBTITLE_OUTLINES.some(option => option.value === outline)) setSubtitleOutlineState(outline as SubtitleOutline);
+      const secondaryPlacement = localStorage.getItem("navigator-secondary-subtitle-placement");
+      const secondarySize = localStorage.getItem("navigator-secondary-subtitle-size");
+      const secondaryOpacity = localStorage.getItem("navigator-secondary-subtitle-opacity");
+      if (SECONDARY_SUBTITLE_PLACEMENTS.some(option => option.value === secondaryPlacement)) setSecondarySubtitlePlacementState(secondaryPlacement as SecondarySubtitlePlacement);
+      if (SUBTITLE_SIZES.some(option => option.value === secondarySize)) setSecondarySubtitleSizeState(secondarySize as SubtitleSize);
+      if (secondaryOpacity?.trim()) setSecondarySubtitleOpacityState(normalizeSecondarySubtitleOpacity(Number(secondaryOpacity)));
     } catch { /* Use defaults if local preferences cannot be read. */ }
     const savedBitrate = localStorage.getItem("navigator-video-bitrate");
     if (
@@ -462,6 +493,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         playbackPreferences, updatePlaybackPreferences,
         subtitlePosition, setSubtitlePosition, subtitleSize, setSubtitleSize, subtitleOutline, setSubtitleOutline,
         subtitleWeight, setSubtitleWeight, subtitleColor, setSubtitleColor, resetSubtitleAppearance,
+        secondarySubtitlePlacement, setSecondarySubtitlePlacement, secondarySubtitleSize, setSecondarySubtitleSize,
+        secondarySubtitleOpacity, setSecondarySubtitleOpacity,
         videoBitrate,
         setVideoBitrate,
         navigatorEnabled,
