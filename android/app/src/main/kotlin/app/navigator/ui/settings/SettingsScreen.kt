@@ -95,7 +95,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen() {
   val container = LocalAppContainer.current
-  val viewModel: SettingsViewModel = viewModel { SettingsViewModel(appContainer.appModel, appContainer.settingsStore) }
+  val viewModel: SettingsViewModel = viewModel { SettingsViewModel(appContainer.appModel, appContainer.settingsStore, appContainer.seerr) }
   val autoplay by viewModel.server.autoplay.collectAsStateWithLifecycle()
   val tracks by viewModel.server.tracks.collectAsStateWithLifecycle()
   val quickConnectEnabled by viewModel.server.quickConnectEnabled.collectAsStateWithLifecycle()

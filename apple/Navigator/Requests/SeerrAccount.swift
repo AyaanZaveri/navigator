@@ -3,8 +3,8 @@ import NavigatorKit
 import Observation
 
 /// The connected Seerr server, if any. The session lives in the Keychain
-/// under its own account, apart from the Jellyfin one, so signing out of
-/// Jellyfin keeps the request connection and the other way round.
+/// under its own account, apart from the Jellyfin one. Signing out of
+/// Jellyfin in Settings disconnects it too, as on the web.
 @MainActor
 @Observable
 final class SeerrAccount {

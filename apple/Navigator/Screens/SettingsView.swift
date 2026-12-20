@@ -238,6 +238,7 @@ private struct AboutSection: View {
 /// Sign out, alone at the end of the list in red, as on an Apple Account page.
 private struct SignOutSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
     @Environment(HapticsService.self) private var haptics
     @State private var working = false
     @State private var error: String?
@@ -253,6 +254,8 @@ private struct SignOutSection: View {
                     defer { working = false }
                     do {
                         try await model.signOutReportingFailure()
+                        // the web app ends the seerr connection with the navigator session, so the next person on a shared device can't request as this one
+                        try? seerr?.disconnect()
                         // signing out removes the account's session from this device
                         haptics.play(.remove)
                     } catch {

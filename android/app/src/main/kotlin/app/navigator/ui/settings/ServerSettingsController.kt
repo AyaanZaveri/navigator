@@ -3,6 +3,7 @@ package app.navigator.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.navigator.core.AppModel
+import app.navigator.core.SeerrAccount
 import app.navigator.core.JellyfinService
 import app.navigator.core.SettingsStore
 import app.navigator.core.TrackPreferenceChange
@@ -223,6 +224,7 @@ class ServerSettingsController(private val scope: CoroutineScope) {
 class SettingsViewModel(
   private val appModel: AppModel,
   settingsStore: SettingsStore,
+  private val seerr: SeerrAccount? = null,
 ) : ViewModel() {
   val server = ServerSettingsController(viewModelScope)
 
@@ -247,6 +249,8 @@ class SettingsViewModel(
     viewModelScope.launch {
       val failed = try {
         appModel.signOutReportingFailure()
+        // the web app ends the Seerr connection with the Navigator session, so the next person on a shared device can't request as this one.
+        seerr?.disconnect()
         false
       } catch (cancel: CancellationException) {
         throw cancel
