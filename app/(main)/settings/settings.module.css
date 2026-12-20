@@ -222,6 +222,11 @@
   .seekReset > span { display: none; }
 }
 
+/* Keep the source name and priority readable on narrow settings panels. */
+@container settings-panel (max-width: 19rem) {
+  .skipSourceLogo { display: none; }
+}
+
 .content [data-slot="field-content"] { min-width: 0; }
 
 .content [data-slot="field-description"],

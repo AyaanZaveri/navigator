@@ -16,7 +16,7 @@ import { PlayerLoadingWordmark } from "@/components/player-loading-wordmark";
 import { usePlayerChapters } from "@/components/use-player-chapters";
 import { PlayerPlaybackError } from "@/components/player-playback-error";
 import { describePlaybackError, IN_HOUSE_PROXY_ENABLED, WEB_RECOVERY_TOAST_ID, type PlaybackError } from "@/lib/media/playback-error";
-import type { SkipSegment } from "@/lib/media/skip-segments";
+import { creditsReachEnd, type SkipSegment } from "@/lib/media/skip-segments";
 import { ClockedSkipSegments, PlayerSubtitleLayer, PlayerEndTime } from "@/components/player-clock-islands";
 import { parseSubtitleTextContent } from "@/lib/media/subtitle-content";
 import { subtitleMediaKey } from "@/lib/media/subtitle-snapshot";
@@ -261,9 +261,13 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const lastLoadedPlaybackKeyRef = useRef<string | null>(null);
   const currentTimeRef = useRef(0);
   const [duration, setDuration] = useState(0);
+  // Remount on source changes so disabled timings disappear before the next lookup settles.
+  const skipSourceKey = playbackPreferences.onlineSkipTimingsEnabled
+    ? playbackPreferences.skipTimingOrder.filter(provider => !playbackPreferences.disabledSkipTimingProviders.includes(provider)).join(",")
+    : "";
   const [skipTimeline, setSkipTimeline] = useState<{ source: string | null; segments: SkipSegment[] }>({ source: null, segments: [] });
   // Reaching the credits counts as finishing, so the server needs to know where they start.
-  const creditsStart = skipTimeline.source === streamUrl ? skipTimeline.segments.find(segment => segment.kind === "credits")?.start : undefined;
+  const creditsStart = skipTimeline.source === streamUrl ? skipTimeline.segments.findLast(segment => creditsReachEnd(segment, duration))?.start : undefined;
   const handleSkipSegments = useCallback((segments: SkipSegment[]) => {
     setSkipTimeline({ source: streamUrl, segments });
   }, [streamUrl]);
@@ -1397,9 +1401,9 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
             onSkipCredits={episodeContinuation.skipCredits}
             hideCredits={Boolean(upNext)}
             enabled={videoReady && !loading}
-            key={`${streamUrl}:${playerAttempt}:${currentMedia.seriesId || currentMedia.id}:${season}:${episodeNumber}`}
+            key={`${streamUrl}:${playerAttempt}:${currentMedia.seriesId || currentMedia.id}:${season}:${episodeNumber}:${skipSourceKey}`}
             lookup={{ id: currentMedia.seriesId || currentMedia.id, type: currentMedia.type,
-              season, episode: episodeNumber, duration }}
+              season, episode: episodeNumber, duration, streamUrl }}
             mediaRef={videoRef}
             onSeek={time => {
               currentTimeRef.current = time;

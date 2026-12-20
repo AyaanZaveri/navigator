@@ -10,7 +10,7 @@ const audio = load('lib/media/audio-language.ts');
 const subtitles = load('lib/media/subtitle-preference.ts', { './audio-language': audio });
 const appearance = load('lib/subtitle-appearance.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
-const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, playbackPrefetch: true, metadataPrefetch: true, aiChapters: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false, skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
+const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, playbackPrefetch: true, metadataPrefetch: true, aiChapters: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false, onlineSkipTimingsEnabled: true, disabledSkipTimingProviders: [], skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
 assert.deepEqual(plain(preferences.readPlaybackPreferences()), defaults);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: true }).openStreamsOnEpisodeSelect, true);
 assert.deepEqual(plain(preferences.normalizePlaybackPreferences({ skipTimingOrder: ['introdb', 'theintrodb', 'skipdb'] }).skipTimingOrder),
@@ -19,6 +19,13 @@ assert.deepEqual(plain(preferences.normalizePlaybackPreferences({ skipTimingOrde
     ['introdb', 'skipdb', 'theintrodb'], 'Unknown and repeated providers are dropped and missing ones go last');
 assert.deepEqual(plain(preferences.normalizePlaybackPreferences({ skipTimingOrder: 'skipdb' }).skipTimingOrder),
     ['skipdb', 'theintrodb', 'introdb']);
+const customSkips = preferences.normalizePlaybackPreferences({
+    onlineSkipTimingsEnabled: false, disabledSkipTimingProviders: ['skipdb', 'skipdb', 'bogus', 'jellyfin', 4],
+});
+assert.deepEqual(plain(customSkips.disabledSkipTimingProviders), ['skipdb']);
+preferences.savePlaybackPreferences(customSkips);
+assert.deepEqual(plain(preferences.readPlaybackPreferences()), { ...defaults, onlineSkipTimingsEnabled: false, disabledSkipTimingProviders: ['skipdb'] });
+preferences.savePlaybackPreferences(defaults);
 for (const [saved, expected, why] of [
     [{}, true, 'Playback preloading is on by default'],
     [{ continueWatchingPrefetch: false }, false, 'A saved Continue Watching opt-out keeps playback preloading off'],
@@ -393,13 +400,37 @@ assert.equal(hdrSwitch.props.disabled, true);
 assert.equal(hdrSwitch.props.checked, true, 'Disabling WebGPU keeps the saved HDR selection');
 assert.deepEqual(plain(patches), [{ hdrOutput: true }, { webGpuPlayback: false }]);
 
-const skipOrder = () => find(renderWebSettings(), node => node.type === 'Sortable')[0];
+const renderSkips = () => {
+    const section = find(renderWebSettings(), node => node.type?.name === 'SkipTimingSettings')[0];
+    return section.type(section.props);
+};
+const skipOrder = () => find(renderSkips(), node => node.type === 'Sortable')[0];
 assert.deepEqual(plain(skipOrder().props.value), ['skipdb', 'theintrodb', 'introdb']);
-assert.deepEqual(find(renderWebSettings(), node => node.type === 'SortableItem').map(node => node.props.value), ['skipdb', 'theintrodb', 'introdb']);
+assert.deepEqual(find(renderSkips(), node => node.type === 'SortableItem').map(node => node.props.value), ['skipdb', 'theintrodb', 'introdb']);
 skipOrder().props.onValueChange(['introdb', 'skipdb', 'theintrodb']);
 assert.deepEqual(plain(patches.at(-1)), { skipTimingOrder: ['introdb', 'skipdb', 'theintrodb'] }, 'Dragging a provider saves the new order');
-assert.deepEqual(find(renderWebSettings(), node => node.type === 'SortableItem').map(node => node.props.value), ['introdb', 'skipdb', 'theintrodb']);
-gpuSettings = { ...gpuSettings, skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
+assert.deepEqual(find(renderSkips(), node => node.type === 'SortableItem').map(node => node.props.value), ['introdb', 'skipdb', 'theintrodb']);
+const skipSwitch = id => find(renderSkips(), node => node.type === 'Switch' && node.props.id === id)[0];
+for (const provider of defaults.skipTimingOrder) {
+    const id = 'skip-' + provider;
+    assert.equal(skipSwitch(id).props.checked, true);
+    assert.equal(find(renderSkips(), node => node.type === 'label' && node.props.htmlFor === id).length, 1);
+    skipSwitch(id).props.onCheckedChange(false);
+    assert.equal(skipSwitch(id).props.checked, false);
+}
+assert.deepEqual(plain(gpuSettings.disabledSkipTimingProviders), defaults.skipTimingOrder);
+skipSwitch('skip-introdb').props.onCheckedChange(true);
+skipSwitch('online-skip-timings').props.onCheckedChange(false);
+assert.equal(skipOrder(), undefined);
+skipSwitch('online-skip-timings').props.onCheckedChange(true);
+assert.equal(skipSwitch('skip-introdb').props.checked, true);
+assert.equal(skipSwitch('skip-skipdb').props.checked, false);
+assert.deepEqual(plain(skipOrder().props.value), ['introdb', 'skipdb', 'theintrodb']);
+const priority = find(renderSkips(), node => node.type === 'Select' && node.props.label === 'TheIntroDB priority')[0];
+priority.props.onValueChange('1');
+assert.deepEqual(plain(skipOrder().props.value), ['theintrodb', 'introdb', 'skipdb'], 'Priority can change without dragging');
+assert.deepEqual(plain(gpuSettings.disabledSkipTimingProviders), ['skipdb', 'theintrodb'], 'Disabled sources follow their names, not their position');
+gpuSettings = { ...gpuSettings, disabledSkipTimingProviders: [], skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
 
 const backwardField = find(renderWebSettings(), node => node.props?.id === 'keyboard-seek-backward')[0];
 const forwardField = find(renderWebSettings(), node => node.props?.id === 'keyboard-seek-forward')[0];

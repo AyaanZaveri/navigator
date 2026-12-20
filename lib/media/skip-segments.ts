@@ -14,7 +14,7 @@ export interface SkipSegment {
     kind: SkipSegmentKind;
     start: number;
     end: number;
-    provider: SkipTimingProvider;
+    provider: SkipTimingProvider | "jellyfin";
     confidence?: number;
     verification?: "unverified" | "corroborated";
 }
@@ -25,6 +25,8 @@ export interface SkipLookup {
     season?: number;
     episode?: number;
     duration: number;
+    /** Original stream before routing through a playback proxy. */
+    streamUrl?: string;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -49,7 +51,7 @@ function providerTimings(value: unknown): unknown {
 }
 
 /** Opt in to labelled uncertain intro candidates; credits and recaps keep strict runtime checks. */
-export function normalizeSkipSegments(data: unknown, provider: SkipSegment["provider"], duration: number, includeUnverifiedIntros = false): SkipSegment[] {
+export function normalizeSkipSegments(data: unknown, provider: SkipTimingProvider, duration: number, includeUnverifiedIntros = false): SkipSegment[] {
     if (!Number.isFinite(duration) || duration <= 0) return [];
     const result: SkipSegment[] = [];
     const body = provider === "skipdb" ? record(record(data).segments) : record(data);
@@ -107,6 +109,30 @@ export function normalizeSkipSegments(data: unknown, provider: SkipSegment["prov
     return result.sort((a, b) => a.start - b.start);
 }
 
+/** Match the direct-play URLs from jellyfin/streams.ts. The item is the actual
+ * episode or movie, not the catalog title or the selected file version. */
+async function jellyfinTimings(streamUrl: string, duration: number, signal: AbortSignal, fetcher: typeof fetch): Promise<SkipSegment[]> {
+    try {
+        const url = new URL(streamUrl);
+        const match = /\/Videos\/([a-zA-Z0-9_-]{1,128})\/stream$/.exec(url.pathname);
+        if (!match || url.searchParams.get("static") !== "true" || !url.searchParams.get("mediaSourceId")
+            || !url.searchParams.get("ApiKey")) return [];
+        // Compare the base path with the signed-in server. Never forward the stream query or token.
+        const server = url.origin + url.pathname.slice(0, match.index);
+        const response = await fetcher("/api/skip-segments/jellyfin", {
+            method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+            body: JSON.stringify({ server, itemId: match[1], duration }),
+        });
+        const segments = response.ok ? await response.json() : null;
+        return Array.isArray(segments) ? segments : [];
+    } catch { return []; }
+}
+
+export function creditsReachEnd(segment: SkipSegment, duration: number): boolean {
+    return segment.kind === "credits" && duration - segment.end <= 5;
+}
+
 /** Prefer matched/corroborated timings; uncertain intros are a labelled last resort, per kind. */
 export async function fetchSkipSegments(
     lookup: SkipLookup,
@@ -115,15 +141,22 @@ export async function fetchSkipSegments(
     fetcher: typeof fetch = fetch,
     onUpdate?: (_segments: SkipSegment[]) => void,
     order: readonly SkipTimingProvider[] = DEFAULT_SKIP_TIMING_ORDER,
+    disabled: readonly SkipTimingProvider[] = [],
 ): Promise<SkipSegment[]> {
     const { type, season, episode, duration } = lookup;
     if (signal.aborted || !Number.isFinite(duration) || duration <= 0) return [];
-    if (type === "series" && (!Number.isInteger(season) || season! < 0 || !Number.isInteger(episode) || episode! < 1)) return [];
+    const server = lookup.streamUrl ? await jellyfinTimings(lookup.streamUrl, duration, signal, fetcher) : [];
+    if (signal.aborted) return [];
+    const ranked = normalizeSkipTimingOrder(order).filter(provider => !disabled.includes(provider));
+    const supplied = new Set(server.map(segment => segment.kind));
+    if (!ranked.length || (supplied.has("intro") && supplied.has("recap") && supplied.has("credits"))) return server;
+    if (type === "series" && (!Number.isInteger(season) || season! < 0 || !Number.isInteger(episode) || episode! < 1)) return server;
     let id: string;
-    try { id = decodeURIComponent(lookup.id); } catch { return []; }
+    try { id = decodeURIComponent(lookup.id); } catch { return server; }
     const imdb = /^(tt\d+)(?::|$)/.exec(id)?.[1];
     const tmdb = /^tmdb:(\d+)(?::\d+:\d+)?$/.exec(id)?.[1];
-    if (!imdb && !tmdb) return [];
+    if (!imdb && !tmdb) return server;
+    if (server.length) onUpdate?.(server);
     const numbers: Record<string, string> = type === "series" ? { season: String(season), episode: String(episode) } : {};
     const read = async (url: string): Promise<unknown> => {
         try {
@@ -141,11 +174,13 @@ export async function fetchSkipSegments(
         details: "true",
         merge_unknown: "false",
     });
-    const data = new Map<SkipSegment["provider"], unknown>();
+    const data = new Map<SkipTimingProvider, unknown>();
     const merge = () => {
-        const merged: SkipSegment[] = [];
-        const candidates = (["skipdb", "theintrodb", "introdb"] as const)
-            .flatMap(provider => normalizeSkipSegments(data.get(provider), provider, duration, true));
+        const merged = [...server];
+        // A mislabeled online range must not overwrite a different Jellyfin kind either.
+        const candidates = ranked.flatMap(provider => normalizeSkipSegments(data.get(provider), provider, duration, true))
+            .filter(segment => !supplied.has(segment.kind) && !server.some(item =>
+                Math.min(item.end, segment.end) - Math.max(item.start, segment.start) > 2));
         const checked = candidates.map(segment => segment.verification === "unverified" && candidates.some(other =>
             other.provider !== segment.provider && other.kind === "intro"
             && Math.abs(other.start - segment.start) <= INTRO_AGREEMENT_TOLERANCE_SECONDS
@@ -153,7 +188,6 @@ export async function fetchSkipSegments(
             ? { ...segment, verification: "corroborated" as const } : segment);
         // Three trust tiers; within each, the viewer's provider order decides.
         // Only TheIntroDB averages submissions, so only its low confidence is weak consensus.
-        const ranked = normalizeSkipTimingOrder(order);
         const weak = (segment: SkipSegment) => segment.provider === "theintrodb"
             && segment.confidence !== undefined && segment.confidence < 0.5;
         const tier = (test: (_segment: SkipSegment) => boolean) =>
@@ -168,7 +202,7 @@ export async function fetchSkipSegments(
         }
         return merged.sort((a, b) => a.start - b.start);
     };
-    const settle = async (provider: SkipSegment["provider"], request: Promise<unknown>) => {
+    const settle = async (provider: SkipTimingProvider, request: Promise<unknown>) => {
         data.set(provider, await request);
         // A slow/unavailable fallback must not delay a fast provider's skip button.
         if (!signal.aborted) {
@@ -186,14 +220,15 @@ export async function fetchSkipSegments(
             onUpdate?.(selected);
         }
     };
-    const primary = settle("theintrodb", read(`https://api.theintrodb.org/v4/media?${primaryParams}`));
+    const primary = ranked.includes("theintrodb") && settle("theintrodb", read(`https://api.theintrodb.org/v4/media?${primaryParams}`));
     const fallbackId = (async () => {
+        if (!ranked.includes("introdb") && !ranked.includes("skipdb")) return null;
         try {
             const id = imdb || await resolveIMDb(`tmdb:${tmdb}`, type);
             return !signal.aborted && id && /^tt\d+$/.test(id) ? id : null;
         } catch { return null; }
     })();
-    const fallback = settle("introdb", (async () => {
+    const fallback = ranked.includes("introdb") && settle("introdb", (async () => {
         const id = await fallbackId;
         if (!id) return null;
         const params = new URLSearchParams({ imdb_id: id, ...numbers });
@@ -201,7 +236,7 @@ export async function fetchSkipSegments(
         // IntroDB only allows its own website origin in CORS responses.
         return read(`/api/skip-segments/introdb?${params}`);
     })());
-    const skipdb = settle("skipdb", (async () => {
+    const skipdb = ranked.includes("skipdb") && settle("skipdb", (async () => {
         const id = await fallbackId;
         if (!id) return null;
         // A longer/shorter file may differ only in its closing credits. Ask for

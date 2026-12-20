@@ -55,21 +55,19 @@ usable accepted alternatives instead; pending markers are not trusted fallbacks.
 
 ## Selection and performance
 
-Selection happens independently for intro, recap, and credits:
+On web, desktop, iOS and Android, Jellyfin timings take priority for each
+intro, recap and credits range. Web and desktop look up the movie or episode
+in the original Jellyfin stream, even when a playback proxy serves the file.
+Online sources can fill missing kinds. Navigator discards online ranges that
+overlap any Jellyfin range by more than two seconds.
 
-1. Valid TheIntroDB segments with confidence at least 0.5 (legacy responses
-   without a confidence field retain their existing priority).
-2. Valid IntroDB segments.
-3. SkipDB segments with confidence at least 0.8 and exact/shifted runtime match.
-4. Valid positive-confidence TheIntroDB segments below 0.5, only if no better
-   source supplies that segment type.
-
-Viewers can reorder SkipDB, TheIntroDB and IntroDB in settings on desktop,
-iOS and Android. The order decides between providers within a trust tier:
-sound timings first, then weak TheIntroDB consensus (below 0.5), then
-unverified timings. It never lifts a weaker tier above a stronger one, and
-the default order (SkipDB, TheIntroDB, IntroDB) gives the selection above.
-Jellyfin segments on the native apps always come first.
+In Playback settings, turn off **Online skip timings** to use Jellyfin alone.
+This keeps the individual switches and priority order. A disabled source gets
+no requests and cannot corroborate another source. On web and desktop, drag
+a source or select a priority number. The default order is SkipDB, TheIntroDB,
+then IntroDB. Within each kind, the order breaks ties between equally trusted
+timings. Matched or corroborated timings take priority over weak TheIntroDB
+consensus (confidence below 0.5), followed by unverified intros.
 
 Zero/invalid confidence, invalid bounds, credits starting at zero, and credits
 covering more than half the video are discarded. The half-runtime rule is a
@@ -79,13 +77,13 @@ and `out-of-range` records, offsets exceeding its documented 2-second exact or
 release groups more than 15 seconds away are also rejected: its own matching
 can fall back to a popular release even when no close version exists.
 
-All providers run in parallel with bounded requests. Valid results publish
+Enabled online providers run in parallel with bounded requests. Valid results publish
 progressively, so a slow fallback does not delay the first usable button.
 Both IMDb-only fallbacks share a single TMDB-to-IMDb translation. Provider
 failure never blocks playback. Cancellation prevents updates to an old player.
-No subtitle embeddings, AI calls, extra backend probe, or persistent skip database
-was introduced. SkipDB is called directly from the client; attribution appears
-in Settings. IntroDB retains its existing proxy.
+The client calls SkipDB directly. Settings include attribution. IntroDB uses
+its existing proxy. The Jellyfin route uses the signed-in server and never
+passes the stream token to an online provider.
 
 For S08E16 the new source supplies real markers for its **22:22.1 release**.
 The short **21:30 test release** still has no trustworthy intro match and shows

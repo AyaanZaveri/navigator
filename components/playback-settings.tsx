@@ -1,7 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, GripVertical, RotateCcw } from "lucide-react";
-import Image from "next/image";
+import { ArrowLeft, ArrowRight, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -9,14 +8,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useSettings } from "@/contexts/settings-context";
 import { PlaybackLanguageSettings } from "./playback-language-settings";
 import { MediaFlowSettings } from "./settings/mediaflow-settings";
+import { SkipTimingSettings } from "./settings/skip-timing-settings";
 import { NumberField } from "@/components/arc/number-field/number-field";
 import { Select } from "@/components/arc/select/select";
 import { Switch } from "@/components/arc/switch/switch";
-import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
 import { Field, FieldGroup, FieldLabel, FieldContent, FieldDescription } from "@/components/ui/field";
 import { desktopBridge, type DesktopBridge } from "@/lib/desktop/bridge";
 import { KEYBOARD_SEEK_SECONDS } from "@/lib/media/playback-preferences";
-import type { SkipTimingProvider } from "@/lib/media/skip-segments";
 import styles from "@/app/(main)/settings/settings.module.css";
 
 const seekFieldProps = {
@@ -31,12 +29,6 @@ const defaultSeek = {
   keyboardSeekBackwardSeconds: KEYBOARD_SEEK_SECONDS.default,
   keyboardSeekForwardSeconds: KEYBOARD_SEEK_SECONDS.default,
 };
-const skipTimingProviders: Record<SkipTimingProvider, { name: string; logo: string }> = {
-  theintrodb: { name: "TheIntroDB", logo: "/logo/credits/theintrodb.svg" },
-  introdb: { name: "IntroDB", logo: "/logo/credits/introdb.svg" },
-  skipdb: { name: "SkipDB", logo: "/logo/credits/skipdb.png" },
-};
-
 const seekResetLabel = `Reset both skips to ${KEYBOARD_SEEK_SECONDS.default} seconds`;
 
 export function PlaybackSettings() {
@@ -111,28 +103,7 @@ export function PlaybackSettings() {
         </Tooltip>
       </div>
     </section>
-    <section aria-labelledby="playback-skip-timings" className={styles.section}>
-      <h2 id="playback-skip-timings">Skip timings</h2>
-      <p id="playback-skip-timings-description" className={styles.description}>Drag a service to choose which one Navigator prefers when several have timings for the same part. Jellyfin segments always come first.</p>
-      <Sortable value={playbackPreferences.skipTimingOrder} onValueChange={skipTimingOrder => updatePlaybackPreferences({ skipTimingOrder })}>
-        <SortableContent asChild>
-          <ol aria-describedby="playback-skip-timings-description" className="flex max-w-sm flex-col gap-2">
-            {playbackPreferences.skipTimingOrder.map((provider, index) => <SortableItem key={provider} value={provider} asChild>
-              <li className="flex items-center gap-3 rounded-(--radius-control) border bg-(--surface) px-2 py-1.5 data-dragging:opacity-50">
-                <SortableItemHandle asChild>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Reorder ${skipTimingProviders[provider].name}, priority ${index + 1} of ${playbackPreferences.skipTimingOrder.length}`}>
-                    <GripVertical aria-hidden="true" />
-                  </Button>
-                </SortableItemHandle>
-                <Image src={skipTimingProviders[provider].logo} width={20} height={20} className="size-5 shrink-0 rounded-sm object-contain" alt="" unoptimized />
-                <span className="flex-1 text-sm">{skipTimingProviders[provider].name}</span>
-                <span className="text-muted-foreground text-sm tabular-nums" aria-hidden="true">{index + 1}</span>
-              </li>
-            </SortableItem>)}
-          </ol>
-        </SortableContent>
-      </Sortable>
-    </section>
+    <SkipTimingSettings />
     <section aria-labelledby="playback-startup" className={styles.section}>
       <h2 id="playback-startup">Loading and recovery</h2>
       <FieldGroup className="min-w-0 gap-6">

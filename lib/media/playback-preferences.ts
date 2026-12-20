@@ -27,6 +27,8 @@ export interface PlaybackPreferences {
   subtitleLanguage: string;
   subtitleMode: "normal" | "forced";
   subtitlesEnabledByDefault: boolean;
+  onlineSkipTimingsEnabled: boolean;
+  disabledSkipTimingProviders: SkipTimingProvider[];
   /** Online skip timing providers from first to last choice. */
   skipTimingOrder: SkipTimingProvider[];
 }
@@ -46,6 +48,7 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: "mpv",
   mediaFlowMode: "off", mediaFlowUrl: "", mediaFlowPassword: "",
   audioLanguage: "en", subtitleLanguage: "en", subtitleMode: "normal", subtitlesEnabledByDefault: false,
+  onlineSkipTimingsEnabled: true, disabledSkipTimingProviders: [],
   skipTimingOrder: [...DEFAULT_SKIP_TIMING_ORDER],
 };
 export const PLAYBACK_PREFERENCES_KEY = "navigator-playback-preferences";
@@ -111,6 +114,9 @@ export function normalizePlaybackPreferences(value: unknown): PlaybackPreference
     audioLanguage: language(candidate.audioLanguage), subtitleLanguage: language(candidate.subtitleLanguage),
     subtitleMode: candidate.subtitleMode === "forced" ? "forced" : "normal",
     subtitlesEnabledByDefault: candidate.subtitlesEnabledByDefault === true,
+    onlineSkipTimingsEnabled: candidate.onlineSkipTimingsEnabled !== false,
+    disabledSkipTimingProviders: DEFAULT_SKIP_TIMING_ORDER.filter(provider =>
+      Array.isArray(candidate.disabledSkipTimingProviders) && candidate.disabledSkipTimingProviders.includes(provider)),
     skipTimingOrder: skipTimingOrder(candidate.skipTimingOrder),
   };
 }
