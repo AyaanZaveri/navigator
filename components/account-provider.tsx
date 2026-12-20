@@ -50,8 +50,43 @@ const SIGN_IN_DESCRIPTION = "Use Stremio, Nuvio, Jellyfin or any mix of them. Na
 // Jellyfin plays the user's own files and keeps progress like the other services.
 const JELLYFIN_DESCRIPTION = "Sign in to your Jellyfin server to play your own movies and shows and keep your progress in sync.";
 
-/** The one sign-in surface: a dialog on wider screens and a drawer on phones.
- * The first sign-in and adding a second account both use it. */
+/** The account surface: a dialog on wider screens and a drawer on phones. Sign-in and
+ * other server connections, such as Seerr, share it so they look and move the same. */
+export function AccountSheet({ open, onOpenChange, title, description, finalFocus, children }: {
+    open: boolean;
+    onOpenChange: (_open: boolean) => void;
+    title: string;
+    description: ReactNode;
+    finalFocus: RefObject<HTMLElement | null>;
+    children: ReactNode;
+}) {
+    const isMobile = useIsMobile();
+    return isMobile ? (
+        <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
+            <DrawerContent className={`${styles.surface} [--drawer-inset:0.5rem] after:hidden`} finalFocus={finalFocus}>
+                <DrawerHeader className="p-6 pb-0">
+                    <DrawerTitle>{title}</DrawerTitle>
+                    <DrawerDescription>{description}</DrawerDescription>
+                </DrawerHeader>
+                <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-4">
+                    {children}
+                </div>
+            </DrawerContent>
+        </Drawer>
+    ) : (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={finalFocus}>
+                <DialogHeader className="pr-8">
+                    <DialogTitle>{title}</DialogTitle>
+                    <DialogDescription>{description}</DialogDescription>
+                </DialogHeader>
+                {children}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/** The sign-in sheet. The first sign-in and adding a second account both use it. */
 export function SignInSheet({ open, onOpenChange, provider, onProviderChange, providers = SIGN_IN_PROVIDERS, signedIn = [], localNetwork = false, finalFocus, onSuccess }: {
     open: boolean;
     onOpenChange: (_open: boolean) => void;
@@ -66,7 +101,6 @@ export function SignInSheet({ open, onOpenChange, provider, onProviderChange, pr
     finalFocus: RefObject<HTMLElement | null>;
     onSuccess: () => void;
 }) {
-    const isMobile = useIsMobile();
     const description = provider === "jellyfin" ? JELLYFIN_DESCRIPTION : SIGN_IN_DESCRIPTION;
     const choice = <div className="flex flex-col gap-5">
         <SegmentedControl label="Account type" value={provider} fill
@@ -82,29 +116,9 @@ export function SignInSheet({ open, onOpenChange, provider, onProviderChange, pr
             : provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
     </div>;
 
-    return isMobile ? (
-        <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
-            <DrawerContent className={`${styles.surface} [--drawer-inset:0.5rem] after:hidden`} finalFocus={finalFocus}>
-                <DrawerHeader className="p-6 pb-0">
-                    <DrawerTitle>Sign in</DrawerTitle>
-                    <DrawerDescription>{description}</DrawerDescription>
-                </DrawerHeader>
-                <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-4">
-                    {choice}
-                </div>
-            </DrawerContent>
-        </Drawer>
-    ) : (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={finalFocus}>
-                <DialogHeader className="pr-8">
-                    <DialogTitle>Sign in</DialogTitle>
-                    <DialogDescription>{description}</DialogDescription>
-                </DialogHeader>
-                {choice}
-            </DialogContent>
-        </Dialog>
-    );
+    return <AccountSheet open={open} onOpenChange={onOpenChange} title="Sign in" description={description} finalFocus={finalFocus}>
+        {choice}
+    </AccountSheet>;
 }
 
 /** Guests who open a title, series or person page see the sign-in sheet
