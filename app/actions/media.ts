@@ -9,7 +9,7 @@ import { listsOnHome } from "@/lib/home-catalogs";
 import { cinemetaTitleArtwork, publicArtworkUrl, providerArtworkUrl } from "@/lib/artwork";
 import { resolveMediaArtwork, resolveArtworkList } from "@/lib/server/media-artwork";
 import { getMetadataProvider, getPreferAddonMetadata, type MetadataProvider } from "@/lib/server/metadata-provider";
-import { getTMDBArtwork, getTMDBTextlessBackdrop } from "@/lib/tmdb-artwork";
+import { getTMDBArtwork, getTMDBCardArtwork, getTMDBTextlessBackdrop } from "@/lib/tmdb-artwork";
 
 import type {
   StremioAddon,
@@ -1022,6 +1022,34 @@ export async function fetchResumeTextlessBackdrops(titles: { id: string; type: "
       const [key, title] = entries[next++];
       const image = publicArtworkUrl(await getTMDBTextlessBackdrop(title.id, title.type).catch(() => undefined));
       if (image) resolved[key] = image;
+    }
+  }));
+  return resolved;
+}
+
+/** Textless posters and logos for poster cards, as the native apps draw them.
+ * Titles without a textless poster are left out, so their cards keep the
+ * ordinary poster. Without a TMDB token this returns nothing. */
+export async function fetchCardArtwork(titles: { id: string; type: "movie" | "series" }[]): Promise<Record<string, { poster: string; logo?: string }>> {
+  const unique = new Map<string, { id: string; type: "movie" | "series" }>();
+  if (!Array.isArray(titles)) return {};
+  for (const title of titles.slice(0, 48)) {
+    if (!title || typeof title.id !== "string" || !/^(tt\d+|tmdb:[1-9]\d*)$/.test(title.id)
+      || (title.type !== "movie" && title.type !== "series")) continue;
+    unique.set(`${title.type}:${title.id}`, title);
+  }
+  const entries = [...unique];
+  const resolved: Record<string, { poster: string; logo?: string }> = {};
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, entries.length) }, async () => {
+    while (next < entries.length) {
+      const [key, title] = entries[next++];
+      const artwork = await getTMDBCardArtwork(title.id, title.type).catch(() => undefined);
+      const poster = publicArtworkUrl(artwork?.poster);
+      // A card logo is at most a few hundred pixels wide. TMDB's w500 size
+      // keeps it sharp on 2x screens without the original's file size.
+      const logo = publicArtworkUrl(artwork?.logo)?.replace("https://image.tmdb.org/t/p/original/", "https://image.tmdb.org/t/p/w500/");
+      if (poster) resolved[key] = logo ? { poster, logo } : { poster };
     }
   }));
   return resolved;
