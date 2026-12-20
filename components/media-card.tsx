@@ -240,7 +240,7 @@ export function MediaCard({
         });
       }}
       className={`${styles.card} relative cursor-pointer select-none ${
-        continueWatching ? styles.resumeCard : landscape ? styles.landscape : fullWidth ? "w-full" : "w-36"
+        continueWatching ? styles.resumeCard : fullWidth ? "w-full" : landscape ? styles.landscape : "w-36"
       }`}
     >
       <IntentLink href={linkHref} scroll={false} draggable={false}
