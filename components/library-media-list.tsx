@@ -6,7 +6,12 @@ import { HomeInitialPalette } from "@/components/home-palette-provider";
 import { INITIAL_LIBRARY_QUERY, libraryQueryParams, type LibraryPageData, type LibrarySort } from "@/lib/library-page";
 import { useLibraryLayout, type LibraryLayout } from "@/lib/library-layout";
 import type { MediaItem } from "@/types/stremio";
-import { Select } from "@/components/arc/select/select";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
     Tooltip,
     TooltipContent,
@@ -14,6 +19,7 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+    ChevronDown,
     Search,
     Type,
     Dice6,
@@ -31,18 +37,20 @@ import { Input } from "@/components/ui/input";
 type SortField = { value: LibrarySort; label: string };
 type SortOrder = "asc" | "desc";
 
+const getSortFieldIcon = (fieldValue: string) => {
+    const iconMap: Record<string, any> = {
+        name: Type,
+        random: Dice6,
+        rating: Star,
+        year: Calendar,
+    };
+    return iconMap[fieldValue] || Type;
+};
+
 const sortFields: SortField[] = [
     { value: "name", label: "Name" }, { value: "random", label: "Random" },
     { value: "rating", label: "Rating" }, { value: "year", label: "Year" },
 ];
-
-// The shared Select, as the season picker uses: the shown value rolls toward
-// the chosen option, and the list grows from the trigger.
-const sortIcons = { name: Type, random: Dice6, rating: Star, year: Calendar } satisfies Record<LibrarySort, unknown>;
-const sortOptions = sortFields.map(({ value, label }) => {
-    const Icon = sortIcons[value];
-    return { value, label, icon: <Icon size={16} strokeWidth={1.75} /> };
-});
 
 /** Where pages come from: an add-on catalog by transport URL, or a Jellyfin library by ID. */
 export type LibrarySource = { addon: string } | { jellyfin: string };
@@ -147,6 +155,9 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
     const count = (value: number) => `${value} ${value === 1 ? "item" : "items"}`;
     const status = busy ? "Updating…" : loadingMore ? "Loading more…" : hasMore ? `${loaded.items.length} of ${count(loaded.total)}` : count(loaded.total);
 
+    const selectedFieldLabel =
+    sortFields.find((f) => f.value === sortField)?.label || "Name";
+    const SelectedFieldIcon = getSortFieldIcon(sortField);
     const SelectedOrderIcon = sortOrder === "asc" ? ArrowUp : ArrowDown;
 
     return (
@@ -167,15 +178,37 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <div className="w-36">
-                        <Select label="Sort by" hideLabel value={sortField} options={sortOptions}
-                            onValueChange={value => { if (sortFields.some(field => field.value === value)) setSortField(value as LibrarySort); }} />
-                    </div>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="outline" size="sm" className="gap-2">
+                                <SelectedFieldIcon className="h-4 w-4" />
+                Sort: {selectedFieldLabel}
+                                <ChevronDown className="h-4 w-4" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48">
+                            {sortFields.map((field) => {
+                                const FieldIcon = getSortFieldIcon(field.value);
+                                return (
+                                    <DropdownMenuItem
+                                        key={field.value}
+                                        onClick={() => setSortField(field.value)}
+                                        className={`gap-2 ${
+                                            sortField === field.value ? "bg-accent" : ""
+                                        }`}
+                                    >
+                                        <FieldIcon className="h-4 w-4" />
+                                        {field.label}
+                                    </DropdownMenuItem>
+                                );
+                            })}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
 
                     {sortField !== "random" && (
                         <Button
                             variant="outline"
-                            size="md"
+                            size="sm"
                             className="gap-2"
                             onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
                         >
@@ -190,7 +223,7 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                                 <TooltipTrigger asChild>
                                     <Button
                                         variant="outline"
-                                        size="md"
+                                        size="sm"
                                         onClick={handleReroll}
                                         aria-label="Shuffle titles"
                                         className="gap-2"
@@ -213,7 +246,6 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                                         <Button
                                             variant={layout === value ? "default" : "secondary"}
                                             size="icon"
-                                            className="size-11"
                                             aria-label={label}
                                             aria-pressed={layout === value}
                                             onClick={() => setLayout(value)}
