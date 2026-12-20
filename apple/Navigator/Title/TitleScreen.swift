@@ -903,6 +903,7 @@ struct TitleToolbar: View {
 /// catalog page lists catalog titles, which open their own catalog page.
 private struct RelatedRail: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
     private let items: [MediaItem]
     private let catalog: [CatalogEntry]
     let metrics: LayoutMetrics
@@ -943,7 +944,8 @@ private struct RelatedRail: View {
             let client = model.metadataSettings.client
             await client.prefetchCardArtwork(catalog.map(\.title))
             guard !Task.isCancelled else { return }
-            await CardArtWarmer.warm(rows: [catalog.map(\.title)], client: client, cardWidth: metrics.posterWidth)
+            await CardArtWarmer.warm(rows: [catalog.map(\.title)], client: client, cardWidth: metrics.posterWidth,
+                                     scale: displayScale, lookedUp: true)
         }
     }
 }

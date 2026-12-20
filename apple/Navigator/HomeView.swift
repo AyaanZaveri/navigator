@@ -169,6 +169,7 @@ private struct HomeLaunchSkeleton: View {
 
 private struct HomeFeed: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Continue Watching cards hidden while their removal is sent.
@@ -310,9 +311,11 @@ private struct HomeFeed: View {
     /// picks up card art that landed after the rows published.
     private func warmPosters(_ sections: [CatalogSection]) async {
         let rows = sections.filter { !showsServerArtwork($0) }.map { $0.items.map(\.title) }
-        await CardArtWarmer.warm(rows: rows, client: model.metadataSettings.client, cardWidth: metrics.posterWidth)
+        await CardArtWarmer.warm(rows: rows, client: model.metadataSettings.client, cardWidth: metrics.posterWidth,
+                                 scale: displayScale)
         guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
-        await CardArtWarmer.warm(rows: rows, client: model.metadataSettings.client, cardWidth: metrics.posterWidth)
+        await CardArtWarmer.warm(rows: rows, client: model.metadataSettings.client, cardWidth: metrics.posterWidth,
+                                 scale: displayScale)
     }
 
     /// With Jellyfin as the source, the library rows show the server's own

@@ -346,18 +346,30 @@ struct PosterCardSkeleton: View {
 /// near the screen get their logo decoded and measured and their poster
 /// decoded with its blur planes, so they draw whole on the first frame.
 /// The rest are downloaded to the disk cache only, which keeps memory low
-/// and still skips the network when they appear.
+/// and still skips the network when they appear. A card with no composed
+/// art shows its ordinary poster, which is warmed the same way; while a
+/// lookup may still find composed art, that poster is only downloaded.
 @MainActor
 enum CardArtWarmer {
     /// Warms `rows` of titles. `memory` cards at the start of each row are
-    /// decoded; every card is downloaded.
-    static func warm(rows: [[CatalogTitle]], client: MetadataClient, cardWidth: CGFloat, memory: Int = 10) async {
+    /// decoded; every card is downloaded. `scale` is the display scale the
+    /// cards draw at, and `lookedUp` says every lookup for these titles has
+    /// finished, so a title with nothing cached found nothing.
+    static func warm(rows: [[CatalogTitle]], client: MetadataClient, cardWidth: CGFloat, scale: CGFloat,
+                     memory: Int = 10, lookedUp: Bool = false) async {
         var decoded: [(poster: URL, logo: URL?)] = []
+        var ordinary: [URL] = []
         var downloaded: [URL] = []
         for row in rows {
             for (index, title) in row.enumerated() {
                 let found = MetadataClient.needsCardArtwork(title) ? client.cachedCardArtwork(for: title) : nil
-                guard let composed = MediaCard.composed(title: title, found: found) else { continue }
+                guard let composed = MediaCard.composed(title: title, found: found) else {
+                    guard let poster = ordinaryPoster(title, pixelWidth: cardWidth * scale) else { continue }
+                    let shows = showsOrdinaryPoster(title, found: found, findsCardArtwork: client.findsCardArtwork,
+                                                    lookedUp: lookedUp)
+                    if shows && index < memory { ordinary.append(poster) } else { downloaded.append(poster) }
+                    continue
+                }
                 let logo = composed.logo.map(ArtworkURL.cardLogo)
                 if index < memory {
                     decoded.append((composed.poster, logo))
@@ -378,6 +390,10 @@ enum CardArtWarmer {
                 jobs.append { await ProgressiveArtwork.prewarm(art.poster, quality: .poster, size: size) }
             }
         }
+        // the ordinary poster draws with ArtworkImage, which reads the pipeline's memory cache.
+        for url in ordinary where ImagePipeline.shared.cached(url) == nil {
+            jobs.append { _ = await ImagePipeline.shared.image(for: url) }
+        }
         var seen = Set<URL>()
         for url in downloaded where seen.insert(url).inserted && ImagePipeline.shared.cached(url) == nil {
             jobs.append { await ImagePipeline.shared.download(url) }
@@ -394,6 +410,18 @@ enum CardArtWarmer {
                 group.addTask { await job() }
             }
         }
+    }
+
+    /// The ordinary poster a card draws first: its catalog poster at the card's size.
+    nonisolated static func ordinaryPoster(_ title: CatalogTitle, pixelWidth: Double) -> URL? {
+        ArtworkURL.candidates([title.poster], usage: .poster, pixelWidth: pixelWidth).first
+    }
+
+    /// Whether a card with no composed art will show its ordinary poster,
+    /// rather than wait for a lookup that may still find composed art.
+    nonisolated static func showsOrdinaryPoster(_ title: CatalogTitle, found: CardArtwork?, findsCardArtwork: Bool,
+                                                lookedUp: Bool) -> Bool {
+        !findsCardArtwork || !MetadataClient.needsCardArtwork(title) || found != nil || lookedUp
     }
 }
 

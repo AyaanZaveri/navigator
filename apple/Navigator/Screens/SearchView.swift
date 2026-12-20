@@ -4,6 +4,7 @@ import SwiftUI
 // parity: search.titles
 struct SearchView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
@@ -44,7 +45,8 @@ struct SearchView: View {
                             await client.prefetchCardArtwork(cardTitles)
                             guard !Task.isCancelled else { return }
                             // the grid is one long row, so decode the first two screens.
-                            await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth, memory: 24)
+                            await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth,
+                                                                     scale: displayScale, memory: 24, lookedUp: true)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
