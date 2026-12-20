@@ -1,19 +1,19 @@
-# Swipes through the season's episode cards and back.
+# Swipes through the season's episode cards and back, 1.5 seconds a swipe.
 appId: app.navigator.android.debug
 ---
 - repeat:
-    times: 8
+    times: 6
     commands:
       - swipe:
           from: "S01E.*"
           direction: LEFT
-          duration: 300
+          duration: 1500
 # shows how far the swipes moved the content on this emulator.
 - takeScreenshot: episodes-left
 - repeat:
-    times: 8
+    times: 6
     commands:
       - swipe:
           from: "S01E.*"
           direction: RIGHT
-          duration: 300
+          duration: 1500

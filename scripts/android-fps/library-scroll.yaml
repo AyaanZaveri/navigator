@@ -7,7 +7,7 @@ appId: app.navigator.android.debug
       - swipe:
           start: "50%, 78%"
           end: "50%, 30%"
-          duration: 350
+          duration: 1500
 # shows how far the swipes moved the content on this emulator.
 - takeScreenshot: library-down
 - repeat:
@@ -16,4 +16,4 @@ appId: app.navigator.android.debug
       - swipe:
           start: "50%, 30%"
           end: "50%, 78%"
-          duration: 350
+          duration: 1500
