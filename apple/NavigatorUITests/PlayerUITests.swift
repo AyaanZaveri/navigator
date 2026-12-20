@@ -72,7 +72,10 @@ final class PlayerUITests: XCTestCase {
     /// `TEST_RUNNER_NAV_SUBTITLE_ROW` set to a drawer row (such as
     /// `playback-subtitle-select-1`), it picks that subtitle track and waits
     /// up to two minutes for a cue to draw; set
-    /// `TEST_RUNNER_NAV_SUBTITLE_KIND=bitmap` for picture subtitles.
+    /// `TEST_RUNNER_NAV_SUBTITLE_KIND=bitmap` for picture subtitles. With
+    /// `TEST_RUNNER_NAV_SECOND_SUBTITLE_ROW` set to a Second subtitles row
+    /// (such as `playback-second-subtitle-select-first`), it also picks that
+    /// track and waits for the second line to draw.
     @MainActor
     func testPlaysRequestedItem() throws {
         let environment = ProcessInfo.processInfo.environment
@@ -101,12 +104,22 @@ final class PlayerUITests: XCTestCase {
             element(app, subtitleRow).tap()
             XCTAssertTrue(element(app, "playback-subtitle-active").waitForExistence(timeout: 3))
         }
+        let secondRow = environment["NAV_SECOND_SUBTITLE_ROW"] ?? ""
+        if !secondRow.isEmpty {
+            element(app, secondRow).tap()
+            XCTAssertTrue(element(app, "playback-second-subtitle-active").waitForExistence(timeout: 3))
+            attachScreenshot("second-subtitle-drawer")
+        }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         XCTAssertTrue(element(app, "player-drawer-tracks").waitForNonExistence(timeout: 3))
         if !subtitleRow.isEmpty {
             let cue = element(app, environment["NAV_SUBTITLE_KIND"] == "bitmap" ? "player-subtitle-bitmap" : "player-subtitle")
             XCTAssertTrue(cue.waitForExistence(timeout: 120), "No subtitle drew for \(subtitleRow).")
             attachScreenshot("subtitle")
+        }
+        if !secondRow.isEmpty {
+            XCTAssertTrue(element(app, "player-subtitle-secondary").waitForExistence(timeout: 120), "No second subtitle drew for \(secondRow).")
+            attachScreenshot("second-subtitle")
         }
 
         // Scrub far from the playhead. The preview comes from the origin.
