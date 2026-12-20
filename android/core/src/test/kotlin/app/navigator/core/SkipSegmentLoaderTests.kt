@@ -155,6 +155,27 @@ class SkipSegmentLoaderTests {
   }
 
   @Test
+  fun `follows the viewers provider order`() = runTest {
+    val log = CallLog()
+    val skipDB = SkipSegment(kind = SkipSegment.Kind.intro, start = 65.7, end = 78.0, source = SkipSegment.Source.skipDB)
+    val introDB = SkipSegment(kind = SkipSegment.Kind.intro, start = 66.0, end = 79.0, source = SkipSegment.Source.introDB)
+    val values = collect(
+      SkipSegmentLoader.segments(
+        durationSeconds = duration,
+        preferences = PlaybackPreferenceValues(
+          onlineSourceOrder = listOf(SkipSegment.Source.introDB, SkipSegment.Source.skipDB, SkipSegment.Source.theIntroDB),
+        ),
+        providers = listOf(
+          FakeProvider(source = SkipSegment.Source.skipDB, segments = listOf(skipDB), log = log),
+          FakeProvider(source = SkipSegment.Source.introDB, segments = listOf(introDB), log = log),
+        ),
+        jellyfin = { emptyList() }, query = { query },
+      ),
+    )
+    assertEquals(listOf(introDB), values.lastOrNull())
+  }
+
+  @Test
   fun `respects provider switches and skips jellyfin without segments`() = runTest {
     val log = CallLog()
     val preferences = online.copy(enabledOnlineSources = setOf(SkipSegment.Source.introDB))

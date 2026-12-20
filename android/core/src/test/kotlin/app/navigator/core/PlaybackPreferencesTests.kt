@@ -31,6 +31,48 @@ class PlaybackPreferencesTests {
     )
     assertEquals(PlaybackPreferenceValues(), preferences.values)
     assertEquals(setOf(SkipSegment.Kind.intro, SkipSegment.Kind.recap, SkipSegment.Kind.credits), preferences.values.wantedKinds)
+    assertEquals(
+      listOf(SkipSegment.Source.skipDB, SkipSegment.Source.theIntroDB, SkipSegment.Source.introDB),
+      preferences.onlineSourceOrder.value,
+    )
+  }
+
+  @Test
+  fun `provider order saves and restores`() {
+    val store = defaults()
+    val preferences = PlaybackPreferences(defaults = store)
+    preferences.moveOnlineSource(SkipSegment.Source.introDB, -2)
+    assertEquals(
+      listOf(SkipSegment.Source.introDB, SkipSegment.Source.skipDB, SkipSegment.Source.theIntroDB),
+      preferences.onlineSourceOrder.value,
+    )
+    preferences.moveOnlineSource(SkipSegment.Source.skipDB, 5)
+    assertEquals(
+      listOf(SkipSegment.Source.introDB, SkipSegment.Source.theIntroDB, SkipSegment.Source.skipDB),
+      preferences.onlineSourceOrder.value,
+    )
+    assertEquals(listOf("introDB", "theIntroDB", "skipDB"), store.getStringList("navigator.playback.onlineSkipTimings.order"))
+
+    val restored = PlaybackPreferences(defaults = store)
+    val expected = listOf(SkipSegment.Source.introDB, SkipSegment.Source.theIntroDB, SkipSegment.Source.skipDB)
+    assertEquals(expected, restored.onlineSourceOrder.value)
+    assertEquals(expected, restored.values.onlineSourceOrder)
+  }
+
+  @Test
+  fun `stale provider order is repaired`() {
+    val store = defaults()
+    store.setStringList("navigator.playback.onlineSkipTimings.order", listOf("introDB", "jellyfin", "nonsense", "introDB"))
+    val preferences = PlaybackPreferences(defaults = store)
+    assertEquals(
+      listOf(SkipSegment.Source.introDB, SkipSegment.Source.skipDB, SkipSegment.Source.theIntroDB),
+      preferences.onlineSourceOrder.value,
+    )
+    preferences.setOnlineSourceOrder(listOf(SkipSegment.Source.theIntroDB, SkipSegment.Source.jellyfin))
+    assertEquals(
+      listOf(SkipSegment.Source.theIntroDB, SkipSegment.Source.skipDB, SkipSegment.Source.introDB),
+      preferences.onlineSourceOrder.value,
+    )
   }
 
   @Test

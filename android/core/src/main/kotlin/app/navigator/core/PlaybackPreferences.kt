@@ -15,11 +15,18 @@ public data class PlaybackPreferenceValues(
   val onlineSkipTimingsEnabled: Boolean = true,
   /** Providers left on. Used only when the master switch is on. */
   val enabledOnlineSources: Set<SkipSegment.Source> = onlineSources.toSet(),
+  /**
+   * Online providers from first to last choice. When two providers have
+   * timings of the same quality for a kind, the earlier one wins.
+   */
+  val onlineSourceOrder: List<SkipSegment.Source> = defaultOnlineSourceOrder,
   // MARK: Streaming quality
   val streamingQuality: StreamingQuality = StreamingQuality.original,
   /** Use server trickplay tiles for seek previews when available. On by default. */
   val preferTrickplay: Boolean = true,
 ) {
+  // swift normalizes the order in init; a data class val cannot be reassigned,
+  // so PlaybackPreferences saves a normalized list and merge normalizes again.
   public fun action(kind: SkipSegment.Kind): SkipSegmentAction =
     actions[kind] ?: defaultActions[kind] ?: SkipSegmentAction.off
 
@@ -44,6 +51,20 @@ public data class PlaybackPreferenceValues(
     /** Online providers available in settings. */
     public val onlineSources: List<SkipSegment.Source> =
       listOf(SkipSegment.Source.theIntroDB, SkipSegment.Source.skipDB, SkipSegment.Source.introDB)
+
+    /**
+     * The priority of online providers before the viewer changes it.
+     * SkipDB matches the release, so it leads.
+     */
+    public val defaultOnlineSourceOrder: List<SkipSegment.Source> =
+      listOf(SkipSegment.Source.skipDB, SkipSegment.Source.theIntroDB, SkipSegment.Source.introDB)
+
+    /**
+     * Keeps known online providers once each, in the given order, then adds
+     * any missing ones in the default order.
+     */
+    public fun normalizedOrder(order: List<SkipSegment.Source>): List<SkipSegment.Source> =
+      (order + defaultOnlineSourceOrder).filter { it in onlineSources }.distinct()
   }
 }
 
@@ -60,6 +81,7 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
     public const val stillWatching: String = "navigator.playback.stillWatching"
     public const val onlineSkipTimingsEnabled: String = "navigator.playback.onlineSkipTimings.enabled"
     public const val onlineSkipTimingSources: String = "navigator.playback.onlineSkipTimings.sources"
+    public const val onlineSkipTimingOrder: String = "navigator.playback.onlineSkipTimings.order"
     public const val streamingQuality: String = "navigator.playback.streamingQuality"
     public const val prefetchPlayback: String = "navigator.playback.prefetch"
     public const val preferTrickplay: String = "navigator.playback.preferTrickplay"
@@ -153,6 +175,32 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
    */
   public val enabledOnlineSources: StateFlow<Set<SkipSegment.Source>> = _enabledOnlineSources.asStateFlow()
 
+  private val _onlineSourceOrder = MutableStateFlow(
+    PlaybackPreferenceValues.normalizedOrder(
+      (defaults.getStringList(Key.onlineSkipTimingOrder) ?: emptyList()).mapNotNull { SkipSegment.Source.fromRawValue(it) },
+    ),
+  )
+
+  /** Online providers from first to last choice. Set it with `setOnlineSourceOrder` or `moveOnlineSource`. */
+  public val onlineSourceOrder: StateFlow<List<SkipSegment.Source>> = _onlineSourceOrder.asStateFlow()
+
+  /** Saves a new provider priority. Unknown and repeated sources are dropped, and missing ones go last. */
+  public fun setOnlineSourceOrder(order: List<SkipSegment.Source>) {
+    val next = PlaybackPreferenceValues.normalizedOrder(order)
+    _onlineSourceOrder.value = next
+    defaults.setStringList(Key.onlineSkipTimingOrder, next.map { it.rawValue })
+  }
+
+  /** Moves one provider up or down by [offset] places, for the accessibility actions. */
+  public fun moveOnlineSource(source: SkipSegment.Source, offset: Int) {
+    val current = _onlineSourceOrder.value
+    val index = current.indexOf(source)
+    if (index < 0) return
+    val target = (index + offset).coerceIn(0, current.size - 1)
+    if (target == index) return
+    setOnlineSourceOrder(current.toMutableList().also { it.removeAt(index); it.add(target, source) })
+  }
+
   public fun action(kind: SkipSegment.Kind): SkipSegmentAction =
     _actions.value[kind] ?: PlaybackPreferenceValues.defaultActions[kind] ?: SkipSegmentAction.off
 
@@ -179,6 +227,7 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
       stillWatching = _stillWatching.value,
       onlineSkipTimingsEnabled = _onlineSkipTimingsEnabled.value,
       enabledOnlineSources = _enabledOnlineSources.value,
+      onlineSourceOrder = _onlineSourceOrder.value,
       streamingQuality = _streamingQuality.value,
       preferTrickplay = _preferTrickplay.value,
     )

@@ -241,6 +241,40 @@ class SkipSegmentMergeTests {
   }
 
   @Test
+  fun `viewer order picks the provider within a tier`() {
+    fun winner(online: List<SkipSegment>, order: List<SkipSegment.Source>): SkipSegment.Source? =
+      SkipSegmentPlan.merge(jellyfin = emptyList(), online = online, duration = 1342.1, order = order)
+        .firstOrNull { it.kind == intro }?.source
+    val sound = listOf(skipDBExact[0], segment(intro, 80.0, 92.0, theIntroDB, verified), segment(intro, 74.0, 87.0, introDB, verified))
+    assertEquals(skipDB, winner(sound, listOf(skipDB, theIntroDB, introDB)))
+    assertEquals(introDB, winner(sound, listOf(introDB, skipDB, theIntroDB)))
+    assertEquals(theIntroDB, winner(sound, listOf(theIntroDB, introDB, skipDB)))
+    assertEquals(introDB, winner(sound.drop(1), listOf(skipDB, introDB)), "A missing provider goes last")
+  }
+
+  @Test
+  fun `order never lifts an unverified timing above a sound one`() {
+    val unverifiedSkipDB = segment(intro, 72.7, 85.3, skipDB, unverified, confidence = 0.6)
+    val weak = segment(intro, 80.0, 100.0, theIntroDB, verified, confidence = 0.3)
+    val introDBIntro = segment(intro, 200.0, 215.0, introDB, verified)
+    val plan = SkipSegmentPlan.merge(
+      jellyfin = emptyList(), online = listOf(unverifiedSkipDB, weak), duration = 1342.1,
+      order = listOf(skipDB, theIntroDB, introDB),
+    )
+    assertEquals(theIntroDB, plan.firstOrNull()?.source)
+    val first = SkipSegmentPlan.merge(
+      jellyfin = emptyList(), online = listOf(weak, introDBIntro), duration = 1342.1,
+      order = listOf(theIntroDB, introDB, skipDB),
+    )
+    assertEquals(introDB, first.firstOrNull()?.source, "Weak TheIntroDB consensus stays below sound timings")
+    val server = SkipSegmentPlan.merge(
+      jellyfin = listOf(segment(intro, 60.0, 90.0)), online = listOf(introDBIntro), duration = 1342.1,
+      order = listOf(introDB),
+    )
+    assertEquals(listOf(jellyfin), server.map { it.source }, "Jellyfin always comes first")
+  }
+
+  @Test
   fun `priority order`() {
     fun winner(online: List<SkipSegment>): SkipSegment.Source? =
       SkipSegmentPlan.merge(jellyfin = emptyList(), online = online, duration = 1342.1).firstOrNull { it.kind == intro }?.source

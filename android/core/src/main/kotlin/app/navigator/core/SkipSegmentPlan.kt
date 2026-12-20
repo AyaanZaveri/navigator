@@ -65,40 +65,43 @@ public object SkipSegmentPlan {
    *
    * A provider passes `Double.POSITIVE_INFINITY` as the end of an open range;
    * it ends at `duration`. Jellyfin segments always win. Online sources fill
-   * only the kinds Jellyfin did not provide, in this order:
+   * only the kinds Jellyfin did not provide, in three tiers. Within each tier
+   * the providers follow [order], the viewer's priority:
    *
-   * 1. SkipDB, exact, verified or corroborated.
-   * 2. TheIntroDB with a confidence of 0.5 or more, or none.
-   * 3. IntroDB.
-   * 4. TheIntroDB under 0.5.
-   * 5. SkipDB, unverified.
-   * 6. TheIntroDB, unverified.
-   * 7. IntroDB, unverified.
+   * 1. Sound timings: exact, verified or corroborated, and TheIntroDB
+   *    with a confidence of 0.5 or more, or none.
+   * 2. Sound TheIntroDB timings under 0.5.
+   * 3. Unverified timings.
    *
-   * The first group that has a kind supplies every segment of that kind.
+   * The default order (SkipDB, TheIntroDB, IntroDB) is the order the
+   * desktop tests settled on. The first group that has a kind supplies
+   * every segment of that kind.
    */
-  public fun merge(jellyfin: List<SkipSegment>, online: List<SkipSegment>, duration: Double): List<SkipSegment> {
+  public fun merge(
+    jellyfin: List<SkipSegment>,
+    online: List<SkipSegment>,
+    duration: Double,
+    order: List<SkipSegment.Source> = PlaybackPreferenceValues.defaultOnlineSourceOrder,
+  ): List<SkipSegment> {
     if (!duration.isFinite() || !(duration > 0)) return emptyList()
     val server = prepared(jellyfin.filter { it.source == SkipSegment.Source.jellyfin }, duration)
     val candidates = prepared(online.filter { it.source != SkipSegment.Source.jellyfin }, duration)
       .filter { segment -> server.none { overlap(segment, it) > jellyfinOverlapTolerance } }
     val checked = corroborated(candidates)
 
-    fun from(source: SkipSegment.Source, test: (SkipSegment) -> Boolean): List<SkipSegment> =
-      checked.filter { it.source == source && test(it) }
+    // a provider missing from the order still counts, after the listed ones,
+    // so a stale saved order never hides a source.
+    val ranked = PlaybackPreferenceValues.normalizedOrder(order)
+    fun tier(test: (SkipSegment) -> Boolean): List<List<SkipSegment>> =
+      ranked.map { source -> checked.filter { it.source == source && test(it) } }
 
     val sound: (SkipSegment) -> Boolean = { it.trust != SkipSegment.Trust.unverified }
-    val weak: (SkipSegment) -> Boolean = { (it.confidence ?: 1.0) < 0.5 }
-    val groups: List<List<SkipSegment>> = listOf(
-      server,
-      from(SkipSegment.Source.skipDB, sound),
-      from(SkipSegment.Source.theIntroDB) { sound(it) && !weak(it) },
-      from(SkipSegment.Source.introDB, sound),
-      from(SkipSegment.Source.theIntroDB) { sound(it) && weak(it) },
-      from(SkipSegment.Source.skipDB) { !sound(it) },
-      from(SkipSegment.Source.theIntroDB) { !sound(it) },
-      from(SkipSegment.Source.introDB) { !sound(it) },
-    )
+    // only TheIntroDB averages submissions, so only its low confidence means weak consensus.
+    val weak: (SkipSegment) -> Boolean = { it.source == SkipSegment.Source.theIntroDB && (it.confidence ?: 1.0) < 0.5 }
+    val groups: List<List<SkipSegment>> = listOf(server) +
+      tier { sound(it) && !weak(it) } +
+      tier { sound(it) && weak(it) } +
+      tier { !sound(it) }
     val merged = mutableListOf<SkipSegment>()
     for (group in groups) {
       val covered = merged.map { it.kind }.toSet()

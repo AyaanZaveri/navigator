@@ -89,7 +89,9 @@ public object SkipSegmentLoader {
     query: suspend () -> SkipTimingQuery?,
   ): Flow<List<SkipSegment>> = channelFlow {
     val server = jellyfin?.let { load -> runCatchingCancellable { load() }.getOrNull() } ?: emptyList()
-    var plan = SkipSegmentPlan.merge(jellyfin = server, online = emptyList(), duration = durationSeconds)
+    var plan = SkipSegmentPlan.merge(
+      jellyfin = server, online = emptyList(), duration = durationSeconds, order = preferences.onlineSourceOrder,
+    )
     send(plan)
 
     // Online sources only fill kinds Jellyfin did not provide.
@@ -108,7 +110,9 @@ public object SkipSegmentLoader {
     repeat(active.size) {
       val answer = answers.receive()
       online = online + answer.filter { it.kind in missing && it.source != SkipSegment.Source.jellyfin }
-      val next = SkipSegmentPlan.merge(jellyfin = server, online = online, duration = durationSeconds)
+      val next = SkipSegmentPlan.merge(
+        jellyfin = server, online = online, duration = durationSeconds, order = preferences.onlineSourceOrder,
+      )
       if (next != plan && isActive) {
         plan = next
         send(plan)
