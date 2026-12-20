@@ -41,8 +41,12 @@ public enum Lucide: String, CaseIterable, Sendable {
     case circleHelp = "circle-help"
     /// Lucide `circle-minus` (`CircleMinus` in mobile).
     case circleMinus = "circle-minus"
+    /// Lucide `circle-slash` (`CircleSlash` in the Apple app only).
+    case circleSlash = "circle-slash"
     /// Lucide `clapperboard` (`Clapperboard` in mobile).
     case clapperboard = "clapperboard"
+    /// Lucide `clock` (`Clock` in the Apple app only).
+    case clock = "clock"
     /// Lucide `compass` (`Compass` in the Apple app only).
     case compass = "compass"
     /// Lucide `crop` (`Crop` in mobile).
@@ -105,6 +109,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case pause = "pause"
     /// Lucide `play` (`Play` in mobile).
     case play = "play"
+    /// Lucide `plus` (`Plus` in the Apple app only).
+    case plus = "plus"
     /// Lucide `refresh-cw` (`RefreshCw` in mobile).
     case refreshCw = "refresh-cw"
     /// Lucide `rocket` (`Rocket` in the Apple app only).
@@ -260,12 +266,22 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .circle(cx: 12, cy: 12, r: 10),
                 .path("M8 12h8"),
             ]
+        case .circleSlash:
+            [
+                .circle(cx: 12, cy: 12, r: 10),
+                .line(x1: 9, y1: 15, x2: 15, y2: 9),
+            ]
         case .clapperboard:
             [
                 .path("m12.296 3.464 3.02 3.956"),
                 .path("M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"),
                 .path("M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
                 .path("m6.18 5.276 3.1 3.899"),
+            ]
+        case .clock:
+            [
+                .circle(cx: 12, cy: 12, r: 10),
+                .path("M12 6v6l4 2"),
             ]
         case .compass:
             [
@@ -464,6 +480,11 @@ public enum Lucide: String, CaseIterable, Sendable {
         case .play:
             [
                 .path("M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"),
+            ]
+        case .plus:
+            [
+                .path("M5 12h14"),
+                .path("M12 5v14"),
             ]
         case .refreshCw:
             [

@@ -44,6 +44,8 @@ const EXTRA_ICONS = [
   'ChevronDown', 'Download', 'Eye', 'EyeOff',
   // Ask Navigator's Send button.
   'ArrowUp',
+  // The Request pill's states on the title page.
+  'CircleSlash', 'Clock', 'Plus',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own
