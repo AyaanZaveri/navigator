@@ -345,12 +345,12 @@ struct LibraryGrid: View {
         store.land(on: range)
     }
 
-    /// About two screens of art either side, for titles whose page is in.
+    /// Three screens of art ahead and two behind, for titles whose page is
+    /// in, as Android's `LibraryArtWarmer` decodes them.
     private func prefetchArt(around range: Range<Int>) {
         guard let total = store.total, !range.isEmpty else { return }
-        let lead = range.count * 2
-        let ahead = range.upperBound..<min(total, range.upperBound + lead)
-        let behind = max(0, range.lowerBound - lead)..<range.lowerBound
+        let ahead = range.upperBound..<min(total, range.upperBound + range.count * 3)
+        let behind = max(0, range.lowerBound - range.count * 2)..<range.lowerBound
         // ahead first: most scrolling goes down.
         let urls = (Array(ahead) + Array(behind).reversed()).compactMap { imageURL(store.item(at: $0)) }
         LibraryImageLoader.shared.prefetch(urls, maxPixel: maxPixel)
