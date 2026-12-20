@@ -34,7 +34,7 @@ export default async function MainLayout({
     return (
         <JotaiProvider key={scope}>
             <StreamQueryProvider key={scope} scope={scope}>
-                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)} localNetwork={localProvidersAllowed()} guestTitles={guestTitlesAllowed()}>
+                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)} jellyfinOnly={session?.primary === "jellyfin"} localNetwork={localProvidersAllowed()} guestTitles={guestTitlesAllowed()}>
                     <AppUpdateProvider>
                         <MetadataPreloadPolicy />
                         <FullscreenDetector />

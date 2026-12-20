@@ -47,9 +47,12 @@ const sortFields: SortField[] = [
     { value: "rating", label: "Rating" }, { value: "year", label: "Year" },
 ];
 
-interface LibraryMediaListProps { initialPage: LibraryPageData; addonUrl: string }
+/** Where pages come from: an add-on catalog by transport URL, or a Jellyfin library by ID. */
+export type LibrarySource = { addon: string } | { jellyfin: string };
+interface LibraryMediaListProps { initialPage: LibraryPageData; addonUrl?: string; source?: LibrarySource }
 
-export function LibraryMediaList({ initialPage, addonUrl }: LibraryMediaListProps) {
+export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addonUrl ?? "" } }: LibraryMediaListProps) {
+    const [sourceName, sourceId] = "jellyfin" in source ? ["jellyfin", source.jellyfin] : ["addon", source.addon];
     const [sortField, setSortField] = useState<LibrarySort>("name");
     const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
     const [searchQuery, setSearchQuery] = useState("");
@@ -69,7 +72,7 @@ export function LibraryMediaList({ initialPage, addonUrl }: LibraryMediaListProp
         if (requestKey === loaded.key) return;
         const controller = new AbortController();
         const params = new URLSearchParams(requestKey);
-        params.set("addon", addonUrl);
+        params.set(sourceName, sourceId);
         const timer = setTimeout(async () => {
             try {
                 const response = await fetch(`/api/library?${params}`, { signal: controller.signal, cache: "no-store" });
@@ -82,7 +85,7 @@ export function LibraryMediaList({ initialPage, addonUrl }: LibraryMediaListProp
             }
         }, new URLSearchParams(loaded.key).get("q") === searchQuery ? 0 : 150);
         return () => { clearTimeout(timer); controller.abort(); };
-    }, [requestKey, loaded.key, addonUrl, retry, searchQuery]);
+    }, [requestKey, loaded.key, sourceName, sourceId, retry, searchQuery]);
 
     const handleReroll = () => { setSeed(value => (value + 1) >>> 0); setPage(1); };
     const changePage = (next: number) => {
@@ -207,7 +210,7 @@ export function LibraryMediaList({ initialPage, addonUrl }: LibraryMediaListProp
                         <div className="text-muted-foreground text-sm">
                             {searchQuery
                                 ? `No media items match “${searchQuery}”`
-                                : "Try another catalog"}
+                                : sourceName === "jellyfin" ? "Add titles to this library on your Jellyfin server" : "Try another catalog"}
                         </div>
                     </div>
                 </div>
