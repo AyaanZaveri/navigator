@@ -28,9 +28,10 @@ export default async function JellyfinLibraryPage({ params }: { params: Promise<
                 {libraries && libraries.length > 1 && <JellyfinLibraryChips libraries={libraries} selected={library.id} />}
                 <div>
                     <h1 className="mb-1 text-3xl font-semibold text-foreground font-poppins">{library.name}</h1>
-                    <span className="font-mono text-muted-foreground">
+                    {/* Over the page gradient, muted text falls below 4.5:1, so the count uses 80% foreground. */}
+                    <p className="text-sm font-medium tabular-nums text-foreground/80">
                         {initialPage.totalLibraryCount} {initialPage.totalLibraryCount === 1 ? "title" : "titles"}
-                    </span>
+                    </p>
                 </div>
                 <LibraryMediaList key={library.id} initialPage={initialPage} source={{ jellyfin: library.id }} />
             </div>
