@@ -121,6 +121,8 @@ internal fun PlayerUiState.tracksState(): PlayerTracksState = PlayerTracksState(
   audio = audioTracks.map { it.toOption(it.id == selectedAudioTrackID) },
   subtitles = subtitleTracks.map { it.toOption(it.id == selectedSubtitleTrackID) },
   subtitlesOff = selectedSubtitleTrackID == null,
+  secondarySubtitles = secondarySubtitleTracks.map { it.toOption(it.id == selectedSecondarySubtitleID) },
+  secondaryOff = selectedSecondarySubtitleID == null,
   timing = timingState(),
 )
 
@@ -132,7 +134,11 @@ internal fun PlayerUiState.timingState(): PlayerTimingState? {
   if (!supportsSubtitleDelay && !supportsAudioDelay) return null
   return PlayerTimingState(
     subtitles = if (supportsSubtitleDelay) {
-      syncRow(subtitleDelay, unavailable = if (selectedSubtitleTrackID == null) PlayerSyncUnavailable.subtitlesOff else null)
+      // the second subtitle follows this delay too, so it counts as subtitles being on.
+      syncRow(
+        subtitleDelay,
+        unavailable = if (selectedSubtitleTrackID == null && selectedSecondarySubtitleID == null) PlayerSyncUnavailable.subtitlesOff else null,
+      )
     } else {
       null
     },

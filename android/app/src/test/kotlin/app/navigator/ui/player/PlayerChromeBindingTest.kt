@@ -243,4 +243,26 @@ class PlayerChromeBindingTest {
     assertTrue(raised > base)
     assertEquals(0.08f, subtitleBottomFraction(phone, 0.0, raised = true))
   }
+
+  @Test
+  fun `the second subtitles section lists the choices with off first`() {
+    val state = base.copy(
+      secondarySubtitleTracks = listOf(row(3, "Spanish"), row(4, "French")),
+      selectedSecondarySubtitleID = 4,
+    )
+    val tracks = state.tracksState()
+    assertEquals(listOf("Spanish", "French"), tracks.secondarySubtitles.map { it.label })
+    assertEquals(listOf(false, true), tracks.secondarySubtitles.map { it.selected })
+    assertFalse(tracks.secondaryOff)
+    assertTrue(base.tracksState().secondaryOff)
+    assertTrue(base.tracksState().secondarySubtitles.isEmpty())
+  }
+
+  @Test
+  fun `timing stays usable while only the second subtitle shows`() {
+    val on = base.copy(supportsSubtitleDelay = true, selectedSecondarySubtitleID = 3).timingState()
+    assertNull(on?.subtitles?.unavailable)
+    val off = base.copy(supportsSubtitleDelay = true).timingState()
+    assertEquals(PlayerSyncUnavailable.subtitlesOff, off?.subtitles?.unavailable)
+  }
 }

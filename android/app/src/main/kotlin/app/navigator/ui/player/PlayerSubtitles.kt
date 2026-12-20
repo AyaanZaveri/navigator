@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.view.accessibility.CaptioningManager
 import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -11,7 +12,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.core.content.res.ResourcesCompat
@@ -21,6 +24,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import app.navigator.R
+import app.navigator.core.SecondarySubtitleOpacity
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleOutline
 import app.navigator.ui.player.components.PlayerSubtitleText
@@ -34,6 +38,8 @@ internal fun PlayerTextSubtitles(
   outline: SubtitleOutline,
   maxTextWidth: Dp,
   modifier: Modifier = Modifier,
+  // the second subtitle stacked above the main line, in one column so it follows the main block's height.
+  above: (@Composable () -> Unit)? = null,
 ) {
   var text by remember(player) { mutableStateOf("") }
   DisposableEffect(player) {
@@ -48,15 +54,44 @@ internal fun PlayerTextSubtitles(
     }
     onDispose { player?.removeListener(listener) }
   }
-  if (text.isNotEmpty()) {
-    PlayerSubtitleText(
-      text = text,
-      fontSize = fontSize,
-      modifier = modifier.widthIn(max = maxTextWidth),
-      color = color,
-      outline = outline,
-    )
+  Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    above?.invoke()
+    if (text.isNotEmpty()) {
+      PlayerSubtitleText(
+        text = text,
+        fontSize = fontSize,
+        modifier = Modifier.widthIn(max = maxTextWidth),
+        color = color,
+        outline = outline,
+      )
+    }
   }
+}
+
+// parity: player.subtitle-secondary
+/**
+ * The second subtitle line, drawn like the main one at the second size
+ * and opacity. The alpha sits on one layer, so the outline and the fill
+ * fade together instead of showing the stroke through the fill.
+ */
+@Composable
+internal fun PlayerSecondarySubtitle(
+  text: String,
+  fontSize: Dp,
+  opacityPercent: Int,
+  color: SubtitleColor,
+  outline: SubtitleOutline,
+  maxTextWidth: Dp,
+  modifier: Modifier = Modifier,
+) {
+  if (text.isEmpty()) return
+  PlayerSubtitleText(
+    text = text,
+    fontSize = fontSize,
+    modifier = modifier.widthIn(max = maxTextWidth).alpha(SecondarySubtitleOpacity.alpha(opacityPercent)),
+    color = color,
+    outline = outline,
+  )
 }
 
 /** Use plain text from active cues as iOS does. Media3 draws the picture cues. */

@@ -14,12 +14,14 @@ import app.navigator.core.PlaybackPreferenceValues
 import app.navigator.core.PlaybackReportSchedule
 import app.navigator.core.PlaybackSession
 import app.navigator.core.RememberedTracks
+import app.navigator.core.SecondarySubtitle
 import app.navigator.core.SkipSegment
 import app.navigator.core.SkipSegmentAction
 import app.navigator.core.SkipSegmentPlan
 import app.navigator.core.SkipSegmentState
 import app.navigator.core.StreamingQuality
 import app.navigator.core.player.PlayerContinuationMath
+import app.navigator.core.player.PlayerTextCue
 import app.navigator.core.player.PlayerTrackLanguage
 import app.navigator.core.player.PlayerVideoFit
 import app.navigator.core.runCatchingCancellable
@@ -136,6 +138,13 @@ class PlayerModel(
   // parity: player.progress-report
   private var progressed = false
 
+  // parity: player.subtitle-secondary
+  // the second subtitle lasts for this playback only, and the host draws it from a webvtt fetch.
+  private var secondaryID: Int? = null
+  private var secondaryCues: List<PlayerTextCue> = emptyList()
+  private var secondaryLoad: Job? = null
+  private var secondaryChoices: Triple<PlaybackSession, Int?, List<PlayerTrackRow>>? = null
+
   // skip segments
   private var segments: List<SkipSegment> = emptyList()
   private var skipPrompt: SkipPrompt? = null
@@ -246,6 +255,38 @@ class PlayerModel(
     return list.mapIndexed { index, chapter -> PlayerChapterItem(index, chapter.name, chapter.startSeconds, chapter.imageURL) }
   }
 
+  /**
+   * The rows of the Second subtitles choice: text tracks without the main
+   * one. A pick that is gone (the main track became it, or another version
+   * opened) turns the second subtitle off.
+   */
+  private fun secondaryRows(s: PlayerEngineSnapshot): List<PlayerTrackRow> {
+    val session = session ?: return emptyList()
+    val main = trackSelection.subtitleServerIndex(s, session)
+    val cached = secondaryChoices
+    val rows = if (cached != null && cached.first === session && cached.second == main) {
+      cached.third
+    } else {
+      val tracks = SecondarySubtitle.choices(session, main).mapIndexed { index, stream ->
+        val track = PlayerTrack(
+          id = stream.index, name = stream.title, language = stream.language, codec = stream.codec,
+          isDefault = stream.isDefault, isForced = stream.isForced, isExternal = stream.isExternal, serverStreamIndex = stream.index,
+        )
+        PlayerTrackRow(track, track.display(index))
+      }
+      PlayerTrackLanguage.sorted(tracks) { it.display }.also { secondaryChoices = Triple(session, main, it) }
+    }
+    if (secondaryID != null && rows.none { it.id == secondaryID }) clearSecondary()
+    return rows
+  }
+
+  private fun clearSecondary() {
+    secondaryLoad?.cancel()
+    secondaryLoad = null
+    secondaryID = null
+    secondaryCues = emptyList()
+  }
+
   /** Rebuilds [state] from the engine and the model's own values. */
   private fun publish(s: PlayerEngineSnapshot = snapshot) {
     val failed = s.engineFailed
@@ -258,6 +299,7 @@ class PlayerModel(
     val now = environment.now()
     val audioRows = PlayerTrackLanguage.sorted(s.audioTracks.mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
     val subtitleRows = PlayerTrackLanguage.sorted(s.subtitleTracks.mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
+    val secondaryRows = secondaryRows(s)
     _state.value = _state.value.copy(
       firstFrame = s.hasFirstFrame,
       failed = failed,
@@ -287,6 +329,10 @@ class PlayerModel(
       videoFit = s.videoFit,
       audioTracks = audioRows,
       subtitleTracks = subtitleRows,
+      secondarySubtitleTracks = secondaryRows,
+      selectedSecondarySubtitleID = secondaryID,
+      // the main delay moves this line too; cues are on the file clock, so the clock runs that far behind.
+      secondarySubtitleText = if (secondaryID == null) "" else SecondarySubtitle.activeText(secondaryCues, s.position, s.subtitleDelay),
       selectedAudioTrackID = s.selectedAudioTrackID,
       selectedSubtitleTrackID = s.selectedSubtitleTrackID,
       hasTracks = s.audioTracks.isNotEmpty() || s.subtitleTracks.isNotEmpty(),
@@ -950,6 +996,26 @@ class PlayerModel(
     val engine = _engine.value
     val session = session
     if (engine != null && session != null) trackSelection.selectSubtitle(id, engine, session)
+    bumpAutoHide()
+    publish()
+  }
+
+  /** The second subtitle track, by server stream index. Null turns it off. */
+  fun selectSecondarySubtitle(id: Int?) {
+    val session = session
+    clearSecondary()
+    val url = if (id != null && session != null) SecondarySubtitle.url(session, id) else null
+    if (id != null && url != null) {
+      secondaryID = id
+      secondaryLoad = viewModelScope.launch {
+        // a failed fetch leaves the pick on with nothing to show, so the row still reads as chosen.
+        val cues = runCatchingCancellable { environment.subtitleCues(url) }.getOrDefault(emptyList())
+        if (secondaryID == id) {
+          secondaryCues = cues
+          publish()
+        }
+      }
+    }
     bumpAutoHide()
     publish()
   }

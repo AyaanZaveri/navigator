@@ -15,6 +15,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.runtime.key
@@ -113,8 +116,10 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.SkipSegment
+import app.navigator.core.SecondarySubtitlePlacement
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleOutline
+import app.navigator.core.player.PlayerSubtitleStyle
 import app.navigator.core.player.PlayerVideoFit
 import app.navigator.platform.LocalHaptics
 import app.navigator.player.AppPlayerEnvironment
@@ -295,6 +300,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
         fit = state.videoFit,
         layout = layout,
         raiseSubtitles = state.controlsVisible && live && !pictureInPicture.active,
+        secondaryText = state.secondarySubtitleText,
       )
       if (!pictureInPicture.active) {
         val videoAspect = if (videoSize.width > 0 && videoSize.height > 0) {
@@ -537,6 +543,7 @@ private fun PlayerOpenDrawer(
         state = state.tracksState(),
         onSelectAudio = model::selectAudio,
         onSelectSubtitle = model::selectSubtitle,
+        onSelectSecondarySubtitle = model::selectSecondarySubtitle,
         onTimingStep = { kind, direction, large ->
           // read the latest offsets: a held button repeats faster than this lambda is rebuilt.
           val value = model.state.value.steppedDelay(kind, direction, large)
@@ -649,9 +656,13 @@ private fun BoxWithConstraintsScope.PlayerVideoSurface(
   fit: PlayerVideoFit,
   layout: PlayerLayoutMetrics,
   raiseSubtitles: Boolean,
+  secondaryText: String,
 ) {
   val settings = LocalAppContainer.current.appSettings
   val size by settings.subtitleSize.collectAsStateWithLifecycle()
+  val placement by settings.secondarySubtitlePlacement.collectAsStateWithLifecycle()
+  val secondarySize by settings.secondarySubtitleSize.collectAsStateWithLifecycle()
+  val secondaryOpacity by settings.secondarySubtitleOpacity.collectAsStateWithLifecycle()
   val color by settings.subtitleColor.collectAsStateWithLifecycle()
   val outline by settings.subtitleOutline.collectAsStateWithLifecycle()
   val captions = rememberSystemCaptions()
@@ -703,18 +714,57 @@ private fun BoxWithConstraintsScope.PlayerVideoSurface(
     },
     modifier = Modifier.fillMaxSize(),
   )
+  val safeTextWidth = (maxWidth - layout.horizontalInset.dp * 2).coerceAtLeast(0.dp)
+  val textWidth = minOf(maxWidth * 0.9f, safeTextWidth)
+  val secondaryFontSize = layout.subtitleFontSize.dp * (secondarySize.scale.toFloat() * captions.fontScale)
+  val secondaryLine: @Composable (Modifier) -> Unit = { lineModifier ->
+    PlayerSecondarySubtitle(
+      text = secondaryText,
+      fontSize = secondaryFontSize,
+      opacityPercent = secondaryOpacity,
+      color = color,
+      outline = outline,
+      maxTextWidth = textWidth,
+      modifier = lineModifier,
+    )
+  }
+  val above = placement == SecondarySubtitlePlacement.above
   if (systemStyle == null) {
-    val safeTextWidth = (maxWidth - layout.horizontalInset.dp * 2).coerceAtLeast(0.dp)
     PlayerTextSubtitles(
       player = player,
       fontSize = fontSize,
       color = color,
       outline = outline,
-      maxTextWidth = minOf(maxWidth * 0.9f, safeTextWidth),
+      maxTextWidth = textWidth,
       modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * bottomFraction),
+      above = if (above && secondaryText.isNotEmpty()) {
+        { secondaryLine(Modifier.padding(bottom = SecondarySubtitleGap)) }
+      } else {
+        null
+      },
+    )
+  } else if (above) {
+    // system captions are drawn by media3, which cannot be measured; stand two main lines above its baseline.
+    val mainBlock = fontSize * (PlayerSubtitleStyle.lineHeight.toFloat() * 2)
+    secondaryLine(
+      Modifier
+        .align(Alignment.BottomCenter)
+        .padding(bottom = maxHeight * bottomFraction + mainBlock + SecondarySubtitleGap),
+    )
+  }
+  if (!above) {
+    // the top of the picture, 8% down and clear of a camera cutout.
+    val topInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    secondaryLine(
+      Modifier
+        .align(Alignment.TopCenter)
+        .padding(top = maxOf(maxHeight * 0.08f, topInset + SecondarySubtitleGap)),
     )
   }
 }
+
+/** Air between the second subtitle and what it sits next to. */
+private val SecondarySubtitleGap = 4.dp
 
 // Media3 still draws bitmap cues on the original video bounds. Only its text is transparent.
 @OptIn(UnstableApi::class)

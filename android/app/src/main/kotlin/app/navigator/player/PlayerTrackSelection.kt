@@ -136,6 +136,12 @@ class PlayerTrackSelection(private val now: () -> Double) {
     engine.selectSubtitleTrack(id)
   }
 
+  /** The server stream index of the main subtitle on screen, or null when off or not mapped. */
+  fun subtitleServerIndex(state: PlayerEngineSnapshot, session: PlaybackSession): Int? {
+    val selected = state.selectedSubtitleTrackID ?: return null
+    return mapped(state, session, PlaybackStream.Kind.subtitle).firstOrNull { it.id == selected }?.serverIndex
+  }
+
   /**
    * The tracks playing now, as languages, so a reload of the same item
    * (such as a quality change) can pick them again.

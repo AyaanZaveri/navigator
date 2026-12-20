@@ -57,6 +57,7 @@
     <string name="player_subtitles">Subtitles</string>
     <string name="player_video">Video</string>
     <string name="player_subtitles_off_row">Off</string>
+    <string name="player_second_subtitles">Second subtitles</string>
     <string name="player_no_tracks">No audio or subtitle tracks are available for this stream.</string>
     <string name="player_chapter_number">Chapter %1$d</string>
     <string name="player_row_with_detail">%1$s, %2$s</string>

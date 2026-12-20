@@ -9,6 +9,7 @@ import app.navigator.core.PlaybackMethod
 import app.navigator.core.PlaybackPreferenceValues
 import app.navigator.core.PlaybackReportSchedule
 import app.navigator.core.PlaybackSession
+import app.navigator.core.PlaybackStream
 import app.navigator.core.SkipSegment
 import app.navigator.core.SkipSegmentAction
 import app.navigator.core.StillWatchingPreset
@@ -16,6 +17,7 @@ import app.navigator.core.StreamingQuality
 import app.navigator.core.TrackPreferenceStore
 import app.navigator.core.TrackPreferences
 import app.navigator.core.TrickplayInfo
+import app.navigator.core.player.PlayerTextCue
 import app.navigator.core.player.PlayerVideoFit
 import app.navigator.ui.navigation.PlaybackRequest
 import kotlinx.coroutines.CoroutineScope
@@ -94,7 +96,9 @@ private class FakeEngine(
     state = state.copy(videoFit = fit)
   }
 
-  override fun setSubtitleDelay(seconds: Double) = Unit
+  override fun setSubtitleDelay(seconds: Double) {
+    state = state.copy(subtitleDelay = seconds)
+  }
 
   override fun setAudioDelay(seconds: Double) = Unit
 
@@ -131,6 +135,11 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
   var serverConverts = true
   var homeReloads = 0
   var progressChanges = 0
+  var streams: List<PlaybackStream> = emptyList()
+  var textSubtitleURLs: Map<Int, String> = emptyMap()
+  var cueFiles: Map<String, List<PlayerTextCue>> = emptyMap()
+
+  override suspend fun subtitleCues(url: String): List<PlayerTextCue> = cueFiles[url] ?: emptyList()
 
   override fun now(): Double = scope.testScheduler.currentTime / 1000.0
   override val screenReaderRunning: Boolean get() = reader
@@ -183,6 +192,8 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
       durationSeconds = 1_200.0,
       streamingQuality = streamingQuality,
       trickplay = trickplay,
+      streams = streams,
+      textSubtitleURLs = textSubtitleURLs,
     )
   }
 
@@ -424,6 +435,110 @@ class PlayerModelTests {
     play(0.5) { engine }
     assertEquals(7, model.state.value.selectedSubtitleTrackID)
     model.close()
+  }
+
+  private fun TestScope.secondaryModel(environment: FakeEnvironment): Pair<PlayerModel, FakeEngine> {
+    fun text(index: Int, language: String) = PlaybackStream(
+      index = index, kind = PlaybackStream.Kind.subtitle, language = language, codec = "subrip", isTextSubtitle = true,
+    )
+    environment.streams = listOf(text(2, "eng"), text(3, "spa"), text(4, "fra"), PlaybackStream(index = 5, kind = PlaybackStream.Kind.subtitle, codec = "pgssub"))
+    environment.textSubtitleURLs = mapOf(2 to "u2", 3 to "u3", 4 to "u4")
+    environment.cueFiles = mapOf(
+      "u3" to listOf(PlayerTextCue(10.0, 12.0, "Hola"), PlayerTextCue(20.0, 22.0, "Adiós")),
+      "u4" to listOf(PlayerTextCue(10.0, 12.0, "Bonjour")),
+    )
+    val model = model(environment)
+    model.start()
+    play(1.0) { environment.engines.lastOrNull() }
+    val engine = environment.engines.single()
+    // the main subtitle is the english track, stream 2.
+    engine.state = engine.state.copy(
+      subtitleTracks = listOf(PlayerTrack(id = 7, name = null, language = "eng", codec = "subrip")),
+    )
+    // picked by hand: the default preferences would otherwise turn the main subtitle off.
+    model.selectSubtitle(7)
+    play(0.5) { engine }
+    return model to engine
+  }
+
+  @Test
+  fun secondSubtitleChoicesLeaveOutPicturesAndTheMainTrack() = runTest(dispatcher) {
+    val (model, _) = secondaryModel(FakeEnvironment(this))
+    // a failed check must still stop the clock loop, or the test never ends.
+    try {
+      assertEquals(listOf(3, 4), model.state.value.secondarySubtitleTracks.map { it.id }.sorted())
+      assertNull(model.state.value.selectedSecondarySubtitleID)
+      assertEquals("", model.state.value.secondarySubtitleText)
+    } finally {
+      model.close()
+    }
+  }
+
+  @Test
+  fun secondSubtitleShowsTheCueAtTheClockMinusTheDelay() = runTest(dispatcher) {
+    val (model, engine) = secondaryModel(FakeEnvironment(this))
+    // a failed check must still stop the clock loop, or the test never ends.
+    try {
+      model.selectSecondarySubtitle(3)
+      play(0.5) { engine }
+      assertEquals(3, model.state.value.selectedSecondarySubtitleID)
+      engine.state = engine.state.copy(position = 11.0)
+      play(0.2) { null }
+      assertEquals("Hola", model.state.value.secondarySubtitleText)
+      engine.state = engine.state.copy(position = 15.0)
+      play(0.2) { null }
+      assertEquals("", model.state.value.secondarySubtitleText)
+      // the main delay moves it too: a cue at 20 s shows at 21.5 s with a 1.5 s delay.
+      model.setSubtitleDelay(1.5)
+      engine.state = engine.state.copy(position = 21.5)
+      play(0.2) { null }
+      assertEquals("Adiós", model.state.value.secondarySubtitleText)
+    } finally {
+      model.close()
+    }
+  }
+
+  @Test
+  fun secondSubtitleKeepsShowingWhenTheMainSubtitleIsOff() = runTest(dispatcher) {
+    val (model, engine) = secondaryModel(FakeEnvironment(this))
+    // a failed check must still stop the clock loop, or the test never ends.
+    try {
+      model.selectSecondarySubtitle(3)
+      play(0.5) { engine }
+      model.selectSubtitle(null)
+      engine.state = engine.state.copy(position = 11.0)
+      play(0.3) { null }
+      assertNull(model.state.value.selectedSubtitleTrackID)
+      assertEquals("Hola", model.state.value.secondarySubtitleText)
+      // with the main off, its track is a choice again.
+      assertEquals(listOf(2, 3, 4), model.state.value.secondarySubtitleTracks.map { it.id }.sorted())
+    } finally {
+      model.close()
+    }
+  }
+
+  @Test
+  fun secondSubtitleTurnsOffWhenItBecomesTheMainTrack() = runTest(dispatcher) {
+    val (model, engine) = secondaryModel(FakeEnvironment(this))
+    // a failed check must still stop the clock loop, or the test never ends.
+    try {
+      model.selectSecondarySubtitle(3)
+      play(0.5) { engine }
+      engine.state = engine.state.copy(
+        subtitleTracks = listOf(
+          PlayerTrack(id = 7, name = null, language = "eng", codec = "subrip"),
+          PlayerTrack(id = 8, name = null, language = "spa", codec = "subrip"),
+        ),
+      )
+      model.selectSubtitle(8)
+      play(0.5) { engine }
+      assertNull(model.state.value.selectedSecondarySubtitleID)
+      assertEquals("", model.state.value.secondarySubtitleText)
+      model.selectSecondarySubtitle(null)
+      assertNull(model.state.value.selectedSecondarySubtitleID)
+    } finally {
+      model.close()
+    }
   }
 
   @Test

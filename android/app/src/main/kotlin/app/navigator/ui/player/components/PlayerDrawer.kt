@@ -433,6 +433,7 @@ fun ColumnScope.PlayerTracksPanel(
   state: PlayerTracksState,
   onSelectAudio: (Int) -> Unit,
   onSelectSubtitle: (Int?) -> Unit,
+  onSelectSecondarySubtitle: (Int?) -> Unit,
   onTimingStep: (kind: PlayerSyncKind, direction: Int, large: Boolean) -> Unit,
   onTimingReset: () -> Unit,
   flagImage: (@Composable (region: String) -> Unit)? = null,
@@ -477,6 +478,26 @@ fun ColumnScope.PlayerTracksPanel(
             selected = track.selected,
             flagImage = flagImage,
             onClick = { onSelectSubtitle(track.id) },
+          )
+        }
+      }
+    }
+    if (state.secondarySubtitles.isNotEmpty()) {
+      PlayerDrawerSection(stringResource(R.string.player_second_subtitles)) {
+        PlayerDrawerRow(
+          label = stringResource(R.string.player_subtitles_off_row),
+          leading = PlayerDrawerLeading.Icon(PlayerIcon.captionsOff),
+          selected = state.secondaryOff,
+          onClick = { onSelectSecondarySubtitle(null) },
+        )
+        for (track in state.secondarySubtitles) {
+          PlayerDrawerRow(
+            label = track.label,
+            detail = track.detail,
+            leading = PlayerDrawerLeading.Language(track.language, track.flag),
+            selected = track.selected,
+            flagImage = flagImage,
+            onClick = { onSelectSecondarySubtitle(track.id) },
           )
         }
       }
@@ -613,6 +634,11 @@ private fun PlayerTracksDrawerPreview() {
             PlayerTrackOption(5, "Track 3", "PGS", null, null),
           ),
           subtitlesOff = false,
+          secondarySubtitles = listOf(
+            PlayerTrackOption(6, "Spanish", "SRT", "es", "ES", selected = true),
+            PlayerTrackOption(7, "French", "SRT", "fr", "FR"),
+          ),
+          secondaryOff = false,
           timing = PlayerTimingState(
             subtitles = PlayerSyncRowState(0.5, canEarlier = true, canLater = true),
             audio = PlayerSyncRowState(0.0, canEarlier = true, canLater = true),
@@ -620,6 +646,7 @@ private fun PlayerTracksDrawerPreview() {
         ),
         onSelectAudio = {},
         onSelectSubtitle = {},
+        onSelectSecondarySubtitle = {},
         onTimingStep = { _, _, _ -> },
         onTimingReset = {},
       )

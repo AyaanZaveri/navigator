@@ -10,6 +10,7 @@ import app.navigator.core.PlaybackSession
 import app.navigator.core.SkipSegment
 import app.navigator.core.StillWatchingPreset
 import app.navigator.core.StreamingQuality
+import app.navigator.core.player.PlayerTextCue
 import app.navigator.core.TrackPreferenceStore
 import app.navigator.core.TrackPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +55,12 @@ interface PlayerEnvironment {
     duration: Double,
     maxWidthPx: Int = MediaMetadataOriginSession.MAX_DECODE_WIDTH_PX,
   ): OriginPreviewSource? = null
+
+  /**
+   * The cues of the WebVTT file at [url] (a server url or a saved file), for the second
+   * subtitle track. Empty when it cannot be read.
+   */
+  suspend fun subtitleCues(url: String): List<PlayerTextCue> = emptyList()
 
   /** Chapters stored inside the file at [url], for servers that send none. */
   suspend fun readEmbeddedChapters(url: String, headers: Map<String, String>): List<PlaybackChapter> = emptyList()

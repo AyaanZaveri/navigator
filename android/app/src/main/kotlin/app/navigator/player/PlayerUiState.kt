@@ -139,6 +139,15 @@ data class PlayerUiState(
   /** Null when subtitles are off. */
   val selectedSubtitleTrackID: Int? = null,
   val hasTracks: Boolean = false,
+  /**
+   * The text tracks that can be the second subtitle: not the main one, no
+   * pictures. Row ids are the server's stream indices.
+   */
+  val secondarySubtitleTracks: List<PlayerTrackRow> = emptyList(),
+  /** Null when the second subtitle is off. */
+  val selectedSecondarySubtitleID: Int? = null,
+  /** The second subtitle's line at the playback clock, empty when none shows. */
+  val secondarySubtitleText: String = "",
   val subtitleDelay: Double = 0.0,
   val supportsSubtitleDelay: Boolean = false,
   val audioDelay: Double = 0.0,

@@ -20,6 +20,8 @@ import app.navigator.core.StillWatchingPreset
 import app.navigator.core.StreamingQuality
 import app.navigator.core.TrackPreferenceStore
 import app.navigator.core.TrackPreferences
+import app.navigator.core.player.PlayerTextCue
+import app.navigator.core.player.WebVTT
 import app.navigator.core.authorizationHeader
 import app.navigator.core.DownloadManager
 import app.navigator.core.DownloadProgressSync
@@ -91,6 +93,18 @@ class AppPlayerEnvironment(
     // the keyframe index costs one keyframe per still; the retriever scans 20 s of video first.
     IndexedOriginSession.open(url, headers, playhead, maxWidthPx, container.http)
       ?: MediaMetadataOriginSession.open(url, headers, playhead, duration, maxWidthPx, container.http)
+
+  override suspend fun subtitleCues(url: String): List<PlayerTextCue> = withContext(Dispatchers.IO) {
+    // a download keeps its subtitle as a file; the server's is an http url that carries the key.
+    val text = if (url.startsWith("file:")) {
+      java.io.File(java.net.URI(url)).readText()
+    } else {
+      container.http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { response ->
+        if (response.isSuccessful) response.body.string() else null
+      }
+    }
+    text?.let(WebVTT::parse) ?: emptyList()
+  }
 
   override suspend fun readEmbeddedChapters(url: String, headers: Map<String, String>): List<PlaybackChapter> =
     EmbeddedChapters.read(url, headers, container.http)

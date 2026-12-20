@@ -106,6 +106,10 @@ data class PlayerTracksState(
   val subtitles: List<PlayerTrackOption> = emptyList(),
   /** Subtitles are off: the Off row is selected. */
   val subtitlesOff: Boolean = true,
+  /** The text tracks that can be the second subtitle. Empty hides the section. */
+  val secondarySubtitles: List<PlayerTrackOption> = emptyList(),
+  /** The second subtitle is off: the Off row is selected. */
+  val secondaryOff: Boolean = true,
   val timing: PlayerTimingState? = null,
 )
 
