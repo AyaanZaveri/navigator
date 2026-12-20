@@ -26,7 +26,6 @@ type ProfileMenuProps = { email: string; profile?: HeaderProfile | null; onSignO
 
 function ProfileMenu({ email, profile, onSignOut = logout }: ProfileMenuProps) {
     const router = useRouter();
-    const { jellyfinOnly } = useAccountAccess();
     const [shortcutModifier] = useNavigatorShortcut();
     const { theme, setTheme } = useTheme();
     const mounted = useSyncExternalStore(subscribe, () => true, () => false);
@@ -41,8 +40,8 @@ function ProfileMenu({ email, profile, onSignOut = logout }: ProfileMenuProps) {
             onThemeChange={setTheme}
             items={[
                 { label: "Home", icon: <Home size={16} aria-hidden="true" />, onSelect: () => router.push("/") },
-                // Jellyfin-only accounts browse each of their libraries here. Add-ons need a Stremio or Nuvio account.
-                ...(jellyfinOnly ? [{ label: "Libraries", icon: <LibraryBig size={16} aria-hidden="true" />, onSelect: () => router.push("/libraries") }] : []),
+                // Jellyfin libraries and add-on catalogs, one chip row for each account.
+                { label: "Libraries", icon: <LibraryBig size={16} aria-hidden="true" />, onSelect: () => router.push("/libraries") },
                 { label: "Settings", keys: [shortcutModifier, ","], icon: <Settings size={16} aria-hidden="true" />, onSelect: () => router.push("/settings") },
                 { label: "Accounts", icon: <Users size={16} aria-hidden="true" />, onSelect: () => router.push("/settings/accounts") },
                 { label: "Add-ons", icon: <Puzzle size={16} aria-hidden="true" />, onSelect: () => router.push("/addons") },
