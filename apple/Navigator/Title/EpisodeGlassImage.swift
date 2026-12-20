@@ -137,3 +137,57 @@ final class EpisodeGlassCache {
         }
     }
 }
+
+/// Renders a season's episode glass before the cards scroll in, so each
+/// card shows its still and glass on its first frame. Web requests every
+/// card's glass at once, nearest the focused card first
+/// (`season-episodes.tsx`); this does the same in a small pool. Ported to
+/// `EpisodeGlassWarmer` in `EpisodeGlassImage.kt`.
+@MainActor
+enum EpisodeGlassWarmer {
+    /// Glass renders at once. Each is six blur passes, so two keep the
+    /// cores free for scrolling.
+    static let parallelRenders = 2
+
+    /// The order to warm `count` cards in: `focus` first, then outward,
+    /// right before left, since a swipe reveals the cards to the right.
+    nonisolated static func order(count: Int, focus: Int) -> [Int] {
+        guard count > 0 else { return [] }
+        let start = min(max(focus, 0), count - 1)
+        var order = [start]
+        var step = 1
+        while order.count < count {
+            if start + step < count { order.append(start + step) }
+            if start - step >= 0 { order.append(start - step) }
+            step += 1
+        }
+        return order
+    }
+
+    /// Warms `stills` (one per card, in rail order; nil for a card with no
+    /// still) for cards of `size` whose sharp still is `imageHeight` tall.
+    /// Cancelling stops new work; a render already started finishes and is
+    /// cached.
+    static func warm(_ stills: [URL?], focus: Int, size: CGSize, imageHeight: CGFloat, contentStart: Double, scale: CGFloat) async {
+        var seen = Set<URL>()
+        let pending = order(count: stills.count, focus: focus).compactMap { stills[$0] }.filter {
+            seen.insert($0).inserted && EpisodeGlassCache.shared.cached($0, size: size, imageHeight: imageHeight) == nil
+        }
+        guard !pending.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            var next = pending.makeIterator()
+            for _ in 0..<parallelRenders {
+                guard let url = next.next() else { break }
+                group.addTask { await render(url, size: size, imageHeight: imageHeight, contentStart: contentStart, scale: scale) }
+            }
+            while await group.next() != nil {
+                guard !Task.isCancelled, let url = next.next() else { continue }
+                group.addTask { await render(url, size: size, imageHeight: imageHeight, contentStart: contentStart, scale: scale) }
+            }
+        }
+    }
+
+    private static func render(_ url: URL, size: CGSize, imageHeight: CGFloat, contentStart: Double, scale: CGFloat) async {
+        _ = await EpisodeGlassCache.shared.material(url, size: size, imageHeight: imageHeight, contentStart: contentStart, scale: scale)
+    }
+}
