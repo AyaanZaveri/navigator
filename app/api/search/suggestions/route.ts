@@ -1,4 +1,5 @@
 import { searchDiscovery } from "@/lib/discovery";
+import { jellyfinOnlySession, searchJellyfinLibrary } from "@/lib/server/jellyfin/library";
 import { searchAddonCatalogs } from "@/lib/addon-search";
 import { searchResponseStream } from "@/lib/search-response-stream";
 import type { SearchCatalogSection } from "@/types/stremio";
@@ -9,7 +10,18 @@ type SuggestionEvent = { sections: SearchCatalogSection[] } | { error: string };
 export async function GET(request: Request) {
     const query = new URL(request.url).searchParams.get("q")?.trim() ?? "";
     if (!query || query.length > 300) return new Response(null, { status: 400 });
+    // Jellyfin-only accounts search their own library, so every suggestion can play.
+    const library = await jellyfinOnlySession();
     return searchResponseStream<SuggestionEvent>(request, async (publish, signal) => {
+        if (library) {
+            try {
+                const items = await searchJellyfinLibrary(library, query, undefined, signal);
+                if (items.length) publish({ sections: [{ key: "jellyfin", title: library.serverName || "Jellyfin", catalogId: "jellyfin", catalogType: "multi", items }] });
+            } catch {
+                publish({ error: "Couldn’t search your Jellyfin library." });
+            }
+            return;
+        }
         let failure: string | undefined;
         let received = false;
         const emit = (key: string, title: string, items: SearchCatalogSection["items"]) => {

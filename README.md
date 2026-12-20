@@ -28,6 +28,8 @@
 
 You can browse before signing in. To watch, connect your Jellyfin server or use your Stremio or Nuvio add-ons. If you use more than one service, add them in **Settings → Accounts**. Navigator keeps your progress in sync on web and desktop.
 
+If Jellyfin is your only service, Home, Search and **Libraries** show only the titles on your server, so everything you see can play.
+
 <!-- the spaces after Platform widen the column so each icon stays on the same line as its name -->
 | Platform&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Getting started |
 | :--- | :--- |
