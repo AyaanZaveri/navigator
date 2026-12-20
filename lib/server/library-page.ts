@@ -30,12 +30,13 @@ export async function loadLibraryPage(addonUrl: string, query: LibraryQuery) {
         if (!request) {
             request = fetchLibraryItems(addonUrl, Number.MAX_SAFE_INTEGER).then(data => {
                 // Only card metadata belongs in this cache or its paged response.
-                // Cards need their art: the poster, and the backdrop for the landscape view.
+                // Cards need their art: the poster, and the backdrop and logo for the landscape view.
                 // Titles with an IMDb ID fall back to the public Cinemeta art.
-                const cards = data.items.map(({ id, type, name, poster, background, year, releaseInfo, imdbRating }) => ({
+                const cards = data.items.map(({ id, type, name, poster, background, logo, year, releaseInfo, imdbRating }) => ({
                     id, type, name, year, releaseInfo, imdbRating,
                     poster: poster ?? cinemetaTitleArtwork(id, "poster"),
                     background: background ?? cinemetaTitleArtwork(id, "backdrop"),
+                    logo: logo ?? cinemetaTitleArtwork(id, "logo"),
                 }));
                 if (!data.incomplete) {
                     snapshots.set(key, { expires: Date.now() + SNAPSHOT_TTL_MS, items: cards });
