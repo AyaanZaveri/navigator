@@ -93,3 +93,39 @@ public enum class SubtitleOutline(public val rawValue: String) {
     public fun fromRawValue(raw: String): SubtitleOutline? = entries.firstOrNull { it.rawValue == raw }
   }
 }
+
+/**
+ * Where the second subtitle track sits. Top is the top of the picture;
+ * above stacks it right over the main subtitles.
+ */
+public enum class SecondarySubtitlePlacement(public val rawValue: String) {
+  top("top"),
+  above("above"),
+  ;
+
+  public val title: String
+    get() = when (this) {
+      top -> "Top"
+      above -> "Above main"
+    }
+
+  public companion object {
+    public fun fromRawValue(raw: String): SecondarySubtitlePlacement? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
+/** The second subtitle's opacity, in whole percent from 30 to 100 in steps of 10. */
+public object SecondarySubtitleOpacity {
+  public const val min: Int = 30
+  public const val max: Int = 100
+  public const val step: Int = 10
+  public const val default: Int = 80
+
+  /** The nearest allowed step. A stored value from another build or a hand edit can be any integer. */
+  public fun clamp(percent: Int): Int {
+    val stepped = Math.round(percent.toDouble() / step).toInt() * step
+    return stepped.coerceIn(min, max)
+  }
+
+  public fun alpha(percent: Int): Float = clamp(percent) / 100f
+}

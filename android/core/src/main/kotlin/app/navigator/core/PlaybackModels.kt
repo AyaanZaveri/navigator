@@ -134,6 +134,12 @@ public data class PlaybackSession(
   val container: String? = null,
   val streams: List<PlaybackStream> = emptyList(),
   val externalSubtitles: List<ExternalSubtitle> = emptyList(),
+  /**
+   * WebVTT urls by stream index for every text subtitle the server can
+   * deliver, embedded ones too. The second subtitle track reads these; the
+   * key travels in the url.
+   */
+  val textSubtitleURLs: Map<Int, String> = emptyMap(),
   val chapters: List<PlaybackChapter> = emptyList(),
   val versions: List<MediaVersion> = emptyList(),
   val technicalLine: String? = null,

@@ -101,6 +101,13 @@ public suspend fun JellyfinService.playbackSession(
       sourceID = sourceID,
       apiKey = session.accessToken,
     ),
+    textSubtitleURLs = JellyfinService.textSubtitleURLs(
+      streams,
+      server = session.server,
+      itemID = item.id,
+      sourceID = sourceID,
+      apiKey = session.accessToken,
+    ),
     chapters = JellyfinService.chapters(detail?.chapters ?: emptyList(), server = session.server, itemID = item.id),
     versions = JellyfinService.versions(sources, itemName = item.name),
     technicalLine = JellyfinService.technicalLine(streams),
@@ -342,11 +349,7 @@ internal fun JellyfinService.Companion.externalSubtitles(
   streams
     .filter { it.kind == PlaybackStream.Kind.subtitle && it.isExternal && it.isTextSubtitle }
     .mapNotNull { stream ->
-      val url = jellyfinURL(
-        server,
-        "Videos/$itemID/$sourceID/Subtitles/${stream.index}/Stream.vtt",
-        listOf("ApiKey" to apiKey),
-      ) ?: return@mapNotNull null
+      val url = subtitleVTTURL(server, itemID, sourceID, stream.index, apiKey) ?: return@mapNotNull null
       ExternalSubtitle(
         streamIndex = stream.index,
         url = url,
@@ -357,6 +360,32 @@ internal fun JellyfinService.Companion.externalSubtitles(
         isDefault = stream.isDefault,
       )
     }
+
+/** One text subtitle stream as WebVTT. The server converts any text format, embedded or not. */
+internal fun JellyfinService.Companion.subtitleVTTURL(
+  server: String,
+  itemID: String,
+  sourceID: String,
+  streamIndex: Int,
+  apiKey: String,
+): String? = jellyfinURL(
+  server,
+  "Videos/$itemID/$sourceID/Subtitles/$streamIndex/Stream.vtt",
+  listOf("ApiKey" to apiKey),
+)
+
+/** WebVTT urls for every text subtitle stream, for the second subtitle track. */
+internal fun JellyfinService.Companion.textSubtitleURLs(
+  streams: List<PlaybackStream>,
+  server: String,
+  itemID: String,
+  sourceID: String,
+  apiKey: String,
+): Map<Int, String> =
+  streams
+    .filter { it.kind == PlaybackStream.Kind.subtitle && it.isTextSubtitle }
+    .mapNotNull { stream -> subtitleVTTURL(server, itemID, sourceID, stream.index, apiKey)?.let { stream.index to it } }
+    .toMap()
 
 internal fun JellyfinService.Companion.chapters(
   chapters: List<ChapterInfo>,

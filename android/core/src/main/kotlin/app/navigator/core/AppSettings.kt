@@ -138,6 +138,9 @@ public class AppSettings(private val defaults: SettingsStore) {
     public const val subtitleSize: String = "navigator.subtitles.size"
     public const val subtitleColor: String = "navigator.subtitles.color"
     public const val subtitleOutline: String = "navigator.subtitles.outline"
+    public const val secondarySubtitlePlacement: String = "navigator.subtitles.secondaryPlacement"
+    public const val secondarySubtitleSize: String = "navigator.subtitles.secondarySize"
+    public const val secondarySubtitleOpacity: String = "navigator.subtitles.secondaryOpacity"
   }
 
   private val _appearance = MutableStateFlow(
@@ -222,19 +225,63 @@ public class AppSettings(private val defaults: SettingsStore) {
     defaults.setString(Key.subtitleOutline, value.rawValue)
   }
 
+  private val _secondarySubtitlePlacement = MutableStateFlow(
+    defaults.getString(Key.secondarySubtitlePlacement)?.let { SecondarySubtitlePlacement.fromRawValue(it) }
+      ?: SecondarySubtitlePlacement.top,
+  )
+
+  /** Where the second subtitle track sits. The top of the picture by default. */
+  public val secondarySubtitlePlacement: StateFlow<SecondarySubtitlePlacement> = _secondarySubtitlePlacement.asStateFlow()
+
+  public fun setSecondarySubtitlePlacement(value: SecondarySubtitlePlacement) {
+    _secondarySubtitlePlacement.value = value
+    defaults.setString(Key.secondarySubtitlePlacement, value.rawValue)
+  }
+
+  private val _secondarySubtitleSize = MutableStateFlow(
+    defaults.getString(Key.secondarySubtitleSize)?.let { SubtitleSize.fromRawValue(it) } ?: SubtitleSize.small,
+  )
+
+  /** The second subtitle's size. Small by default, so it reads as the lesser line. */
+  public val secondarySubtitleSize: StateFlow<SubtitleSize> = _secondarySubtitleSize.asStateFlow()
+
+  public fun setSecondarySubtitleSize(value: SubtitleSize) {
+    _secondarySubtitleSize.value = value
+    defaults.setString(Key.secondarySubtitleSize, value.rawValue)
+  }
+
+  private val _secondarySubtitleOpacity = MutableStateFlow(
+    SecondarySubtitleOpacity.clamp(defaults.getInt(Key.secondarySubtitleOpacity) ?: SecondarySubtitleOpacity.default),
+  )
+
+  /** The second subtitle's opacity in percent, 30 to 100 in steps of 10. 80 by default. */
+  public val secondarySubtitleOpacity: StateFlow<Int> = _secondarySubtitleOpacity.asStateFlow()
+
+  public fun setSecondarySubtitleOpacity(value: Int) {
+    val clamped = SecondarySubtitleOpacity.clamp(value)
+    _secondarySubtitleOpacity.value = clamped
+    defaults.setInt(Key.secondarySubtitleOpacity, clamped)
+  }
+
   /**
-   * Whether the subtitle appearance differs from the defaults, for the
-   * Reset button.
+   * Whether the subtitle appearance, the second subtitles' too, differs
+   * from the defaults, for the Reset button.
    */
   public val subtitleAppearanceIsDefault: Boolean
     get() = _subtitleSize.value == SubtitleSize.standard &&
       _subtitleColor.value == SubtitleColor.white &&
-      _subtitleOutline.value == SubtitleOutline.thin
+      _subtitleOutline.value == SubtitleOutline.thin &&
+      _secondarySubtitlePlacement.value == SecondarySubtitlePlacement.top &&
+      _secondarySubtitleSize.value == SubtitleSize.small &&
+      _secondarySubtitleOpacity.value == SecondarySubtitleOpacity.default
 
   public fun resetSubtitleAppearance() {
     setSubtitleSize(SubtitleSize.standard)
     setSubtitleColor(SubtitleColor.white)
     setSubtitleOutline(SubtitleOutline.thin)
+    setSecondarySubtitlePlacement(SecondarySubtitlePlacement.top)
+    setSecondarySubtitleSize(SubtitleSize.small)
+    setSecondarySubtitleOpacity(SecondarySubtitleOpacity.default)
   }
 }
 
