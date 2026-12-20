@@ -73,6 +73,9 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           ./gradlew :app:assembleProfiling --stacktrace
           ls -l app/build/outputs/apk/profiling
+          # the Kotlin compile daemon outlives the build and holds memory the
+          # emulator needs.
+          pkill -f KotlinCompileDaemon || true
       - name: Install Maestro
         if: steps.base.outputs.skip != 'true'
         run: |
