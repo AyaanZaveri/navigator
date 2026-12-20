@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { MediaCard } from "@/components/media-card";
 import { INITIAL_LIBRARY_QUERY, libraryQueryParams, type LibraryPageData, type LibrarySort } from "@/lib/library-page";
+import { useLibraryLayout, type LibraryLayout } from "@/lib/library-layout";
+import type { MediaItem } from "@/types/stremio";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -25,6 +27,8 @@ import {
     ArrowUp,
     ArrowDown,
     Dices,
+    LayoutGrid,
+    GalleryVertical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,23 +55,40 @@ const sortFields: SortField[] = [
 export type LibrarySource = { addon: string } | { jellyfin: string };
 interface LibraryMediaListProps { initialPage: LibraryPageData; addonUrl?: string; source?: LibrarySource }
 
+/** The titles loaded so far for one query: its first page and every page after it. */
+interface LoadedPages { key: string; items: MediaItem[]; page: number; total: number; pageSize: number }
+
+const layouts: { value: LibraryLayout; label: string; icon: typeof LayoutGrid }[] = [
+    { value: "posters", label: "Posters", icon: LayoutGrid },
+    { value: "landscape", label: "Landscape", icon: GalleryVertical },
+];
+
 export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addonUrl ?? "" } }: LibraryMediaListProps) {
     const [sourceName, sourceId] = "jellyfin" in source ? ["jellyfin", source.jellyfin] : ["addon", source.addon];
+    const [layout, setLayout] = useLibraryLayout(`${sourceName}:${sourceId}`);
     const [sortField, setSortField] = useState<LibrarySort>("name");
     const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
     const [searchQuery, setSearchQuery] = useState("");
     const [seed, setSeed] = useState(0);
-    const [page, setPage] = useState(1);
     const [retry, setRetry] = useState(0);
+    // Errors name the query and the page that failed, so a retry asks for that page again.
     const [error, setError] = useState<{ key: string; message: string } | null>(null);
-    const query = { search: searchQuery, sort: sortField, order: sortOrder, page, seed };
-    const requestKey = libraryQueryParams(query).toString();
-    const [loaded, setLoaded] = useState({ key: libraryQueryParams(INITIAL_LIBRARY_QUERY).toString(), data: initialPage });
-    const rootRef = useRef<HTMLDivElement>(null);
-    const busy = loaded.key !== requestKey && error?.key !== requestKey;
-    const data = loaded.data;
-    const pageCount = Math.max(1, Math.ceil(data.totalRecordCount / data.pageSize));
+    const requestKey = libraryQueryParams({ search: searchQuery, sort: sortField, order: sortOrder, page: 1, seed }).toString();
+    const [loaded, setLoaded] = useState<LoadedPages>({
+        key: libraryQueryParams(INITIAL_LIBRARY_QUERY).toString(), items: initialPage.items,
+        page: initialPage.page, total: initialPage.totalRecordCount, pageSize: initialPage.pageSize,
+    });
+    // The page the reader has scrolled toward. It applies only to the query it was asked for.
+    const [wanted, setWanted] = useState({ key: "", page: 1 });
+    const sentinelRef = useRef<HTMLDivElement>(null);
+    const current = loaded.key === requestKey;
+    const busy = !current && error?.key !== `${requestKey}#1`;
+    const nextPage = loaded.page + 1;
+    const hasMore = current && loaded.page * loaded.pageSize < loaded.total;
+    const moreError = error?.key === `${requestKey}#${nextPage}`;
+    const loadingMore = hasMore && !moreError && wanted.key === requestKey && wanted.page >= nextPage;
 
+    // A new search, sort or shuffle replaces the grid with its first page.
     useEffect(() => {
         if (requestKey === loaded.key) return;
         const controller = new AbortController();
@@ -76,22 +97,62 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
         const timer = setTimeout(async () => {
             try {
                 const response = await fetch(`/api/library?${params}`, { signal: controller.signal, cache: "no-store" });
-                if (!response.ok) throw new Error("Couldn’t load this page");
+                if (!response.ok) throw new Error("Couldn’t load this library");
                 const result = await response.json() as LibraryPageData;
                 controller.signal.throwIfAborted();
-                setLoaded({ key: requestKey, data: result });
+                setLoaded({ key: requestKey, items: result.items, page: result.page, total: result.totalRecordCount, pageSize: result.pageSize });
             } catch (cause) {
-                if (!controller.signal.aborted) setError({ key: requestKey, message: cause instanceof Error ? cause.message : "Couldn’t load this page" });
+                if (!controller.signal.aborted) setError({ key: `${requestKey}#1`, message: cause instanceof Error ? cause.message : "Couldn’t load this library" });
             }
         }, new URLSearchParams(loaded.key).get("q") === searchQuery ? 0 : 150);
         return () => { clearTimeout(timer); controller.abort(); };
     }, [requestKey, loaded.key, sourceName, sourceId, retry, searchQuery]);
 
-    const handleReroll = () => { setSeed(value => (value + 1) >>> 0); setPage(1); };
-    const changePage = (next: number) => {
-        setPage(next);
-        rootRef.current?.scrollIntoView({ block: "start" });
-    };
+    // Scrolling near the end adds the next page under the titles already shown.
+    useEffect(() => {
+        if (!loadingMore) return;
+        const key = loaded.key, page = nextPage;
+        const controller = new AbortController();
+        const params = new URLSearchParams(key);
+        params.set("page", String(page));
+        params.set(sourceName, sourceId);
+        void (async () => {
+            try {
+                const response = await fetch(`/api/library?${params}`, { signal: controller.signal, cache: "no-store" });
+                if (!response.ok) throw new Error("Couldn’t load more titles");
+                const result = await response.json() as LibraryPageData;
+                controller.signal.throwIfAborted();
+                setLoaded(previous => {
+                    if (previous.key !== key || previous.page !== page - 1) return previous;
+                    // The server returns its last page when the library shrank. Stop there.
+                    if (result.page !== page) return { ...previous, total: previous.items.length };
+                    return { ...previous, items: [...previous.items, ...result.items], page, total: result.totalRecordCount };
+                });
+            } catch (cause) {
+                if (!controller.signal.aborted) setError({ key: `${key}#${page}`, message: cause instanceof Error ? cause.message : "Couldn’t load more titles" });
+            }
+        })();
+        return () => controller.abort();
+    }, [loadingMore, loaded.key, nextPage, sourceName, sourceId, retry]);
+
+    const loadMore = () => { if (hasMore) setWanted({ key: requestKey, page: nextPage }); };
+
+    // The sentinel sits below the grid. Pages load before the reader reaches it.
+    useEffect(() => {
+        const target = sentinelRef.current;
+        if (!target || !hasMore || moreError) return;
+        if (typeof IntersectionObserver === "undefined") return;
+        const observer = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) setWanted({ key: requestKey, page: nextPage });
+        }, { root: target.closest("[data-page-scroll]"), rootMargin: "800px 0px" });
+        observer.observe(target);
+        return () => observer.disconnect();
+    }, [hasMore, moreError, requestKey, nextPage]);
+
+    const handleReroll = () => setSeed(value => (value + 1) >>> 0);
+    const retryFailed = () => { setError(null); setRetry(value => value + 1); };
+    const count = (value: number) => `${value} ${value === 1 ? "item" : "items"}`;
+    const status = busy ? "Updating…" : loadingMore ? "Loading more…" : hasMore ? `${loaded.items.length} of ${count(loaded.total)}` : count(loaded.total);
 
     const selectedFieldLabel =
     sortFields.find((f) => f.value === sortField)?.label || "Name";
@@ -99,14 +160,14 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
     const SelectedOrderIcon = sortOrder === "asc" ? ArrowUp : ArrowDown;
 
     return (
-        <div ref={rootRef} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
                 <div className="relative flex-1 max-w-sm">
                     <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 z-10 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                     <Input
                         placeholder="Search this library…"
                         value={searchQuery}
-                        onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+                        onChange={(e) => setSearchQuery(e.target.value)}
                         maxLength={300}
                         aria-label="Search this library"
                         className="pl-9"
@@ -128,7 +189,7 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                                 return (
                                     <DropdownMenuItem
                                         key={field.value}
-                                        onClick={() => { setSortField(field.value); setPage(1); }}
+                                        onClick={() => setSortField(field.value)}
                                         className={`gap-2 ${
                                             sortField === field.value ? "bg-accent" : ""
                                         }`}
@@ -146,7 +207,7 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                             variant="outline"
                             size="sm"
                             className="gap-2"
-                            onClick={() => { setSortOrder(sortOrder === "asc" ? "desc" : "asc"); setPage(1); }}
+                            onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
                         >
                             <SelectedOrderIcon className="h-4 w-4" />
                             {sortOrder === "asc" ? "Ascending" : "Descending"}
@@ -173,34 +234,56 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                             </Tooltip>
                         </TooltipProvider>
                     )}
+
+                    <div role="group" aria-label="View" className="flex items-center gap-1">
+                        {layouts.map(({ value, label, icon: Icon }) => (
+                            <TooltipProvider key={value}>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            variant={layout === value ? "default" : "secondary"}
+                                            size="icon"
+                                            aria-label={label}
+                                            aria-pressed={layout === value}
+                                            onClick={() => setLayout(value)}
+                                        >
+                                            <Icon className="h-4 w-4" />
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <p>{label}</p>
+                                    </TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
+                        ))}
+                    </div>
                 </div>
             </div>
 
-            <div aria-busy={busy} className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4 auto-rows-max">
-                {data.items.map((item, index) => (
+            {/* Landscape cards need about twice a poster's width to keep their titles readable. */}
+            <div aria-busy={busy} className={`grid gap-4 auto-rows-max ${layout === "landscape" ? "grid-cols-[repeat(auto-fill,minmax(280px,1fr))]" : "grid-cols-[repeat(auto-fill,minmax(150px,1fr))]"}`}>
+                {loaded.items.map((item, index) => (
                     <MediaCard
                         key={`${item.type}:${item.id}:${item.addonName ?? "unknown"}:${item.catalogName ?? "unknown"}:${index}`}
                         item={item}
                         fullWidth
+                        landscape={layout === "landscape"}
+                        titleLines={layout === "landscape" ? 2 : undefined}
                     />
                 ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div ref={sentinelRef} className="flex flex-wrap items-center justify-between gap-3">
                 {/* Matches the library count. Muted text is too faint over the Jellyfin page gradient. */}
-                <p role="status" aria-live="polite" className="text-sm font-medium tabular-nums text-foreground/80">
-                    {busy ? "Updating…" : `${data.totalRecordCount} items · Page ${data.page} of ${pageCount}`}
-                </p>
-                {pageCount > 1 && <nav aria-label="Library pages" className="flex gap-2">
-                    <Button variant="secondary" size="sm" disabled={busy || data.page <= 1} onClick={() => changePage(data.page - 1)}>Previous</Button>
-                    <Button variant="secondary" size="sm" disabled={busy || data.page >= pageCount} onClick={() => changePage(data.page + 1)}>Next</Button>
-                </nav>}
+                <p role="status" aria-live="polite" className="text-sm font-medium tabular-nums text-foreground/80">{status}</p>
+                {/* Without scrolling (or IntersectionObserver), this button loads the next page. */}
+                {hasMore && !moreError && !loadingMore && <Button variant="secondary" size="sm" onClick={loadMore}>Load more</Button>}
             </div>
-            {error?.key === requestKey && <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-                <span>{error.message}</span><Button variant="secondary" size="sm" onClick={() => { setError(null); setRetry(value => value + 1); }}>Try again</Button>
+            {(error?.key === `${requestKey}#1` || moreError) && <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+                <span>{error!.message}</span><Button variant="secondary" size="sm" onClick={retryFailed}>Try again</Button>
             </div>}
 
-            {data.totalRecordCount === 0 && !busy && (
+            {current && loaded.total === 0 && (
                 <div className="flex items-center justify-center py-12">
                     <div className="text-center">
                         <div className="text-muted-foreground text-lg mb-2">

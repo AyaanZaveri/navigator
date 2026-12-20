@@ -71,9 +71,10 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
   const h = hooks(), timers = new Map(), requests = [], pendingClient = [];
   let hold = false;
-  let timerId = 0;
+  let timerId = 0, layout = 'posters';
   const dependencies = new Proxy({
     react: { ...require('react'), ...h.react }, 'react/jsx-runtime': h.jsx, '@/lib/library-page': pure,
+    '@/lib/library-layout': { useLibraryLayout: () => [layout, next => { layout = next; }] },
   }, { has: () => true, get: (object, key) => key in object ? object[key] : new Proxy({}, { get: (_, name) => name }) });
   const { LibraryMediaList } = load('components/library-media-list.tsx', dependencies, {
     URLSearchParams, AbortController, setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id),
@@ -89,12 +90,27 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   let tree = render();
   assert.equal(timers.size, 0, 'SSR initial page cannot be fetched a second time during hydration');
   assert.equal(find(tree, node => node.type === 'MediaCard').length, 48);
-  find(tree, node => node.type === 'Button' && node.props.children === 'Next')[0].props.onClick();
-  render();
+  const status = node => find(node, item => item.type === 'p' && item.props.role === 'status')[0].props.children;
+  assert.equal(status(tree), '48 of 120 items');
+  find(tree, node => node.type === 'Button' && node.props.children === 'Load more')[0].props.onClick();
+  tree = render();
+  assert.equal(status(tree), 'Loading more…');
   const runTimer = async () => { const work = [...timers.values()]; timers.clear(); await Promise.all(work.map(run => run())); };
-  await runTimer(); tree = render();
+  await tick(); await tick(); tree = render();
   assert.ok(requests[0].url.includes('page=2'));
-  assert.equal(find(tree, node => node.type === 'MediaCard')[0].props.item.id, 'tt48');
+  const cards = find(tree, node => node.type === 'MediaCard');
+  assert.equal(cards.length, 96, 'The next page adds to the titles already shown');
+  assert.equal(cards[0].props.item.id, 'tt0');
+  assert.equal(cards[48].props.item.id, 'tt48');
+  assert.equal(cards[0].props.landscape, false);
+  find(tree, node => node.type === 'Button' && node.props['aria-label'] === 'Landscape')[0].props.onClick();
+  tree = render();
+  assert.equal(find(tree, node => node.type === 'MediaCard')[0].props.landscape, true, 'The landscape view uses backdrop cards');
+  find(tree, node => node.type === 'Button' && node.props.children === 'Load more')[0].props.onClick();
+  render(); await tick(); await tick(); tree = render();
+  assert.equal(find(tree, node => node.type === 'MediaCard').length, 120);
+  assert.equal(status(tree), '120 items');
+  assert.equal(find(tree, node => node.type === 'Button' && node.props.children === 'Load more').length, 0, 'The last page ends the list');
   find(tree, node => node.type === 'Input')[0].props.onChange({ target: { value: 'Title 119' } });
   render(); await runTimer(); tree = render();
   assert.equal(find(tree, node => node.type === 'MediaCard').length, 1);
@@ -111,5 +127,5 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   pendingClient[0](); await oldRead; tree = render();
   assert.equal(find(tree, node => node.type === 'MediaCard')[0].props.item.id, 'tt117', 'Late old queries cannot overwrite the latest library page');
   h.unmount();
-  console.log('PASS: bounded server pages, global search/sort, stable random paging, one account-scoped catalog snapshot, expiry, authorization, concurrent catalogs, no hydration refetch, and paged client rendering.');
+  console.log('PASS: bounded server pages, global search/sort, stable random paging, one account-scoped catalog snapshot, expiry, authorization, concurrent catalogs, no hydration refetch, and continuous client loading with a landscape view.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
