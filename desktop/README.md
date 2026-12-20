@@ -382,6 +382,17 @@ with working pause, seek, and native fullscreen. It starts no server and needs
 no sign-in or external media. This diagnostic uses the native bridge directly;
 the full React player should still be checked against the web app below.
 
+On macOS, run `node scripts/test-macos-player-fps.mjs /path/to/clip.mp4`
+with a local 40+ second MP4. Keep the test window visible until it closes
+(about 37 seconds). It launches the installed Navigator binary in a temporary
+profile, serves the clip on loopback and animates a synthetic drawer and seek
+preview with the checkout's CSS. Set `NAVIGATOR_BINARY` to select another build.
+Windowed and paused controls bracket fullscreen playback with and without
+the original 12px backdrop filters. Each JSON row reports WebKit animation
+callbacks, gap times in milliseconds and separate mpv drop counters. A hidden
+window, unexpected filter or wrong playback state invalidates the comparison.
+These callbacks cannot measure display scanout or React and thumbnail load.
+
 1. Sign in and play a direct HTTP(S) MP4/MKV/HLS stream, including one requiring
    addon request headers. Confirm video appears beneath the React controls.
 2. Pause, seek, change volume/speed, choose embedded audio/subtitles, then select
