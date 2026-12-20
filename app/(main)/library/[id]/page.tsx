@@ -31,13 +31,12 @@ export default async function LibraryPage({
 
   return (
     <div className="relative px-[var(--page-gutter)] py-6 max-w-full overflow-hidden">
-      <div className="relative z-10">
-        <div className="mb-8">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-3xl font-semibold text-foreground font-poppins">
-              {libraryName}
-            </h2>
-          </div>
+      {/* 20px under the header keeps the count with the controls it describes. */}
+      <div className="relative z-10 flex flex-col gap-5">
+        <div>
+          <h1 className="mb-1 text-3xl font-semibold text-foreground font-poppins">
+            {libraryName}
+          </h1>
           <p className="text-sm font-medium tabular-nums text-foreground/80">
             {libraryItems.totalLibraryCount} {libraryItems.totalLibraryCount === 1 ? "item" : "items"}
           </p>
