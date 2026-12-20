@@ -8,6 +8,8 @@ appId: app.navigator.android.debug
           from: "S01E.*"
           direction: LEFT
           duration: 300
+# shows how far the swipes moved the content on this emulator.
+- takeScreenshot: ${OUT}/episodes-left
 - repeat:
     times: 8
     commands:
