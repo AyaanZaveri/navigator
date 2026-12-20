@@ -120,6 +120,8 @@ struct BundledLicense: Identifiable, Sendable {
                  note: "Navigator shows IMDb ratings from your Jellyfin server or Cinemeta. IMDb, IMDbPro, STARmeter and all related logos are trademarks of IMDb.com, Inc. or its affiliates."),
         .service("rotten-tomatoes", "Rotten Tomatoes", use: "Ratings", url: "https://www.rottentomatoes.com", logo: .color("tomatometer-fresh"),
                  note: "Navigator shows Tomatometer scores from Rotten Tomatoes, which MDBList provides. Rotten Tomatoes and the Tomatometer logos are trademarks of Fandango."),
+        .service("seerr", "Seerr", use: "Title requests", url: "https://github.com/seerr-team/seerr", logo: .color("credit-seerr"),
+                 note: "When you connect a Seerr, Jellyseerr or Overseerr server, Navigator sends your title requests to it. The Seerr icon is licensed under the MIT License by the Seerr contributors."),
         .service("theintrodb", "TheIntroDB", use: "Skip timings", url: "https://theintrodb.org",
                  dataLicense: "Non-commercial use", licenseURL: "https://theintrodb.org/docs/terms", logo: .color("credit-theintrodb"),
                  note: "When online skip timings are on, Navigator gets skip timings from TheIntroDB. TheIntroDB licenses its data for non-commercial use in apps that run on your device. Its logo is licensed under CC BY-SA 4.0 by TheIntroDB."),

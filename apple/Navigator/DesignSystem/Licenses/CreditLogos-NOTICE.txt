@@ -45,6 +45,9 @@ Navigator: the Navigator app icon, GPL-3.0-only
 Rotten Tomatoes: Tomatometer Fresh icon, Rotten Tomatoes trademark
   https://www.rottentomatoes.com/assets/pizza-pie/images/icons/tomatometer/tomatometer-fresh.149b5e8adc3.svg
   See https://www.rottentomatoes.com/help_desk/licensing
+Seerr: Seerr icon, MIT (c) the Seerr contributors
+  https://github.com/seerr-team/seerr/blob/develop/public/os_icon.svg
+  Used unmodified, to identify the connected request server.
 SkipDB: SkipDB logo (skipdb_256.png), SkipDB trademark
   https://skipdb.tv/skipdb_256.png
 Swift packages (swift-atomics, swift-collections, swift-nio,
