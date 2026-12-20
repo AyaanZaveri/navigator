@@ -24,24 +24,48 @@ adb install -r "$apk"
 adb shell setprop log.tag.NavigatorArt DEBUG
 adb logcat -c
 
+# adb waits forever for a device that went away, so every call has a limit.
+adbt() { timeout 60 adb "$@"; }
+
+# Saves why the emulator went away: its own log, the runner's memory and any
+# kernel out-of-memory kills.
+diagnose() {
+  echo "::warning::$label: the emulator is gone"
+  pgrep -a qemu || echo "No emulator process is running."
+  free -m || true
+  sudo dmesg 2>/dev/null | grep -iE "out of memory|oom|killed process" | tail -20 || true
+  if [ -f emulator.log ]; then
+    cp emulator.log "$out/emulator.log"
+    tail -60 emulator.log
+  fi
+}
+
 status=0
+lost=0
 measure() {
   local name="$1" setup="$2" flow="$3"
+  if [ "$lost" = 1 ]; then return; fi
+  if [ "$(adbt get-state 2>/dev/null | tr -d '\r')" != "device" ]; then
+    lost=1
+    status=1
+    diagnose
+    return
+  fi
   echo "::group::$label $name"
   if ! maestro test --format junit --output "$out/$name-setup.xml" "$here/$setup"; then
     echo "::warning::$label: $name setup failed"
-    adb exec-out screencap -p > "$out/$name-setup-failed.png" || true
+    adbt exec-out screencap -p > "$out/$name-setup-failed.png" || true
     status=1
     echo "::endgroup::"
     return
   fi
-  adb shell dumpsys gfxinfo "$pkg" reset > /dev/null
+  adbt shell dumpsys gfxinfo "$pkg" reset > /dev/null
   if ! maestro test --format junit --output "$out/$name.xml" "$here/$flow"; then
     echo "::warning::$label: $name flow failed"
     status=1
   fi
-  adb shell dumpsys gfxinfo "$pkg" > "$out/$name-gfxinfo.txt"
-  adb exec-out screencap -p > "$out/$name.png" || true
+  adbt shell dumpsys gfxinfo "$pkg" > "$out/$name-gfxinfo.txt"
+  adbt exec-out screencap -p > "$out/$name.png" || true
   echo "::endgroup::"
 }
 
@@ -49,8 +73,11 @@ measure home home-setup.yaml home-scroll.yaml
 measure episodes episodes-setup.yaml episodes-swipe.yaml
 measure library library-setup.yaml library-scroll.yaml
 
-adb logcat -d -s NavigatorArt:D > "$out/art-trace.txt" || true
-adb logcat -d > "$out/logcat.txt" || true
+if [ "$lost" = 0 ]; then
+  adbt logcat -d -s NavigatorArt:D > "$out/art-trace.txt" || true
+  adbt logcat -d > "$out/logcat.txt" || true
+fi
+[ -f emulator.log ] && cp emulator.log "$out/emulator.log"
 python3 "$here/summary.py" "$out" > "$out/summary.json"
 cat "$out/summary.json"
 exit $status
