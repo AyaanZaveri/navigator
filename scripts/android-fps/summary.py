@@ -37,17 +37,29 @@ def gfxinfo(path: Path) -> dict:
 
 
 def art(path: Path) -> dict:
+    """Counts ready and late first frames by kind, in total and by part.
+
+    run.sh writes a "part <name>" line before each flow, so a card is counted
+    under the flow that first drew it. Lines before the first marker are
+    "launch".
+    """
     counts: dict = {}
+    by_part: dict = {}
+    part = "launch"
     if not path.exists():
-        return counts
+        return {"total": counts, "parts": by_part}
     for line in path.read_text(errors="replace").splitlines():
+        marker = re.search(r"NavigatorArt\s*:\s*part (\S+)", line)
+        if marker:
+            part = marker.group(1)
+            continue
         match = re.search(r"NavigatorArt\s*:\s*(\S+) (ready|late)", line)
         if not match:
             continue
         kind, state = match.groups()
-        entry = counts.setdefault(kind, {"ready": 0, "late": 0})
-        entry[state] += 1
-    return counts
+        for table in (counts, by_part.setdefault(part, {})):
+            table.setdefault(kind, {"ready": 0, "late": 0})[state] += 1
+    return {"total": counts, "parts": by_part}
 
 
 def summarize(folder: Path) -> dict:
@@ -78,13 +90,24 @@ def compare(base: dict, head: dict) -> str:
     lines = rows + ["", "Cards with their final art on the first frame they drew (ArtTrace):", ""]
     lines += ["| Build | Kind | Ready | Late | Ready share |", "| --- | --- | ---: | ---: | ---: |"]
     for build in (base, head):
-        if not build["art"]:
+        if not build["art"]["total"]:
             lines.append(f"| {build['label']} | (no trace in this build) | | | |")
-        for kind, entry in sorted(build["art"].items()):
-            total = entry["ready"] + entry["late"]
-            share = f"{100 * entry['ready'] / total:.0f}%" if total else "n/a"
-            lines.append(f"| {build['label']} | {kind} | {entry['ready']} | {entry['late']} | {share} |")
+        for kind, entry in sorted(build["art"]["total"].items()):
+            lines.append(f"| {build['label']} | {kind} | {entry['ready']} | {entry['late']} | {share(entry)} |")
+    lines += ["", "The same, by the flow that first drew each card:", ""]
+    lines += ["| Build | Flow | Kind | Ready | Late | Ready share |", "| --- | --- | --- | ---: | ---: | ---: |"]
+    for build in (base, head):
+        for part, kinds in build["art"]["parts"].items():
+            for kind, entry in sorted(kinds.items()):
+                lines.append(
+                    f"| {build['label']} | {part} | {kind} | {entry['ready']} | {entry['late']} | {share(entry)} |"
+                )
     return "\n".join(lines)
+
+
+def share(entry: dict) -> str:
+    total = entry["ready"] + entry["late"]
+    return f"{100 * entry['ready'] / total:.0f}%" if total else "n/a"
 
 
 if __name__ == "__main__":
