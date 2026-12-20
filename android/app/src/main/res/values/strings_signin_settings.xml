@@ -104,6 +104,14 @@
     <string name="settings_subtitle_color">Text color</string>
     <string name="settings_subtitle_outline">Outline</string>
     <string name="settings_subtitle_reset">Reset to defaults</string>
+    <string name="settings_second_subtitles_header">Second subtitles</string>
+    <string name="settings_second_subtitles_footer">A second text track shown with the main one, chosen in the player\'s Audio &amp; subtitles. Color, weight and outline follow the main subtitles.</string>
+    <string name="settings_second_subtitles_placement">Placement</string>
+    <string name="settings_second_subtitles_placement_top">Top</string>
+    <string name="settings_second_subtitles_placement_above">Above main</string>
+    <string name="settings_second_subtitles_size">Size</string>
+    <string name="settings_second_subtitles_opacity">Opacity</string>
+    <string name="settings_second_subtitles_opacity_value">%1$d%%</string>
     <string name="settings_subtitle_preview_text">Every story\nstarts somewhere.</string>
     <string name="settings_subtitle_preview_description">Subtitle preview: %1$s, %2$s, %3$s outline</string>
     <string name="settings_subtitle_size_small">Small</string>

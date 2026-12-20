@@ -9,6 +9,7 @@ import app.navigator.core.SkipSegment
 import app.navigator.core.SkipSegmentAction
 import app.navigator.core.StillWatchingPreset
 import app.navigator.core.StreamingQuality
+import app.navigator.core.SecondarySubtitlePlacement
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleMode
 import app.navigator.core.SubtitleOutline
@@ -67,6 +68,12 @@ internal fun SubtitleSize.labelRes(): Int = when (this) {
   SubtitleSize.standard -> R.string.settings_subtitle_size_standard
   SubtitleSize.large -> R.string.settings_subtitle_size_large
   SubtitleSize.extraLarge -> R.string.settings_subtitle_size_extra_large
+}
+
+@StringRes
+internal fun SecondarySubtitlePlacement.labelRes(): Int = when (this) {
+  SecondarySubtitlePlacement.top -> R.string.settings_second_subtitles_placement_top
+  SecondarySubtitlePlacement.above -> R.string.settings_second_subtitles_placement_above
 }
 
 @StringRes
