@@ -4,6 +4,20 @@ appId: app.navigator.android.debug
 ---
 - launchApp:
     clearState: true
+# A clean install offers sign-in once. Close that sheet so Home and its tab
+# bar take touches; later flows run on this same state.
+- extendedWaitUntil:
+    visible: "Sign in to Jellyfin"
+    timeout: 90000
+    optional: true
+- runFlow:
+    when:
+      visible: "Sign in to Jellyfin"
+    commands:
+      - back
+- extendedWaitUntil:
+    notVisible: "Sign in to Jellyfin"
+    timeout: 10000
 - extendedWaitUntil:
     visible: "Library"
     timeout: 90000
