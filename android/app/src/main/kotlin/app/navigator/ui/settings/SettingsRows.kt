@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -71,11 +72,15 @@ internal fun GroupedSectionScope.toggleRow(
   onChange: (Boolean) -> Unit,
   enabled: Boolean = true,
   leading: (@Composable () -> Unit)? = null,
+  rowModifier: @Composable () -> Modifier = { Modifier },
+  itemModifier: LazyItemScope.() -> Modifier = { Modifier },
 ) {
   row(
     key = key,
     onClick = if (enabled) ({ onChange(!checked) }) else null,
     role = Role.Switch,
+    modifier = rowModifier,
+    itemModifier = itemModifier,
     // the haptic names the state the switch moves to.
     haptic = if (checked) HapticFeedback.toggleOff else HapticFeedback.toggleOn,
   ) {

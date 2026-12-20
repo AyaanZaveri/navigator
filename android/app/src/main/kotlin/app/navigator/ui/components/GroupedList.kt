@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -97,7 +98,8 @@ class GroupedSectionScope internal constructor() {
    * Adds a row. With [onClick] the row is a button that highlights while
    * pressed (list choices use no ripple, per mobile DESIGN.md). Lay out its
    * label with `Modifier.weight(1f)` so trailing values never squeeze it.
-   * [haptic] plays after [onClick] runs.
+   * [haptic] plays after [onClick] runs. [itemModifier] goes on the whole
+   * list item (card, background and separator), for reordering and placement animation.
    */
   fun row(
     key: String,
@@ -106,9 +108,10 @@ class GroupedSectionScope internal constructor() {
     role: Role? = if (onClick != null) Role.Button else null,
     haptic: HapticFeedback = HapticFeedback.none,
     modifier: @Composable () -> Modifier = { Modifier },
+    itemModifier: LazyItemScope.() -> Modifier = { Modifier },
     content: @Composable RowScope.() -> Unit,
   ) {
-    rows += GroupedRowSpec(key, onClick, onClickLabel, role, haptic, modifier, content)
+    rows += GroupedRowSpec(key, onClick, onClickLabel, role, haptic, modifier, itemModifier, content)
   }
 }
 
@@ -119,6 +122,7 @@ internal class GroupedRowSpec(
   val role: Role?,
   val haptic: HapticFeedback,
   val modifier: @Composable () -> Modifier,
+  val itemModifier: LazyItemScope.() -> Modifier,
   val content: @Composable RowScope.() -> Unit,
 )
 
@@ -144,7 +148,7 @@ fun LazyListScope.groupedSection(
   }
   specs.forEachIndexed { index, spec ->
     item(key = "$key/${spec.key}", contentType = "grouped-row") {
-      GroupedRow(spec, first = index == 0, last = index == specs.lastIndex)
+      GroupedRow(spec, first = index == 0, last = index == specs.lastIndex, itemModifier = spec.itemModifier(this))
     }
   }
   if (footer != null) {
@@ -155,7 +159,7 @@ fun LazyListScope.groupedSection(
 }
 
 @Composable
-private fun GroupedRow(spec: GroupedRowSpec, first: Boolean, last: Boolean) {
+private fun GroupedRow(spec: GroupedRowSpec, first: Boolean, last: Boolean, itemModifier: Modifier) {
   val palette = NavigatorTheme.palette
   val shape: Shape = RoundedCornerShape(
     topStart = if (first) Radius.card else 0.dp,
@@ -167,7 +171,7 @@ private fun GroupedRow(spec: GroupedRowSpec, first: Boolean, last: Boolean) {
   val pressed by interaction.collectIsPressedAsState()
   val haptics = LocalHaptics.current
   Column(
-    Modifier
+    itemModifier
       .padding(horizontal = Spacing.l)
       .clip(shape)
       .background(if (pressed) palette.muted else palette.groupedRow),

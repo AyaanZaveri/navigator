@@ -148,6 +148,7 @@ private fun SettingsContent(
   val subtitleColor by appSettings.subtitleColor.collectAsStateWithLifecycle()
   val subtitleOutline by appSettings.subtitleOutline.collectAsStateWithLifecycle()
   val playback = collectPlaybackValues(playbackPreferences)
+  val providerReorder = remember { ProviderReorder() }
   val metadataStatus by metadataSettings.status.collectAsStateWithLifecycle()
   val metadataPreferences by metadataSettings.preferences.collectAsStateWithLifecycle()
   val metadataSaving by metadataSettings.isSaving.collectAsStateWithLifecycle()
@@ -292,6 +293,7 @@ private fun SettingsContent(
         signedIn = session != null,
         preferences = playbackPreferences,
         values = playback,
+        providerReorder = providerReorder,
         autoplay = autoplay,
         tracks = tracks,
         server = server,

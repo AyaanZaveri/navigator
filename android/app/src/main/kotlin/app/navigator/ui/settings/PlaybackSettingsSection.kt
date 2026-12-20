@@ -1,15 +1,27 @@
 package app.navigator.ui.settings
 
 import android.content.res.Resources
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +47,7 @@ internal data class PlaybackValues(
   val actions: Map<SkipSegment.Kind, SkipSegmentAction>,
   val onlineSkipTimingsEnabled: Boolean,
   val enabledOnlineSources: Set<SkipSegment.Source>,
+  val onlineSourceOrder: List<SkipSegment.Source>,
   val prefetchPlayback: Boolean,
   val preferTrickplay: Boolean,
 ) {
@@ -50,9 +63,10 @@ internal fun collectPlaybackValues(preferences: PlaybackPreferences): PlaybackVa
   val actions by preferences.actions.collectAsStateWithLifecycle()
   val online by preferences.onlineSkipTimingsEnabled.collectAsStateWithLifecycle()
   val sources by preferences.enabledOnlineSources.collectAsStateWithLifecycle()
+  val order by preferences.onlineSourceOrder.collectAsStateWithLifecycle()
   val prefetch by preferences.prefetchPlayback.collectAsStateWithLifecycle()
   val preferTrickplay by preferences.preferTrickplay.collectAsStateWithLifecycle()
-  return PlaybackValues(stillWatching, quality, actions, online, sources, prefetch, preferTrickplay)
+  return PlaybackValues(stillWatching, quality, actions, online, sources, order, prefetch, preferTrickplay)
 }
 
 /**
@@ -68,6 +82,7 @@ internal fun LazyListScope.playbackSettingsSections(
   signedIn: Boolean,
   preferences: PlaybackPreferences,
   values: PlaybackValues,
+  providerReorder: ProviderReorder,
   autoplay: ServerSettingsController.AutoplayState,
   tracks: ServerSettingsController.TracksState,
   server: ServerSettingsController?,
@@ -81,7 +96,7 @@ internal fun LazyListScope.playbackSettingsSections(
   // next to the track languages, so all subtitle choices sit together.
   subtitleAppearanceSection(resources, menu, haptics, subtitles, onSubtitleAppearance)
   skipActionsSection(resources, menu, haptics, preferences, values)
-  onlineSkipTimingsSection(resources, preferences, values)
+  onlineSkipTimingsSection(resources, haptics, preferences, values, providerReorder)
   prefetchSection(resources, preferences, values)
   trickplaySection(resources, preferences, values)
 }
@@ -206,8 +221,10 @@ private val SkipKinds = listOf(SkipSegment.Kind.intro, SkipSegment.Kind.recap, S
  */
 private fun LazyListScope.onlineSkipTimingsSection(
   resources: Resources,
+  haptics: HapticsService,
   preferences: PlaybackPreferences,
   values: PlaybackValues,
+  reorder: ProviderReorder,
 ) {
   groupedSection(
     key = "online-skips",
@@ -220,19 +237,120 @@ private fun LazyListScope.onlineSkipTimingsSection(
       onChange = preferences::setOnlineSkipTimingsEnabled,
     )
     if (values.onlineSkipTimingsEnabled) {
-      for (source in PlaybackPreferenceValues.onlineSources) {
+      // the viewer's priority decides the row order, as on ios.
+      val order = values.onlineSourceOrder
+      val moveUp = resources.getString(R.string.settings_online_skips_move_up)
+      val moveDown = resources.getString(R.string.settings_online_skips_move_down)
+      for ((index, source) in order.withIndex()) {
         val credit = BundledLicense.all.firstOrNull { it.id == source.creditID }
         val logo = credit?.logo ?: CreditLogo.Symbol(Lucide.clapperboard)
         toggleRow(
           key = "online-${source.creditID}",
           label = credit?.name ?: source.rawValue,
           checked = source in values.enabledOnlineSources,
-          onChange = { preferences.setEnabled(it, source) },
+          // releasing a long press without moving would otherwise flip the switch.
+          onChange = { if (!reorder.blocksToggle()) preferences.setEnabled(it, source) },
           leading = { CreditLogoView(logo, size = ProviderLogoSize, modifier = Modifier.width(LicenseLogoSize)) },
+          rowModifier = {
+            Modifier
+              .providerDrag(source, reorder, preferences, haptics)
+              // talkback cannot long-press and drag, so it gets move actions for the valid directions.
+              .semantics {
+                customActions = buildList {
+                  if (index > 0) add(CustomAccessibilityAction(moveUp) { preferences.moveOnlineSource(source, -1); true })
+                  if (index < order.lastIndex) {
+                    add(CustomAccessibilityAction(moveDown) { preferences.moveOnlineSource(source, 1); true })
+                  }
+                }
+              }
+          },
+          itemModifier = {
+            if (reorder.active == source) {
+              // the held row follows the finger; the others settle with the placement animation.
+              Modifier
+                .zIndex(1f)
+                .onSizeChanged { reorder.rowHeight = it.height.toFloat() }
+                .graphicsLayer { translationY = reorder.offset }
+            } else {
+              Modifier.onSizeChanged { reorder.rowHeight = it.height.toFloat() }.animateItem()
+            }
+          },
         )
       }
     }
   }
+}
+
+/**
+ * The drag in progress for the provider rows. One list drags one row at a
+ * time, so the state lives with the list.
+ */
+@Stable
+internal class ProviderReorder {
+  /** The row held by a finger, or null. */
+  var active: SkipSegment.Source? by mutableStateOf(null)
+
+  /** How far the held row sits from where its slot is, in pixels. */
+  var offset: Float by mutableFloatStateOf(0f)
+
+  /** The height of one row, to know when the held row crosses its neighbor. */
+  var rowHeight: Float = 0f
+  private var endedAt = 0L
+
+  fun begin(source: SkipSegment.Source) {
+    active = source
+    offset = 0f
+  }
+
+  fun end() {
+    active = null
+    offset = 0f
+    endedAt = SystemClock.uptimeMillis()
+  }
+
+  /** True while a drag runs and just after, so the release does not toggle the switch. */
+  fun blocksToggle(): Boolean = active != null || SystemClock.uptimeMillis() - endedAt < 300
+}
+
+/**
+ * Touch and hold, then drag vertically. Each time the row passes half a
+ * row height it swaps with its neighbor and the order is saved, so the
+ * rows settle as the finger moves.
+ */
+private fun Modifier.providerDrag(
+  source: SkipSegment.Source,
+  reorder: ProviderReorder,
+  preferences: PlaybackPreferences,
+  haptics: HapticsService,
+): Modifier = pointerInput(source) {
+  detectDragGesturesAfterLongPress(
+    onDragStart = {
+      reorder.begin(source)
+      haptics.play(HapticFeedback.selection)
+    },
+    onDragEnd = reorder::end,
+    onDragCancel = reorder::end,
+    onDrag = { change, amount ->
+      change.consume()
+      val height = reorder.rowHeight
+      if (height <= 0f) return@detectDragGesturesAfterLongPress
+      // read the saved order, not the screen's copy, which lags a frame behind a swap.
+      val order = preferences.onlineSourceOrder.value
+      val index = order.indexOf(source)
+      if (index < 0) return@detectDragGesturesAfterLongPress
+      var offset = (reorder.offset + amount.y).coerceIn(-index * height, (order.lastIndex - index) * height)
+      if (offset > height / 2 && index < order.lastIndex) {
+        preferences.moveOnlineSource(source, 1)
+        offset -= height
+        haptics.play(HapticFeedback.selection)
+      } else if (offset < -height / 2 && index > 0) {
+        preferences.moveOnlineSource(source, -1)
+        offset += height
+        haptics.play(HapticFeedback.selection)
+      }
+      reorder.offset = offset
+    },
+  )
 }
 
 /** Match the 20dp service icons in the web credits. */
