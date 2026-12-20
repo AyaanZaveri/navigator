@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdaptiveHeaderLogo } from "@/components/adaptive-header-logo";
 import { useTheme } from "next-themes";
-import { ChevronLeft, Home, LogIn, Puzzle, Settings, Users } from "lucide-react";
+import { ChevronLeft, Home, LibraryBig, LogIn, Puzzle, Settings, Users } from "lucide-react";
 import { useAccountAccess } from "@/contexts/account-context";
 import { logout } from "@/app/actions";
 import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
@@ -26,6 +26,7 @@ type ProfileMenuProps = { email: string; profile?: HeaderProfile | null; onSignO
 
 function ProfileMenu({ email, profile, onSignOut = logout }: ProfileMenuProps) {
     const router = useRouter();
+    const { jellyfinOnly } = useAccountAccess();
     const [shortcutModifier] = useNavigatorShortcut();
     const { theme, setTheme } = useTheme();
     const mounted = useSyncExternalStore(subscribe, () => true, () => false);
@@ -40,6 +41,8 @@ function ProfileMenu({ email, profile, onSignOut = logout }: ProfileMenuProps) {
             onThemeChange={setTheme}
             items={[
                 { label: "Home", icon: <Home size={16} aria-hidden="true" />, onSelect: () => router.push("/") },
+                // Jellyfin-only accounts browse each of their libraries here. Add-ons need a Stremio or Nuvio account.
+                ...(jellyfinOnly ? [{ label: "Libraries", icon: <LibraryBig size={16} aria-hidden="true" />, onSelect: () => router.push("/libraries") }] : []),
                 { label: "Settings", keys: [shortcutModifier, ","], icon: <Settings size={16} aria-hidden="true" />, onSelect: () => router.push("/settings") },
                 { label: "Accounts", icon: <Users size={16} aria-hidden="true" />, onSelect: () => router.push("/settings/accounts") },
                 { label: "Add-ons", icon: <Puzzle size={16} aria-hidden="true" />, onSelect: () => router.push("/addons") },

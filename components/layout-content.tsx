@@ -63,7 +63,7 @@ export function LayoutContent({ children, email, userId, profile, avatarHint }: 
     }, [scrollResetKey]);
     const detailHeader = /^\/(movie|series)(?:\/|$)/.test(pathname);
     const hasHero = detailHeader || pathname === "/";
-    const showHomeGradient = /^\/(search|person|settings|addons)(?:\/|$)/.test(pathname);
+    const showHomeGradient = /^\/(search|person|settings|addons|libraries)(?:\/|$)/.test(pathname);
     const useEmeraldBackdrop = /^\/(settings|addons)(?:\/|$)/.test(pathname);
     const useSubduedBackdrop = useEmeraldBackdrop || /^\/person(?:\/|$)/.test(pathname);
     const [isAIAskOpen, setIsAIAskOpen] = useAtom(isAIAskOpenAtom);

@@ -129,8 +129,10 @@ function SignInForTitles({ requestSignIn }: { requestSignIn: () => void }) {
     return null;
 }
 
-export function AccountProvider({ authenticated, localNetwork = false, guestTitles = true, children }: {
+export function AccountProvider({ authenticated, jellyfinOnly = false, localNetwork = false, guestTitles = true, children }: {
     authenticated: boolean;
+    /** True when Jellyfin is the only service signed in. */
+    jellyfinOnly?: boolean;
     /** True in the desktop app, where a Jellyfin server can use a home network address. */
     localNetwork?: boolean;
     /** Whether guests may open title, series and person pages. */
@@ -147,7 +149,7 @@ export function AccountProvider({ authenticated, localNetwork = false, guestTitl
     }, []);
     const gated = !authenticated && !guestTitles;
     const requiresSignIn = useCallback((path: string) => gated && isTitlePath(new URL(path, "http://navigator.local").pathname), [gated]);
-    const value = useMemo(() => ({ authenticated, requestSignIn, requiresSignIn }), [authenticated, requestSignIn, requiresSignIn]);
+    const value = useMemo(() => ({ authenticated, requestSignIn, requiresSignIn, jellyfinOnly }), [authenticated, requestSignIn, requiresSignIn, jellyfinOnly]);
 
     return (
         <AccountContext.Provider value={value}>
