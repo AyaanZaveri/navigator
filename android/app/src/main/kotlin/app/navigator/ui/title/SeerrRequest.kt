@@ -58,6 +58,7 @@ import app.navigator.core.runCatchingCancellable
 import app.navigator.core.seerrStateRequestable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.FloatingSheet
+import app.navigator.ui.components.GlassIconButton
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
@@ -91,9 +92,8 @@ internal data class SeerrPill(
   /** The label the pill reads. */
   val label: Label
     get() = when (state) {
-      SeerrState.requestable -> Label.request
-      SeerrState.partial -> Label.requestMore
-      SeerrState.declined, SeerrState.failed -> Label.requestAgain
+      // a declined or failed request is just another chance to ask, so it reads like a fresh one.
+      SeerrState.requestable, SeerrState.partial, SeerrState.declined, SeerrState.failed -> Label.request
       SeerrState.pending -> Label.requested
       SeerrState.processing -> Label.downloading
       SeerrState.blocked -> Label.blocked
@@ -113,7 +113,7 @@ internal data class SeerrPill(
       }
     }
 
-  enum class Label { request, requestMore, requestAgain, requested, downloading, blocked }
+  enum class Label { request, requested, downloading, blocked }
 
   companion object {
     private val openStates = setOf(SeerrState.requestable, SeerrState.declined, SeerrState.failed)
@@ -142,14 +142,17 @@ internal data class SeerrPill(
 }
 
 /**
- * The Request pill for a title page, as a slot for the action row, or null
- * to leave the row as it is. It hides without a Seerr connection, without a
- * TMDB id, when the status call fails, when the title is on the server, and
- * on an episode's page. Status is read when the page appears and again when
- * the app returns to the foreground.
+ * Seerr's slot in the title page's action row, or null to leave the row as
+ * it is. A title missing from the library gets the Request pill where "Not
+ * in your Jellyfin library" sits. A library show with seasons still to ask
+ * for gets a round plus beside Like that opens the season sheet. Anything
+ * else (a library movie, a request already made, no Seerr connection, no
+ * TMDB id, a failed status call, an episode's page) leaves the row alone.
+ * Status is read when the page appears and again when the app returns to
+ * the foreground.
  */
 @Composable
-internal fun titleSeerrRequest(state: TitleState): (@Composable (Modifier) -> Unit)? {
+internal fun titleSeerrRequest(state: TitleState, missing: Boolean): (@Composable (Modifier) -> Unit)? {
   if (LocalInspectionMode.current || state.isEpisodeRoute) return null
   val type = when (state.summary.kind) {
     MediaKind.movie -> SeerrMediaType.movie
@@ -199,6 +202,8 @@ internal fun titleSeerrRequest(state: TitleState): (@Composable (Modifier) -> Un
 
   val pill = SeerrPill.of(status, type) ?: return null
   val id = tmdbID ?: return null
+  // in the library, only a show with seasons left to ask for needs seerr; play already covers the rest.
+  if (!missing && !(pill.type == SeerrMediaType.tv && pill.requestable)) return null
   val send = { seasons: List<Int> ->
     if (!sending) {
       sending = true
@@ -223,20 +228,36 @@ internal fun titleSeerrRequest(state: TitleState): (@Composable (Modifier) -> Un
     }
   }
   val name = state.item.name
+  val moreSeasons = stringResource(R.string.seerr_request_more_seasons, name)
   return { modifier ->
-    SeerrRequestPill(
-      pill = pill,
-      name = name,
-      sending = sending,
-      error = if (picking) null else error,
-      onClick = {
-        error = null
-        sent = false
-        // a movie asks at once; a show asks which seasons first.
-        if (pill.type == SeerrMediaType.movie) send(emptyList()) else picking = true
-      },
-      modifier = modifier,
-    )
+    if (missing) {
+      SeerrRequestPill(
+        pill = pill,
+        name = name,
+        sending = sending,
+        error = if (picking) null else error,
+        onClick = {
+          error = null
+          sent = false
+          // a movie asks at once; a show asks which seasons first.
+          if (pill.type == SeerrMediaType.movie) send(emptyList()) else picking = true
+        },
+        modifier = modifier,
+      )
+    } else {
+      // the same round glass button as like and watched, so a library page keeps its two rows.
+      GlassIconButton(
+        icon = Lucide.plus,
+        contentDescription = moreSeasons,
+        onClick = {
+          error = null
+          sent = false
+          picking = true
+        },
+        haptic = HapticFeedback.impact,
+        modifier = Modifier.testTag("title-request"),
+      )
+    }
     if (picking) {
       SeerrSeasonSheet(
         name = name,
@@ -275,8 +296,6 @@ internal fun SeerrRequestPill(
   val label = stringResource(
     when (pill.label) {
       SeerrPill.Label.request -> R.string.seerr_request
-      SeerrPill.Label.requestMore -> R.string.seerr_request_more
-      SeerrPill.Label.requestAgain -> R.string.seerr_request_again
       SeerrPill.Label.requested -> R.string.seerr_requested
       SeerrPill.Label.downloading -> R.string.seerr_downloading
       SeerrPill.Label.blocked -> R.string.seerr_blocked

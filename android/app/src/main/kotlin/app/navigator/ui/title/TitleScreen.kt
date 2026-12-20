@@ -890,8 +890,9 @@ private fun TitleDetailsSection(
         )
         TitleFacts(badges = TitleBadges.of(state), centered = !roomy)
       }
+      val action = PlayAction.of(state, access)
       TitleActions(
-        action = PlayAction.of(state, access),
+        action = action,
         liked = state.liked,
         onPlay = onPlay,
         onShuffle = onShuffle,
@@ -901,8 +902,8 @@ private fun TitleDetailsSection(
         isChoosing = isChoosing,
         // downloads: the Download pill leads the row under Play on a library title (ui/downloads/TitleDownloads.kt).
         secondary = titleDownloadAction(state, access),
-        // seerr: the Request pill under Play when the title can be requested (title/SeerrRequest.kt).
-        request = titleSeerrRequest(state),
+        // seerr: the Request pill in place of "Not in your Jellyfin library", or a plus for more seasons (title/SeerrRequest.kt).
+        request = titleSeerrRequest(state, missing = action.missing),
         modifier = Modifier
           .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
           .fillMaxWidth(),

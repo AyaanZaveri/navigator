@@ -24,8 +24,7 @@
 
     <!-- the Request pill on a title page -->
     <string name="seerr_request">Request</string>
-    <string name="seerr_request_more">Request more</string>
-    <string name="seerr_request_again">Request again</string>
+    <string name="seerr_request_more_seasons">Request more seasons of %1$s on Seerr</string>
     <string name="seerr_requested">Requested</string>
     <string name="seerr_downloading">Downloading</string>
     <string name="seerr_blocked">Blocked</string>
