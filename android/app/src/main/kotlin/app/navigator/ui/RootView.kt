@@ -8,6 +8,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.core.AppModel
@@ -48,7 +50,9 @@ fun RootView() {
   Box(
     Modifier
       .fillMaxSize()
-      .background(NavigatorTheme.palette.background),
+      .background(NavigatorTheme.palette.background)
+      // test tags reach UiAutomator and Maestro as resource ids, as the swift accessibility identifiers do.
+      .semantics { testTagsAsResourceId = true },
   ) {
     when (phase) {
       AppModel.Phase.launching -> Unit

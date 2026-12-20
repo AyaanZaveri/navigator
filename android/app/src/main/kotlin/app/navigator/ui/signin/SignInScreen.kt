@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -318,7 +319,8 @@ private fun PasswordForm(controller: SignInController, state: SignInController.S
         modifier = Modifier
           .fillMaxWidth()
           .heightIn(min = SignInControlHeight)
-          .semantics { if (state.working) contentDescription = inProgress },
+          .semantics { if (state.working) contentDescription = inProgress }
+          .testTag("sign-in-submit"),
         enabled = !state.working,
       ) {
         if (state.working) {
@@ -383,6 +385,8 @@ private fun SignInField(
       .offset { IntOffset(shake.value.dp.roundToPx(), 0) }
       .focusRequester(requester)
       .onFocusChanged { if (it.isFocused) onFocus(field) else if (focused == field) onFocus(null) }
+      // sign-in-address, sign-in-username and sign-in-password, as the swift fields, for ui tests.
+      .testTag("sign-in-${field.name}")
       .semantics {
         if (contentType != null) this.contentType = contentType
         if (missing && missingMessage != null) error(missingMessage)
