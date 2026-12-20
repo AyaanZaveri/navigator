@@ -56,6 +56,7 @@ export function SeriesOverviewView({ show, regularSeasonCount, previewProgress }
               </div>
               <MediaPlayButton
                 previewProgress={previewProgress}
+                requestTmdbId={show.tmdbId}
                 episodes={show.videos}
                 media={{
                   id: show.id,

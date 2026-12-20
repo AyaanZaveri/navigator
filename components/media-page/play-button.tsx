@@ -19,10 +19,13 @@ import { useSettings } from "@/contexts/settings-context";
 import { episodeStreamKey, requestEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
 import { useSeriesOverviewPlayback } from "@/components/series-overview-playback";
 import { useTitlePlaybackWarmup } from "@/components/media-page/use-title-playback-warmup";
+import { SeerrRequestButton } from "@/components/media-page/seerr-request-button";
 import type { MediaItem } from "@/types/stremio";
 
-export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: {
+export function MediaPlayButton({ media, titleIds, requestTmdbId, episodes, previewProgress }: {
     media: MediaToPlay; titleIds?: Pick<MediaItem, "imdbId" | "tmdbId">;
+    /** The TMDB ID for a Seerr request when `titleIds` is left out on purpose, as on show pages. */
+    requestTmdbId?: number;
     episodes?: ResumeEpisode[]; previewProgress?: ResumeProgress | null;
 }) {
     const { authenticated, requestSignIn } = useAccountAccess();
@@ -137,6 +140,10 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
                 <WatchToggleButton key={key} media={media} />
             )}
             {authenticated && overview && <ShuffleEpisodeButton key={id} media={media} episodes={episodes} preview={previewProgress !== undefined} />}
+            {/* seerr asks for whole titles, so only the movie and show pages offer it, never an episode page */}
+            {authenticated && previewProgress === undefined && (media.type === "movie" || overview) && (
+                <SeerrRequestButton type={media.type === "movie" ? "movie" : "series"} id={id} tmdbId={tmdbId ?? requestTmdbId} name={media.name} />
+            )}
         </div>
     );
 }
