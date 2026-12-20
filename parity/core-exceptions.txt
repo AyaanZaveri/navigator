@@ -71,3 +71,21 @@ android/core/src/test/kotlin/app/navigator/core/player/PlayerLayoutMetricsTests.
 android/core/src/test/kotlin/app/navigator/core/player/PlayerMetadataTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/PlayerTimelineMathTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/SubtitleBitmapLayoutTests.kt  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleChoicesMatchTheWebValues  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleOpacityClampsAndSnapsToTens  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleSettingsDefaultPersistAndReset  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::textStreamsGetWebVTTURLsAndPictureStreamsDoNot  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::a text stream with no file to read is not offered  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::choices are text tracks without the main one or picture tracks  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::cue lookup follows the clock minus the subtitle delay  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::every text subtitle gets a vtt url with the key, picture tracks none  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::overlapping cues show together  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::second subtitle opacity clamps to 30 through 100 in steps of 10  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::second subtitle settings default to top, small and 80 percent  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::second subtitle settings persist and reset with the appearance  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::second subtitle values match the shared spec  # todo
+android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::unknown stored second subtitle values fall back to the defaults  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryCueLookupFollowsTheSubtitleDelay  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryTopPlacementStaysInsideTheSafeArea  # todo
