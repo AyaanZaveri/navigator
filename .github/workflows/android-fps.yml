@@ -92,6 +92,7 @@ jobs:
           bash scripts/android-fps/emulator.sh
       - name: Run the flows
         if: steps.base.outputs.skip != 'true'
+        timeout-minutes: 30
         run: bash scripts/android-fps/run.sh ${{ matrix.build }} android/app/build/outputs/apk/profiling/app-profiling.apk fps-results
       - if: ${{ !cancelled() && steps.base.outputs.skip != 'true' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
