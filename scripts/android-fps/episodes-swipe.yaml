@@ -1,12 +1,14 @@
 # Swipes through the season's episode cards and back, 1.5 seconds a swipe.
+# The setup centers the first episode card, so the rail sits mid-screen;
+# swiping at fixed points keeps working once that card scrolls away.
 appId: app.navigator.android.debug
 ---
 - repeat:
     times: 6
     commands:
       - swipe:
-          from: "S01E.*"
-          direction: LEFT
+          start: "85%, 50%"
+          end: "15%, 50%"
           duration: 1500
 # shows how far the swipes moved the content on this emulator.
 - takeScreenshot: episodes-left
@@ -14,6 +16,6 @@ appId: app.navigator.android.debug
     times: 6
     commands:
       - swipe:
-          from: "S01E.*"
-          direction: RIGHT
+          start: "15%, 50%"
+          end: "85%, 50%"
           duration: 1500
