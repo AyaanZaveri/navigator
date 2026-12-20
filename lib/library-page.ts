@@ -48,7 +48,8 @@ export function selectLibraryPage(items: MediaItem[], query: LibraryQuery): Libr
         sorted.sort((a, b) => {
             let comparison = 0;
             if (query.sort === "name") comparison = (a.name || "").localeCompare(b.name || "");
-            if (query.sort === "rating") comparison = (Number(a.imdbRating) || 0) - (Number(b.imdbRating) || 0);
+            // Jellyfin libraries carry the server's community rating instead.
+            if (query.sort === "rating") comparison = (Number(a.imdbRating) || a.communityRating || 0) - (Number(b.imdbRating) || b.communityRating || 0);
             if (query.sort === "year") comparison = (a.year || Number.parseInt(a.releaseInfo || "", 10) || 0) - (b.year || Number.parseInt(b.releaseInfo || "", 10) || 0);
             return direction * comparison || `${a.type}:${a.id}`.localeCompare(`${b.type}:${b.id}`);
         });
