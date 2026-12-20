@@ -16,10 +16,14 @@ echo no | "$tools/avdmanager" create avd --force --name fps --package "$image" -
 
 ls -l /dev/kvm || true
 "$ANDROID_HOME/emulator/emulator" -accel-check || true
+# swiftshader_indirect crashed without a message once Home drew its blurs,
+# so the default is ANGLE on SwiftShader. FPS_GPU picks another mode.
+gpu="${FPS_GPU:-swangle_indirect}"
+echo "GPU mode: $gpu"
 # the subshell writes the emulator's exit code, so a crash shows its signal
 # (139 is a segmentation fault).
 (
-  "$ANDROID_HOME/emulator/emulator" -avd fps -no-window -gpu swiftshader_indirect -no-snapshot -noaudio \
+  "$ANDROID_HOME/emulator/emulator" -avd fps -no-window -gpu "$gpu" -no-snapshot -noaudio \
     -no-boot-anim -no-metrics -cores 4 -memory 4096 -accel on
   echo "The emulator exited with code $?."
 ) > emulator.log 2>&1 &
