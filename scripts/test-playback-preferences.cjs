@@ -10,9 +10,15 @@ const audio = load('lib/media/audio-language.ts');
 const subtitles = load('lib/media/subtitle-preference.ts', { './audio-language': audio });
 const appearance = load('lib/subtitle-appearance.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
-const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, playbackPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
+const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, playbackPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false, skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
 assert.deepEqual(plain(preferences.readPlaybackPreferences()), defaults);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: true }).openStreamsOnEpisodeSelect, true);
+assert.deepEqual(plain(preferences.normalizePlaybackPreferences({ skipTimingOrder: ['introdb', 'theintrodb', 'skipdb'] }).skipTimingOrder),
+    ['introdb', 'theintrodb', 'skipdb'], 'A saved skip timing order is kept');
+assert.deepEqual(plain(preferences.normalizePlaybackPreferences({ skipTimingOrder: ['introdb', 'jellyfin', 'introdb', 4] }).skipTimingOrder),
+    ['introdb', 'skipdb', 'theintrodb'], 'Unknown and repeated providers are dropped and missing ones go last');
+assert.deepEqual(plain(preferences.normalizePlaybackPreferences({ skipTimingOrder: 'skipdb' }).skipTimingOrder),
+    ['skipdb', 'theintrodb', 'introdb']);
 for (const [saved, expected, why] of [
     [{}, true, 'Playback preloading is on by default'],
     [{ continueWatchingPrefetch: false }, false, 'A saved Continue Watching opt-out keeps playback preloading off'],
@@ -363,6 +369,8 @@ function mountPlaybackSettings(desktop) {
     '@/components/ui/tooltip': { Tooltip: 'Tooltip', TooltipTrigger: 'TooltipTrigger', TooltipContent: 'TooltipContent' },
     './playback-language-settings': { PlaybackLanguageSettings: 'PlaybackLanguageSettings' },
     './settings/mediaflow-settings': { MediaFlowSettings: 'MediaFlowSettings' },
+    '@/components/ui/sortable': { Sortable: 'Sortable', SortableContent: 'SortableContent', SortableItem: 'SortableItem', SortableItemHandle: 'SortableItemHandle' },
+    'next/image': { __esModule: true, default: 'Image' },
   });
   const render = () => host.render(PlaybackSettings);
   render(); host.flush();
@@ -380,6 +388,14 @@ const hdrSwitch = switches().find(node => node.props.id === 'hdr-output');
 assert.equal(hdrSwitch.props.disabled, true);
 assert.equal(hdrSwitch.props.checked, true, 'Disabling WebGPU keeps the saved HDR selection');
 assert.deepEqual(plain(patches), [{ hdrOutput: true }, { webGpuPlayback: false }]);
+
+const skipOrder = () => find(renderWebSettings(), node => node.type === 'Sortable')[0];
+assert.deepEqual(plain(skipOrder().props.value), ['skipdb', 'theintrodb', 'introdb']);
+assert.deepEqual(find(renderWebSettings(), node => node.type === 'SortableItem').map(node => node.props.value), ['skipdb', 'theintrodb', 'introdb']);
+skipOrder().props.onValueChange(['introdb', 'skipdb', 'theintrodb']);
+assert.deepEqual(plain(patches.at(-1)), { skipTimingOrder: ['introdb', 'skipdb', 'theintrodb'] }, 'Dragging a provider saves the new order');
+assert.deepEqual(find(renderWebSettings(), node => node.type === 'SortableItem').map(node => node.props.value), ['introdb', 'skipdb', 'theintrodb']);
+gpuSettings = { ...gpuSettings, skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
 
 const backwardField = find(renderWebSettings(), node => node.props?.id === 'keyboard-seek-backward')[0];
 const forwardField = find(renderWebSettings(), node => node.props?.id === 'keyboard-seek-forward')[0];
