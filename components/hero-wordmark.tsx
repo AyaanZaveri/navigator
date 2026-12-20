@@ -8,6 +8,43 @@ import styles from "./hero-wordmark.module.css";
 
 const fullBounds = { left: 0, top: 0, width: 1, height: 1 };
 
+type WordmarkAnalysis = ReturnType<typeof measureWordmark>;
+
+// Measurements by source and sampling mode, so a card that mounts again
+// (rail recycling, a row scrolled back into view) sizes its logo on the
+// first frame instead of measuring a canvas again.
+const measured = new Map<string, WordmarkAnalysis>();
+const MEASURED_LIMIT = 800;
+
+function measureKey(src: string, canSample: boolean, adaptToLightBackdrop: boolean) {
+  return `${src}|${canSample}|${adaptToLightBackdrop}`;
+}
+
+function remember(key: string, analysis: WordmarkAnalysis) {
+  measured.delete(key);
+  measured.set(key, analysis);
+  if (measured.size > MEASURED_LIMIT) measured.delete(measured.keys().next().value!);
+}
+
+/** Loads, decodes and measures a logo before its card shows, so the card
+ * draws the logo at its final size with the artwork. Never rejects. */
+export function prepareWordmark(src: string, adaptToLightBackdrop = false): Promise<void> {
+  const key = measureKey(src, true, adaptToLightBackdrop);
+  if (measured.has(key) || typeof Image === "undefined") return Promise.resolve();
+  return new Promise<void>(resolve => {
+    const image = new Image();
+    // The same CORS mode as the card's own image, so both share one cache entry.
+    if (publicArtworkUrl(src)) image.crossOrigin = "anonymous";
+    image.src = src;
+    const done = () => {
+      if (image.naturalWidth && image.naturalHeight) remember(key, measureWordmark(image, true, adaptToLightBackdrop));
+      resolve();
+    };
+    if (typeof image.decode === "function") void image.decode().then(done, () => resolve());
+    else { image.onload = done; image.onerror = () => resolve(); }
+  });
+}
+
 function measureWordmark(image: HTMLImageElement, canSample: boolean, adaptToLightBackdrop: boolean) {
   const { naturalWidth, naturalHeight } = image;
   const intrinsic = {
@@ -61,11 +98,16 @@ export function HeroWordmark({ src, alt, className, fetchPriority, onError, adap
   const settledImage = useRef<HTMLImageElement | null>(null);
   const cors = Boolean(publicArtworkUrl(src)) && corsFailedSrc !== src;
 
+  const key = measureKey(src, corsFailedSrc !== src, adaptToLightBackdrop);
+
   const imageLoaded = useCallback((image: HTMLImageElement) => {
     if (image !== displayedImage.current || image === settledImage.current || !image.naturalWidth || !image.naturalHeight) return;
     settledImage.current = image;
-    setAnalysis({ src, ...measureWordmark(image, corsFailedSrc !== src, adaptToLightBackdrop) });
-  }, [src, corsFailedSrc, adaptToLightBackdrop]);
+    if (measured.has(key)) return;
+    const analysis = measureWordmark(image, corsFailedSrc !== src, adaptToLightBackdrop);
+    remember(key, analysis);
+    setAnalysis({ src, ...analysis });
+  }, [key, src, corsFailedSrc, adaptToLightBackdrop]);
 
   const imageFailed = useCallback((image: HTMLImageElement) => {
     if (image !== displayedImage.current || image === settledImage.current) return;
@@ -82,7 +124,7 @@ export function HeroWordmark({ src, alt, className, fetchPriority, onError, adap
     else imageFailed(image);
   }, [imageLoaded, imageFailed]);
 
-  const current = analysis?.src === src ? analysis : null;
+  const current = (analysis?.src === src ? analysis : null) ?? measured.get(key) ?? null;
   const bounds = current?.bounds ?? fullBounds;
   const aspect = current?.aspect ?? 800 / 310;
   const lightBrightness = adaptToLightBackdrop ? current?.lightBrightness : undefined;
