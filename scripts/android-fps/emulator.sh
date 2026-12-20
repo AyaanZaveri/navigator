@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Boots a headless Pixel 7 emulator (API 34, x86_64, software GPU) and
+# waits until Android has finished booting. Uses only the runner's SDK, as
+# the repository allows no third-party actions.
+set -euo pipefail
+
+tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+image="system-images;android-34;google_apis;x86_64"
+yes | "$tools/sdkmanager" --licenses > /dev/null || true
+"$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+echo no | "$tools/avdmanager" create avd --force --name fps --package "$image" --device pixel_7 > /dev/null
+
+"$ANDROID_HOME/emulator/emulator" -avd fps -no-window -gpu swiftshader_indirect -no-snapshot -noaudio \
+  -no-boot-anim -cores 4 -memory 4096 > emulator.log 2>&1 &
+
+adb="$ANDROID_HOME/platform-tools/adb"
+"$adb" wait-for-device
+for _ in $(seq 1 180); do
+  if [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+    "$adb" shell input keyevent 82 || true
+    echo "Emulator booted."
+    exit 0
+  fi
+  sleep 2
+done
+echo "The emulator did not boot in 6 minutes."
+tail -50 emulator.log
+exit 1
