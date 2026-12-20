@@ -21,7 +21,7 @@ It draws on four sources:
 | Topic | Decision | Why |
 |---|---|---|
 | First source | Jellyfin `/MediaSegments/{itemId}` | Server data, no privacy cost, matches the file. Intro Skipper, Chapter Segments and the TheIntroDB plugin all write here. |
-| Online sources | On by default. Viewers can turn off all lookups or individual providers. | Providers receive public title IDs and, for shows, season and episode numbers. TheIntroDB and SkipDB also receive the runtime. |
+| Online sources | On by default. Viewers can turn off all lookups or individual providers, and drag providers into their own priority order. | Providers receive public title IDs and, for shows, season and episode numbers. TheIntroDB and SkipDB also receive the runtime. |
 | Merging | Per segment type. A Jellyfin segment of a type wins over every online one. Online ranges that overlap a Jellyfin segment by more than 2 s are dropped. | Infuse shows two Skip Intro buttons when sources disagree. Never do that. |
 | Default actions | Intro: ask. Recap: ask. Credits: ask. Preview and commercial: off. | Same as jellyfin-web and Android TV. |
 | Auto-skip | Opt-in per type. It skips at once and turns the pill into "Undo" for 5 s. | Faster than a countdown, and safe because one tap reverses it. |

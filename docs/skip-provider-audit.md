@@ -64,6 +64,13 @@ Selection happens independently for intro, recap, and credits:
 4. Valid positive-confidence TheIntroDB segments below 0.5, only if no better
    source supplies that segment type.
 
+Viewers can reorder SkipDB, TheIntroDB and IntroDB in settings on desktop,
+iOS and Android. The order decides between providers within a trust tier:
+sound timings first, then weak TheIntroDB consensus (below 0.5), then
+unverified timings. It never lifts a weaker tier above a stronger one, and
+the default order (SkipDB, TheIntroDB, IntroDB) gives the selection above.
+Jellyfin segments on the native apps always come first.
+
 Zero/invalid confidence, invalid bounds, credits starting at zero, and credits
 covering more than half the video are discarded. The half-runtime rule is a
 sanity guard, not a claim about where credits must start. SkipDB's `agnostic`
