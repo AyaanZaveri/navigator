@@ -108,7 +108,7 @@ async function main() {
         react: host.react, 'react/jsx-runtime': host.jsx,
         '@mux/mux-video-react': 'mux', 'lucide-react': {}, 'media-chrome/utils/time': {},
         '@/components/artwork-image': {}, '@/lib/desktop/bridge': { desktopBridge: () => ({ capabilities: { nativePreviews: true } }) },
-        '@/lib/media/chapter-preview-image': { loadChapterImage: async src => src === 'frame:0'
+        '@/lib/media/chapter-preview-image': { loadChapterImage: async src => src === 'frame:3'
             ? new Promise(resolve => { finishFirstCheck = resolve; }) : src },
         '@/lib/media/preview-frames': {}, '@/lib/media/range-preview-frames': {}, './player-selection-row-styles': {},
     }, { document, URL: { revokeObjectURL: src => released.push(src) } });
@@ -120,20 +120,20 @@ async function main() {
     media.paused = true;
     media.readyState = 2;
     media.dispatchEvent(new Event('loadeddata'));
-    assert.deepEqual(requestsForFrames, [0], 'Start at the first decoded frame with the drawer closed');
+    assert.deepEqual(requestsForFrames, [3], 'Prefer a settled shot three seconds into the scene');
     await settle();
     assert.equal(requestsForFrames.length, 52, 'Reuse one decoder while checking the previous image');
     assert.equal(renderPreviews().images.size, 51);
     finishFirstCheck(null);
     await settle();
     assert.equal(requestsForFrames.length, 53, 'Continue warming the full list with the drawer closed after pausing');
-    assert.equal(requestsForFrames.at(-1), 2, 'Retry black images at another timestamp');
+    assert.equal(requestsForFrames.at(-1), 6, 'Retry black images at another timestamp');
     renderPreviews(true).showFrames([500]); host.flush();
     renderPreviews().showFrames([]); host.flush();
     const loaded = renderPreviews(true).images;
     assert.equal(loaded.size, 52, 'Keep all warmed images, including more than 48 chapters');
-    assert.equal(loaded.get(0), 'frame:2', 'Use the original chapter start as the image key');
-    assert.equal(loaded.get(500), 'frame:500', 'Closing and reopening retains loaded previews');
+    assert.equal(loaded.get(0), 'frame:6', 'Use the original chapter start as the image key');
+    assert.equal(loaded.get(500), 'frame:503', 'Closing and reopening retains loaded previews');
     assert.equal(requestsForFrames.length, 53, 'Reopening never decodes cached chapter images again');
     navigation = { ...navigation, source: 'https://fixture.test/second.mkv' };
     assert.equal(renderPreviews().images.size, 0, 'Previews are isolated to the playback source');
@@ -159,7 +159,7 @@ async function testBrowserFallback() {
             ? new Promise(resolve => { finishRangeCheck = resolve; }) : src },
         '@/lib/media/range-preview-frames': { RangePreviewFrames: class {
             constructor(source, ready, unavailable) { this.ready = ready; this.unavailable = unavailable; }
-            want(time) { if (time === 0) this.ready(time, 'frame:range'); else this.unavailable(); }
+            want(time) { if (time === 3) this.ready(time, 'frame:range'); else this.unavailable(); }
             cancel() {}
             dispose() {}
         } }, './player-selection-row-styles': {},
@@ -179,7 +179,7 @@ async function testBrowserFallback() {
     Object.defineProperty(video, 'currentTime', { get: () => requests.at(-1) ?? 0, set: time => requests.push(time) });
     fallback.decoder.props.ref(video);
     host.flush(); render(); host.flush();
-    assert.deepEqual(requests, [10], 'Only the missing chapter is sought, within its short span');
+    assert.deepEqual(requests, [10.175], 'Only the missing chapter is sought, within its short span');
     video.dispatchEvent(new Event('seeked'));
     await settle();
     assert.equal(render().images.get(0), 'frame:range');
@@ -190,11 +190,11 @@ async function testBrowserFallback() {
 }
 
 async function testImageSelection() {
-    const pixels = new Uint8ClampedArray(32 * 18 * 4).fill(8);
+    const pixels = new Uint8ClampedArray(64 * 36 * 4).fill(8);
     const released = [];
     let serial = 0;
     const controller = new AbortController();
-    const { loadChapterImage } = load('lib/media/chapter-preview-image.ts', {}, {
+    const { loadChapterImage, isSceneFrame } = load('lib/media/chapter-preview-image.ts', {}, {
         fetch: async () => ({ ok: true, blob: async () => ({ size: 1 }) }),
         URL: { createObjectURL: () => `blob:frame-${++serial}`, revokeObjectURL: url => released.push(url) },
         Image: class { async decode() {} },
@@ -202,7 +202,19 @@ async function testImageSelection() {
     });
     assert.equal(await loadChapterImage('blob:thumbnail', controller.signal), null, 'Reject near-black frames');
     assert.deepEqual(released, ['blob:frame-1']);
-    pixels.fill(80, 0, 16 * 4);
+    const stripe = (value, from, to) => {
+        for (let y = from; y < to; y++) for (let x = 14; x < 50; x += 2) {
+            const offset = (y * 64 + x) * 4;
+            pixels.fill(value, offset, offset + 3);
+        }
+    };
+    pixels.fill(240);
+    assert.equal(isSceneFrame(pixels, 64, 36), false, 'White transition');
+    pixels.fill(80); stripe(87, 0, 36);
+    assert.equal(isSceneFrame(pixels, 64, 36), false, 'Low contrast fade');
+    pixels.fill(8); stripe(245, 14, 22);
+    assert.equal(isSceneFrame(pixels, 64, 36), false, 'Centered lettering on black');
+    pixels.fill(8); stripe(55, 4, 32);
     assert.equal(await loadChapterImage('blob:thumbnail', controller.signal), 'blob:frame-2', 'Keep dark scenes with visible detail');
     controller.abort();
     assert.equal(await loadChapterImage('blob:thumbnail', controller.signal), null);
