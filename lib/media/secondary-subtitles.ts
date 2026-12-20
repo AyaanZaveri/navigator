@@ -19,9 +19,9 @@ type CueList = ArrayLike<{ startTime: number; endTime: number; text?: string }>;
 /** Reads a browser text track that is kept hidden, so its cues can be drawn
  * as the second line with the subtitle delay applied. Snapshots are strings,
  * so unchanged lines keep their identity between clock events. */
-export function textTrackCueLookup(track: { cues: CueList | null }) {
+export function textTrackCueLookup(track: () => { cues: CueList | null } | undefined) {
     return (time: number): string | null => {
-        const cues = track.cues;
+        const cues = track()?.cues;
         if (!cues || !Number.isFinite(time)) return null;
         const lines: string[] = [];
         for (let index = 0; index < cues.length; index++) {

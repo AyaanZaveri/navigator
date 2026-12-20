@@ -4,9 +4,9 @@ const second = load('lib/media/secondary-subtitles.ts');
 
 // browser text tracks: cues under the clock, tags stripped, stable string snapshots
 const track = { cues: [{ startTime: 1, endTime: 3, text: '<i>Bonjour</i>' }, { startTime: 2, endTime: 4, text: 'à tous' }] };
-const lookup = second.textTrackCueLookup(track);
+const lookup = second.textTrackCueLookup(() => track);
 assert.equal(lookup(0.5), null); assert.equal(lookup(1.5), 'Bonjour'); assert.equal(lookup(2.5), 'Bonjour\nà tous');
-assert.equal(lookup(NaN), null); assert.equal(second.textTrackCueLookup({ cues: null })(2), null);
+assert.equal(lookup(NaN), null); assert.equal(second.textTrackCueLookup(() => undefined)(2), null);
 assert.equal(second.isTextSubtitleCodec('subrip'), true); assert.equal(second.isTextSubtitleCodec(undefined), true);
 assert.equal(second.isTextSubtitleCodec('hdmv_pgs_subtitle'), false); assert.equal(second.isTextSubtitleCodec('PGSSUB'), false);
 const external = [{ src: 'a' }, { src: 'b' }];

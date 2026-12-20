@@ -919,17 +919,21 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     }
   }, [nativePlayback, subtitleTracks]);
 
+  // the browser draws a showing text track itself, at a height the page cannot read
+  const [browserDrawsMain, setBrowserDrawsMain] = useState(false);
   // the main menu turns every other browser track off, so keep the hidden second track alive
   useEffect(() => {
-    if (nativePlayback || secondarySubtitle?.kind !== "embedded") return;
+    if (nativePlayback || !secondarySubtitle) return;
     const tracks = videoRef.current?.textTracks;
     const keep = () => {
+      setBrowserDrawsMain(Array.from(tracks ?? []).some(track => track.mode === "showing" && ["subtitles", "captions"].includes(track.kind)));
+      if (secondarySubtitle.kind !== "embedded") return;
       const track = tracks?.[Number(secondarySubtitle.id)];
       if (!track) return;
       if (track.mode === "showing") setSecondarySubtitle(null);
       else if (track.mode === "disabled") track.mode = "hidden";
     };
-    keep();
+    queueMicrotask(keep);
     tracks?.addEventListener("change", keep);
     return () => tracks?.removeEventListener("change", keep);
   }, [nativePlayback, secondarySubtitle]);
@@ -940,8 +944,8 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
       // the second line keeps its chosen place, so drop top-placement tags
       ? createSubtitleCueIndex(secondaryCues, text => ({ text: processSubtitleText(text).text, positionTop: false })) : null;
     if (nativePlayback) return () => (videoRef.current as unknown as MpvElementHandle | null)?.controller?.secondarySubtitleText || null;
-    const track = videoRef.current?.textTracks[Number(secondarySubtitle.id)];
-    return track ? textTrackCueLookup(track) : null;
+    const id = Number(secondarySubtitle.id);
+    return textTrackCueLookup(() => videoRef.current?.textTracks[id]);
   }, [secondarySubtitle, secondaryCues, nativePlayback, processSubtitleText]);
 
   const selectSubtitle = useCallback(async (track: { src: string } | null, keepEmbedded = false) => {
@@ -1341,7 +1345,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
         <PlayerSubtitleLayer key={`subtitles:${streamUrl}:${playerAttempt}`} mediaRef={videoRef} lookup={findCurrentSubtitle}
           delay={subtitleTiming.seconds} native={nativePlayback} enabled={!loading && videoReady}
           size={subtitleSize} outline={subtitleOutline} weight={subtitleWeight} color={subtitleColor} position={subtitlePosition}
-          secondary={secondaryLookup ? { lookup: secondaryLookup, placement: secondarySubtitlePlacement, size: secondarySubtitleSize, opacity: secondarySubtitleOpacity } : null} />
+          secondary={secondaryLookup ? { lookup: secondaryLookup, placement: browserDrawsMain && !nativePlayback ? "top" : secondarySubtitlePlacement, size: secondarySubtitleSize, opacity: secondarySubtitleOpacity } : null} />
 
         {!loading && streamUrl && videoReady && !playbackError && (
           <Button
