@@ -74,4 +74,11 @@ public enum WebVTT {
         guard time.isFinite else { return "" }
         return cues.filter { $0.start <= time && time < $0.end }.map(\.text).joined(separator: "\n")
     }
+
+    /// The text showing at playback `clock` for a track the viewer has retimed
+    /// by `delay` seconds. A later delay shows each line after its time, so
+    /// the lookup uses an earlier clock.
+    public static func activeText(_ cues: [PlayerTextCue], clock: Double, delay: Double) -> String {
+        activeText(cues, at: clock - delay)
+    }
 }

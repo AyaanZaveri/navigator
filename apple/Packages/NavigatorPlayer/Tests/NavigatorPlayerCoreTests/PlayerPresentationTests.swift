@@ -261,6 +261,24 @@ struct PlayerSubtitleTests {
         #expect(WebVTT.timestamp("bad") == nil)
     }
 
+    @Test func secondaryCueLookupFollowsTheSubtitleDelay() {
+        let cues = [PlayerTextCue(start: 10, end: 12, text: "Second line")]
+        #expect(WebVTT.activeText(cues, clock: 10.5, delay: 0) == "Second line")
+        // a later delay holds the line back
+        #expect(WebVTT.activeText(cues, clock: 10.5, delay: 1) == "")
+        #expect(WebVTT.activeText(cues, clock: 11.5, delay: 1) == "Second line")
+        // an earlier delay shows it sooner
+        #expect(WebVTT.activeText(cues, clock: 9.5, delay: -1) == "Second line")
+        #expect(WebVTT.activeText([], clock: 3, delay: 0) == "")
+    }
+
+    @Test func secondaryTopPlacementStaysInsideTheSafeArea() {
+        #expect(PlayerSubtitleStyle.secondaryTop(height: 400) == 32)
+        #expect(PlayerSubtitleStyle.secondaryTop(height: 800) == 64)
+        // a tall inset wins over 8% of a short window
+        #expect(PlayerSubtitleStyle.secondaryTop(height: 300, topInset: 59) == 67)
+    }
+
     @Test func bitmapCuesSitInThePicture() {
         // A 16:9 picture letterboxed in a 4:3 view.
         let picture = SubtitleBitmapLayout.pictureRect(bounds: CGRect(x: 0, y: 0, width: 1200, height: 900), displaySize: CGSize(width: 1920, height: 1080), fill: false)

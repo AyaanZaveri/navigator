@@ -178,6 +178,12 @@ public enum PlayerSubtitleStyle {
         max(bottomInset + 12, (height * 0.06).rounded())
     }
 
+    /// How far below the window top the second subtitle track rests in the
+    /// "top" placement: 8% of the height, and never inside the top safe area.
+    public static func secondaryTop(height: Double, topInset: Double = 0) -> Double {
+        max(topInset + 8, (height * 0.08).rounded())
+    }
+
     /// Space between a lifted cue and the top of the visible bottom chrome.
     public static let chromeGap: Double = 12
 
