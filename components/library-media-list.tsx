@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { MediaCard } from "@/components/media-card";
+import { HomeInitialPalette } from "@/components/home-palette-provider";
 import { INITIAL_LIBRARY_QUERY, libraryQueryParams, type LibraryPageData, type LibrarySort } from "@/lib/library-page";
 import { useLibraryLayout, type LibraryLayout } from "@/lib/library-layout";
 import type { MediaItem } from "@/types/stremio";
@@ -161,6 +162,8 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
 
     return (
         <div className="flex flex-col gap-4">
+            {/* As on Search, the background opens in the first title's colors. Hovering a card changes them. */}
+            <HomeInitialPalette primary={loaded.items[0]?.poster} fallback={loaded.items[0]?.background} resetInteraction />
             <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
                 <div className="relative flex-1 max-w-sm">
                     <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 z-10 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
