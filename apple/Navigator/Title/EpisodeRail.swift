@@ -17,6 +17,8 @@ struct EpisodeRail: View {
     let fallback: URL?
     let play: (SeriesEpisode) -> Void
     let selectSeason: (Int) -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(\.displayScale) private var displayScale
     #if os(iOS)
     var access: CatalogAccess?
     /// Opens the stream page for one episode, from its context menu. A tap
@@ -24,7 +26,6 @@ struct EpisodeRail: View {
     var chooseVersion: ((SeriesEpisode) -> Void)?
     /// Download controls for the season and its episodes; nil hides them.
     var downloadState: TitleDownloadState?
-    @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
@@ -71,6 +72,10 @@ struct EpisodeRail: View {
                 .id(model.season)
                 .onAppear { focus(episodes) }
                 .onChange(of: model.railFocus) { focus(model.seasonEpisodes) }
+                // the whole season's stills and glass, before the cards scroll in.
+                .task(id: WarmKey(stills: stills(episodes, layout: layout), focus: model.railFocus, layout: layout)) {
+                    await warm(episodes, layout: layout)
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -131,6 +136,27 @@ struct EpisodeRail: View {
         }
         #endif
         return card
+    }
+
+    private struct WarmKey: Equatable {
+        let stills: [URL?]
+        let focus: EpisodeCoordinates?
+        let layout: EpisodeCardLayout
+    }
+
+    /// Each card's first still, as `EpisodeCard.stillSources` picks it.
+    private func stills(_ episodes: [SeriesEpisode], layout: EpisodeCardLayout) -> [URL?] {
+        episodes.map { episode in
+            EpisodeCard.stillSources(episode: episode, catalog: model.catalogEpisode(episode), fallback: fallback,
+                                     layout: layout, app: app, scale: displayScale).first
+        }
+    }
+
+    private func warm(_ episodes: [SeriesEpisode], layout: EpisodeCardLayout) async {
+        let focus = model.railFocus.flatMap { target in episodes.firstIndex { $0.coordinates == target } } ?? 0
+        await EpisodeGlassWarmer.warm(stills(episodes, layout: layout), focus: focus,
+                                      size: CGSize(width: layout.width, height: layout.height), imageHeight: layout.imageHeight,
+                                      contentStart: layout.artworkHeight / layout.height, scale: displayScale)
     }
 
     private func focus(_ episodes: [SeriesEpisode]) {
@@ -368,7 +394,14 @@ struct EpisodeCard: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card, style: .continuous) }
 
     private var stillSources: [URL] {
-        let primary = episode.image.flatMap { model.artworkURL($0, points: layout.width, scale: displayScale) }
+        Self.stillSources(episode: episode, catalog: catalog, fallback: fallback, layout: layout, app: model, scale: displayScale)
+    }
+
+    /// The stills a card tries in order: the server's image, then the
+    /// catalog's, then the show's. `EpisodeGlassWarmer` warms the first.
+    static func stillSources(episode: SeriesEpisode, catalog: CatalogEpisode?, fallback: URL?, layout: EpisodeCardLayout,
+                             app: AppModel, scale: CGFloat) -> [URL] {
+        let primary = episode.image.flatMap { app.artworkURL($0, points: layout.width, scale: scale) }
         var sources: [URL] = []
         for url in [primary, catalog?.thumbnail, fallback].compactMap({ $0 }) where !sources.contains(url) {
             sources.append(url)
