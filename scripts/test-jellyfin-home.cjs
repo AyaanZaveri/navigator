@@ -59,17 +59,22 @@ assert.equal(rated.items[0].id, 'tt2');
     // The server module, with a fake Jellyfin server.
     class JellyfinError extends Error { constructor(message, status) { super(message); this.status = status; } }
     const calls = [];
-    let legacy = false, account = null;
+    let legacy = false, account = null, latestEmpty = false;
     const server = async (_session, path, request = {}) => {
         calls.push({ path, query: request.query ?? {} });
         if (legacy && !path.startsWith('/Users/') && path !== '/Items' && path !== '/Shows/NextUp') throw new JellyfinError('missing', 404);
         if (path === '/UserViews' || path.endsWith('/Views')) return { Items: views };
-        if (path.endsWith('/Items/Latest')) return [
+        if (path.endsWith('/Items/Latest')) return latestEmpty ? [] : [
             { Id: 'e', Type: 'Episode', Name: 'New', SeriesId: 'series-1', SeriesName: 'Game of Thrones', ParentIndexNumber: 8, IndexNumber: 1 },
             { Id: 'a', Type: 'Movie', Name: 'Heat', ProviderIds: { Imdb: 'tt0113277' } },
         ];
-        if (path === '/Shows/NextUp') return { Items: [{ Id: 'e', Type: 'Episode', Name: 'Next', SeriesId: 'series-1', SeriesName: 'Game of Thrones', ParentIndexNumber: 2, IndexNumber: 3 }] };
+        if (path === '/Shows/NextUp') return { Items: [
+            { Id: 'e', Type: 'Episode', Name: 'Next', SeriesId: 'series-1', SeriesName: 'Game of Thrones', ParentIndexNumber: 2, IndexNumber: 3 },
+            { Id: 'n', Type: 'Episode', Name: 'Pilot', SeriesId: 'unindexed', SeriesName: 'Brooklyn Nine-Nine', ParentIndexNumber: 1, IndexNumber: 1 },
+        ] };
         if (path === '/Items') {
+            if (request.query.ids) return { Items: [{ Id: 'unindexed', Type: 'Series', Name: 'Brooklyn Nine-Nine', ProviderIds: { Imdb: 'tt2467372' } }] };
+            if (request.query.sortBy?.startsWith('DateCreated')) return { Items: [{ Id: 'a', Type: 'Movie', Name: 'Heat', ProviderIds: { Imdb: 'tt0113277' } }] };
             if (request.query.searchTerm) return { Items: [{ Id: 'a', Type: 'Movie', Name: 'Heat', ProviderIds: { Imdb: 'tt0113277' } }] };
             return { Items: Array.from({ length: 60 }, (_, index) => ({ Id: `m${index}`, Type: 'Movie', Name: `Movie ${String(index).padStart(2, '0')}`, Overview: 'Long text', ProviderIds: { Imdb: `tt${1000 + index}` } })) };
         }
@@ -103,8 +108,12 @@ assert.equal(rated.items[0].id, 'tt2');
 
     const recent = plain(await library.loadJellyfinRecentlyAdded(session));
     assert.deepEqual(recent.map(card => card.id), ['tt0944947', 'tt0113277'], 'A show with new episodes is new');
+    latestEmpty = true;
+    assert.deepEqual(plain(await library.loadJellyfinRecentlyAdded(session)).map(card => card.id), ['tt0113277'],
+        'An empty Latest answer, as AIOMetadata gives, falls back to the date added');
+    latestEmpty = false;
     const nextUp = plain(await library.loadJellyfinNextUp(session));
-    assert.equal(nextUp[0].id, 'tt0944947');
+    assert.deepEqual(nextUp.map(card => card.id), ['tt0944947', 'tt2467372'], 'A show outside the library index is looked up');
     assert.equal(nextUp[0].episodeNumber, 3);
 
     calls.length = 0;
