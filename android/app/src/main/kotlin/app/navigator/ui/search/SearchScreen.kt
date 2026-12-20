@@ -685,5 +685,5 @@ private fun SearchWidePreview() = SearchPreview(
 
 private val SearchCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
 
-/** Search cards decoded ahead: about a phone screen of the grid and the next row. */
-private const val SEARCH_WARM_MEMORY = 15
+/** Search cards decoded ahead: about two phone screens of the grid, as Swift's `memory: 24`. */
+private const val SEARCH_WARM_MEMORY = 24
