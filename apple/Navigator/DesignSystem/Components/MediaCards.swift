@@ -49,6 +49,10 @@ struct MediaCard: View {
 
     /// A textless poster and logo found for a title that carries none.
     @State private var foundArtwork: CardArtwork?
+    /// The lookup has answered or timed out. Until then a card that may
+    /// get a textless poster shows its plain surface, never the ordinary
+    /// poster first.
+    @State private var lookupSettled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -109,6 +113,9 @@ struct MediaCard: View {
                     .environment(\.colorScheme, .dark)
             } else if landscape {
                 ArtworkImage(sources: landscapeSources, identity: item.id)
+            } else if artworkPending {
+                // the plain surface while the final art is on the way.
+                Palette.muted
             } else if let composed {
                 ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
                     .overlay(alignment: .bottom) {
@@ -175,6 +182,11 @@ struct MediaCard: View {
         return model.metadataSettings.client.cachedCardArtwork(for: title)
     }
 
+    /// True while a card that may get a textless poster waits for it.
+    private var artworkPending: Bool {
+        !landscape && composed == nil && !lookupSettled && needsArtworkLookup && model.metadataSettings.client.findsCardArtwork
+    }
+
     /// A TMDB title carries its textless art. A Cinemeta title looks it up.
     private var needsArtworkLookup: Bool {
         artworkTitle.map(MetadataClient.needsCardArtwork) ?? false
@@ -189,22 +201,52 @@ struct MediaCard: View {
     private func findArtwork() async {
         guard let title = artworkTitle, needsArtworkLookup else { return }
         let client = model.metadataSettings.client
-        guard client.findsCardArtwork else { foundArtwork = nil; return }
+        guard client.findsCardArtwork else { foundArtwork = nil; lookupSettled = true; return }
         // Home and Search usually found it before the card drew.
         if let cached = client.cachedCardArtwork(for: title) {
             foundArtwork = cached
+            lookupSettled = true
             return
         }
+        // A slow lookup shows the ordinary poster rather than an empty card.
+        let timeout = Task { @MainActor in
+            try? await Task.sleep(for: Self.artworkWait)
+            if !Task.isCancelled { lookupSettled = true }
+        }
+        defer { timeout.cancel() }
         let found = await client.sharedCardArtwork(for: title)
-        // Swap in the textless poster or crop only once it can draw on the
-        // first frame, so the card never blanks between the two posters.
-        let poster = found?.textlessPoster
-            ?? found.flatMap { $0.logo == nil ? nil : $0.textlessBackdrop.flatMap(PosterCrop.url(backdrop:)) }
-        if let poster, ImagePipeline.shared.cached(poster) == nil {
-            guard await ImagePipeline.shared.load(poster) != nil else { return }
+        // Show the textless poster or crop only once it can draw on the
+        // first frame, with its blur planes and its logo measured, so
+        // poster, logo and genre appear together.
+        if let composed = Self.composed(title: title, found: found) {
+            if ImagePipeline.shared.cached(composed.poster) == nil,
+               await ImagePipeline.shared.load(composed.poster) == nil {
+                lookupSettled = true
+                return
+            }
+            await Self.prepare(composed, width: width)
         }
         guard !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? nil : Motion.reveal) { foundArtwork = found }
+        // A card that timed out already shows its ordinary poster, and never swaps it.
+        guard !lookupSettled else { return }
+        withAnimation(reduceMotion ? nil : Motion.reveal) {
+            foundArtwork = found
+            lookupSettled = true
+        }
+    }
+
+    /// How long a card waits for its textless poster.
+    private static let artworkWait: Duration = .seconds(6)
+
+    /// The composed poster's blur planes and its logo with the ink
+    /// measurement, as `CardArtWarmer` decodes them.
+    private static func prepare(_ composed: (poster: URL, logo: URL?), width: CGFloat) async {
+        let size = CGSize(width: width, height: (width * 1.5).rounded())
+        async let planes: Void = ProgressiveArtwork.prewarm(composed.poster, quality: .poster, size: size)
+        if let logo = composed.logo.map(ArtworkURL.cardLogo), ImagePipeline.shared.cachedWordmark(logo) == nil {
+            _ = await ImagePipeline.shared.wordmark(for: logo)
+        }
+        await planes
     }
 
     /// The catalog poster at mobile's display size (Metahub medium on
