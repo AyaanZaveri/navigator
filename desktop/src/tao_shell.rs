@@ -621,7 +621,10 @@ pub fn run(mut app: App) -> Result<(), String> {
             _ => {}
         }
         let actual = window.fullscreen().is_some();
-        refresh.update(&webview, actual && !closing && media_session.now_playing().is_some());
+        let timeline = media_session.now_playing().filter(|_| actual && !closing);
+        let interactive = timeline.is_some_and(|(_, t)| !t.paused)
+            && playback.is_active() && window_controls_visible && window.is_focused();
+        refresh.update(&webview, timeline.is_some(), interactive);
         if fullscreen != actual {
             fullscreen = actual;
             if !actual && std::mem::take(&mut hide_after_fullscreen) {

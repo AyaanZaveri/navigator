@@ -148,6 +148,9 @@ impl Router {
     pub fn available(&self) -> bool {
         self.bridge.is_some()
     }
+    pub fn is_active(&self) -> bool {
+        self.active.is_some()
+    }
     pub fn set_peak(&mut self, nits: Option<u32>) {
         self.manual_hdr = nits.is_some();
     }

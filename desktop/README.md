@@ -532,6 +532,10 @@ screen’s visible frame. Navigator restores the last windowed position and size
 fitting a filled window to the available space above the Dock. Fullscreen
 playback asks WebKit to follow the display refresh rate where supported.
 The web view restores its original preference when fullscreen playback ends.
+On high-refresh Macs, fullscreen Aether playback also requests Core Animation
+pacing while the window is focused and player controls are visible. An empty
+layer carries the frame rate preference without modifying video pixels. Pause,
+hidden controls, focus loss and leaving fullscreen remove the layer.
 
 On macOS, windowed playback ties standard window-button visibility to player
 controls. Leaving playback restores the buttons; fullscreen restores AppKit's

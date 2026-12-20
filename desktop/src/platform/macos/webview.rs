@@ -1,7 +1,8 @@
-use objc2::msg_send;
+use objc2::{msg_send, rc::Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2_app_kit::NSAutoresizingMaskOptions;
-use objc2_foundation::{NSArray, NSString};
+use objc2_foundation::{NSArray, NSNumber, NSString, ns_string};
+use objc2_quartz_core::{CABasicAnimation, CAFrameRateRange, CALayer, CAMediaTiming};
 use tao::window::Window;
 use wry::{WebView, WebViewBuilder, WebViewExtMacOS};
 
@@ -79,10 +80,21 @@ fn set_feature(view: &AnyObject, name: &str, enabled: bool) -> Option<bool> {
 pub struct PlaybackRefresh {
     active: bool,
     previous: Option<bool>,
+    interactive: bool,
+    timing_layer: Option<Retained<CALayer>>,
 }
 
 impl PlaybackRefresh {
-    pub fn update(&mut self, webview: &WebView, active: bool) {
+    pub fn update(&mut self, webview: &WebView, active: bool, interactive: bool) {
+        if self.interactive != interactive {
+            self.interactive = interactive;
+            if let Some(layer) = self.timing_layer.take() {
+                layer.removeFromSuperlayer();
+            }
+            if interactive {
+                self.timing_layer = controls_timing_layer(webview);
+            }
+        }
         if self.active == active {
             return;
         }
@@ -95,4 +107,36 @@ impl PlaybackRefresh {
             set_feature(&view, CAP, previous);
         }
     }
+}
+
+// Fullscreen AVPlayer can pace the framebuffer at video cadence even when
+// WebKit is delivering 120 callbacks/s. Give Core Animation a timing hint
+// while the controls are visible. Keep it off the video and WebKit layers.
+fn controls_timing_layer(webview: &WebView) -> Option<Retained<CALayer>> {
+    let view = webview.webview();
+    let hz = view.window()?.screen()?.maximumFramesPerSecond() as f32;
+    if hz <= 60.0 {
+        return None;
+    }
+    // SAFETY: Wry's child and its parent belong to the live AppKit window.
+    let parent = unsafe { view.superview() }?.layer()?;
+    let layer = CALayer::layer();
+    let timing = CABasicAnimation::animationWithKeyPath(Some(ns_string!("opacity")));
+    let constant = NSNumber::numberWithFloat(1.0);
+    // SAFETY: opacity accepts NSNumber. Identical endpoints on an empty
+    // layer request pacing without changing any pixels or running a timer.
+    unsafe {
+        timing.setFromValue(Some(&constant));
+        timing.setToValue(Some(&constant));
+    }
+    timing.setDuration(1.0);
+    timing.setRepeatCount(f32::INFINITY);
+    timing.setPreferredFrameRateRange(CAFrameRateRange {
+        minimum: 60.0,
+        maximum: hz,
+        preferred: hz,
+    });
+    parent.addSublayer(&layer);
+    layer.addAnimation_forKey(&timing, Some(ns_string!("controlsTiming")));
+    Some(layer)
 }
