@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.ScrollableDefaults
@@ -28,6 +29,9 @@ import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
+
+/** A rail's cache window: one screen of cards ahead and half a screen behind. */
+private val RailCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f)
 
 /**
  * A horizontally scrolling row of cards that starts at the gutter, ported
@@ -62,6 +66,8 @@ fun <T> HorizontalRail(
   LazyRow(
     modifier = modifier,
     state = state,
+    // a screen of cards ahead composes, and starts its artwork, in idle frames before a swipe shows it.
+    cacheWindow = RailCacheWindow,
     contentPadding = PaddingValues(horizontal = edge),
     horizontalArrangement = Arrangement.spacedBy(metrics.railSpacing),
     verticalAlignment = Alignment.Top,
