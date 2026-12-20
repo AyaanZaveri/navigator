@@ -12,6 +12,9 @@ struct SeerrRequestPill: View {
     let type: SeerrMediaType
     /// The title, for the TMDB lookup.
     let title: CatalogTitle
+    /// A round plus beside the chooser, for a library show missing seasons,
+    /// instead of the full pill.
+    var compact = false
 
     @Environment(SeerrAccount.self) private var account: SeerrAccount?
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
@@ -26,24 +29,38 @@ struct SeerrRequestPill: View {
             let requestable = status.isRequestable(for: type)
             let label = state.pillLabel
             let sending = model.isSending && !picking
-            Button {
-                haptics.play(.impact)
-                start(status)
-            } label: {
-                HStack(spacing: Spacing.s) {
-                    if sending {
-                        ProgressView()
-                    } else {
-                        LucideIcon(state.pillIcon, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+            Group {
+                if compact {
+                    // the same round glass button as like and watched, so a library page keeps its two rows
+                    Button {
+                        haptics.play(.impact)
+                        start(status)
+                    } label: {
+                        LucideIcon(.plus, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
                     }
-                    Text(sending ? "Requesting…" : label)
+                    .glassIconButton()
+                    .accessibilityLabel("Request more seasons of \(title.name) on Seerr")
+                } else {
+                    Button {
+                        haptics.play(.impact)
+                        start(status)
+                    } label: {
+                        HStack(spacing: Spacing.s) {
+                            if sending {
+                                ProgressView()
+                            } else {
+                                LucideIcon(state.pillIcon, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                            }
+                            Text(sending ? "Requesting…" : label)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .pillButton(.secondary)
+                    .accessibilityLabel(requestable ? "\(label) \(title.name) on Seerr" : "\(title.name): \(label.lowercased()) on Seerr")
+                    .accessibilityValue(sending ? "In progress" : "")
                 }
-                .frame(maxWidth: .infinity)
             }
-            .pillButton(.secondary)
             .disabled(!requestable || model.isSending)
-            .accessibilityLabel(requestable ? "\(label) \(title.name) on Seerr" : "\(title.name): \(label.lowercased()) on Seerr")
-            .accessibilityValue(sending ? "In progress" : "")
             .accessibilityIdentifier("title-request")
             .sheet(isPresented: $picking, onDismiss: { model.errorMessage = nil }) {
                 SeerrSeasonSheet(model: model, name: title.name) { seasons in
@@ -88,12 +105,11 @@ extension SeerrState {
     var pillLabel: String {
         switch self {
         case .available: "Available"
-        case .partial: "Request more"
         case .processing: "Downloading"
         case .pending: "Requested"
-        case .declined, .failed: "Request again"
         case .blocked: "Blocked"
-        case .requestable: "Request"
+        // a declined or failed request is just another chance to ask, so it reads like a fresh one
+        case .requestable, .partial, .declined, .failed: "Request"
         }
     }
 

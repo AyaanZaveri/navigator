@@ -532,8 +532,11 @@ struct TitleScreen: View {
     }
 
     private var requestAction: AnyView? {
-        guard let type = seerrType, seerrTitle.isVisible else { return nil }
-        return AnyView(SeerrRequestPill(model: seerrTitle, type: type, title: seerrLookup))
+        guard let type = seerrType, seerrTitle.isVisible, let status = seerrTitle.status else { return nil }
+        let missing = access == .missing
+        // in the library, only a show with seasons left to ask for needs seerr; play already covers the rest
+        guard missing || (type == .tv && status.isRequestable(for: .tv)) else { return nil }
+        return AnyView(SeerrRequestPill(model: seerrTitle, type: type, title: seerrLookup, compact: !missing))
     }
     #else
     private var requestAction: AnyView? { nil }

@@ -34,8 +34,9 @@ struct TitleActions: View {
     /// chevron take the first row and this leads a second row with
     /// Shuffle, Watched and Like, so the primary action stands apart.
     var secondary: AnyView?
-    /// The Seerr Request pill, when the connected server can take a request
-    /// for this title. Nil hides it.
+    /// Seerr's slot: the Request pill in place of "Not in your Jellyfin
+    /// library" for a missing title, or a round plus beside the chooser for
+    /// a library show with seasons left to ask for. Nil leaves the row alone.
     var request: AnyView?
 
     @Environment(HapticsService.self) private var haptics
@@ -51,40 +52,27 @@ struct TitleActions: View {
                     HStack(spacing: Spacing.s) {
                         playButton
                         chooserButton
+                        // the seerr plus rides with play, which has room to give; the download row is already full
+                        if let request { request }
                     }
-                    // a title the library only has part of (a show missing
-                    // seasons) asks for the rest right under Play
-                    if let request { request }
                     HStack(spacing: Spacing.s) {
                         secondary
                         shuffleButton
                         markButtons
                     }
                 }
-            } else if missing, let request {
-                // Not in the library, the pill that can fix that leads the
-                // row of small actions
-                VStack(spacing: Spacing.m) {
-                    notInLibrary
-                    HStack(spacing: Spacing.s) {
-                        request
-                        shuffleButton
-                        markButtons
-                    }
-                }
             } else {
-                VStack(spacing: Spacing.m) {
-                    HStack(spacing: Spacing.s) {
-                        if missing {
-                            notInLibrary
-                        } else {
-                            playButton
-                            chooserButton
-                        }
-                        shuffleButton
-                        markButtons
+                HStack(spacing: Spacing.s) {
+                    if missing {
+                        // with seerr connected, the request pill takes the place of the note that the title is missing
+                        if let request { request } else { notInLibrary }
+                    } else {
+                        playButton
+                        chooserButton
+                        if let request { request }
                     }
-                    if let request { request }
+                    shuffleButton
+                    markButtons
                 }
             }
         }
