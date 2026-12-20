@@ -46,6 +46,9 @@ async function main() {
     await store.discover('tt123', 'movie', { filename: 'another-release.mkv' });
     assert.equal(calls.length, 2, 'Release changes get a separate catalog');
 
+    store.prefetchEnglish(movie, tracks);
+    await tick();
+    assert.deepEqual(requests.map(r => r.src), [tracks[2].src], 'Warm English SDH while the stream is still loading');
     let release = store.publish(movie, tracks, tracks[2].src, 1.5);
     const canceled = new AbortController();
     const preload = store.file(tracks[2].src, canceled.signal, subtitleMediaKey(movie));
@@ -92,6 +95,12 @@ async function main() {
     assert.ok(await store.snapshot(refinedMovie), 'Applied captions seed final release identity without refetch');
     assert.equal(requests.length, beforeSeed);
     seededRelease();
+    const matched = createSubtitleQueries(client, 'chapter-cut', async () => tracks, async src => ({
+      success: true, content: Array(5).fill(text).join('\n\n') + (src === tracks[2].src ? '\n\n00:30:00.000 --> 00:30:05.000\nLonger cut' : ''),
+    }));
+    matched.publish(movie, tracks, undefined, 0);
+    assert.equal((await matched.snapshot(movie, undefined, 1320)).track.label, 'English', 'Skip an extended cut when generating chapters');
+    matched.dispose();
     const foreign = createSubtitleQueries(client, 'another-session', async () => tracks, async () => ({ success: true, content: text }));
     foreign.publish(movie, tracks, tracks[2].src, 0);
     assert.equal(await foreign.snapshot(movie), undefined, 'Separate sessions do not share files');

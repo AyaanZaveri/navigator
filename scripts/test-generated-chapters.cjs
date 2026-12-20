@@ -19,6 +19,14 @@ assert.deepEqual(Array.from(result.chapters, c => [c.start, c.title]), [
     [1100, 'Credits'], [1180, 'At Home'],
 ]);
 const simple = { chapters: [story(0, 489, 'Sunday Morning'), story(489, 1200, 'The Picnic')] };
+const omitted = normalizeChapters({ chapters: menu.chapters.slice(1) }, input);
+assert.equal(omitted.chapters[0].title, 'Cold Open');
+const padded = normalizeChapters(simple, { ...input, segments: [
+    { kind: 'intro', start: 1.4, end: 31 }, { kind: 'credits', start: 1150, end: 1195 },
+] });
+assert.equal(padded.chapters[0].title, 'Intro');
+assert.equal(padded.chapters.at(-1).title, 'Credits');
+assert.equal(normalizeChapters({ chapters: [story(0, 489, 'The Betrayal'), simple.chapters[1]] }, { ...input, segments: [] }).chapters[0].title, 'Chapter 1');
 assert.equal(normalizeChapters(simple, input).chapters[1].title, 'Intro');
 assert.equal(normalizeChapters(simple, { ...input, segments: [] }).chapters.length, 2);
 assert.equal(normalizeChapters(simple, { ...input, segments: [], cues: [...input.cues, [1195, '[End credits]']] }).chapters.at(-1).title, 'Credits');
@@ -37,6 +45,8 @@ async function run() {
             assert.equal(data.duration, 1200);
             assert.deepEqual(data.segments, input.segments);
             assert.deepEqual(data.englishCues, input.cues);
+            assert.equal(data.suggestedStarts[0], 120);
+            assert.ok(data.suggestedStarts.length >= 3);
             return { output: options.schema.parse(menu) };
         } },
     });
@@ -65,20 +75,20 @@ async function playback(native) {
     const settings = { playbackPreferences: { aiChapters: true }, aiProvider: 'gemini', geminiModel: 'fixture', groqApiKey: 'unselected' };
     const node = new EventTarget();
     if (native) node.controller = { chapters: [{ time: 0, title: 'Original' }] };
-    const requests = [];
+    const requests = [], storage = new Map();
     const { usePlayerChapters } = load('components/use-player-chapters.ts', {
         react: host.react, '@/contexts/settings-context': { useSettings: () => settings },
         '@/lib/media/chapters': { ...load('lib/media/chapters.ts'), readEmbeddedChapters: async () => [] },
     }, {
         window: native ? { navigatorDesktop: { capabilities: { chapters: true } } } : {},
-        navigator: {}, setTimeout: (fn, ms) => setTimeout(fn, ms === 750 ? 0 : ms),
+        navigator: {}, localStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v) },
         fetch: async (url, options) => {
             requests.push(JSON.parse(options.body));
             return { ok: true, json: async () => result };
         },
     });
     const ref = { current: node };
-    const context = { ready: true, scope: 'account:session', media: {
+    const context = { ready: true, transcriptReady: true, scope: 'account:session', media: {
         id: 'show:2:5', type: 'series', seriesId: 'show', name: input.title, showName: input.show,
         mediaSourceId: 'show:2:5', streamUrl: 'private-link',
     }, subtitles: { snapshot: async () => ({ delay: 1, cues: input.cues.map(([timestamp, text]) => ({ timestamp, text })) }) } };
@@ -106,6 +116,13 @@ async function playback(native) {
         node.controller = undefined;
         context.media = { ...context.media, mediaSourceId: 'show:2:6' };
         assert.equal(render().length, 0);
+        context.segments = undefined;
+        context.transcriptReady = false;
+        context.media = { ...context.media, mediaSourceId: 'show:2:5' };
+        render();
+        await new Promise(setImmediate);
+        assert.equal(render()[0].text, 'The Bus Stop', 'Cached menu remains available before skip or subtitle discovery');
+        assert.equal(requests.length, 1);
     }
     host.unmount();
 }

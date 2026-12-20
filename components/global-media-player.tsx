@@ -274,7 +274,8 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const chapters = usePlayerChapters(videoRef, playbackSource, duration, {
     media: currentMedia, details: mediaDetails, subtitles: subtitleQueries, scope: streamQueries?.scope,
     segments: resolvedSkips?.source === streamUrl ? resolvedSkips.segments : undefined,
-    ready: isPlayerVisible && videoReady && !loading && subtitleOptionsReady && !playbackError,
+    ready: isPlayerVisible && !loading && !playbackError && (!nativePlayback || videoReady),
+    transcriptReady: subtitleOptionsReady && subtitleCatalogOwner.current === playbackRequest,
   });
 
 
@@ -674,7 +675,13 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
 
     let subtitleFinalizing = false;
     const preloadSubtitle = (tracks: PlaybackSubtitleTrack[]) => {
-      if (isCurrent() && !subtitleManualOverride.current) subtitleLoader.preload(tracks, playbackPreferencesRef.current);
+      if (!isCurrent()) return;
+      const preferences = playbackPreferencesRef.current;
+      if (!subtitleManualOverride.current) subtitleLoader.preload(tracks, preferences);
+      if (preferences.aiChapters && streamQueries?.scope && streamQueries.scope !== "anonymous"
+        && (activeMedia.type === "movie" || activeMedia.type === "series")) {
+        subtitleQueries?.prefetchEnglish(activeMedia, tracks);
+      }
     };
     const discoverSubtitlesEarly = (target: MediaToPlay) => {
       const title = resolvedEpisodeTitle || getPlaybackTitles(target, latestDetails).episodeTitle;

@@ -53,6 +53,11 @@ export function createSubtitleQueries(client: QueryClient, scope: string,
     };
     return {
         file, prune,
+        prefetchEnglish(media: CurrentMediaWithSource, tracks: PlaybackSubtitleTrack[]) {
+            const preferred = tracks.filter(t => isEnglishSubtitle(t) && !isForcedSubtitle(t))
+                .sort((a, b) => navigatorSubtitleRank(b) - navigatorSubtitleRank(a))[0];
+            if (preferred) void file(preferred.src, undefined, subtitleMediaKey(media)).catch(() => {});
+        },
         discover(id: string, type: string, hints: SubtitleHints = {}, signal?: AbortSignal) {
             signal?.throwIfAborted();
             return interest(client.query(queryOptions({ ...defaults, staleTime: 60_000,
@@ -79,22 +84,26 @@ export function createSubtitleQueries(client: QueryClient, scope: string,
             });
             return () => { stops.forEach(stop => stop()); if (playback === owner) playback = undefined; prune(); };
         },
-        async snapshot(media: CurrentMediaWithSource | null, signal?: AbortSignal, waitForEnglish = false): Promise<SubtitleSnapshot | undefined> {
+        async snapshot(media: CurrentMediaWithSource | null, signal?: AbortSignal, chapterDuration?: number): Promise<SubtitleSnapshot | undefined> {
             const owner = playback;
             if (!media || !owner || owner.mediaKey !== subtitleMediaKey(media)) return undefined;
             // A chat request never waits for a downloading transcript. Full English
             // cues are prepared during playback; the server handles a cold lookup.
             const english = owner.tracks.filter(track => !isForcedSubtitle(track) && isEnglishSubtitle(track));
             const highestRank = Math.max(...english.map(navigatorSubtitleRank));
-            const candidates = english.filter(track => waitForEnglish || navigatorSubtitleRank(track) === highestRank)
+            const candidates = english.filter(track => chapterDuration !== undefined || navigatorSubtitleRank(track) === highestRank)
                 .filter(track => { const state = client.getQueryState(fileOptions(track.src, owner.mediaKey).queryKey);
-                    return waitForEnglish || state?.status === "success"; })
+                    return chapterDuration !== undefined || state?.status === "success"; })
                 .sort((a, b) => navigatorSubtitleRank(b) - navigatorSubtitleRank(a)
                     || Number(b.src === owner.selectedSrc) - Number(a.src === owner.selectedSrc));
-            for (const track of waitForEnglish ? candidates.slice(0, 3) : candidates) {
+            for (const track of chapterDuration !== undefined ? candidates.slice(0, 8) : candidates) {
                 try {
                     const result = await file(track.src, signal, owner.mediaKey);
                     if (playback !== owner) return undefined;
+                    // A longer cut can have the same episode ID. Do not clip a
+                    // different edit to fit and cache incorrect scene boundaries.
+                    if (chapterDuration !== undefined && (!result.cues || result.cues.length < 8
+                        || result.cues.at(-1)!.timestamp + owner.delay > chapterDuration + 15)) continue;
                     // Strip URLs and credentials. Only bounded transcript data crosses the chat boundary.
                     const snapshot = subtitleSnapshotSchema.safeParse({ mediaKey: owner.mediaKey,
                         delay: owner.delay,

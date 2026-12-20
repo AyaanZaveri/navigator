@@ -3,15 +3,22 @@ import type { Chapter } from "./chapters";
 
 const pending = new Map<string, Promise<Chapter[]>>();
 
+const cacheKey = (identity: string) => "navigator:chapters:v1:" + identity;
+
+export function readCachedChapters(identity: string, duration: number) {
+    try {
+        const saved = chapterOutput.safeParse(JSON.parse(localStorage.getItem(cacheKey(identity)) || "null"));
+        if (saved.success && validTimeline(saved.data.chapters, duration)) return playerChapters(saved.data);
+    } catch { /* Storage may be disabled. */ }
+}
+
 export function cachedChapters(identity: string, duration: number, generate: () => Promise<unknown>) {
-    const key = "navigator:chapters:v1:" + identity;
+    const key = cacheKey(identity);
     const existing = pending.get(key);
     if (existing) return existing;
     const readOrGenerate = async () => {
-        try {
-            const saved = chapterOutput.safeParse(JSON.parse(localStorage.getItem(key) || "null"));
-            if (saved.success && validTimeline(saved.data.chapters, duration)) return playerChapters(saved.data);
-        } catch { /* Storage may be disabled. */ }
+        const saved = readCachedChapters(identity, duration);
+        if (saved) return saved;
         const result = chapterOutput.parse(await generate());
         if (!validTimeline(result.chapters, duration)) throw Error("Invalid chapter timeline");
         try { localStorage.setItem(key, JSON.stringify(result)); } catch { /* Quota exceeded. */ }
