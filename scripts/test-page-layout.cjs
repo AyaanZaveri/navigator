@@ -15,7 +15,7 @@ function find(node, predicate) {
   return [...(predicate(node) ? [node] : []), ...React.Children.toArray(node.props?.children).flatMap(child => find(child, predicate))];
 }
 function Header() {}
-for (const path of ['/', '/movie/tt123', '/series/tt123', '/series/tt123/1/2', '/settings', '/addons', '/search', '/library/all', '/person/1']) {
+for (const path of ['/', '/movie/tt123', '/series/tt123', '/series/tt123/1/2', '/settings', '/addons', '/search', '/library/all', '/libraries/abc', '/person/1']) {
   const { LayoutContent } = load('components/layout-content.tsx', name => {
     if (name === 'react') return { ...React, useEffect() {}, useLayoutEffect() {}, useRef: () => ({ current: null }) };
     if (name === 'react/jsx-runtime') return require(name);
@@ -43,7 +43,7 @@ for (const path of ['/', '/movie/tt123', '/series/tt123', '/series/tt123/1/2', '
   assert.equal(gradients[0].props.emerald, /^\/(settings|addons)(?:\/|$)/.test(path), 'Only Settings and Addons replace artwork colors with emerald');
   assert.equal(gradients[0].props.subdued, /^\/(person|settings|addons)(?:\/|$)/.test(path), 'Person pages match the subdued Settings intensity while retaining artwork colors');
   assert.equal(gradients.length, 1, `${path}: keep one layout-owned gradient mounted`);
-  assert.equal(gradients[0].props.visible, /^\/(search|person|settings|addons)(?:\/|$)/.test(path), `${path}: Home uses Aurora; dots remain on other supported surfaces`);
+  assert.equal(gradients[0].props.visible, /^\/(search|person|settings|addons|library|libraries)(?:\/|$)/.test(path), `${path}: Home uses Aurora; dots remain on other supported surfaces`);
   assert.equal(mains[0].props.tabIndex, -1, 'The skip target is programmatically focusable without an extra tab stop');
   assert.equal(mains[0].props.role, 'main', `${path}: retain the main landmark on the actual scroll viewport`);
   assert.equal(find(mains[0], node => node.type === Header).length, 0, `${path}: scrolling page content must not contain the navbar`);
