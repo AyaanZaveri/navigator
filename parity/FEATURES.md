@@ -59,7 +59,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `browse.genres` | Browse by genre | no | no | |
 | `browse.collections` | Collections (box sets) | yes | yes | Box set libraries from the server are chips after the libraries. A chip shows its box sets as posters (Title and Date added sorts, no filters, A to Z rail). A box set opens a page of its movies and shows with sort, filters and the rail, a Back button and no chips. The page does not save the chip choice or the server letter check. A collection cell shows its poster and title with no year line, and speaks its name, "Collection" and its title count. In list view its second line is the title count, such as "24 titles", when the server reports one (dynamic catalogs such as AIOMetadata's do not, so those rows show only the name). Core: `LibraryView.collections`, `LibraryContent.boxSets`, `Route.Collection` (Swift `Route.collection`), `LibraryGridItem.isBoxSet`, `LibraryGridItem.titleCount` (from Jellyfin's `ChildCount`). |
 | `browse.playlists` | Playlists: view, add to, reorder | no | no | |
-| `browse.requests` | Request missing titles through Seerr (Jellyseerr) | no | no | Streamyfin's most used extra. |
+| `browse.requests` | Request missing titles through Seerr (Jellyseerr) | yes | yes | Streamyfin's most used extra. A Request pill under Play on movie and show pages, library and catalog, with a season sheet. See [docs/seerr-requests.md](../docs/seerr-requests.md). |
 | `browse.live-tv` | Live TV and guide | no | no | |
 
 ## Streams
@@ -150,7 +150,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `settings.languages` | Audio and subtitle language, subtitle mode, remember choices | yes | yes | |
 | `settings.subtitle-appearance` | Subtitle size, color, outline and reset | yes | yes | |
 | `settings.metadata-sources` | Metadata provider, TMDB token, MDBList key | yes | yes | |
-| `settings.seerr-requests` | Connect Seerr (Jellyseerr, Overseerr) and request missing movies and shows from title pages | no | no | Web and desktop have it (Settings, Connections, Requests). See [docs/seerr-requests.md](../docs/seerr-requests.md) for what the native apps need. |
+| `settings.seerr-requests` | Connect Seerr (Jellyseerr, Overseerr) and request missing movies and shows from title pages | yes | yes | Settings, Requests: sign in or API key, kept in the Keychain or the secure store. Web and desktop have it too (Settings, Connections, Requests). See [docs/seerr-requests.md](../docs/seerr-requests.md). |
 | `settings.licenses` | Licenses | yes | yes | |
 | `settings.version` | App version | yes | yes | |
 

@@ -69,7 +69,7 @@ import app.navigator.ui.theme.TypeRole
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
-// parity: settings.seerr-requests
+// parity: browse.requests
 /**
  * What the Request pill shows for one title, from Seerr's status and the
  * title's seasons. Ported from the web app's `SeerrRequestButton`.

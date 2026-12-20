@@ -2,7 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
-// parity: settings.seerr-requests
+// parity: browse.requests
 /// The Request pill in a title page's action row, in the secondary pill
 /// style. It says how far an earlier request got and is disabled once
 /// there is nothing to send. A movie sends in one tap; a show opens the

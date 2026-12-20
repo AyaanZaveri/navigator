@@ -52,14 +52,14 @@ Connect `localhost:5055` in Settings (in `next dev` or the desktop app) with use
 
 To test against a real server, run `seerr/seerr` in Docker with any Jellyfin server and finish Seerr's setup. The test address and credentials stay out of the repository.
 
-## What iOS and Android need
+## iOS and Android
 
-The native apps talk to Jellyfin directly, with no Navigator server in between, so each one calls Seerr itself:
+The native apps talk to Seerr directly, with no Navigator server in between. Both follow the web app's rules and copy:
 
-1. **Storage**: keep the server address in settings and the `connect.sid` value or API key in the Keychain on iOS and in EncryptedSharedPreferences or a Keystore-backed DataStore on Android. Never put it in plain preferences.
-2. **Client** (NavigatorKit and `android/core`, ported file for file): `status`, `auth/jellyfin`, `auth/local`, `auth/me`, `auth/logout`, `movie/{id}`, `tv/{id}` and `POST request`. Reuse the status mapping above; `lib/seerr.ts` is small enough to port line for line, along with its tests. Native apps have no CORS limit, but they must still send the cookie by hand (`Cookie: connect.sid=…`), since URLSession and OkHttp cookie jars shouldn't share it with other hosts.
-3. **Sign-in reuse**: the person's Jellyfin username is already known. The Seerr sign-in form can fill it in, and offer "use my Jellyfin password" right after Jellyfin sign-in, without storing the Jellyfin password.
-4. **TMDB IDs**: native title pages come from Jellyfin items, whose `ProviderIds.Tmdb` gives the ID. Titles reached through TMDB recommendations already have one.
-5. **UI**: a Request button in the title page's action row, using the existing secondary pill (no new badge style), and a season sheet: a SwiftUI `List` with toggles in a sheet on iOS, and a Material 3 modal bottom sheet with checkboxes on Android. Requested and Downloading show in the same pill, disabled.
-6. **Local network**: Seerr is often on the home network, so iOS needs the local network usage description (already present for Jellyfin), and Android needs cleartext allowed for the user's own LAN addresses, as for Jellyfin.
-7. **Later**: a "Requests" list (`GET /api/v1/request?requestedBy={me}`, with titles from `/movie` and `/tv`) and push or local notifications when a request becomes available. Web could take the list too.
+- **Core**: `Seerr` and `SeerrClient` in NavigatorKit and `android/core`, ported file for file with the same tests. They hold the status mapping above, address cleanup, sign-in (Jellyfin first, then a local account for an email), API keys, title status and requests. The `connect.sid` cookie is sent by hand, and a call that carries a credential never follows a redirect. Checking the address follows redirects, but refuses one that leads to a different host.
+- **Storage**: the session, meaning the server, the cookie or key, and the Seerr user, lives in the Keychain on iOS and in the secure store on Android. Signing out of Jellyfin keeps it.
+- **Settings → Requests**: **Connect Seerr** opens a sheet built like the app's own sign-in. It offers sign-in or API key, and the username starts as the Jellyfin user name. Once connected, the row shows the Seerr user and host, with Disconnect below.
+- **Title pages**: a Request pill sits under Play on movie and show pages. It appears on library titles (from `ProviderIds.Tmdb`) and on catalog titles; a Cinemeta title needs a TMDB key for the ID lookup. It never appears on episodes. Shows open a season sheet. The status refreshes when the page appears and when the app comes back to the foreground.
+- **Test on a device** against the mock: run `node scripts/seerr-mock.mjs`, then connect to `localhost:5055` from the iOS Simulator, or to `10.0.2.2:5055` from the Android emulator.
+
+Later: a Requests list (`GET /api/v1/request?requestedBy={me}`) and notifications when a request becomes available, on every platform.
