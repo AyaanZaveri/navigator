@@ -1,4 +1,5 @@
 import { searchDiscovery } from "@/lib/discovery";
+import { jellyfinOnlySearchPage, jellyfinOnlySession } from "@/lib/server/jellyfin/library";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 
@@ -14,7 +15,11 @@ export async function GET(request: Request) {
         return Response.json({ error: "Invalid search request." }, { status: 400, headers });
     }
     try {
-        const result = await searchDiscovery(query, request.signal, type === "movie" || type === "series" || type === "person" ? type : undefined, page);
+        const filter = type === "movie" || type === "series" || type === "person" ? type : undefined;
+        // Jellyfin-only accounts search their own library, so every result can play.
+        const library = await jellyfinOnlySession();
+        const result = library ? await jellyfinOnlySearchPage(library, query, filter, page, request.signal)
+            : await searchDiscovery(query, request.signal, filter, page);
         request.signal.throwIfAborted();
         return Response.json(result, { headers });
     } catch (error) {
