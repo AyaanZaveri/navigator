@@ -86,6 +86,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Boot an emulator
         if: steps.base.outputs.skip != 'true'
+        timeout-minutes: 20
         run: |
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           bash scripts/android-fps/emulator.sh
