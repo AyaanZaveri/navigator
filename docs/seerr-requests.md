@@ -8,7 +8,7 @@ The web app and the desktop app have it. The iOS and Android apps don't yet ([pa
 
 ### Connecting
 
-**Settings → Connections → Requests** takes a server address and one of two sign-ins:
+**Settings → Connections → Requests → Connect Seerr** opens the same sheet as Navigator's sign-in (a dialog on wider screens, a drawer on phones). It takes a server address and one of two sign-ins:
 
 - **Sign in** (default) with a username or email and password. Navigator calls `POST /api/v1/auth/jellyfin` first. For an email, it also tries `POST /api/v1/auth/local`, which covers Seerr's own accounts. Seerr answers with a `connect.sid` session cookie. Requests then go out under the person's own Seerr user, with that user's permissions, quotas and approval rules.
 - **API key** from Seerr's Settings → General, checked with `GET /api/v1/auth/me`. Seerr acts as the key's owner, usually the admin, so requests are approved at once and every request shows the admin as the requester. This suits a single-user setup.
