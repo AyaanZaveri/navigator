@@ -185,7 +185,7 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                                 <ChevronDown className="h-4 w-4" />
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuContent align="end" className="isolate w-48">
                             <DropdownMenuGroup {...sortMenu.groupProps}>
                             {sortMenu.highlightElement}
                             {sortFields.map((field) => {
@@ -194,8 +194,9 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                                         key={field.value}
                                         data-card-menu-item=""
                                         onClick={() => setSortField(field.value)}
-                                        className={`gap-2 focus:bg-transparent ${
-                                            sortField === field.value ? "bg-accent" : ""
+                                        // The chosen row's fill sits beneath the gliding highlight, so the highlight never hides behind it.
+                                        className={`gap-2 rounded-[6px] focus:bg-transparent ${
+                                            sortField === field.value ? "before:absolute before:inset-0 before:-z-10 before:rounded-[6px] before:bg-accent" : ""
                                         }`}
                                     >
                                         {sortFieldIcon(field.value)}
