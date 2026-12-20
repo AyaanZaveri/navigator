@@ -13,7 +13,7 @@ const size = statSync(clip).size;
 const css = ['desktop/native-playback.css', 'player-mobile.css', 'arc/floating-surface.module.css']
   .map(file => readFileSync(new URL('../components/' + file, import.meta.url), 'utf8')).join('\n');
 
-async function measure() {
+async function measure(engine) {
   const bridge = window.navigatorDesktop;
   const send = (type, fields) => bridge.send({ type, session: 'fps', ...fields });
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -31,7 +31,9 @@ async function measure() {
     preview.style.left = (400 + 300 * Math.sin(t / 410)) + 'px';
     requestAnimationFrame(animate);
   });
+  bridge.send({ type: 'native-engine', engine });
   send('load', { url: location.href + 'video.mp4' });
+  send('media-metadata', { title: 'Navigator playback check' });
   send('play');
   await sleep(2000);
   // Reverse the blur order on the second pass to expose warm-up effects.
@@ -41,7 +43,7 @@ async function measure() {
   ]) {
     if (bridge.fullscreen !== full) bridge.send({ type: 'fullscreen', value: full });
     send(paused ? 'pause' : 'play');
-    document.body.classList.toggle('blur', full && blur);
+    document.body.classList.toggle('no-blur', !blur);
     await sleep(1500);
     const before = state;
     hidden = document.hidden;
@@ -54,7 +56,8 @@ async function measure() {
     const filter = getComputedStyle(drawer).backdropFilter;
     const previewFilter = getComputedStyle(preview).backdropFilter;
     const expected = blur ? 'blur(12px)' : 'none';
-    const valid = filter === expected && previewFilter === expected && !hidden && bridge.fullscreen === full && state.paused === paused &&
+    const valid = state.engine === engine && filter === expected && previewFilter === expected &&
+      !hidden && bridge.fullscreen === full && state.paused === paused &&
       (paused ? advance === 0 : advance > 2.5);
     await fetch('result', { method: 'POST', body: JSON.stringify({
       valid, hidden, engine: state.engine, full: bridge.fullscreen, paused: state.paused,
@@ -76,10 +79,10 @@ const html = `<!doctype html><html class="dark"><style>${css}
 aside, section { position:fixed; padding:16px; border-radius:16px; box-shadow:0 8px 24px #0004 }
 aside { right:16px; top:16px; bottom:16px; width:440px }
 section { bottom:100px; width:200px; height:112px }
-body.blur > * { -webkit-backdrop-filter:blur(12px) !important; backdrop-filter:blur(12px) !important }
+body.no-blur > * { -webkit-backdrop-filter:none !important; backdrop-filter:none !important }
 </style><body><aside class="surface" data-player-selection-drawer data-player-native-glass>Streams</aside>
 <section data-player-glass data-slot="media-player-seek-tooltip">Seek preview</section>
-<script>(${measure})()</script></body></html>`;
+<script>(${measure})(${JSON.stringify(process.argv.includes('--aether') ? 'aether' : 'mpv')})</script></body></html>`;
 
 let complete = false, valid = true, app;
 const token = crypto.randomUUID();

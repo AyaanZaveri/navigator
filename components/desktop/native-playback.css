@@ -65,11 +65,3 @@ html:is([data-native-platform="windows"], [data-native-platform="macos"])[data-n
 }
 html:is([data-native-platform="windows"], [data-native-platform="macos"])[data-native-playing] [data-player-shell] [data-slot="media-player"]:not([data-controls-visible]) :is([role="dialog"], [data-radix-popper-content-wrapper], [data-slot*="menu"], [data-slot*="popover"], [data-slot*="dialog"], [data-ask-navigator], [data-player-up-next]),
 html:is([data-native-platform="windows"], [data-native-platform="macos"])[data-native-playing] [data-player-shell] [data-slot="media-player"]:not([data-controls-visible]) :is([role="dialog"], [data-radix-popper-content-wrapper], [data-slot*="menu"], [data-slot*="popover"], [data-slot*="dialog"], [data-ask-navigator], [data-player-up-next]) * { cursor: auto; }
-
-/* The video is a sibling of WKWebView. Keep the tint and shadow, but avoid
-   filtering the moving drawer and seek preview at fullscreen Retina size. */
-html[data-native-platform="macos"][data-native-playing][data-desktop-fullscreen="true"]
-  :is([data-player-selection-drawer], [data-slot="media-player-seek-tooltip"]) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
