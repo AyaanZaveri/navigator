@@ -9,7 +9,14 @@ export default async function LibraryPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
+  const { id: encodedId } = await params;
+  // The library ID is an add-on URL. Next keeps the segment percent-encoded.
+  let id: string;
+  try {
+    id = decodeURIComponent(encodedId);
+  } catch {
+    notFound();
+  }
 
   const [libraryDetails, libraryItems] = await Promise.all([
     getLibraryById(id),
