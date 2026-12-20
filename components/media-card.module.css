@@ -502,9 +502,9 @@
 }
 
 /* Library landscape cards, as on iOS: the title logo centered at the foot,
-   5% of the card width above the bottom edge, over the blur planes and
-   shade from .artworkGlass. HeroWordmark trims transparent padding and gives
-   compact logos more height. Sizes are in card widths (cqi). */
+   in a box 5% of the card width above the bottom edge, over the blur planes
+   and shade from .artworkGlass. HeroWordmark trims transparent padding and
+   gives compact logos more height. Sizes are in card widths (cqi). */
 .backdropWordmark {
   position: absolute;
   inset: 0;
@@ -519,17 +519,31 @@
 }
 
 /* Up to 70% of the card wide. The 16cqi box keeps the tallest logos below
-   the centered Play button. */
+   the centered Play button. The ink sits at the middle of the box, and
+   solid logos shrink toward that middle. A short logo then rises to the
+   same line as a tall one, not onto the bottom edge. */
 .backdropWordmarkSlot {
   inline-size: 70%;
   --hero-wordmark-height: 12cqi;
   --hero-wordmark-box-height: 16cqi;
-  --hero-wordmark-align: end;
+  --hero-wordmark-align: center;
   --hero-wordmark-justify: center;
-  --hero-wordmark-origin: center bottom;
+  --hero-wordmark-origin: center;
   --hero-wordmark-scale: 1;
   --hero-wordmark-dense-scale: .88;
   filter: drop-shadow(0 1px 4px rgb(0 0 0 / 40%));
+}
+
+/* Wide logos (3:1 or wider) get less height, as iOS gives wider marks in
+   its optical sizing: 14cqi is about 16cqi x (3.6 / 2.65)^-0.4. Without
+   this, a solid wide logo fills the box and reads heavy and low. The box
+   keeps its top edge, so the logo rises 2cqi off the foot and stays below
+   the Play button. HeroWordmark allows wide ink 1.6 times its height
+   variable, so 8.75cqi gives 14cqi. */
+.backdropWordmarkSlot[data-wide] {
+  --hero-wordmark-height: 8.75cqi;
+  --hero-wordmark-box-height: 14cqi;
+  margin-block-end: 2cqi;
 }
 
 /* Library logos can start at about 63% of the card height, above where the
