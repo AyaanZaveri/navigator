@@ -12,7 +12,7 @@ const service = load('lib/server/addon-metadata.ts', {
   '@/lib/tmdb-artwork': {},
   '@/lib/tmdb': { fetchTMDB: async () => {
     tmdbCalls++;
-    return { movie_results: [{ id: 456, title: 'Canonical title', poster_path: '/canonical.jpg', release_date: '2002-01-01', overview: 'Canonical description' }] };
+    return { movie_results: [{ id: 456, title: 'Canonical title', poster_path: '/canonical.jpg', release_date: '2002-01-01', overview: 'Canonical description', genre_ids: [878, 18, 878] }] };
   } },
   '@/lib/cinemeta': { cinemetaMetadata: async () => { cineCalls++; return { id: 'tt123', name: 'Cinemeta title', poster: cinePoster, year: 2003 }; } },
 });
@@ -22,6 +22,7 @@ const service = load('lib/server/addon-metadata.ts', {
   assert.equal(tmdb.name, 'Canonical title');
   assert.equal(tmdb.year, 2002);
   assert.equal(tmdb.tmdbId, 456);
+  assert.deepEqual([...tmdb.genres], ['Sci-Fi', 'Drama'], 'TMDB titles keep short genre names for poster cards');
   assert.equal(tmdb.id, item.id, 'Keep add-on routing identity');
   assert.equal(tmdb.addonTransportUrl, item.addonTransportUrl);
   const cinemeta = await service.normalizeAddonTitle(item, { provider: 'cinemeta', token: 'fixture', preferAddonMetadata: false });

@@ -63,6 +63,16 @@ const TMDB_GENRE_NAMES: Record<number, string> = {
     10768: "War & Politics",
     10770: "TV Movie",
 };
+/** Short genre names, as discovery shows them. Accepts search results'
+ * `genre_ids` and title details' `genres`; returns undefined for none. */
+export function tmdbGenreNames(record: { genre_ids?: number[]; genres?: { id: number; name: string }[] }): string[] | undefined {
+    const named = Array.isArray(record.genres)
+        ? record.genres.map(genre => TMDB_GENRE_NAMES[genre?.id] ?? genre?.name)
+        : Array.isArray(record.genre_ids) ? record.genre_ids.map(id => TMDB_GENRE_NAMES[id]) : [];
+    const genres = [...new Set(named.filter((genre): genre is string => typeof genre === "string" && genre.length > 0))];
+    return genres.length ? genres : undefined;
+}
+
 interface TMDBPage<T> { results: T[]; page: number; total_pages: number; total_results: number }
 interface TMDBPersonRecord {
     id: number; name: string; profile_path?: string | null;

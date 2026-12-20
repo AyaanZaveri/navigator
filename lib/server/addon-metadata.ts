@@ -3,6 +3,7 @@ import { cinemetaMetadata } from "@/lib/cinemeta";
 import { cinemetaTitleArtwork, publicArtworkUrl } from "@/lib/artwork";
 import { releaseYear } from "@/lib/media/release-year";
 import { fetchTMDB } from "@/lib/tmdb";
+import { tmdbGenreNames } from "@/lib/tmdb-discovery";
 import { getTMDBArtworkWithToken } from "@/lib/tmdb-artwork";
 import { getTMDBToken } from "@/lib/tmdb-credentials";
 import { getMetadataProvider, getPreferAddonMetadata, type MetadataProvider } from "./metadata-provider";
@@ -30,6 +31,7 @@ type TMDBTitle = {
     id: number; title?: string; name?: string; overview?: string;
     poster_path?: string; backdrop_path?: string; release_date?: string; first_air_date?: string;
     vote_average?: number; vote_count?: number;
+    genre_ids?: number[]; genres?: { id: number; name: string }[];
 };
 
 const tmdbImage = (path: string | undefined, size: string) => path ? publicArtworkUrl(`https://image.tmdb.org/t/p/${size}${path}`) : undefined;
@@ -67,7 +69,7 @@ export async function normalizeAddonTitle<T extends CatalogTitle>(
             return { ...item, tmdbId: record.id, name: record.title || record.name || item.name,
                 poster: tmdbImage(record.poster_path, "w500") ?? cinemetaTitleArtwork(imdbId ?? "", "poster"),
                 background: tmdbImage(record.backdrop_path, "w1280") ?? cinemetaTitleArtwork(imdbId ?? "", "backdrop"),
-                logo: undefined, description: record.overview, genres: undefined, year: releaseYear(undefined, date), releaseInfo: date, released: date,
+                logo: undefined, description: record.overview, genres: tmdbGenreNames(record), year: releaseYear(undefined, date), releaseInfo: date, released: date,
                 imdbRating: undefined, communityRating: record.vote_count ? record.vote_average : undefined,
                 ratingSource: "TMDB", voteCount: record.vote_count };
         }
