@@ -1,26 +1,30 @@
-# Scrolls Home down through its rails, swipes a rail, and scrolls back up.
+# Swipes the first Home rail sideways, scrolls Home down, and scrolls back up.
+# Signed out, Home has two rails, so most new cards come in sideways.
+# The emulator draws a few frames a second, so each swipe takes 1.5 seconds:
+# a quick swipe gives the app about one frame of movement and barely scrolls.
 appId: app.navigator.android.debug
 ---
 - repeat:
-    times: 8
+    times: 6
+    commands:
+      - swipe:
+          start: "85%, 75%"
+          end: "15%, 75%"
+          duration: 1500
+# shows how far the swipes moved the content on this emulator.
+- takeScreenshot: home-rail
+- repeat:
+    times: 4
     commands:
       - swipe:
           start: "50%, 78%"
           end: "50%, 30%"
-          duration: 350
-# shows how far the swipes moved the content on this emulator.
+          duration: 1500
 - takeScreenshot: home-down
 - repeat:
     times: 4
     commands:
       - swipe:
-          start: "88%, 55%"
-          end: "12%, 55%"
-          duration: 300
-- repeat:
-    times: 8
-    commands:
-      - swipe:
           start: "50%, 30%"
           end: "50%, 78%"
-          duration: 350
+          duration: 1500
