@@ -271,6 +271,7 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                         item={item}
                         fullWidth
                         landscape={layout === "landscape"}
+                        wordmark={layout === "landscape"}
                         titleLines={layout === "landscape" ? 2 : undefined}
                     />
                 ))}

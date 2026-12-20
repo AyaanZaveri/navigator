@@ -42,6 +42,7 @@ export function MediaCard({
   cardBackdrop,
   subtitleContent,
   titleLines = 1,
+  wordmark = false,
   revealArtwork = true,
   onRemovalIntent,
 }: {
@@ -52,6 +53,8 @@ export function MediaCard({
   cardBackdrop?: string;
   subtitleContent?: React.ReactNode;
   titleLines?: 1 | 2;
+  /** Lays the title logo over a landscape backdrop, as library grids do. */
+  wordmark?: boolean;
   revealArtwork?: boolean;
   onRemovalIntent?: (_animate: boolean) => (() => void) | undefined;
 }) {
@@ -147,6 +150,8 @@ export function MediaCard({
   }, [setFailedImages]);
   const [failedLogo, setFailedLogo] = useState<string | undefined>(undefined);
   const resumeLogo = continueWatching && artwork.logo !== failedLogo ? artwork.logo : undefined;
+  // Only over a backdrop: posters already carry their title.
+  const backdropLogo = wordmark && landscape && !continueWatching && imageUrl && imageUrl !== artwork.poster && artwork.logo !== failedLogo ? artwork.logo : undefined;
   const pressSurface = useRef<HTMLDivElement>(null);
   // Press feedback is local to this paint surface. Updating the attribute
   // in the input handler avoids a React render of the decoded artwork.
@@ -291,6 +296,14 @@ export function MediaCard({
                   draggable={false}
                 />
               ) : <ArtworkPlaceholder className="w-full h-full" aria-hidden="true" />}
+            </div>
+          )}
+          {backdropLogo && (
+            <div className={styles.backdropWordmark} aria-hidden="true">
+              <div className={styles.backdropWordmarkSlot}>
+                <ArtworkImage key={backdropLogo} src={backdropLogo} alt="" waitForDecode reveal="late"
+                  className={styles.backdropWordmarkImage} draggable={false} loading="lazy" onUnavailable={setFailedLogo} />
+              </div>
             </div>
           )}
         </div>
