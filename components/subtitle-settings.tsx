@@ -1,6 +1,7 @@
 "use client";
 
 import { useSettings } from "@/contexts/settings-context";
+import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/arc/select/select";
 import { Slider } from "@/components/arc/slider/slider";
@@ -23,6 +24,9 @@ export function SubtitleSettings() {
   const mainPreview = <SubtitleText size={subtitleSize} outline={subtitleOutline} weight={subtitleWeight} color={subtitleColor}>
     {"Every story\nstarts somewhere."}
   </SubtitleText>;
+  const appearanceIsDefault = subtitleSize === "standard" && subtitleOutline === "thin" && subtitleWeight === "medium" && subtitleColor === "white" && subtitlePosition === SUBTITLE_POSITION.default
+    && secondarySubtitlePlacement === SECONDARY_SUBTITLE_DEFAULTS.placement && secondarySubtitleSize === SECONDARY_SUBTITLE_DEFAULTS.size
+    && secondarySubtitleOpacity === SECONDARY_SUBTITLE_DEFAULTS.opacity;
   return <section aria-labelledby="subtitle-appearance-title" className={`${styles.section} ${styles.subtitleSettings}`}>
     <h2 id="subtitle-appearance-title">Appearance</h2>
     <FieldGroup className="min-w-0">
@@ -80,11 +84,12 @@ export function SubtitleSettings() {
             largeStep={SECONDARY_SUBTITLE_OPACITY.step * 2} format={value => `${value}%`} />
         </Field>
       </FieldSet>
-      <div className="flex"><Button type="button" variant="ghost" size="sm" onClick={resetSubtitleAppearance}
-        disabled={subtitleSize === "standard" && subtitleOutline === "thin" && subtitleWeight === "medium" && subtitleColor === "white" && subtitlePosition === SUBTITLE_POSITION.default
-          && secondarySubtitlePlacement === SECONDARY_SUBTITLE_DEFAULTS.placement && secondarySubtitleSize === SECONDARY_SUBTITLE_DEFAULTS.size
-          && secondarySubtitleOpacity === SECONDARY_SUBTITLE_DEFAULTS.opacity}>
-        Reset to defaults
+      {/* same outline button with an icon as the other settings resets, so it reads as a control and not loose text */}
+      <div className="flex"><Button type="button" variant="outline" size="sm"
+        className="rounded-(--radius-control) aria-disabled:opacity-50 aria-disabled:hover:bg-(--surface) aria-disabled:hover:shadow-none"
+        onClick={appearanceIsDefault ? undefined : resetSubtitleAppearance} aria-disabled={appearanceIsDefault}>
+        <RotateCcw aria-hidden="true" />
+        <span>Reset to defaults</span>
       </Button></div>
     </FieldGroup>
   </section>;
