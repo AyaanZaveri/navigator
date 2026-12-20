@@ -176,7 +176,9 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                     />
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    {/* The size of the whole library. It sits with the controls, under the chip that names it. */}
+                    <p className="basis-full text-sm font-medium tabular-nums text-foreground/80 sm:mr-2 sm:basis-auto">{count(initialPage.totalLibraryCount)}</p>
                     <DropdownMenu onOpenChange={open => { if (!open) sortMenu.resetHighlight(); }}>
                         <DropdownMenuTrigger asChild>
                             <Button variant="outline" size="sm" className="gap-2">

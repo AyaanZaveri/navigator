@@ -33,14 +33,7 @@ export default async function LibraryPage({
   // The shared layout draws the frame and the chip row above this.
   return (
     <>
-      <div>
-        <h1 className="mb-1 text-3xl font-semibold text-foreground font-poppins">
-          {libraryName}
-        </h1>
-        <p className="text-sm font-medium tabular-nums text-foreground/80">
-          {libraryItems.totalLibraryCount} {libraryItems.totalLibraryCount === 1 ? "item" : "items"}
-        </p>
-      </div>
+      <h1 className="text-3xl font-semibold text-foreground font-poppins group-data-[chips]/libraries:sr-only">{libraryName}</h1>
       <LibraryMediaList key={id} initialPage={libraryItems} addonUrl={id} />
     </>
   );

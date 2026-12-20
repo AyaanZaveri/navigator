@@ -12,22 +12,20 @@ function libraryKey(pathname: string) {
     return `${route === "libraries" ? "jellyfin" : "addon"}:${id}`;
 }
 
-/** Shown under the chip row while a library loads. It keeps the title, toolbar
- * and grid where the page puts them, in the library's saved view. */
+/** Shown under the chip row while a library loads. It keeps the toolbar and
+ * grid where the page puts them, in the library's saved view. */
 export function LibraryLoading() {
     const pathname = usePathname();
     const [layout] = useLibraryLayout(libraryKey(pathname));
     const landscape = layout === "landscape";
     return (
         <div role="status" aria-label="Loading library" className="flex flex-col gap-6">
-            <div>
-                <Skeleton className="mb-1 h-9 w-56 rounded-lg" />
-                <Skeleton className="h-5 w-20" />
-            </div>
+            <Skeleton className="h-9 w-56 rounded-lg group-data-[chips]/libraries:hidden" />
             <div className="flex flex-col gap-4">
                 <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
                     <Skeleton className="h-11 w-full max-w-sm rounded-[12px]" />
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="basis-full sm:mr-2 sm:basis-auto"><Skeleton className="h-5 w-16" /></div>
                         <Skeleton className="h-9 w-32 rounded-[12px]" />
                         <Skeleton className="h-9 w-32 rounded-[12px]" />
                         <Skeleton className="size-9 rounded-[12px]" />

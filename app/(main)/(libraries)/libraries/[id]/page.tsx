@@ -22,13 +22,7 @@ export default async function JellyfinLibraryPage({ params }: { params: Promise<
     // The shared layout draws the frame and the chip row above this.
     return (
         <>
-            <div>
-                <h1 className="mb-1 text-3xl font-semibold text-foreground font-poppins">{library.name}</h1>
-                {/* Over the page gradient, muted text falls below 4.5:1, so the count uses 80% foreground. */}
-                <p className="text-sm font-medium tabular-nums text-foreground/80">
-                    {initialPage.totalLibraryCount} {initialPage.totalLibraryCount === 1 ? "title" : "titles"}
-                </p>
-            </div>
+            <h1 className="text-3xl font-semibold text-foreground font-poppins group-data-[chips]/libraries:sr-only">{library.name}</h1>
             <LibraryMediaList key={library.id} initialPage={initialPage} source={{ jellyfin: library.id }} />
         </>
     );
