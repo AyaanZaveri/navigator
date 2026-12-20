@@ -540,10 +540,12 @@ function ArtworkSettings() {
     const [state, setState] = useState<ArtworkSettingsState>({ configured: false, personal: false, provider: "auto", preferAddonMetadata: false });
     const { value: token, changed, setValue: setToken, persist: persistToken } = useConnectionCredential("tmdb");
     const [loading, setLoading] = useState(true);
-    const [pending, setPending] = useState<"save" | "remove" | "provider" | null>(null);
+    const [pending, setPending] = useState<"save" | "remove" | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [providerError, setProviderError] = useState<string | null>(null);
     const [status, setStatus] = useState("");
+    // The latest provider or preference change. Older answers do not overwrite it.
+    const metadataRequest = useRef(0);
     useEffect(() => {
         let active = true;
         const load = () => getArtworkSettings().then((value) => {
@@ -556,29 +558,53 @@ function ArtworkSettings() {
         return () => { active = false; window.removeEventListener(CONNECTION_CREDENTIALS_EVENT, load); };
     }, []);
 
-    async function update(operation: "save" | "remove" | ArtworkSettingsState["provider"] | boolean) {
-        const changingProvider = operation !== "save" && operation !== "remove";
-        const showError = changingProvider ? setProviderError : setError;
-        setPending(changingProvider ? "provider" : operation);
+    function invalidateMetadata() {
+        queries?.metadata.invalidate();
+        invalidateSeriesSeasons();
+        if (queries) {
+            void queries.client.invalidateQueries({ queryKey: continueWatchingKey(queries.scope) });
+            void queries.client.invalidateQueries({ queryKey: ["player-drawer"] });
+        }
+    }
+
+    async function update(operation: "save" | "remove") {
+        setPending(operation);
         setError(null);
+        setStatus("");
+        try {
+            const result = operation === "save" ? await saveArtworkToken(token) : await removeArtworkToken();
+            if (!result.success) { setError(result.error); return; }
+            invalidateMetadata();
+            setState(result);
+            persistToken(operation === "save" ? token.trim() : "");
+            setStatus(operation === "save" ? "Token saved" : "Token removed");
+        } catch {
+            setError("Couldn’t save the setting. Check your connection and try again.");
+        } finally { setPending(null); }
+    }
+
+    // The provider menu and the switch change at once, and the other
+    // controls stay enabled while the choice saves. If saving fails, the
+    // control returns to its saved value.
+    async function updateMetadata(change: { provider: ArtworkSettingsState["provider"] } | { preferAddonMetadata: boolean }) {
+        const request = ++metadataRequest.current;
+        const saved = state;
+        setState(current => ({ ...current, ...change }));
         setProviderError(null);
         setStatus("");
         try {
-            const result = operation === "save" ? await saveArtworkToken(token)
-                : operation === "remove" ? await removeArtworkToken() : typeof operation === "boolean" ? await savePreferAddonMetadata(operation) : await saveMetadataProvider(operation);
-            if (!result.success) { showError(result.error); return; }
-            queries?.metadata.invalidate();
-            invalidateSeriesSeasons();
-            if (queries) {
-                void queries.client.invalidateQueries({ queryKey: continueWatchingKey(queries.scope) });
-                void queries.client.invalidateQueries({ queryKey: ["player-drawer"] });
-            }
+            const result = "provider" in change ? await saveMetadataProvider(change.provider)
+                : await savePreferAddonMetadata(change.preferAddonMetadata);
+            if (result.success) invalidateMetadata();
+            if (request !== metadataRequest.current) return;
+            if (!result.success) { setState(saved); setProviderError(result.error); return; }
             setState(result);
-            if (operation === "save" || operation === "remove") persistToken(operation === "save" ? token.trim() : "");
-            setStatus(operation === "save" ? "Token saved" : operation === "remove" ? "Token removed" : typeof operation === "boolean" ? "Metadata preference saved" : "Metadata provider saved");
+            setStatus("provider" in change ? "Metadata provider saved" : "Metadata preference saved");
         } catch {
-            showError("Couldn’t save the setting. Check your connection and try again.");
-        } finally { setPending(null); }
+            if (request !== metadataRequest.current) return;
+            setState(saved);
+            setProviderError("Couldn’t save the setting. Check your connection and try again.");
+        }
     }
 
     return (
@@ -595,7 +621,7 @@ function ArtworkSettings() {
                     { value: "cinemeta", label: "Cinemeta" },
                 ]}
                 onValueChange={value => {
-                    if (value === "auto" || value === "tmdb" || value === "cinemeta") void update(value);
+                    if (value === "auto" || value === "tmdb" || value === "cinemeta") void updateMetadata({ provider: value });
                 }} />
             <Field orientation="horizontal">
                 <FieldContent>
@@ -604,7 +630,7 @@ function ArtworkSettings() {
                 </FieldContent>
                 <Switch id="prefer-addon-metadata" checked={state.preferAddonMetadata}
                     aria-describedby={providerError ? "prefer-addon-metadata-description metadata-provider-error" : "prefer-addon-metadata-description"} disabled={loading || !!pending}
-                    onCheckedChange={enabled => void update(enabled)} />
+                    onCheckedChange={enabled => void updateMetadata({ preferAddonMetadata: enabled })} />
             </Field>
             {providerError && <p id="metadata-provider-error" role="alert" className="text-sm text-destructive">{providerError}</p>}
             <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={(event) => { event.preventDefault(); if (!pending && changed) void update("save"); }}>
