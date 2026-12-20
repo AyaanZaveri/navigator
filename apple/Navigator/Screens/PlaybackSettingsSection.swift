@@ -305,7 +305,8 @@ private struct OnlineSkipTimingsSection: View {
             }
         }
         .accessibilityLabel(name)
-        .accessibilityValue(priorityDescription(source))
+        // a custom value replaces the switch's own on or off, so say both.
+        .accessibilityValue(accessibilityValue(source))
         // dragging is hard with VoiceOver, so offer the same moves as actions.
         .accessibilityActions {
             if source != preferences.onlineSourceOrder.first {
@@ -320,10 +321,11 @@ private struct OnlineSkipTimingsSection: View {
 }
 
 private extension OnlineSkipTimingsSection {
-    func priorityDescription(_ source: SkipSegment.Source) -> String {
+    func accessibilityValue(_ source: SkipSegment.Source) -> String {
+        let state = preferences.isEnabled(source) ? "On" : "Off"
         let order = preferences.onlineSourceOrder
-        guard let index = order.firstIndex(of: source) else { return "" }
-        return "Priority \(index + 1) of \(order.count)"
+        guard let index = order.firstIndex(of: source) else { return state }
+        return "\(state), priority \(index + 1) of \(order.count)"
     }
 }
 
