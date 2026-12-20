@@ -7,17 +7,31 @@ appId: app.navigator.android.debug
 # A clean install offers sign-in once. Close that sheet so Home and its tab
 # bar take touches; later flows run on this same state.
 - extendedWaitUntil:
-    visible: "Sign in to Jellyfin"
+    visible: "Server address"
     timeout: 90000
     optional: true
+# A system "isn't responding" dialog can cover the sheet and take the Back
+# press, so answer it first and repeat until the sheet is gone.
+- repeat:
+    while:
+      visible: "Server address"
+    times: 4
+    commands:
+      - runFlow:
+          when:
+            visible: "Wait"
+          commands:
+            - tapOn: "Wait"
+      - back
+      - extendedWaitUntil:
+          notVisible: "Server address"
+          timeout: 5000
+          optional: true
 - runFlow:
     when:
-      visible: "Sign in to Jellyfin"
+      visible: "Wait"
     commands:
-      - back
-- extendedWaitUntil:
-    notVisible: "Sign in to Jellyfin"
-    timeout: 10000
+      - tapOn: "Wait"
 - extendedWaitUntil:
     visible: "Library"
     timeout: 90000
