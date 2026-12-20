@@ -16,6 +16,8 @@ const playbackWarmup = { allowed: true, intent: media => warmCalls.push(['intent
 const backdrop = 'https://image.tmdb.org/t/p/original/backdrop.jpg';
 let cardArtwork = { poster: '/poster.jpg', background: backdrop };
 let composedArtwork = null;
+// A textless poster the card has not decoded yet.
+let unpreparedPoster;
 class TestNode {}
 class TestElement extends TestNode { matches(selector) { return selector === ':focus-visible'; } }
 const routeContext = { exports: {} };
@@ -28,7 +30,8 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === '@/components/raster-artwork-glass') return { RasterArtworkGlass: 'glass-raster' };
     if (name === '@/components/artwork-image') return { ArtworkImage: 'img' };
     if (name === '@/components/hero-wordmark') return { HeroWordmark: 'hero-wordmark' };
-    if (name === '@/lib/card-artwork') return { cachedCardArtwork: () => composedArtwork, cardArtworkKey: title => `${title.type}:${title.id}`, loadCardArtwork: async () => null };
+    if (name === '@/lib/card-artwork') return { cachedCardArtwork: () => composedArtwork, cardArtworkKey: title => `${title.type}:${title.id}`, loadCardArtwork: async () => null,
+        isCardArtworkPrepared: artwork => artwork.poster !== unpreparedPoster, prepareCardArtwork: async () => true };
     if (name === '@/lib/format-runtime') { const runtime = { exports: {} }; vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/format-runtime.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, runtime); return runtime.exports; }
     if (name === '@/lib/preload-tools') return { preloadPlayer() {} };
     if (name === '@/lib/media/playback-details') return require('./test-support/playback-context.cjs').details;
@@ -133,7 +136,25 @@ assert.equal(find(render(false, { landscape: true }), node => node.type === 'img
     assert.equal(find(noLogo, node => node.props?.className === 'posterTitle').props['data-genre'], undefined);
     state.splice(0);
     composedArtwork = null;
-    assert.equal(find(render(false), node => node.props?.className === 'posterTitle'), undefined, 'Without a textless poster the card is unchanged');
+    const ordinary = render(false);
+    assert.equal(find(ordinary, node => node.props?.className === 'posterTitle'), undefined, 'Without a textless poster the card is unchanged');
+    assert.equal(find(ordinary, node => node.type === 'img')?.props.src, '/poster.jpg', 'A title with no textless poster shows its ordinary poster');
+    // While the lookup is unanswered, or the textless poster is still
+    // decoding, the card shows its surface: never the ordinary poster first.
+    for (const pending of [undefined, { poster: textless, logo: posterLogo }]) {
+        state.splice(0);
+        composedArtwork = pending;
+        unpreparedPoster = pending?.poster;
+        const waiting = render(false);
+        assert.equal(find(waiting, node => node.type === 'img'), undefined, 'A card waiting for its textless poster draws no ordinary poster');
+        assert.equal(find(waiting, node => node.type === 'placeholder' || node.props?.role === 'img'), undefined, 'It shows no unavailable-artwork mark');
+        assert.equal(find(waiting, node => node.props?.className === 'posterTitle'), undefined, 'The logo and genre wait with the poster');
+    }
+    unpreparedPoster = undefined;
+    composedArtwork = null;
+    // The saved hooks belong to a landscape card, which never looks up a
+    // textless poster. Settle this portrait card's lookup as answered.
+    saved[2] = { key: 'movie:tt123', artwork: null };
     state.splice(0, state.length, ...saved);
     console.log('PASS: poster cards compose a textless poster with the logo and first genre, as on iOS.');
 }
