@@ -8,7 +8,11 @@ tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 image="system-images;android-34;google_apis;x86_64"
 yes | "$tools/sdkmanager" --licenses > /dev/null || true
 "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
-echo no | "$tools/avdmanager" create avd --force --name fps --package "$image" --device pixel_7 > /dev/null
+# avdmanager and the emulator look in different default folders on the runner.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | "$tools/avdmanager" create avd --force --name fps --package "$image" --device pixel_7
+"$ANDROID_HOME/emulator/emulator" -list-avds
 
 ls -l /dev/kvm || true
 "$ANDROID_HOME/emulator/emulator" -accel-check || true
