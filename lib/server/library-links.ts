@@ -1,4 +1,6 @@
 import "server-only";
+import { cache } from "react";
+import { getAuthData } from "@/lib/server/auth";
 import type { AccountSession } from "@/lib/server/auth";
 import { loadJellyfinLibraries } from "@/lib/server/jellyfin/library";
 import { getUserLibraries } from "@/app/actions/utils";
@@ -30,3 +32,10 @@ export async function loadLibraryLinks(session: AccountSession): Promise<{ links
         jellyfinFailed: jellyfin === null,
     };
 }
+
+/** The signed-in account's libraries, loaded once per request. The shared
+ * layout draws the chip row from them and pages read their names. */
+export const currentLibraryLinks = cache(async (): Promise<{ links: LibraryLink[]; jellyfinFailed: boolean }> => {
+    const session = await getAuthData().catch(() => null);
+    return session ? loadLibraryLinks(session) : { links: [], jellyfinFailed: false };
+});
