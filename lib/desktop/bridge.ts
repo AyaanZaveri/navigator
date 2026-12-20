@@ -52,7 +52,7 @@ export type NativeMessage =
   | { type: "scrub"; session: string; active: boolean; position: number; duration: number; x: number; speed?: number; commit?: boolean }
   | { type: "state"; session: string; state: NativeState }
   | { type: "tracks"; session: string; tracks: NativeTrack[] }
-  | { type: "subtitle"; session: string; text: string }
+  | { type: "subtitle" | "secondary-subtitle"; session: string; text: string }
   | { type: "thumbnail-frame"; session: string; position: number; src: string; range?: { start: number; end: number } | null }
   | { type: "thumbnail"; session: string; request: number; src: string | null; position: number | null; range?: { start: number; end: number } | null }
   | { type: "loading" | "loaded" | "ready" | "ended"; session: string }
@@ -83,7 +83,7 @@ export type NativeRequest =
   | { type: "audio-delay"; session: string; seconds: number }
   | { type: "native-engine"; engine: "automatic" | "aether" | "mpv"; audioLanguage?: string }
   | { type: "native-hdr-peak" | "mac-hdr-peak"; nits: number | null }
-  | { type: "track"; session: string; kind: "audio" | "subtitle"; id: string }
+  | { type: "track"; session: string; kind: "audio" | "subtitle" | "secondary-subtitle"; id: string }
   | { type: "fullscreen"; value: boolean }
   | { type: "window-drag" }
   | { type: "window-controls-visible"; visible: boolean }

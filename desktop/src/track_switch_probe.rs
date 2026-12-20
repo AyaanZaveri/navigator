@@ -30,6 +30,7 @@ fn observe(
         let kind = match kind {
             TrackKind::Audio => TrackKind::Audio,
             TrackKind::Subtitle => TrackKind::Subtitle,
+            TrackKind::SecondarySubtitle => TrackKind::SecondarySubtitle,
         };
         player.send(Command::Track {
             session: SESSION.into(),

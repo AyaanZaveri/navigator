@@ -57,6 +57,8 @@ export class MpvController extends EventTarget {
   chapters: import("@/lib/media/chapters").ChapterMarker[] = [];
   tracks: NativeTrack[] = [];
   subtitleText = "";
+  /** mpv decodes the second track itself (`secondary-sid`); the page draws its text. */
+  secondarySubtitleText = "";
   private previewId = 0;
   private previewReceived = 0;
   private previewPresented = 0;
@@ -252,6 +254,7 @@ export class MpvController extends EventTarget {
     this.fallbackWasLoaded = false;
     this.fallbackTracks = [];
     this.subtitleText = "";
+    this.secondarySubtitleText = "";
     const { volume, muted, rate } = this.state;
     this.state = { ...initialState(), volume, muted, rate };
     this.fire("emptied", "loadstart");
@@ -315,6 +318,14 @@ export class MpvController extends EventTarget {
     if (!this.supportsAudioTiming || this.disposed || !this.session) return;
     const limit = this.audioDelayLimit;
     this.bridge.send({ type: "audio-delay", session: this.session, seconds: Number.isFinite(seconds) ? Math.round(Math.max(-limit, Math.min(limit, seconds)) * 10) / 10 : 0 });
+  }
+  selectSecondarySubtitle(id: string) {
+    if (this.disposed || !this.session) return;
+    if (id === "no" && this.secondarySubtitleText) {
+      this.secondarySubtitleText = "";
+      this.fire("subtitlechange");
+    }
+    this.bridge.send({ type: "track", session: this.session, kind: "secondary-subtitle", id });
   }
   selectTrack(kind: TrackKind, id: string) {
     if (this.disposed || !this.session) return;
@@ -586,6 +597,12 @@ export class MpvController extends EventTarget {
       case "subtitle":
         if (this.subtitleText !== message.text) {
           this.subtitleText = message.text;
+          this.fire("subtitlechange");
+        }
+        break;
+      case "secondary-subtitle":
+        if (this.secondarySubtitleText !== message.text) {
+          this.secondarySubtitleText = message.text;
           this.fire("subtitlechange");
         }
         break;

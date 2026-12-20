@@ -186,6 +186,9 @@ pub enum VideoFitMode {
 pub enum TrackKind {
     Audio,
     Subtitle,
+    /// mpv's `secondary-sid`. Its text goes to the page like the main track.
+    #[serde(rename = "secondary-subtitle")]
+    SecondarySubtitle,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

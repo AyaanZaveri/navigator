@@ -27,6 +27,7 @@ const PROPERTIES: &[(&str, Kind)] = &[
     ("video-params/primaries", Kind::String),
     ("frame-drop-count", Kind::Double),
     ("decoder-frame-drop-count", Kind::Double),
+    ("secondary-sub-text", Kind::String),
 ];
 
 /// Keep pitch correction and packed float output stable across speed changes.
@@ -50,6 +51,9 @@ fn sync_subtitle_visibility(mpv: &Mpv, delay: f64) -> Result<Value, String> {
     mpv.set_property("sub-visibility", if bitmap_subtitles_selected(&tracks) { "yes" } else { "no" })?;
     let applied_delay = if bitmap_subtitles_selected(&tracks) { 0.0 } else { delay };
     mpv.set_property("sub-delay", &applied_delay.to_string())?;
+    // The second track follows the main delay. Older libmpv builds lack the
+    // property and already shift both tracks with `sub-delay`.
+    let _ = mpv.set_property("secondary-sub-delay", &delay.to_string());
     Ok(tracks)
 }
 
@@ -218,6 +222,9 @@ impl Player {
                                 .and_then(|_| client.set_property("pause", "no"))
                                 .and_then(|_| client.set_property("sub-visibility", "no"))
                                 .and_then(|_| client.set_property("sid", "no"))
+                                // The page draws the second track's text too.
+                                .and_then(|_| client.set_property("secondary-sub-visibility", "no"))
+                                .and_then(|_| client.set_property("secondary-sid", "no"))
                                 .and_then(|_| client.command(&["loadfile", &playback_url, "replace", "-1", &options]));
                             if result.is_ok() {
                                 if let Some(id) = client.get_property("playlist/0/id", Kind::Double).and_then(|v| v.as_f64()) {
@@ -241,6 +248,7 @@ impl Player {
                             result
                         }
                         Command::Track { kind: TrackKind::Audio, id, .. } => client.set_property("aid", &id),
+                        Command::Track { kind: TrackKind::SecondarySubtitle, id, .. } => client.set_property("secondary-sid", &id),
                         Command::Track { kind: TrackKind::Subtitle, id, .. } => client.set_property("sid", &id)
                             .and_then(|_| sync_subtitle_visibility(&client, subtitle_delay).map(|_| ())),
                         Command::Stop { .. } => {
@@ -403,6 +411,9 @@ impl Player {
                             let stalled = value["underrun"].as_bool().unwrap_or(false) || state["buffering"].as_bool().unwrap_or(false);
                             previews.playback(state["position"].as_f64().unwrap_or(0.0), ahead, value["idle"].as_bool().unwrap_or(false), stalled);
                         }
+                    }
+                    Some(Event::Property { name, value, .. }) if name == "secondary-sub-text" => {
+                        emit(json!({"type":"secondary-subtitle","session":session,"text":value.as_str().unwrap_or("")}));
                     }
                     Some(Event::Property { name, value, .. }) if name == "sub-text" => {
                         // An unavailable property also clears the previous cue.
