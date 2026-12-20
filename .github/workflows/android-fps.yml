@@ -1,0 +1,130 @@
+name: Android frame pacing
+
+# Builds the profiling APK for a base commit and for the tested commit,
+# runs the same Maestro flows on an emulator (Home, an episode rail and the
+# library grid) and compares `dumpsys gfxinfo` frame times. Emulator frame
+# times use a software GPU: compare the two builds, not absolute numbers.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit to compare with. Empty skips the base build.
+        type: string
+        default: ""
+  push:
+    branches: [android-fps-*]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [base, head]
+    name: Measure (${{ matrix.build }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      MAESTRO_VERSION: 2.14.0
+      BASE: ${{ inputs.base }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check out the base app
+        id: base
+        if: matrix.build == 'base'
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "No base commit given."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # only the app: the flows and this workflow stay at the tested commit.
+          git checkout "$BASE" -- android
+          git log -1 --format='Base app: %h %s' "$BASE"
+      - name: Use JDK 21 for Gradle
+        if: steps.base.outputs.skip != 'true'
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_21_X64/bin/java" -version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.base.outputs.skip != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.gradle/jdks
+          key: gradle-fps-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/**', 'android/gradle.properties') }}
+          restore-keys: gradle-
+      - name: Build the profiling APK
+        if: steps.base.outputs.skip != 'true'
+        working-directory: android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          ./gradlew :app:assembleProfiling --stacktrace
+          ls -l app/build/outputs/apk/profiling
+      - name: Install Maestro
+        if: steps.base.outputs.skip != 'true'
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable KVM
+        if: steps.base.outputs.skip != 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the flows on an emulator
+        if: steps.base.outputs.skip != 'true'
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # the runner runs each script line on its own, so the work is in one script.
+          script: bash scripts/android-fps/run.sh ${{ matrix.build }} android/app/build/outputs/apk/profiling/app-profiling.apk fps-results
+      - if: ${{ !cancelled() && steps.base.outputs.skip != 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: android-fps-${{ matrix.build }}
+          path: fps-results
+          if-no-files-found: warn
+
+  compare:
+    name: Compare frame pacing
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: android-fps-*
+          path: fps-results
+          merge-multiple: true
+      - name: Write the summary
+        run: |
+          mkdir -p fps-results/base fps-results/head
+          {
+            echo "## Android frame pacing"
+            echo
+            python3 scripts/android-fps/summary.py --compare fps-results/base fps-results/head
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"

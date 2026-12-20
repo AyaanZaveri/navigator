@@ -1,0 +1,14 @@
+# Opens Home signed out, from a clean install, and waits for its rails.
+# Text selectors only, so the same flow drives builds without test ids.
+appId: app.navigator.android.debug
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Library"
+    timeout: 90000
+# Maestro has no sleep; wait on an element that never appears.
+- extendedWaitUntil:
+    visible: "never-present-element"
+    timeout: 12000
+    optional: true

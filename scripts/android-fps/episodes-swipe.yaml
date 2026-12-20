@@ -1,0 +1,17 @@
+# Swipes through the season's episode cards and back.
+appId: app.navigator.android.debug
+---
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          from: "S01E.*"
+          direction: LEFT
+          duration: 300
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          from: "S01E.*"
+          direction: RIGHT
+          duration: 300

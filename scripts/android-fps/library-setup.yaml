@@ -1,0 +1,19 @@
+# Signs in to Jellyfin's public demo server from the Library tab. The demo
+# user "demo" has an empty password.
+appId: app.navigator.android.debug
+---
+- tapOn: "Library"
+- tapOn: "Sign in"
+- tapOn: "Server address"
+- inputText: "demo.jellyfin.org/stable"
+- tapOn: "Username"
+- inputText: "demo"
+- hideKeyboard
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    notVisible: "Server address"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "never-present-element"
+    timeout: 8000
+    optional: true

@@ -1,0 +1,24 @@
+# Scrolls Home down through its rails, swipes a rail, and scrolls back up.
+appId: app.navigator.android.debug
+---
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          start: "50%, 78%"
+          end: "50%, 30%"
+          duration: 350
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          start: "88%, 55%"
+          end: "12%, 55%"
+          duration: 300
+- repeat:
+    times: 8
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 78%"
+          duration: 350
