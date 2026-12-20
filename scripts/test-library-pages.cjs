@@ -49,7 +49,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   const addon = { transportUrl: 'https://addon.test', manifest: { catalogs: Array.from({ length: 6 }, (_, i) => ({ id: String(i), type: 'movie' })) } };
   const actions = load('app/actions/media.ts', {
     'server-only': {},
-    '@/lib/server/metadata-cache': {}, '@/lib/server/metadata-identity': {}, '@/lib/server/catalog-cache': {}, '@/lib/server/media-artwork': { resolveArtworkList: async items => items },
+    '@/lib/server/metadata-cache': {}, '@/lib/server/metadata-identity': {}, '@/lib/server/catalog-cache': {}, '@/lib/server/media-artwork': { resolveArtworkList: async items => items }, '@/lib/server/addon-metadata': { normalizeAddonTitles: async items => items },
     '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture-only' }) },
     '@/lib/server/outbound-fetch': { outboundFetch: 'fixture-fetch' },
     '@/lib/media/playback-details': load('lib/media/playback-details.ts'),
