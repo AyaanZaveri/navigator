@@ -69,7 +69,7 @@ export function SeerrSettings() {
 
     return <section id="seerr" aria-labelledby="seerr-settings-title" className={styles.section} aria-busy={!state || pending}>
         <h2 id="seerr-settings-title">Requests</h2>
-        {!state?.connected && <p className={styles.description}>Request movies and shows that aren’t on your server with Seerr, Jellyseerr or Overseerr</p>}
+        {!state?.connected && <p className={styles.description}>Request movies and shows your server doesn’t have</p>}
         {state?.connected ? <div className="flex min-w-0 flex-col items-start gap-4">
             <div className="flex min-w-0 max-w-full items-center gap-3">
                 <ProviderLogo provider="seerr" className="size-7" />
@@ -92,7 +92,8 @@ export function SeerrSettings() {
         </div>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <p role="status" className="sr-only">{status}</p>
-        <AccountSheet open={open} onOpenChange={setOpen} title="Connect Seerr" finalFocus={returnFocus}
+        <AccountSheet open={open} onOpenChange={setOpen} finalFocus={returnFocus}
+            title={<span className="inline-flex items-center gap-2"><ProviderLogo provider="seerr" className="size-5" />Connect Seerr</span>}
             description="Sign in to Seerr, Jellyseerr or Overseerr to request titles from their pages and see how each request is going.">
             <SeerrLoginForm localNetwork={state?.localNetwork ?? false} onSuccess={connected} />
         </AccountSheet>

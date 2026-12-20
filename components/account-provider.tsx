@@ -55,7 +55,7 @@ const JELLYFIN_DESCRIPTION = "Sign in to your Jellyfin server to play your own m
 export function AccountSheet({ open, onOpenChange, title, description, finalFocus, children }: {
     open: boolean;
     onOpenChange: (_open: boolean) => void;
-    title: string;
+    title: ReactNode;
     description: ReactNode;
     finalFocus: RefObject<HTMLElement | null>;
     children: ReactNode;
