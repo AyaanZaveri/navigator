@@ -187,7 +187,8 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+                {/* Matches the library count. Muted text is too faint over the Jellyfin page gradient. */}
+                <p role="status" aria-live="polite" className="text-sm font-medium tabular-nums text-foreground/80">
                     {busy ? "Updating…" : `${data.totalRecordCount} items · Page ${data.page} of ${pageCount}`}
                 </p>
                 {pageCount > 1 && <nav aria-label="Library pages" className="flex gap-2">
