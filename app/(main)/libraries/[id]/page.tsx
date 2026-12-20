@@ -24,7 +24,7 @@ export default async function JellyfinLibraryPage({ params }: { params: Promise<
 
     return (
         <div className="relative px-[var(--page-gutter)] py-6 max-w-full overflow-hidden">
-            <div className="relative z-10 flex flex-col gap-6">
+            <div className="relative z-10 flex flex-col gap-5">
                 {libraries && libraries.length > 1 && <JellyfinLibraryChips libraries={libraries} selected={library.id} />}
                 <div>
                     <h1 className="mb-1 text-3xl font-semibold text-foreground font-poppins">{library.name}</h1>
