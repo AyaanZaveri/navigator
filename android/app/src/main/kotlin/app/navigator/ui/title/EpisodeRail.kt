@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -178,8 +179,25 @@ internal fun EpisodeRail(
           val index = focus?.let { target -> episodes.indexOfFirst { it.coordinates == target } } ?: -1
           if (index >= 0) listState.scrollToItem(index)
         }
+        // the whole season's stills and glass, before the cards scroll in. keyed by the stills, so
+        // catalog thumbnails that land later warm too.
+        val stills = episodes.map { episodeStill(stillURL(it, layout.width.toFloat()), state.catalogEpisode(it), fallback) }
+        LaunchedEffect(stills, layout, focus) {
+          val index = focus?.let { target -> episodes.indexOfFirst { it.coordinates == target } }?.takeIf { it >= 0 } ?: 0
+          EpisodeGlassWarmer.warm(
+            stills = stills,
+            focus = index,
+            width = layout.width.dp,
+            height = layout.height.dp,
+            imageHeight = layout.imageHeight.dp,
+            contentStart = layout.artworkHeight / layout.height,
+            density = density.density,
+          )
+        }
         LazyRow(
           state = listState,
+          // a screen of cards ahead composes in idle frames, so a swipe never waits on a card.
+          cacheWindow = EpisodeRailCacheWindow,
           contentPadding = PaddingValues(start = metrics.gutter, end = metrics.gutter, bottom = 6.dp),
           horizontalArrangement = Arrangement.spacedBy(EpisodeCardLayout.gap.dp),
           verticalAlignment = Alignment.Top,
@@ -275,6 +293,13 @@ internal fun SeasonMenu(
 
 private val cardSurface = Color(0xFF171717)
 
+/** The episode rail's cache window: one screen ahead and half a screen behind. */
+private val EpisodeRailCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f)
+
+/** The still an episode card draws: the server's image, then the catalog's, then the show's. The warmer uses the same one. */
+internal fun episodeStill(stillURL: String?, catalog: CatalogEpisode?, fallback: String?): String? =
+  stillURL ?: catalog?.thumbnail ?: fallback
+
 /**
  * A dark episode card (`episode-card.tsx`), ported from `EpisodeCard` in
  * Swift: the still at the top, frosted glass under it, then "EPISODE n",
@@ -302,7 +327,7 @@ internal fun EpisodeCard(
   val shape = RoundedCornerShape(Radius.card)
   val width = layout.width.dp
   val height = layout.height.dp
-  val still = stillURL ?: catalog?.thumbnail ?: fallback
+  val still = episodeStill(stillURL, catalog, fallback)
 
   val title = episode.item.name.ifEmpty { catalog?.name ?: stringResource(R.string.title_episode_fallback, episode.coordinates.episode) }
   val overview = episode.item.overview?.trim()?.takeIf { it.isNotEmpty() } ?: catalog?.overview
