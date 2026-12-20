@@ -1,3 +1,5 @@
+import type { SkipTimingProvider } from "@/lib/media/skip-segments";
+
 export const KEYBOARD_SEEK_SECONDS = { min: 1, max: 60, default: 10 } as const;
 
 export interface PlaybackPreferences {
@@ -24,6 +26,16 @@ export interface PlaybackPreferences {
   subtitleLanguage: string;
   subtitleMode: "normal" | "forced";
   subtitlesEnabledByDefault: boolean;
+  /** Online skip timing providers from first to last choice. */
+  skipTimingOrder: SkipTimingProvider[];
+}
+// Kept in step with DEFAULT_SKIP_TIMING_ORDER in skip-segments.ts. Both files
+// load without imports in the node tests, so neither can import the other.
+const DEFAULT_SKIP_TIMING_ORDER: readonly SkipTimingProvider[] = ["skipdb", "theintrodb", "introdb"];
+function skipTimingOrder(value: unknown): SkipTimingProvider[] {
+  const listed = Array.isArray(value) ? value : [];
+  return [...new Set([...listed, ...DEFAULT_SKIP_TIMING_ORDER])]
+    .filter((provider): provider is SkipTimingProvider => DEFAULT_SKIP_TIMING_ORDER.includes(provider as SkipTimingProvider));
 }
 export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   keyboardSeekBackwardSeconds: KEYBOARD_SEEK_SECONDS.default,
@@ -33,6 +45,7 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: "mpv",
   mediaFlowMode: "off", mediaFlowUrl: "", mediaFlowPassword: "",
   audioLanguage: "en", subtitleLanguage: "en", subtitleMode: "normal", subtitlesEnabledByDefault: false,
+  skipTimingOrder: [...DEFAULT_SKIP_TIMING_ORDER],
 };
 export const PLAYBACK_PREFERENCES_KEY = "navigator-playback-preferences";
 // Retain valid preferences from earlier versions without offering every ISO code.
@@ -96,6 +109,7 @@ export function normalizePlaybackPreferences(value: unknown): PlaybackPreference
     audioLanguage: language(candidate.audioLanguage), subtitleLanguage: language(candidate.subtitleLanguage),
     subtitleMode: candidate.subtitleMode === "forced" ? "forced" : "normal",
     subtitlesEnabledByDefault: candidate.subtitlesEnabledByDefault === true,
+    skipTimingOrder: skipTimingOrder(candidate.skipTimingOrder),
   };
 }
 let memory = { ...DEFAULT_PLAYBACK_PREFERENCES };

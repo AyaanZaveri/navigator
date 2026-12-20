@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { FastForward } from "lucide-react";
 import { resolveSkipIMDbId } from "@/app/actions/skip-segments";
-import { activeSkipSegment, fetchSkipSegments, formatSkipTime, type SkipSegment, type SkipLookup } from "@/lib/media/skip-segments";
+import { useSettings } from "@/contexts/settings-context";
+import { activeSkipSegment, fetchSkipSegments, formatSkipTime, type SkipSegment, type SkipLookup, type SkipTimingProvider } from "@/lib/media/skip-segments";
 import styles from "./player-skip-segments.module.css";
 
 const labels = { intro: "Skip Intro", recap: "Skip Recap", credits: "Skip Credits" };
@@ -27,13 +28,15 @@ export function PlayerSkipSegments({ lookup, currentTime, mediaRef, onSeek, onSk
     }, [segments, onSegmentsChange]);
     useEffect(() => () => onSegmentsChange?.([]), [onSegmentsChange]);
     const { id, type, season, episode, duration } = lookup;
+    // A joined key keeps a new but equal order array from refetching.
+    const order = useSettings().playbackPreferences.skipTimingOrder.join(",");
     useEffect(() => {
         const controller = new AbortController();
         void fetchSkipSegments({ id, type, season, episode, duration }, controller.signal, resolveSkipIMDbId, undefined,
-            result => { if (!controller.signal.aborted) setSegments(result); })
+            result => { if (!controller.signal.aborted) setSegments(result); }, order.split(",") as SkipTimingProvider[])
             .then(result => { if (!controller.signal.aborted) { setSegments(result); onResolved?.(result); } });
         return () => controller.abort();
-    }, [id, type, season, episode, duration, onResolved]);
+    }, [id, type, season, episode, duration, onResolved, order]);
 
     useEffect(() => {
         const media = mediaRef.current;

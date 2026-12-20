@@ -62,6 +62,19 @@ const fetcher = (skipdb = captured.skipdbExact, primary = captured.primary) => a
     const preferred = await fetchSkipSegments(lookup, controller.signal, resolveIMDb, fetcher(captured.skipdbExact, originalIntro));
     assert.equal(preferred.find(s => s.kind === 'intro').provider, 'skipdb', 'SkipDB takes priority even over sound TheIntroDB timing');
     assert.equal(preferred.find(s => s.kind === 'credits').provider, 'skipdb', 'Priority is per kind, not per whole response');
+    // The viewer's provider order decides between timings of the same trust tier.
+    const introDBIntro = { ...captured.introdb, intro: { start_ms: 74000, end_ms: 87000 } };
+    const ordered = (order, skipdb = captured.skipdbExact, primary = originalIntro, introdb = introDBIntro) => fetchSkipSegments(lookup, controller.signal, resolveIMDb,
+        async url => Response.json(url.startsWith('https://api.theintrodb.org') ? primary
+            : url.startsWith('https://api.skipdb.tv') ? skipdb : introdb), undefined, order);
+    assert.equal((await ordered(['introdb', 'skipdb', 'theintrodb'])).find(s => s.kind === 'intro').provider, 'introdb',
+        'The first provider in the viewer order wins among sound timings');
+    assert.equal((await ordered(['theintrodb', 'introdb', 'skipdb'])).find(s => s.kind === 'intro').provider, 'theintrodb');
+    assert.equal((await ordered(['skipdb'])).find(s => s.kind === 'intro').provider, 'skipdb', 'A partial order keeps the rest in default order');
+    assert.equal((await ordered(['theintrodb', 'introdb', 'skipdb'], {}, weakIntro)).find(s => s.kind === 'intro').provider, 'introdb',
+        'Order never lifts weak TheIntroDB consensus above sound timing');
+    assert.equal((await ordered(['skipdb', 'theintrodb', 'introdb'], captured.skipdbOtherRelease, weakIntro, captured.introdb))
+        .find(s => s.kind === 'intro').provider, 'theintrodb', 'Order never lifts an unverified timing above a sound one');
     // Captured S5E11 API response, requested with its reference runtime of 21:49.5.
     const s5e11 = require('./fixtures/modern-family-s05e11-skips.json');
     const episodeLookup = { ...lookup, season: 5, episode: 11, duration: 1309.5 };

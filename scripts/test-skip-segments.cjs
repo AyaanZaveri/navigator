@@ -125,6 +125,7 @@ async function run() {
             if (name === 'react') return { useState: initial => [stateIndex++ === 0 ? segments : initial, () => {}], useEffect: () => {}, useRef: initial => ({ current: initial }) };
             if (name.endsWith('.module.css')) return { __esModule: true, default: { button: 'skip-button' } };
             if (name === '@/lib/media/skip-segments') return { activeSkipSegment, fetchSkipSegments };
+            if (name === '@/contexts/settings-context') return { useSettings: () => ({ playbackPreferences: { skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] } }) };
             return new Proxy({}, { get: (_, key) => key });
         },
     });

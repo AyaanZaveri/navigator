@@ -48,6 +48,7 @@ function harness(initialSegments = segments) {
             if (name === 'react') return hooks;
             if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
             if (name === '@/lib/media/skip-segments') return utility;
+            if (name === '@/contexts/settings-context') return { useSettings: () => ({ playbackPreferences: { skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] } }) };
             if (name.endsWith('.module.css')) return { __esModule: true, default: { button: 'skip-button' } };
             return new Proxy({}, { get: (_, key) => key === 'Button' ? 'button' : key });
         },

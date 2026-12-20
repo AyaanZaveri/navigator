@@ -1,9 +1,20 @@
 export type SkipSegmentKind = "intro" | "recap" | "credits";
+export type SkipTimingProvider = "theintrodb" | "introdb" | "skipdb";
+/** The provider priority before the viewer changes it. SkipDB matches the release, so it leads. */
+export const DEFAULT_SKIP_TIMING_ORDER: readonly SkipTimingProvider[] = ["skipdb", "theintrodb", "introdb"];
+
+/** Known providers once each in the given order, then any missing ones in the default order. */
+export function normalizeSkipTimingOrder(value: unknown): SkipTimingProvider[] {
+    const listed = Array.isArray(value) ? value : [];
+    return [...new Set([...listed, ...DEFAULT_SKIP_TIMING_ORDER])]
+        .filter((provider): provider is SkipTimingProvider => DEFAULT_SKIP_TIMING_ORDER.includes(provider as SkipTimingProvider));
+}
+
 export interface SkipSegment {
     kind: SkipSegmentKind;
     start: number;
     end: number;
-    provider: "theintrodb" | "introdb" | "skipdb";
+    provider: SkipTimingProvider;
     confidence?: number;
     verification?: "unverified" | "corroborated";
 }
@@ -103,6 +114,7 @@ export async function fetchSkipSegments(
     resolveIMDb: (_id: string, _type: "movie" | "series") => Promise<string | null>,
     fetcher: typeof fetch = fetch,
     onUpdate?: (_segments: SkipSegment[]) => void,
+    order: readonly SkipTimingProvider[] = DEFAULT_SKIP_TIMING_ORDER,
 ): Promise<SkipSegment[]> {
     const { type, season, episode, duration } = lookup;
     if (signal.aborted || !Number.isFinite(duration) || duration <= 0) return [];
@@ -139,16 +151,17 @@ export async function fetchSkipSegments(
             && Math.abs(other.start - segment.start) <= INTRO_AGREEMENT_TOLERANCE_SECONDS
             && Math.abs(other.end - segment.end) <= INTRO_AGREEMENT_TOLERANCE_SECONDS)
             ? { ...segment, verification: "corroborated" as const } : segment);
-        const skipdb = checked.filter(segment => segment.provider === "skipdb");
-        const primary = checked.filter(segment => segment.provider === "theintrodb" && segment.verification !== "unverified");
-        const weakPrimary = primary.filter(segment => segment.confidence !== undefined && segment.confidence < 0.5);
+        // Three trust tiers; within each, the viewer's provider order decides.
+        // Only TheIntroDB averages submissions, so only its low confidence is weak consensus.
+        const ranked = normalizeSkipTimingOrder(order);
+        const weak = (segment: SkipSegment) => segment.provider === "theintrodb"
+            && segment.confidence !== undefined && segment.confidence < 0.5;
+        const tier = (test: (_segment: SkipSegment) => boolean) =>
+            ranked.map(provider => checked.filter(segment => segment.provider === provider && test(segment)));
         const groups = [
-            skipdb.filter(segment => segment.verification !== "unverified"),
-            primary.filter(segment => !weakPrimary.includes(segment)),
-            checked.filter(segment => segment.provider === "introdb"),
-            weakPrimary,
-            skipdb.filter(segment => segment.verification === "unverified"),
-            checked.filter(segment => segment.provider === "theintrodb" && segment.verification === "unverified"),
+            ...tier(segment => segment.verification !== "unverified" && !weak(segment)),
+            ...tier(segment => segment.verification !== "unverified" && weak(segment)),
+            ...tier(segment => segment.verification === "unverified"),
         ];
         for (const group of groups) {
             merged.push(...group.filter(segment => !merged.some(item => item.kind === segment.kind)));
