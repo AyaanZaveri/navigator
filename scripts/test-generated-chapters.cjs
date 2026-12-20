@@ -62,7 +62,7 @@ run().catch(error => { console.error(error); process.exitCode = 1; });
 async function playback(native) {
     const { hooks } = require('./test-support/react-hooks.cjs');
     const host = hooks();
-    const settings = { aiProvider: 'gemini', geminiModel: 'fixture', groqApiKey: 'unselected' };
+    const settings = { playbackPreferences: { aiChapters: true }, aiProvider: 'gemini', geminiModel: 'fixture', groqApiKey: 'unselected' };
     const node = new EventTarget();
     if (native) node.controller = { chapters: [{ time: 0, title: 'Original' }] };
     const requests = [];
@@ -100,6 +100,9 @@ async function playback(native) {
         assert.equal(requests[0].chapterRequest.cues[0][0], 11);
         assert.equal(requests[0].chapterRequest.episode, 5);
         assert.doesNotMatch(JSON.stringify(requests), /private-link|unselected/);
+        settings.playbackPreferences.aiChapters = false;
+        assert.equal(render().length, 0, 'Opt-out hides generated chapters immediately');
+        settings.playbackPreferences.aiChapters = true;
         node.controller = undefined;
         context.media = { ...context.media, mediaSourceId: 'show:2:6' };
         assert.equal(render().length, 0);

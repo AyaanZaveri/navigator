@@ -10,7 +10,7 @@ const audio = load('lib/media/audio-language.ts');
 const subtitles = load('lib/media/subtitle-preference.ts', { './audio-language': audio });
 const appearance = load('lib/subtitle-appearance.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
-const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, playbackPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false, skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
+const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, playbackPrefetch: true, metadataPrefetch: true, aiChapters: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false, skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
 assert.deepEqual(plain(preferences.readPlaybackPreferences()), defaults);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: true }).openStreamsOnEpisodeSelect, true);
 assert.deepEqual(plain(preferences.normalizePlaybackPreferences({ skipTimingOrder: ['introdb', 'theintrodb', 'skipdb'] }).skipTimingOrder),
@@ -47,6 +47,10 @@ function mount() {
 }
 storage.set(preferences.PLAYBACK_PREFERENCES_KEY, '{"keyboardSeekSeconds":15}');
 let settings = mount();
+assert.equal(settings.value.playbackPreferences.aiChapters, true, 'Existing profiles get chapters by default');
+settings.value.updatePlaybackPreferences({ aiChapters: false }); settings.render(); settings = mount();
+assert.equal(settings.value.playbackPreferences.aiChapters, false, 'Keep the chapter opt-out across restarts');
+settings.value.updatePlaybackPreferences({ aiChapters: true }); settings.render();
 assert.equal(settings.value.ollamaModel, '', 'New Ollama configurations must not select a model automatically');
 settings.value.setOllamaModel('phi3'); settings.render(); settings = mount();
 assert.equal(settings.value.ollamaModel, 'phi3', 'Preserve an explicitly saved model');

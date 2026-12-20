@@ -32,8 +32,9 @@ export type ChapterContext = {
 };
 
 export function useGeneratedChapters(source: string | null, duration: number, context: ChapterContext) {
-    const { media, details, subtitles, segments, scope, ready } = context;
+    const { media, details, subtitles, segments, scope } = context;
     const settings = useSettings();
+    const ready = context.ready && settings.playbackPreferences.aiChapters;
     const [result, setResult] = useState<{ key: string; chapters: Chapter[] }>();
     const titles = media && getPlaybackTitles(media, details);
     const key = media && titles && scope && scope !== "anonymous" && (media.type === "movie"

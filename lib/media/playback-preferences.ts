@@ -9,6 +9,7 @@ export interface PlaybackPreferences {
    * Continue Watching, title Play, episodes, stream rows, Shuffle and the hero. */
   playbackPrefetch: boolean;
   metadataPrefetch: boolean;
+  aiChapters: boolean;
   episodeAutoplay: boolean;
   episodePrefetch: boolean;
   openStreamsOnEpisodeSelect: boolean;
@@ -40,7 +41,7 @@ function skipTimingOrder(value: unknown): SkipTimingProvider[] {
 export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   keyboardSeekBackwardSeconds: KEYBOARD_SEEK_SECONDS.default,
   keyboardSeekForwardSeconds: KEYBOARD_SEEK_SECONDS.default,
-  playbackPrefetch: true, metadataPrefetch: true,
+  playbackPrefetch: true, metadataPrefetch: true, aiChapters: true,
   episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false,
   autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: "mpv",
   mediaFlowMode: "off", mediaFlowUrl: "", mediaFlowPassword: "",
@@ -91,6 +92,7 @@ export function normalizePlaybackPreferences(value: unknown): PlaybackPreference
     playbackPrefetch: typeof candidate.playbackPrefetch === "boolean" ? candidate.playbackPrefetch
       : candidate.continueWatchingPrefetch !== false && candidate.titlePrefetch !== false,
     metadataPrefetch: candidate.metadataPrefetch !== false,
+    aiChapters: candidate.aiChapters !== false,
     episodeAutoplay: candidate.episodeAutoplay !== false,
     episodePrefetch: candidate.episodePrefetch !== false,
     openStreamsOnEpisodeSelect: candidate.openStreamsOnEpisodeSelect === true,

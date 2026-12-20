@@ -78,6 +78,14 @@ export function PlaybackSettings() {
     <PlaybackLanguageSettings kind="audio" />
     <section aria-labelledby="playback-seeking" className={styles.section}>
       <h2 id="playback-seeking">Seeking</h2>
+      <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor="ai-chapters">Generate AI chapters</FieldLabel>
+          <FieldDescription id="ai-chapters-description">When chapters are missing, send English subtitles and title details to your selected AI provider. Provider charges may apply.</FieldDescription>
+        </FieldContent>
+        <Switch id="ai-chapters" aria-describedby="ai-chapters-description" checked={playbackPreferences.aiChapters}
+          onCheckedChange={aiChapters => updatePlaybackPreferences({ aiChapters })} />
+      </Field>
       <div className="flex flex-wrap items-end gap-3">
         <FieldGroup className={styles.seekOptions}>
           <NumberField {...seekFieldProps} id="keyboard-seek-backward" label="Skip backward"
