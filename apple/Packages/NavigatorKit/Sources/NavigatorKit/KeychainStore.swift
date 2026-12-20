@@ -26,6 +26,12 @@ public struct KeychainStore: Sendable {
     }
 
     public func load() throws -> StoredSession? {
+        try load(StoredSession.self)
+    }
+
+    /// Any saved value under this store's account, such as the Seerr
+    /// session, which has an account of its own beside the Jellyfin one.
+    public func load<Value: Decodable>(_ type: Value.Type) throws -> Value? {
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -35,11 +41,11 @@ public struct KeychainStore: Sendable {
         guard status == errSecSuccess, let data = result as? Data else {
             throw KeychainError.unexpectedStatus(status)
         }
-        return try JSONDecoder().decode(StoredSession.self, from: data)
+        return try JSONDecoder().decode(Value.self, from: data)
     }
 
-    public func save(_ session: StoredSession) throws {
-        let data = try JSONEncoder().encode(session)
+    public func save(_ value: some Encodable) throws {
+        let data = try JSONEncoder().encode(value)
         let update: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,

@@ -162,6 +162,15 @@ public struct MetadataClient: Sendable {
         try await tmdb?.movieCollection(for: title)
     }
 
+    /// The title's TMDB ID: the one it carries, else a lookup by its IMDb
+    /// ID. Nil without a TMDB token or when TMDB does not know the title.
+    public func tmdbID(for title: CatalogTitle) async -> Int? {
+        if let id = title.tmdbID, id > 0 { return id }
+        if title.id.hasPrefix("tmdb:"), let id = Int(title.id.dropFirst(5)), id > 0 { return id }
+        guard let tmdb else { return nil }
+        return try? await tmdb.numericID(for: title)
+    }
+
     public func seriesCast(tmdbID: Int) async throws -> [TitlePerson] {
         try await selectedTMDB?.seriesCast(tmdbID: tmdbID) ?? []
     }

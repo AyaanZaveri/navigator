@@ -259,7 +259,7 @@ public struct TMDBClient: Sendable {
         return try await resolve(ranked, kind: kind, limit: HomeLayout.heroLimit, width: 3)
     }
 
-    private func numericID(for title: CatalogTitle) async throws -> Int? {
+    func numericID(for title: CatalogTitle) async throws -> Int? {
         if let id = title.tmdbID, id > 0 { return id }
         return try await findID(kind: title.kind, imdbID: title.id)
     }
