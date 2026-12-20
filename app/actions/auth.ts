@@ -8,6 +8,7 @@ import { readAddonCollection } from "@/lib/addon-management";
 import { createSession, readSession, SESSION_COOKIE, SESSION_SECONDS, STREMIO_LINK_COOKIE, sealStremioLink, readStremioLink, type SessionUser, type StremioProfileState, PRIMARY_ACCOUNT_COOKIE } from "@/lib/server/session";
 import { NUVIO_SESSION_COOKIE, nuvioSignOut, readNuvioSession } from "@/lib/server/sync/nuvio/session";
 import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
+import { SEERR_COOKIE } from "@/lib/server/seerr/session";
 import { signOutOfJellyfin as revokeJellyfin } from "@/lib/server/jellyfin/api";
 import type {
   StremioAuthData,
@@ -191,6 +192,8 @@ export async function signOutOfJellyfinServer() {
 
 export async function endSession() {
   await Promise.all([signOutOfStremio(), signOutOfNuvio(), signOutOfJellyfinServer()]);
+  // a seerr sign-in belongs to this navigator session, so the next person to sign in can't request as this one
+  (await cookies()).delete(SEERR_COOKIE);
 }
 
 export async function logout() {
@@ -271,6 +274,7 @@ export async function clearAuthData() {
   cookieStore.delete(SESSION_COOKIE);
   cookieStore.delete(NUVIO_SESSION_COOKIE);
   cookieStore.delete(JELLYFIN_COOKIE);
+  cookieStore.delete(SEERR_COOKIE);
   addonCollectionCache = null;
   addonCollectionRequest = null;
 }
