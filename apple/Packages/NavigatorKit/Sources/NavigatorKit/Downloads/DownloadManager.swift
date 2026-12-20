@@ -254,7 +254,8 @@ public final class DownloadManager {
                                playSessionID: nil, url: url, method: .directPlay,
                                startSeconds: record.isPlayed ? 0 : record.positionSeconds,
                                durationSeconds: record.durationSeconds, container: record.container,
-                               streams: record.streams, externalSubtitles: subtitles, chapters: record.chapters,
+                               streams: record.streams, externalSubtitles: subtitles,
+                               secondarySubtitleURLs: SecondarySubtitle.vttURLs(subtitles), chapters: record.chapters,
                                technicalLine: record.technicalLine, hasSegments: false)
     }
 

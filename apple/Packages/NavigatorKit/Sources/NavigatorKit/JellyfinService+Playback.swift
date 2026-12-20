@@ -60,6 +60,7 @@ extension JellyfinService {
             container: source.container,
             streams: streams,
             externalSubtitles: Self.externalSubtitles(streams, server: session.server, itemID: item.id, sourceID: sourceID, apiKey: session.accessToken),
+            secondarySubtitleURLs: SecondarySubtitle.vttURLs(streams, server: session.server, itemID: item.id, sourceID: sourceID, apiKey: session.accessToken),
             chapters: Self.chapters(detail?.chapters ?? [], server: session.server, itemID: item.id),
             versions: Self.versions(sources, itemName: item.name),
             technicalLine: Self.technicalLine(streams),

@@ -161,6 +161,9 @@ public struct PlaybackSession: Sendable {
     public var container: String?
     public var streams: [PlaybackStream]
     public var externalSubtitles: [ExternalSubtitle]
+    /// WebVTT for every text subtitle stream by stream index, for the second
+    /// subtitle track. Includes embedded streams, unlike `externalSubtitles`.
+    public var secondarySubtitleURLs: [Int: URL]
     public var chapters: [PlaybackChapter]
     public var versions: [MediaVersion]
     public var technicalLine: String?
@@ -183,6 +186,7 @@ public struct PlaybackSession: Sendable {
         container: String? = nil,
         streams: [PlaybackStream] = [],
         externalSubtitles: [ExternalSubtitle] = [],
+        secondarySubtitleURLs: [Int: URL] = [:],
         chapters: [PlaybackChapter] = [],
         versions: [MediaVersion] = [],
         technicalLine: String? = nil,
@@ -202,6 +206,7 @@ public struct PlaybackSession: Sendable {
         self.container = container
         self.streams = streams
         self.externalSubtitles = externalSubtitles
+        self.secondarySubtitleURLs = secondarySubtitleURLs
         self.chapters = chapters
         self.versions = versions
         self.technicalLine = technicalLine
