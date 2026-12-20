@@ -79,3 +79,34 @@ public enum SubtitleOutline: String, CaseIterable, Sendable {
         }
     }
 }
+
+/// Where the second subtitle track sits. The values match the web player's
+/// `secondarySubtitlePlacement` setting.
+public enum SecondarySubtitlePlacement: String, CaseIterable, Sendable {
+    /// Near the top of the picture, clear of the main subtitles.
+    case top
+    /// Stacked directly above the main subtitle block.
+    case above
+
+    public var title: String {
+        switch self {
+        case .top: "Top"
+        case .above: "Above main"
+        }
+    }
+}
+
+/// How see-through the second subtitle track is, as a whole percent. Matches
+/// the web player's `secondarySubtitleOpacity`.
+public enum SecondarySubtitleOpacity {
+    public static let range = 30...100
+    public static let step = 10
+    public static let standard = 80
+
+    /// Snaps any stored or dragged value to the nearest step inside the
+    /// range, so an old or hand-edited value cannot dim the text past reading.
+    public static func clamp(_ percent: Int) -> Int {
+        let snapped = Int((Double(percent) / Double(step)).rounded()) * step
+        return min(range.upperBound, max(range.lowerBound, snapped))
+    }
+}

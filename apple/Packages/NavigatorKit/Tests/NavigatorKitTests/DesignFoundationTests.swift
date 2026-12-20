@@ -58,6 +58,55 @@ struct AppSettingsTests {
         #expect(AppSettings(defaults: defaults).subtitleAppearanceIsDefault)
     }
 
+    @Test func secondarySubtitleSettingsDefaultPersistAndReset() {
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.secondarySubtitlePlacement == .top)
+        #expect(settings.secondarySubtitleSize == .small)
+        #expect(settings.secondarySubtitleOpacity == 80)
+        #expect(settings.subtitleAppearanceIsDefault)
+
+        settings.secondarySubtitlePlacement = .above
+        settings.secondarySubtitleSize = .large
+        settings.secondarySubtitleOpacity = 50
+        #expect(!settings.subtitleAppearanceIsDefault)
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.secondarySubtitlePlacement == .above)
+        #expect(reloaded.secondarySubtitleSize == .large)
+        #expect(reloaded.secondarySubtitleOpacity == 50)
+
+        reloaded.resetSubtitleAppearance()
+        let reset = AppSettings(defaults: defaults)
+        #expect(reset.subtitleAppearanceIsDefault)
+        #expect(reset.secondarySubtitleOpacity == 80)
+    }
+
+    @Test func secondarySubtitleOpacityClampsAndSnapsToTens() {
+        #expect(SecondarySubtitleOpacity.range == 30...100)
+        #expect(SecondarySubtitleOpacity.clamp(0) == 30)
+        #expect(SecondarySubtitleOpacity.clamp(25) == 30)
+        #expect(SecondarySubtitleOpacity.clamp(64) == 60)
+        #expect(SecondarySubtitleOpacity.clamp(65) == 70)
+        #expect(SecondarySubtitleOpacity.clamp(100) == 100)
+        #expect(SecondarySubtitleOpacity.clamp(250) == 100)
+        // a stored or assigned value outside the range never survives
+        defaults.set(5, forKey: AppSettings.Key.secondarySubtitleOpacity)
+        #expect(AppSettings(defaults: defaults).secondarySubtitleOpacity == 30)
+        let settings = AppSettings(defaults: defaults)
+        settings.secondarySubtitleOpacity = 999
+        #expect(settings.secondarySubtitleOpacity == 100)
+        #expect(AppSettings(defaults: defaults).secondarySubtitleOpacity == 100)
+    }
+
+    @Test func secondarySubtitleChoicesMatchTheWebValues() {
+        #expect(SecondarySubtitlePlacement.allCases.map(\.rawValue) == ["top", "above"])
+        #expect(SecondarySubtitlePlacement.allCases.map(\.title) == ["Top", "Above main"])
+        defaults.set("middle", forKey: AppSettings.Key.secondarySubtitlePlacement)
+        defaults.set("huge", forKey: AppSettings.Key.secondarySubtitleSize)
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.secondarySubtitlePlacement == .top)
+        #expect(settings.secondarySubtitleSize == .small)
+    }
+
     @Test func subtitleAppearanceMatchesTheWebValues() {
         // the stored raw values are the web's, so the choices read the same everywhere
         #expect(SubtitleSize.allCases.map(\.rawValue) == ["small", "standard", "large", "extra-large"])

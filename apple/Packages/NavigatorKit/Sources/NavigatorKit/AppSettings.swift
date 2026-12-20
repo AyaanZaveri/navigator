@@ -30,6 +30,9 @@ public final class AppSettings {
         public static let subtitleSize = "navigator.subtitles.size"
         public static let subtitleColor = "navigator.subtitles.color"
         public static let subtitleOutline = "navigator.subtitles.outline"
+        public static let secondarySubtitlePlacement = "navigator.subtitles.secondaryPlacement"
+        public static let secondarySubtitleSize = "navigator.subtitles.secondarySize"
+        public static let secondarySubtitleOpacity = "navigator.subtitles.secondaryOpacity"
     }
 
     /// System, light or dark. The default follows the system.
@@ -69,16 +72,44 @@ public final class AppSettings {
         didSet { defaults.set(subtitleOutline.rawValue, forKey: Key.subtitleOutline) }
     }
 
+    // parity: player.subtitle-secondary
+    /// Where the second subtitle track sits. Top of the picture by default.
+    public var secondarySubtitlePlacement: SecondarySubtitlePlacement {
+        didSet { defaults.set(secondarySubtitlePlacement.rawValue, forKey: Key.secondarySubtitlePlacement) }
+    }
+
+    /// The second track's size, from the same choices as the main one. Small
+    /// by default, so a translation reads as the lesser line.
+    public var secondarySubtitleSize: SubtitleSize {
+        didSet { defaults.set(secondarySubtitleSize.rawValue, forKey: Key.secondarySubtitleSize) }
+    }
+
+    /// The second track's opacity in percent, 30 to 100 in steps of 10. 80 by
+    /// default. Color, weight and outline follow the main subtitles.
+    public var secondarySubtitleOpacity: Int {
+        didSet {
+            // a bad value would persist and dim the text past reading
+            let clamped = SecondarySubtitleOpacity.clamp(secondarySubtitleOpacity)
+            if clamped != secondarySubtitleOpacity { secondarySubtitleOpacity = clamped }
+            defaults.set(clamped, forKey: Key.secondarySubtitleOpacity)
+        }
+    }
+
     /// Whether the subtitle appearance differs from the defaults, for the
-    /// Reset button.
+    /// Reset button. The second-track settings count too.
     public var subtitleAppearanceIsDefault: Bool {
         subtitleSize == .standard && subtitleColor == .white && subtitleOutline == .thin
+            && secondarySubtitlePlacement == .top && secondarySubtitleSize == .small
+            && secondarySubtitleOpacity == SecondarySubtitleOpacity.standard
     }
 
     public func resetSubtitleAppearance() {
         subtitleSize = .standard
         subtitleColor = .white
         subtitleOutline = .thin
+        secondarySubtitlePlacement = .top
+        secondarySubtitleSize = .small
+        secondarySubtitleOpacity = SecondarySubtitleOpacity.standard
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -92,6 +123,9 @@ public final class AppSettings {
         subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard
         subtitleColor = defaults.string(forKey: Key.subtitleColor).flatMap(SubtitleColor.init(rawValue:)) ?? .white
         subtitleOutline = defaults.string(forKey: Key.subtitleOutline).flatMap(SubtitleOutline.init(rawValue:)) ?? .thin
+        secondarySubtitlePlacement = defaults.string(forKey: Key.secondarySubtitlePlacement).flatMap(SecondarySubtitlePlacement.init(rawValue:)) ?? .top
+        secondarySubtitleSize = defaults.string(forKey: Key.secondarySubtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .small
+        secondarySubtitleOpacity = (defaults.object(forKey: Key.secondarySubtitleOpacity) as? Int).map(SecondarySubtitleOpacity.clamp) ?? SecondarySubtitleOpacity.standard
     }
 }
 
