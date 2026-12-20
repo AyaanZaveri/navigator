@@ -9,6 +9,8 @@ import { ContinueWatchingSection } from "@/components/home-continue-watching";
 import { HomeCatalogsPending, HomeCatalogsUnavailable } from "@/components/home-catalog-placeholder";
 import { HomeFeatured, HomeHeroSkeleton } from "@/components/home-hero";
 import { loadHomeHeroItems } from "@/lib/server/home-hero";
+import { jellyfinOnlySession } from "@/lib/server/jellyfin/library";
+import { JellyfinHome } from "@/components/jellyfin-home";
 import { createHash } from "node:crypto";
 import type { HomeCatalogEntry, HomeCatalogSection, InitialHomeCatalog } from "@/lib/home-catalogs";
 import { CATALOG_BATCH_SIZE, INITIAL_CATALOG_COUNT, listsOnHome } from "@/lib/home-catalogs";
@@ -178,6 +180,9 @@ async function HomeCatalogsBootstrap({ getPlan }: { getPlan: () => Promise<HomeD
 }
 
 export default async function Home() {
+  // Signed in to Jellyfin alone: Home shows the server's own libraries, not the public catalogs.
+  const jellyfin = await jellyfinOnlySession();
+  if (jellyfin) return <AuthErrorHandler><JellyfinHome session={jellyfin} /></AuthErrorHandler>;
   const user = await getUser();
   const catalogEntriesPromise = user ? buildCatalogEntries().catch(() => null) : null;
   let planPromise: Promise<HomeDataPlan> | null = null;

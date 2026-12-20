@@ -4,6 +4,7 @@ import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { CarouselAction } from "@/components/carousel-action";
 import { MediaCard } from "@/components/media-card";
+import Link from "next/link";
 import { Play, ChevronLeft, ChevronRight } from "lucide-react";
 import { observeCarouselControls } from "@/lib/media/carousel-controls";
 import { warmCarouselArtwork } from "@/lib/media/carousel-artwork";
@@ -22,6 +23,8 @@ interface MediaSectionProps {
   cardSubtitles?: React.ReactNode[];
   landscape?: boolean;
   cardBackdrops?: (string | undefined)[];
+  /** A page that lists every title in this row, shown as "See all". */
+  href?: string;
 }
 
 export function MediaSection({
@@ -33,6 +36,7 @@ export function MediaSection({
   cardSubtitles,
   landscape = false,
   cardBackdrops,
+  href,
 }: MediaSectionProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -133,8 +137,12 @@ export function MediaSection({
         <h2 ref={headingRef} tabIndex={continueWatching ? -1 : undefined} className="min-w-0 text-xl sm:text-2xl font-semibold text-foreground font-poppins">
           {sectionName}
         </h2>
-        {position.overflow && <div className="flex shrink-0 items-center gap-2">
-          <CarouselAction
+        {(position.overflow || href) && <div className="flex shrink-0 items-center gap-2">
+          {href && <Link href={href} draggable={false} aria-label={`See all ${sectionName}`}
+            className="rounded-md px-2 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+            See all
+          </Link>}
+          {position.overflow && <CarouselAction
             size="icon-sm"
             className="hidden md:inline-flex"
             disabled={position.start}
@@ -142,8 +150,8 @@ export function MediaSection({
             onClick={scrollLeft}
           >
             <ChevronLeft aria-hidden="true" />
-          </CarouselAction>
-          <CarouselAction
+          </CarouselAction>}
+          {position.overflow && <CarouselAction
             size="icon-sm"
             className="hidden md:inline-flex"
             disabled={position.end}
@@ -151,7 +159,7 @@ export function MediaSection({
             onClick={scrollRight}
           >
             <ChevronRight aria-hidden="true" />
-          </CarouselAction>
+          </CarouselAction>}
         </div>}
       </div>
       {hasItems ? (
