@@ -77,6 +77,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   const dependencies = new Proxy({
     react: { ...require('react'), ...h.react }, 'react/jsx-runtime': h.jsx, '@/lib/library-page': pure,
     '@/lib/library-layout': { useLibraryLayout: () => [layout, next => { layout = next; }] },
+    '@/components/use-action-menu-highlight': { useActionMenuHighlight: () => ({ groupProps: { 'data-sort-highlight': '' }, highlightElement: 'sort-highlight', resetHighlight() {} }) },
   }, { has: () => true, get: (object, key) => key in object ? object[key] : new Proxy({}, { get: (_, name) => name }) });
   const { LibraryMediaList } = load('components/library-media-list.tsx', dependencies, {
     URLSearchParams, AbortController, setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id),
@@ -94,6 +95,9 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(find(tree, node => node.type === 'MediaCard').length, 48);
   const status = node => find(node, item => item.type === 'p' && item.props.role === 'status')[0].props.children;
   assert.equal(status(tree), '48 of 120 items');
+  const sortGroup = find(tree, node => node.props?.['data-sort-highlight'] === '')[0];
+  assert.ok(sortGroup && [].concat(sortGroup.props.children).includes('sort-highlight'), 'The sort menu has the sliding highlight of the player menu');
+  assert.equal([].concat(sortGroup.props.children).flat(Infinity).filter(node => node?.props?.['data-card-menu-item'] === '').length, 4, 'Each sort option is a highlight row');
   find(tree, node => node.type === 'Button' && node.props.children === 'Load more')[0].props.onClick();
   tree = render();
   assert.equal(status(tree), 'Loading more…');

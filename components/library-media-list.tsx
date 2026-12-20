@@ -9,6 +9,7 @@ import type { MediaItem } from "@/types/stremio";
 import {
     DropdownMenu,
     DropdownMenuContent,
+    DropdownMenuGroup,
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -32,19 +33,16 @@ import {
     GalleryVertical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useActionMenuHighlight } from "@/components/use-action-menu-highlight";
 import { Input } from "@/components/ui/input";
 
 type SortField = { value: LibrarySort; label: string };
 type SortOrder = "asc" | "desc";
 
-const getSortFieldIcon = (fieldValue: string) => {
-    const iconMap: Record<string, any> = {
-        name: Type,
-        random: Dice6,
-        rating: Star,
-        year: Calendar,
-    };
-    return iconMap[fieldValue] || Type;
+const sortFieldIcons = { name: Type, random: Dice6, rating: Star, year: Calendar } satisfies Record<LibrarySort, unknown>;
+const sortFieldIcon = (fieldValue: LibrarySort) => {
+    const Icon = sortFieldIcons[fieldValue] ?? Type;
+    return <Icon className="h-4 w-4" aria-hidden="true" />;
 };
 
 const sortFields: SortField[] = [
@@ -157,8 +155,9 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
 
     const selectedFieldLabel =
     sortFields.find((f) => f.value === sortField)?.label || "Name";
-    const SelectedFieldIcon = getSortFieldIcon(sortField);
     const SelectedOrderIcon = sortOrder === "asc" ? ArrowUp : ArrowDown;
+    // The hover highlight glides between rows, as in the player's right-click menu.
+    const sortMenu = useActionMenuHighlight();
 
     return (
         <div className="flex flex-col gap-4">
@@ -178,30 +177,33 @@ export function LibraryMediaList({ initialPage, addonUrl, source = { addon: addo
                 </div>
 
                 <div className="flex items-center gap-2">
-                    <DropdownMenu>
+                    <DropdownMenu onOpenChange={open => { if (!open) sortMenu.resetHighlight(); }}>
                         <DropdownMenuTrigger asChild>
                             <Button variant="outline" size="sm" className="gap-2">
-                                <SelectedFieldIcon className="h-4 w-4" />
+                                {sortFieldIcon(sortField)}
                 Sort: {selectedFieldLabel}
                                 <ChevronDown className="h-4 w-4" />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuGroup {...sortMenu.groupProps}>
+                            {sortMenu.highlightElement}
                             {sortFields.map((field) => {
-                                const FieldIcon = getSortFieldIcon(field.value);
                                 return (
                                     <DropdownMenuItem
                                         key={field.value}
+                                        data-card-menu-item=""
                                         onClick={() => setSortField(field.value)}
-                                        className={`gap-2 ${
+                                        className={`gap-2 focus:bg-transparent ${
                                             sortField === field.value ? "bg-accent" : ""
                                         }`}
                                     >
-                                        <FieldIcon className="h-4 w-4" />
+                                        {sortFieldIcon(field.value)}
                                         {field.label}
                                     </DropdownMenuItem>
                                 );
                             })}
+                            </DropdownMenuGroup>
                         </DropdownMenuContent>
                     </DropdownMenu>
 
