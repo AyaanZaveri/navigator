@@ -22,7 +22,12 @@ adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
 adb install -r "$apk"
 # turns on ArtTrace before the app starts; builds without it ignore the tag.
 adb shell setprop log.tag.NavigatorArt DEBUG
+echo "NavigatorArt log level: $(adb shell getprop log.tag.NavigatorArt | tr -d '\r')"
 adb logcat -c
+# Maestro's own logging fills the logcat buffer in seconds, so stream the
+# trace to a file for the whole run rather than read the buffer at the end.
+adb logcat -s NavigatorArt:D > "$out/art-trace.txt" 2>/dev/null &
+trace=$!
 
 # adb waits forever for a device that went away, so every call has a limit.
 adbt() { timeout 60 adb "$@"; }
@@ -73,8 +78,8 @@ measure home home-setup.yaml home-scroll.yaml
 measure episodes episodes-setup.yaml episodes-swipe.yaml
 measure library library-setup.yaml library-scroll.yaml
 
+kill "$trace" 2>/dev/null || true
 if [ "$lost" = 0 ]; then
-  adbt logcat -d -s NavigatorArt:D > "$out/art-trace.txt" || true
   adbt logcat -d > "$out/logcat.txt" || true
 fi
 [ -f emulator.log ] && cp emulator.log "$out/emulator.log"
