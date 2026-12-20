@@ -27,8 +27,8 @@ import kotlinx.coroutines.launch
  *   never starts one.
  */
 object CardArtWarmer {
-  /** Cards decoded at the start of each row: the visible ones and a couple past the edge. */
-  const val ROW_MEMORY: Int = 5
+  /** Cards decoded at the start of each row: two screens on a phone, as Swift's `memory: 10`. */
+  const val ROW_MEMORY: Int = 10
 
   /** Image jobs in flight. Six keeps the visible cards' own loads ahead. */
   private const val PARALLEL_JOBS = 6
