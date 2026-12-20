@@ -45,7 +45,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === 'react') return { ...React, useState(initial) {
         const index = stateIndex++;
         if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
-        return [state[index], value => { state[index] = value; stateWrites++; }];
+        return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; stateWrites++; }];
     }, useRef: initial => ({ current: initial }), useCallback: callback => callback, useEffect() {} };
     if (name === '@/lib/artwork') return { mediaArtwork: () => cardArtwork, backdropVariantUrl: (url, width) => url ? `${url}?width=${width}` : undefined, publicArtworkUrl: url => url, episodeHeroStillUrl: url => url };
     if (name === '@/components/watched-indicator') return { WatchedIndicator: () => null };
@@ -131,19 +131,32 @@ assert.equal(find(render(false, { landscape: true }), node => node.type === 'img
     const bounds = node => find(node, candidate => candidate.props?.className?.split(' ').includes('artworkBounds'));
     assert.equal(bounds(composed).props['data-composite'], 'pending', 'Nothing shows until the blur and logo are ready too');
     assert.ok(find(bounds(composed), node => node.props?.className === 'posterTitle'), 'The logo and genre share the gated layer');
-    assert.equal(find(composed, node => node.type === 'img').props.reveal, false, 'The poster does not fade in by itself');
-    const blurImages = [];
-    (function collect(node) {
-        if (!node || typeof node !== 'object') return;
-        if (node.props?.className === 'resumeBlurImage') blurImages.push(node);
-        React.Children.forEach(node.props?.children, collect);
-    })(composed);
-    assert.equal(blurImages.length, 2, 'A prepared poster mounts both blur planes with it');
+    const poster = find(composed, node => node.type === 'img');
+    assert.equal(poster.props.reveal, false, 'The poster does not fade in by itself');
+    const blurImagesOf = tree => {
+        const found = [];
+        (function collect(node) {
+            if (!node || typeof node !== 'object') return;
+            if (node.props?.className === 'resumeBlurImage') found.push(node);
+            React.Children.forEach(node.props?.children, collect);
+        })(tree);
+        return found;
+    };
+    assert.equal(blurImagesOf(composed).length, 0, 'The blur planes wait for this card\'s own image');
+    poster.props.ref({ complete: true, naturalWidth: 10 });
+    poster.props.onReady();
+    const attached = render(false, { item: { genres: ['Drama'] } });
+    assert.equal(bounds(attached).props['data-composite'], 'pending', 'The image alone does not reveal the card');
+    const blurImages = blurImagesOf(attached);
+    assert.equal(blurImages.length, 2, 'Both blur planes mount once the image is ready');
     blurImages.forEach(image => image.ref({ isConnected: true, complete: true, naturalWidth: 10 }));
     measuredLogos.add(posterLogo);
+    assert.equal(bounds(render(false, { item: { genres: ['Drama'] } })).props['data-composite'], 'fade', 'A card that was empty fades in as one');
     state.splice(0);
     const remounted = render(false, { item: { genres: ['Drama'] } });
-    assert.equal(bounds(remounted).props['data-composite'], 'shown', 'A card whose parts are ready shows at once, without a fade');
+    assert.equal(bounds(remounted).props['data-composite'], 'pending', 'A new card still waits for its own image element');
+    find(remounted, node => node.type === 'img').props.ref({ complete: true, naturalWidth: 10 });
+    assert.equal(bounds(render(false, { item: { genres: ['Drama'] } })).props['data-composite'], 'shown', 'A card whose parts were all ready shows at once, without a fade');
     measuredLogos.clear();
     state.splice(0);
     const landscapeCard = render(false, { landscape: true });

@@ -213,12 +213,17 @@ export function MediaCard({
   const compositeLogo = composedPoster ? posterLogo : backdropLogo;
   const compositeKey = !continueWatching && imageUrl && (composedPoster || backdropLogo) ? `${imageUrl}|${compositeLogo ?? ""}` : undefined;
   const [readyLogos, setReadyLogos] = useState<string[]>([]);
-  const imageReady = !!imageUrl && (imageUrl === composedPoster || decodedResumeArtwork.includes(imageUrl) || decodedImages.has(imageUrl));
-  const compositeParts = imageReady && ["soft", "strong"].every(layer => blurPainted(`${imageUrl} ${layer}`))
-    && (!compositeLogo || readyLogos.includes(compositeLogo) || isWordmarkMeasured(compositeLogo));
+  // This card's own image element must be ready, not only the same source
+  // elsewhere: a cached image is complete when it attaches, before paint.
+  const [attachedImage, setAttachedImage] = useState<string | undefined>(undefined);
+  const imageReady = !!imageUrl && (attachedImage === imageUrl || decodedResumeArtwork.includes(imageUrl));
+  const logoMeasured = !compositeLogo || readyLogos.includes(compositeLogo) || isWordmarkMeasured(compositeLogo);
+  const compositeParts = imageReady && ["soft", "strong"].every(layer => blurPainted(`${imageUrl} ${layer}`)) && logoMeasured;
   const [forcedComposite, setForcedComposite] = useState<string | undefined>(undefined);
   const compositeReady = !!compositeKey && (compositeParts || forcedComposite === compositeKey);
-  const [shownAtMount] = useState(() => compositeReady ? compositeKey : undefined);
+  // Every part was ready earlier this session, so the card shows without a fade.
+  const [shownAtMount] = useState(() => compositeKey && imageUrl && decodedImages.has(imageUrl) && logoMeasured
+    && ["soft", "strong"].every(layer => paintedBlurs.has(`${imageUrl} ${layer}`)) ? compositeKey : undefined);
   // If a blur plane or logo never reports ready, show the card after a while.
   useEffect(() => {
     if (!compositeKey || !imageReady || compositeParts) return;
@@ -368,6 +373,9 @@ export function MediaCard({
                   src={imageUrl} sizes={landscape ? "320px" : undefined}
                   width={landscape ? 320 : 144} height={landscape ? 180 : 216} loading={imageUrl === composedPoster ? "eager" : "lazy"}
                   onUnavailable={failImage}
+                  ref={compositeKey ? (image: HTMLImageElement | null) => {
+                    if (image?.complete && image.naturalWidth > 0) setAttachedImage(imageUrl);
+                  } : undefined}
                   onReady={backdropLogo || composedPoster ? () => {
                     decodedImages.add(imageUrl);
                     setDecodedResumeArtwork(previous => previous.includes(imageUrl) ? previous : [...previous, imageUrl]);
