@@ -38,9 +38,9 @@ export default async function LibraryPage({
               {libraryName}
             </h2>
           </div>
-          <span className="font-mono text-muted-foreground">
-            {libraryItems.totalLibraryCount} items
-          </span>
+          <p className="text-sm font-medium tabular-nums text-foreground/80">
+            {libraryItems.totalLibraryCount} {libraryItems.totalLibraryCount === 1 ? "item" : "items"}
+          </p>
         </div>
         <LibraryMediaList key={id} initialPage={libraryItems} addonUrl={id} />
       </div>
