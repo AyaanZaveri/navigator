@@ -339,6 +339,7 @@ pub fn run(mut app: App) -> Result<(), String> {
     let mut installing = false;
     let mut closing = false;
     let mut fullscreen = false;
+    let mut refresh = platform::webview::PlaybackRefresh::default();
     let mut hide_after_fullscreen = false;
     let mut loaded = false;
     let mut settings_pending = false;
@@ -620,6 +621,7 @@ pub fn run(mut app: App) -> Result<(), String> {
             _ => {}
         }
         let actual = window.fullscreen().is_some();
+        refresh.update(&webview, actual && !closing && media_session.now_playing().is_some());
         if fullscreen != actual {
             fullscreen = actual;
             if !actual && std::mem::take(&mut hide_after_fullscreen) {

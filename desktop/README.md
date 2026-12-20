@@ -387,9 +387,10 @@ with a local 40+ second MP4. Keep the test window visible until it closes
 (about 37 seconds). It launches the installed Navigator binary in a temporary
 profile, serves the clip on loopback and animates a synthetic drawer and seek
 preview with the checkout's CSS. Set `NAVIGATOR_BINARY` to select another build.
-Windowed and paused controls bracket fullscreen playback with and without
-the original 12px backdrop filters. Each JSON row reports WebKit animation
-callbacks, gap times in milliseconds and separate mpv drop counters. A hidden
+Pass `--aether` to exercise the bundled Aether bridge instead of mpv. The
+test checks the selected engine, verifies that playback advances, and disables
+blur only during the comparison passes. Each JSON row reports WebKit animation
+callbacks, gap times in milliseconds and available video drop counters. A hidden
 window, unexpected filter or wrong playback state invalidates the comparison.
 These callbacks cannot measure display scanout or React and thumbnail load.
 
@@ -515,6 +516,12 @@ can replace an automatic external fallback, but never a manual selection or Off.
 Browsers do not gain PGS decoding from this native change. PGS-only browser
 streams continue using matching external SRT/VTT captions when available;
 there is no OCR, new browser PGS demuxer, or server transcoder in this release.
+
+On macOS, a fresh profile starts at 1200 × 750 points centered in the
+screen’s visible frame. Navigator restores the last windowed position and size,
+fitting a filled window to the available space above the Dock. Fullscreen
+playback asks WebKit to follow the display refresh rate where supported.
+The web view restores its original preference when fullscreen playback ends.
 
 On macOS, windowed playback ties standard window-button visibility to player
 controls. Leaving playback restores the buttons; fullscreen restores AppKit's
