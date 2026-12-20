@@ -1,0 +1,17 @@
+# Scrolls the library grid down and back up.
+appId: app.navigator.android.debug
+---
+- repeat:
+    times: 6
+    commands:
+      - swipe:
+          start: "50%, 78%"
+          end: "50%, 30%"
+          duration: 350
+- repeat:
+    times: 6
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 78%"
+          duration: 350

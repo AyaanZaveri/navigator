@@ -1,0 +1,20 @@
+# Searches for a series and opens its title page at the episode rail.
+appId: app.navigator.android.debug
+---
+- tapOn: "Search"
+- tapOn: "Search titles"
+- inputText: "Breaking Bad"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Breaking Bad, .*"
+    timeout: 45000
+- tapOn: "Breaking Bad, .*"
+- scrollUntilVisible:
+    element: "S01E01.*"
+    direction: DOWN
+    timeout: 45000
+    centerElement: true
+- extendedWaitUntil:
+    visible: "never-present-element"
+    timeout: 3000
+    optional: true
