@@ -34,6 +34,9 @@ struct TitleActions: View {
     /// chevron take the first row and this leads a second row with
     /// Shuffle, Watched and Like, so the primary action stands apart.
     var secondary: AnyView?
+    /// The Seerr Request pill, when the connected server can take a request
+    /// for this title. Nil hides it.
+    var request: AnyView?
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.colorScheme) private var colorScheme
@@ -49,22 +52,39 @@ struct TitleActions: View {
                         playButton
                         chooserButton
                     }
+                    // a title the library only has part of (a show missing
+                    // seasons) asks for the rest right under Play
+                    if let request { request }
                     HStack(spacing: Spacing.s) {
                         secondary
                         shuffleButton
                         markButtons
                     }
                 }
-            } else {
-                HStack(spacing: Spacing.s) {
-                    if missing {
-                        notInLibrary
-                    } else {
-                        playButton
-                        chooserButton
+            } else if missing, let request {
+                // Not in the library, the pill that can fix that leads the
+                // row of small actions
+                VStack(spacing: Spacing.m) {
+                    notInLibrary
+                    HStack(spacing: Spacing.s) {
+                        request
+                        shuffleButton
+                        markButtons
                     }
-                    shuffleButton
-                    markButtons
+                }
+            } else {
+                VStack(spacing: Spacing.m) {
+                    HStack(spacing: Spacing.s) {
+                        if missing {
+                            notInLibrary
+                        } else {
+                            playButton
+                            chooserButton
+                        }
+                        shuffleButton
+                        markButtons
+                    }
+                    if let request { request }
                 }
             }
         }

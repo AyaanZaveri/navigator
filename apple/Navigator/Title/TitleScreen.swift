@@ -65,6 +65,9 @@ struct TitleScreen: View {
     @State private var downloadState = TitleDownloadState()
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
+    @State private var seerrTitle = SeerrTitleModel()
+    @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
+    @Environment(\.scenePhase) private var scenePhase
     #endif
 
     init(item: MediaItem, episode: EpisodeCoordinates? = nil, artwork: TitleArtwork? = nil) {
@@ -222,6 +225,13 @@ struct TitleScreen: View {
             Button("OK", role: .cancel) { downloadState.errorMessage = nil }
         } message: {
             Text(downloadState.errorMessage ?? "")
+        }
+        // The Request pill's state is read when the page opens, when Seerr
+        // is connected or disconnected, and when the app comes back to the
+        // foreground, so a request approved elsewhere shows up.
+        .task(id: seerrRefresh) {
+            guard seerrRefresh.active, let type = seerrType else { return }
+            await seerrTitle.refresh(account: seerr, metadata: metadata, title: seerrLookup, type: type)
         }
         #endif
         // The stream page is a system push that zooms out of the Play button,
@@ -491,9 +501,43 @@ struct TitleScreen: View {
             toggleWatched: toggleWatched,
             chooseStream: access == nil ? { request(model.playTarget, from: StreamZoom.play, intent: .choose) } : nil,
             isChoosing: resolving && resolvingSource == StreamZoom.play,
-            secondary: downloadAction
+            secondary: downloadAction,
+            request: requestAction
         )
     }
+
+    #if os(iOS)
+    /// Movie and show pages only; an episode never asks Seerr.
+    private var seerrType: SeerrMediaType? {
+        switch model.summary.kind {
+        case .movie: .movie
+        case .series: .tv
+        case .episode: nil
+        }
+    }
+
+    /// The title as the TMDB lookup needs it: a catalog title's own IDs, or a
+    /// library title's IMDb and TMDB IDs once its details arrive.
+    private var seerrLookup: CatalogTitle {
+        var title = model.catalog?.title ?? CatalogTitle(
+            id: model.details?.imdbID ?? model.details?.metadata?.id ?? model.item.id,
+            kind: model.isSeries ? .series : .movie, name: model.item.name)
+        title.tmdbID = title.tmdbID ?? model.tmdbID
+        return title
+    }
+
+    private var seerrRefresh: SeerrRefresh {
+        SeerrRefresh(revision: seerr?.revision ?? 0, active: scenePhase == .active, id: seerrLookup.id,
+                     tmdbID: seerrLookup.tmdbID)
+    }
+
+    private var requestAction: AnyView? {
+        guard let type = seerrType, seerrTitle.isVisible else { return nil }
+        return AnyView(SeerrRequestPill(model: seerrTitle, type: type, title: seerrLookup))
+    }
+    #else
+    private var requestAction: AnyView? { nil }
+    #endif
 
     /// Download, in the row under Play.
     private var downloadAction: AnyView? {
@@ -1004,3 +1048,13 @@ enum StreamZoom {
         "streams-episode-\(coordinates.season)-\(coordinates.episode)"
     }
 }
+
+#if os(iOS)
+/// What a title page reads its Seerr state again for.
+private struct SeerrRefresh: Hashable {
+    var revision: Int
+    var active: Bool
+    var id: String
+    var tmdbID: Int?
+}
+#endif
