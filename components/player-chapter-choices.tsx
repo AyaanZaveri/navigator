@@ -34,10 +34,10 @@ const maxImageChecks = 2;
 function sampleTimes({ startTime, endTime }: Chapter) {
     const span = endTime - startTime;
     return [
+        startTime,
         startTime + Math.min(2, span / 2),
         startTime + Math.min(4, span * 0.75),
         startTime + Math.min(7, span * 0.9),
-        startTime,
     ];
 }
 
