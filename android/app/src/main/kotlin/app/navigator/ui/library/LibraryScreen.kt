@@ -133,6 +133,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -567,6 +568,18 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
         val titles = gridState.layoutInfo.visibleItemsInfo.filter { it.key is Int }
         if (titles.isEmpty()) null else (titles.first().index - 1)..(titles.last().index - 1)
       }.distinctUntilChanged().collect { range -> if (range != null) store.show(range.first until range.last + 1) }
+    }
+    // the art past the cache window, from the pages loaded (LibraryArtWarmer). it restarts once a screen,
+    // not once a row, so a scroll never cancels loads that are about to be used.
+    LaunchedEffect(gridState, store, total, imageURL, screenItems) {
+      val count = total ?: return@LaunchedEffect
+      snapshotFlow {
+        val first = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key is Int }?.index?.minus(1)
+        if (first == null) null else (first / max(1, screenItems)) * max(1, screenItems) to pages.value
+      }.distinctUntilChanged().collectLatest { window ->
+        val (first, loaded) = window ?: return@collectLatest
+        LibraryArtWarmer.warm(first, screenItems, count, loaded, store.pageSize, imageURL)
+      }
     }
 
     val fling = rememberLandingFling { distance ->
