@@ -84,20 +84,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run the flows on an emulator
+      - name: Boot an emulator
         if: steps.base.outputs.skip != 'true'
-        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_7
-          cores: 4
-          ram-size: 4096M
-          disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          # the runner runs each script line on its own, so the work is in one script.
-          script: bash scripts/android-fps/run.sh ${{ matrix.build }} android/app/build/outputs/apk/profiling/app-profiling.apk fps-results
+        run: |
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          bash scripts/android-fps/emulator.sh
+      - name: Run the flows
+        if: steps.base.outputs.skip != 'true'
+        run: bash scripts/android-fps/run.sh ${{ matrix.build }} android/app/build/outputs/apk/profiling/app-profiling.apk fps-results
       - if: ${{ !cancelled() && steps.base.outputs.skip != 'true' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -110,15 +104,23 @@ jobs:
     needs: measure
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: android-fps-*
-          path: fps-results
-          merge-multiple: true
+      # the repository allows no third-party actions, so gh fetches the artifacts.
+      - name: Download the results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'android-fps-*' --dir downloaded || true
+          mkdir -p fps-results
+          # each artifact holds one build's folder: downloaded/android-fps-head/head.
+          for folder in downloaded/android-fps-*/*/; do [ -d "$folder" ] && mv "$folder" fps-results/; done
+          ls -R fps-results | head -40
       - name: Write the summary
         run: |
           mkdir -p fps-results/base fps-results/head
