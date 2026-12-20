@@ -103,6 +103,12 @@ public class MetadataClient(
     return client.cardArtwork(kind = title.kind, imdbID = title.id, tmdbID = title.tmdbID)
   }
 
+  /**
+   * The TMDB id Seerr wants for a title, from its IMDb id. Needs a TMDB token,
+   * and is null without one or when TMDB does not know the title.
+   */
+  public suspend fun tmdbID(kind: CatalogKind, imdbID: String): Int? = tmdb?.tmdbID(kind = kind, imdbID = imdbID)
+
   public suspend fun movieCollection(title: CatalogTitle): MovieCollection? = tmdb?.movieCollection(title)
 
   public suspend fun seriesCast(tmdbID: Int): List<TitlePerson> = selectedTMDB?.seriesCast(tmdbID = tmdbID) ?: emptyList()

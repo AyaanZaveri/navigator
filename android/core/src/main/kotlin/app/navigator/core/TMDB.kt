@@ -248,6 +248,9 @@ public class TMDBClient(token: String, session: OkHttpClient = NavigatorHttp.def
     return findID(kind = title.kind, imdbID = title.id)
   }
 
+  /** The TMDB id of a title known by its IMDb id, for a Seerr request. Null when TMDB does not know it. */
+  public suspend fun tmdbID(kind: CatalogKind, imdbID: String): Int? = findID(kind = kind, imdbID = imdbID)
+
   private suspend fun findID(kind: CatalogKind, imdbID: String): Int? {
     if (!imdbID.isIMDbID) return null
     val data = request("find/$imdbID", mapOf("external_source" to "imdb_id"))

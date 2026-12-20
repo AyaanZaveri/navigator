@@ -1,0 +1,229 @@
+package app.navigator.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+// Seerr (Jellyseerr, Overseerr) status rules, ported from the web app's lib/seerr.ts so a title
+// reads the same state in every Navigator app.
+
+/** Seerr's media availability codes. Overseerr used 6 for deleted; Seerr moved that to 7 and uses 6 for blocklisted. */
+public object SeerrMedia {
+  public const val unknown: Int = 1
+  public const val pending: Int = 2
+  public const val processing: Int = 3
+  public const val partial: Int = 4
+  public const val available: Int = 5
+  public const val blocklisted: Int = 6
+  public const val deleted: Int = 7
+}
+
+/** Seerr's request codes. */
+public object SeerrRequestStatus {
+  public const val pending: Int = 1
+  public const val approved: Int = 2
+  public const val declined: Int = 3
+  public const val failed: Int = 4
+  public const val completed: Int = 5
+}
+
+/** The permission bits that decide whether the Request pill shows. */
+public object SeerrPermission {
+  public const val admin: Int = 2
+  public const val request: Int = 32
+  public const val requestMovie: Int = 262144
+  public const val requestTV: Int = 524288
+}
+
+/** The kind of title Seerr knows: `movie/{id}` or `tv/{id}`. */
+public enum class SeerrMediaType(public val rawValue: String) {
+  movie("movie"),
+  tv("tv"),
+  ;
+
+  public companion object {
+    public fun forKind(kind: CatalogKind): SeerrMediaType = if (kind == CatalogKind.movie) movie else tv
+  }
+}
+
+/** What the title page shows, from most to least done. */
+public enum class SeerrState {
+  /** Everything is on the server. */
+  available,
+
+  /** Some seasons are on the server and more can be requested. */
+  partial,
+
+  /** Approved and downloading. */
+  processing,
+
+  /** Waiting for an admin to approve. */
+  pending,
+
+  /** An admin declined the last request. */
+  declined,
+
+  /** The download service rejected it. */
+  failed,
+
+  /** An admin blocked this title. */
+  blocked,
+
+  /** Nobody asked yet. */
+  requestable,
+}
+
+/**
+ * One regular season of a show. A season is never [SeerrState.partial] or
+ * [SeerrState.blocked]; those read as requestable.
+ */
+public data class SeerrSeason(
+  val seasonNumber: Int,
+  val name: String,
+  val episodeCount: Int,
+  val state: SeerrState,
+)
+
+/** What one title looks like on the connected Seerr server. */
+public sealed interface SeerrTitleStatus {
+  /** No Seerr server is connected. */
+  public data object NotConnected : SeerrTitleStatus
+
+  /** Connected, but the status could not be read. [expired] is true when Seerr no longer accepts the sign-in. */
+  public data class Failed(val error: String, val expired: Boolean = false) : SeerrTitleStatus
+
+  public data class Ready(
+    val state: SeerrState,
+    /** False when this Seerr user may not request this kind of title. */
+    val canRequest: Boolean,
+    /** Regular seasons only, for shows. Specials stay out like Seerr's own season picker. */
+    val seasons: List<SeerrSeason>? = null,
+    /** Opens the title in Seerr's own web app. */
+    val url: String,
+  ) : SeerrTitleStatus
+}
+
+/** How the Seerr session signs in. */
+@Serializable
+public enum class SeerrMethod(public val rawValue: String) {
+  /** A Seerr session cookie from a username and password. */
+  @SerialName("account")
+  account("account"),
+
+  /** A Seerr API key. */
+  @SerialName("key")
+  key("key"),
+}
+
+/** The saved Seerr connection: where it is, how it signed in, and who it acts as. */
+@Serializable
+public data class SeerrSession(
+  val server: String,
+  val method: SeerrMethod,
+  /** The `connect.sid` value for an account, or the API key. */
+  val secret: String,
+  val userId: Int,
+  val userName: String,
+  val permissions: Int,
+)
+
+/** The parts of a Seerr request that decide a title's state. */
+public data class SeerrRequest(
+  val id: Int = 0,
+  val status: Int? = null,
+  val is4k: Boolean = false,
+  /** The seasons asked for, or null when the request names none (a movie). */
+  val seasons: List<Int>? = null,
+)
+
+/** Why a Seerr call failed. The message is plain text for people. */
+public sealed class SeerrError(message: String) : Exception(message) {
+  /** The address field is empty or not a web address. */
+  public class InvalidAddress(message: String = "Enter your Seerr server address.") : SeerrError(message)
+
+  /** The address answered, but not as Seerr. */
+  public class NotSeerr(message: String = "This address is not a Seerr server.") : SeerrError(message)
+
+  /** The address sent the check to a different host. */
+  public class Redirected(message: String = "This address redirects to a different server.") : SeerrError(message)
+
+  /** Seerr signed in but sent no session. */
+  public class MissingSession(message: String = "Seerr signed in but sent no session.") : SeerrError(message)
+
+  /** Seerr answered with an error status. */
+  public class Status(public val status: Int, message: String) : SeerrError(message)
+
+  /** The server could not be reached, or sent something unreadable. */
+  public class Unreachable(message: String = "Couldn’t reach Seerr.") : SeerrError(message)
+
+  /** A person-facing reason a request or sign-in was refused. */
+  public class Refused(message: String) : SeerrError(message)
+}
+
+/** The state a non-4K request list reports, newest request first. */
+private fun requestState(requests: List<SeerrRequest>, season: Int?): SeerrState? {
+  val relevant = requests.filter { request ->
+    !request.is4k && (season == null || request.seasons == null || season in request.seasons)
+  }
+  for (request in relevant) {
+    if (request.status == SeerrRequestStatus.pending) return SeerrState.pending
+    if (request.status == SeerrRequestStatus.approved) return SeerrState.processing
+  }
+  return when (relevant.firstOrNull()?.status) {
+    SeerrRequestStatus.declined -> SeerrState.declined
+    SeerrRequestStatus.failed -> SeerrState.failed
+    else -> null
+  }
+}
+
+/**
+ * Maps Seerr's media status and request list onto one state. Requests win
+ * over unknown, so a fresh request shows as pending before Seerr updates the
+ * media row. Pass [season] for one season of a show.
+ */
+public fun seerrState(status: Int?, requests: List<SeerrRequest> = emptyList(), season: Int? = null): SeerrState {
+  if (status == SeerrMedia.available) return SeerrState.available
+  if (status == SeerrMedia.blocklisted) return SeerrState.blocked
+  val fromRequests = requestState(requests, season)
+  return when (status) {
+    SeerrMedia.processing -> if (fromRequests == SeerrState.pending) SeerrState.pending else SeerrState.processing
+    SeerrMedia.pending -> fromRequests ?: SeerrState.pending
+    SeerrMedia.partial -> if (season == null) SeerrState.partial else fromRequests ?: SeerrState.requestable
+    else -> fromRequests ?: SeerrState.requestable
+  }
+}
+
+/** Whether a Seerr user with these [permissions] may request this kind of title. */
+public fun seerrCanRequest(permissions: Int, type: SeerrMediaType): Boolean {
+  fun has(bit: Int): Boolean = (permissions and bit) == bit
+  return has(SeerrPermission.admin) ||
+    has(SeerrPermission.request) ||
+    has(if (type == SeerrMediaType.movie) SeerrPermission.requestMovie else SeerrPermission.requestTV)
+}
+
+/** True when the Request pill can send a new request for this state. */
+public fun seerrStateRequestable(state: SeerrState): Boolean =
+  state == SeerrState.requestable || state == SeerrState.partial || state == SeerrState.declined || state == SeerrState.failed
+
+/**
+ * Accepts `192.168.1.20:5055`, `https://requests.example.com/` and the same
+ * with `/api/v1`. Keeps a reverse-proxy path and drops the query and a
+ * trailing slash. A bare host gets `http://`, since Seerr is usually on the
+ * home network.
+ */
+public fun normalizeSeerrServer(input: String): String {
+  val trimmed = input.trim()
+  if (trimmed.isEmpty() || trimmed.length > 2048) throw SeerrError.InvalidAddress()
+  val hasScheme = Regex("^[a-z][a-z\\d+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
+  val url = (if (hasScheme) trimmed else "http://$trimmed").toHttpUrlOrNull() ?: throw SeerrError.InvalidAddress()
+  val path = url.encodedPath.replace(Regex("/api/v1(/.*)?$", RegexOption.IGNORE_CASE), "").trimEnd('/')
+  return url.newBuilder()
+    .username("")
+    .password("")
+    .query(null)
+    .fragment(null)
+    .encodedPath(path.ifEmpty { "/" })
+    .build()
+    .toString()
+    .trimEnd('/')
+}

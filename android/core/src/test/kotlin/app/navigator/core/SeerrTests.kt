@@ -1,0 +1,106 @@
+package app.navigator.core
+
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Test
+
+class SeerrTests {
+  @Test
+  fun `available media reads as available`() {
+    assertEquals(SeerrState.available, seerrState(SeerrMedia.available))
+    // an old request never hides what the server already has
+    assertEquals(SeerrState.available, seerrState(SeerrMedia.available, listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.declined))))
+  }
+
+  @Test
+  fun `blocklisted media reads as blocked`() {
+    assertEquals(SeerrState.blocked, seerrState(SeerrMedia.blocklisted))
+  }
+
+  @Test
+  fun `a pending request wins over an older declined one`() {
+    val requests = listOf(
+      SeerrRequest(id = 2, status = SeerrRequestStatus.pending),
+      SeerrRequest(id = 1, status = SeerrRequestStatus.declined),
+    )
+    // seerr may not have updated the media row yet
+    assertEquals(SeerrState.pending, seerrState(SeerrMedia.unknown, requests))
+    assertEquals(SeerrState.pending, seerrState(SeerrMedia.pending, requests))
+  }
+
+  @Test
+  fun `an approved request reads as processing`() {
+    val approved = listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.approved))
+    assertEquals(SeerrState.processing, seerrState(SeerrMedia.unknown, approved))
+    assertEquals(SeerrState.processing, seerrState(SeerrMedia.processing, approved))
+    assertEquals(SeerrState.processing, seerrState(SeerrMedia.processing))
+  }
+
+  @Test
+  fun `a declined last request reads as declined`() {
+    assertEquals(SeerrState.declined, seerrState(SeerrMedia.unknown, listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.declined))))
+    assertEquals(SeerrState.failed, seerrState(SeerrMedia.unknown, listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.failed))))
+    assertTrue(seerrStateRequestable(SeerrState.declined))
+    assertTrue(seerrStateRequestable(SeerrState.failed))
+    assertFalse(seerrStateRequestable(SeerrState.pending))
+  }
+
+  @Test
+  fun `partial media reads as partial for the title`() {
+    assertEquals(SeerrState.partial, seerrState(SeerrMedia.partial))
+    assertTrue(seerrStateRequestable(SeerrState.partial))
+    assertFalse(seerrStateRequestable(SeerrState.blocked))
+  }
+
+  @Test
+  fun `a partial season with no request is requestable`() {
+    assertEquals(SeerrState.requestable, seerrState(SeerrMedia.partial, emptyList(), season = 3))
+    val requested = listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.pending, seasons = listOf(3)))
+    assertEquals(SeerrState.pending, seerrState(SeerrMedia.partial, requested, season = 3))
+    // a request for season 3 says nothing about season 4
+    assertEquals(SeerrState.requestable, seerrState(SeerrMedia.partial, requested, season = 4))
+  }
+
+  @Test
+  fun `ultra hd requests are ignored`() {
+    val fourK = listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.pending, is4k = true))
+    assertEquals(SeerrState.requestable, seerrState(SeerrMedia.unknown, fourK))
+  }
+
+  @Test
+  fun `unknown media with no requests is requestable`() {
+    assertEquals(SeerrState.requestable, seerrState(null))
+    assertEquals(SeerrState.requestable, seerrState(SeerrMedia.unknown))
+    assertEquals(SeerrState.requestable, seerrState(SeerrMedia.deleted))
+  }
+
+  @Test
+  fun `admins and requesters can request`() {
+    assertTrue(seerrCanRequest(SeerrPermission.admin, SeerrMediaType.movie))
+    assertTrue(seerrCanRequest(SeerrPermission.request, SeerrMediaType.tv))
+    assertTrue(seerrCanRequest(SeerrPermission.requestMovie, SeerrMediaType.movie))
+    assertFalse(seerrCanRequest(0, SeerrMediaType.movie))
+  }
+
+  @Test
+  fun `movie only requesters cannot request shows`() {
+    assertFalse(seerrCanRequest(SeerrPermission.requestMovie, SeerrMediaType.tv))
+    assertTrue(seerrCanRequest(SeerrPermission.requestTV, SeerrMediaType.tv))
+    assertFalse(seerrCanRequest(SeerrPermission.requestTV, SeerrMediaType.movie))
+  }
+
+  @Test
+  fun `normalizing drops the api path and trailing slash`() {
+    assertEquals("https://requests.example.com", normalizeSeerrServer("https://requests.example.com/"))
+    assertEquals("https://requests.example.com", normalizeSeerrServer("https://requests.example.com/api/v1"))
+    assertEquals("https://requests.example.com/seerr", normalizeSeerrServer("  https://requests.example.com/seerr/api/v1/status?x=1 "))
+    assertEquals("http://192.168.1.20:5055", normalizeSeerrServer("http://192.168.1.20:5055/#top"))
+  }
+
+  @Test
+  fun `a bare host gets http`() {
+    assertEquals("http://192.168.1.20:5055", normalizeSeerrServer("192.168.1.20:5055"))
+    assertEquals("http://requests.local", normalizeSeerrServer("requests.local/"))
+  }
+}

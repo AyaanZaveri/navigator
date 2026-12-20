@@ -68,12 +68,18 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `circle-question-mark` (`CircleHelp` in mobile). */
   @SerialName("circle-help")
   circleHelp("circle-help"),
+  /** Lucide `circle-slash` (`CircleSlash`, for a Seerr request an admin blocked). */
+  @SerialName("circle-slash")
+  circleSlash("circle-slash"),
   /** Lucide `circle-minus` (`CircleMinus` in mobile). */
   @SerialName("circle-minus")
   circleMinus("circle-minus"),
   /** Lucide `clapperboard` (`Clapperboard` in mobile). */
   @SerialName("clapperboard")
   clapperboard("clapperboard"),
+  /** Lucide `clock` (`Clock`, for a Seerr request that waits for approval). */
+  @SerialName("clock")
+  clock("clock"),
   /** Lucide `compass` (`Compass` in the Apple app only). */
   @SerialName("compass")
   compass("compass"),
@@ -179,6 +185,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `play` (`Play` in mobile). */
   @SerialName("play")
   play("play"),
+  /** Lucide `plus` (`Plus`, for a Seerr request). */
+  @SerialName("plus")
+  plus("plus"),
   /** Lucide `refresh-cw` (`RefreshCw` in mobile). */
   @SerialName("refresh-cw")
   refreshCw("refresh-cw"),
@@ -368,6 +377,11 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5"),
             IconElement.Path("M12 17h.01"),
           )
+        circleSlash ->
+          listOf(
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+            IconElement.Line(x1 = 9.0, y1 = 15.0, x2 = 15.0, y2 = 9.0),
+          )
         circleMinus ->
           listOf(
             IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
@@ -379,6 +393,11 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"),
             IconElement.Path("M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
             IconElement.Path("m6.18 5.276 3.1 3.899"),
+          )
+        clock ->
+          listOf(
+            IconElement.Path("M12 6v6l4 2"),
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
           )
         compass ->
           listOf(
@@ -607,6 +626,11 @@ enum class Lucide(val rawValue: String) {
         play ->
           listOf(
             IconElement.Path("M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"),
+          )
+        plus ->
+          listOf(
+            IconElement.Path("M5 12h14"),
+            IconElement.Path("M12 5v14"),
           )
         refreshCw ->
           listOf(
