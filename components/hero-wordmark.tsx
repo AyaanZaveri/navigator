@@ -42,13 +42,15 @@ function measureWordmark(image: HTMLImageElement, canSample: boolean, adaptToLig
   }
 }
 
-export function HeroWordmark({ src, alt, className, fetchPriority, onError, adaptToLightBackdrop = false }: {
+export function HeroWordmark({ src, alt, className, fetchPriority, onError, adaptToLightBackdrop = false, loading = "eager" }: {
   src: string;
   alt: string;
   className?: string;
   fetchPriority?: "high" | "low" | "auto";
   onError?: () => void;
   adaptToLightBackdrop?: boolean;
+  /** Grids of cards load their logos as they near the screen. */
+  loading?: "eager" | "lazy";
 }) {
   const [analysis, setAnalysis] = useState<({ src: string } & ReturnType<typeof measureWordmark>) | null>(null);
   const [corsFailedSrc, setCorsFailedSrc] = useState<string | null>(null);
@@ -112,7 +114,7 @@ export function HeroWordmark({ src, alt, className, fetchPriority, onError, adap
             key={`${src}:${cors}`}
             ref={attachImage}
             crossOrigin={cors ? "anonymous" : undefined}
-            loading="eager"
+            loading={loading}
             fetchPriority={fetchPriority}
             src={src}
             alt={alt}

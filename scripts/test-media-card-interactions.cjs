@@ -26,6 +26,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({ start() {}, cancel() {} }) };
     if (name === '@/components/raster-artwork-glass') return { RasterArtworkGlass: 'glass-raster' };
     if (name === '@/components/artwork-image') return { ArtworkImage: 'img' };
+    if (name === '@/components/hero-wordmark') return { HeroWordmark: 'hero-wordmark' };
     if (name === '@/lib/format-runtime') { const runtime = { exports: {} }; vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/format-runtime.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, runtime); return runtime.exports; }
     if (name === '@/lib/preload-tools') return { preloadPlayer() {} };
     if (name === '@/lib/media/playback-details') return require('./test-support/playback-context.cjs').details;

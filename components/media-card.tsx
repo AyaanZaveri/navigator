@@ -4,6 +4,7 @@ import { useMetadataIntent } from "@/components/metadata-preload";
 import { projectPlaybackDetails } from "@/lib/media/playback-details";
 
 import { ArtworkImage, ArtworkPlaceholder } from "@/components/artwork-image";
+import { HeroWordmark } from "@/components/hero-wordmark";
 
 import { preloadPlayer } from "@/lib/preload-tools";
 
@@ -315,10 +316,9 @@ export function MediaCard({
           )}
           {backdropLogo && (
             <div className={styles.backdropWordmark} aria-hidden="true">
-              <div className={styles.backdropWordmarkSlot}>
-                <ArtworkImage key={backdropLogo} src={backdropLogo} alt="" waitForDecode reveal="late"
-                  className={styles.backdropWordmarkImage} draggable={false} loading="lazy" onUnavailable={setFailedLogo} />
-              </div>
+              {/* Sized by its visible ink, not its transparent canvas, as on iOS. */}
+              <HeroWordmark key={backdropLogo} src={backdropLogo} alt="" loading="lazy"
+                className={styles.backdropWordmarkSlot} onError={() => setFailedLogo(backdropLogo)} />
             </div>
           )}
         </div>
