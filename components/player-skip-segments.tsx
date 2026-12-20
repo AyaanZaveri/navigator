@@ -8,10 +8,11 @@ import styles from "./player-skip-segments.module.css";
 
 const labels = { intro: "Skip Intro", recap: "Skip Recap", credits: "Skip Credits" };
 
-export function PlayerSkipSegments({ lookup, currentTime, mediaRef, onSeek, onSkipCredits, onSegmentsChange, enabled = true, hideCredits = false }: {
+export function PlayerSkipSegments({ lookup, currentTime, mediaRef, onSeek, onSkipCredits, onSegmentsChange, onResolved, enabled = true, hideCredits = false }: {
     enabled?: boolean;
     hideCredits?: boolean;
     onSegmentsChange?: (_segments: SkipSegment[]) => void;
+    onResolved?: (_segments: SkipSegment[]) => void;
     lookup: SkipLookup;
     currentTime: number | null;
     mediaRef: RefObject<HTMLVideoElement | null>;
@@ -30,9 +31,9 @@ export function PlayerSkipSegments({ lookup, currentTime, mediaRef, onSeek, onSk
         const controller = new AbortController();
         void fetchSkipSegments({ id, type, season, episode, duration }, controller.signal, resolveSkipIMDbId, undefined,
             result => { if (!controller.signal.aborted) setSegments(result); })
-            .then(result => { if (!controller.signal.aborted) setSegments(result); });
+            .then(result => { if (!controller.signal.aborted) { setSegments(result); onResolved?.(result); } });
         return () => controller.abort();
-    }, [id, type, season, episode, duration]);
+    }, [id, type, season, episode, duration, onResolved]);
 
     useEffect(() => {
         const media = mediaRef.current;

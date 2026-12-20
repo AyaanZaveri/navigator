@@ -79,19 +79,19 @@ export function createSubtitleQueries(client: QueryClient, scope: string,
             });
             return () => { stops.forEach(stop => stop()); if (playback === owner) playback = undefined; prune(); };
         },
-        async snapshot(media: CurrentMediaWithSource | null, signal?: AbortSignal): Promise<SubtitleSnapshot | undefined> {
+        async snapshot(media: CurrentMediaWithSource | null, signal?: AbortSignal, waitForEnglish = false): Promise<SubtitleSnapshot | undefined> {
             const owner = playback;
             if (!media || !owner || owner.mediaKey !== subtitleMediaKey(media)) return undefined;
             // A chat request never waits for a downloading transcript. Full English
             // cues are prepared during playback; the server handles a cold lookup.
             const english = owner.tracks.filter(track => !isForcedSubtitle(track) && isEnglishSubtitle(track));
             const highestRank = Math.max(...english.map(navigatorSubtitleRank));
-            const candidates = english.filter(track => navigatorSubtitleRank(track) === highestRank)
+            const candidates = english.filter(track => waitForEnglish || navigatorSubtitleRank(track) === highestRank)
                 .filter(track => { const state = client.getQueryState(fileOptions(track.src, owner.mediaKey).queryKey);
-                    return state?.status === "success"; })
+                    return waitForEnglish || state?.status === "success"; })
                 .sort((a, b) => navigatorSubtitleRank(b) - navigatorSubtitleRank(a)
                     || Number(b.src === owner.selectedSrc) - Number(a.src === owner.selectedSrc));
-            for (const track of candidates) {
+            for (const track of waitForEnglish ? candidates.slice(0, 3) : candidates) {
                 try {
                     const result = await file(track.src, signal, owner.mediaKey);
                     if (playback !== owner) return undefined;

@@ -257,7 +257,15 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const handleSkipSegments = useCallback((segments: SkipSegment[]) => {
     setSkipTimeline({ source: streamUrl, segments });
   }, [streamUrl]);
-  const chapters = usePlayerChapters(videoRef, playbackSource, duration);
+  const [resolvedSkips, setResolvedSkips] = useState<{ source: string | null; segments: SkipSegment[] }>();
+  const handleResolvedSkips = useCallback((segments: SkipSegment[]) => {
+    setResolvedSkips({ source: streamUrl, segments });
+  }, [streamUrl]);
+  const chapters = usePlayerChapters(videoRef, playbackSource, duration, {
+    media: currentMedia, details: mediaDetails, subtitles: subtitleQueries, scope: streamQueries?.scope,
+    segments: resolvedSkips?.source === streamUrl ? resolvedSkips.segments : undefined,
+    ready: isPlayerVisible && videoReady && !loading && subtitleOptionsReady && !playbackError,
+  });
 
 
   const playbackKey = playbackRequest
@@ -1300,6 +1308,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
           && (currentMedia.type === "movie" || currentMedia.type === "series") && (
           <ClockedSkipSegments
             onSegmentsChange={handleSkipSegments}
+            onResolved={handleResolvedSkips}
             onSkipCredits={episodeContinuation.skipCredits}
             hideCredits={Boolean(upNext)}
             enabled={videoReady && !loading}
