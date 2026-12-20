@@ -107,6 +107,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   find(tree, node => node.type === 'Button' && node.props['aria-label'] === 'Landscape')[0].props.onClick();
   tree = render();
   assert.equal(find(tree, node => node.type === 'MediaCard')[0].props.landscape, true, 'The landscape view uses backdrop cards');
+  assert.equal(find(tree, node => node.type === 'MediaCard')[0].props.wordmark, true, 'Landscape cards show the title logo');
   find(tree, node => node.type === 'Button' && node.props.children === 'Load more')[0].props.onClick();
   render(); await tick(); await tick(); tree = render();
   assert.equal(find(tree, node => node.type === 'MediaCard').length, 120);

@@ -500,3 +500,36 @@
     transform: none;
   }
 }
+
+/* Library landscape cards: the title logo at the lower leading corner, clear
+   of the centered Play button. The gradient keeps light logos legible. */
+.backdropWordmark {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 0 0 6% 6%;
+  pointer-events: none;
+  background: linear-gradient(to top, rgb(0 0 0 / 50%), rgb(0 0 0 / 0) 55%);
+}
+
+/* 50% of the card width and about 28% of a 16:9 image's height. */
+.backdropWordmarkSlot {
+  position: relative;
+  inline-size: 50%;
+  aspect-ratio: 50 / 16;
+}
+
+.backdropWordmarkSlot .backdropWordmarkImage {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  object-position: left bottom;
+  background-color: transparent;
+  filter: drop-shadow(0 1px 4px rgb(0 0 0 / 45%));
+}
