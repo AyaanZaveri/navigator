@@ -36,6 +36,17 @@ assert.throws(() => chapterOutput.parse({ chapters: [story(0, 100, ''), story(-1
 assert.equal(validTimeline([story(0, 100, 'One'), story(101, 1200, 'Two')], 1200), false);
 
 async function run() {
+    const { sceneChoices } = load('lib/server/chapter-scenes.ts');
+    const continuous = Array.from({ length: 1500 }, (_, i) => [i * 5, 'Still talking.', i * 5 + 4.9]);
+    const film = sceneChoices({ cues: continuous, duration: 7500, segments: [] });
+    assert.ok(film.length >= 20 && film.length <= 40);
+    const episode = sceneChoices({ cues: continuous.slice(0, 270), duration: 1350, episode: 1, segments: [] });
+    assert.ok(episode.length >= 5 && episode.length <= 10);
+    const breaks = continuous.slice(0, 90);
+    breaks[43] = [215, 'End of the lesson.', 215.1];
+    assert.equal(sceneChoices({ cues: breaks, duration: 450, segments: [] })[1][0].time, 220,
+        'Prefer an actual pause over the exact midpoint');
+    let passes = 0;
     const { generateChapters } = load('lib/server/generate-chapters.ts', {
         '@/lib/navigator-structured-output': { generateNavigatorObject: async options => {
             const data = JSON.parse(options.prompt);
@@ -44,13 +55,38 @@ async function run() {
             assert.equal(data.season, 2);
             assert.equal(data.duration, 1200);
             assert.deepEqual(data.segments, input.segments);
-            assert.deepEqual(data.englishCues, input.cues);
-            assert.equal(data.suggestedStarts[0], 120);
-            assert.ok(data.suggestedStarts.length >= 3);
-            return { output: options.schema.parse(menu) };
+            passes++;
+            if (passes === 1) {
+                assert.equal(data.groups[0][0].time, 0);
+                assert.equal(data.groups[1][0].time, 120);
+                assert.ok(data.groups.length >= 5);
+                assert.ok(data.groups.every(g => g.every(c => c.time === 0 || [120, 1180].includes(c.time)
+                    || input.cues.some(([t]) => t === c.time))));
+            } else {
+                assert.deepEqual(data.groups.map(g => g[0].time), [0, 120, 310]);
+            }
+            const scenes = data.groups.map(([{ cue }], i) => ({
+                cue, title: passes === 1 && i < 3 ? ['Line at the Hospital', 'Line', 'The Line of Betrayal'][i] : 'Line Number ' + cue,
+            }));
+            return { output: options.schema.parse({ scenes }) };
         } },
     });
-    await generateChapters({}, input, new AbortController().signal);
+    const generated = await generateChapters({}, input, new AbortController().signal);
+    assert.equal(passes, 2);
+    assert.equal(generated.chapters[0].title, 'Line Number 1');
+    assert.equal(generated.chapters[1].title, 'Intro');
+    assert.equal(generated.chapters.at(-2).title, 'Credits');
+    const sparse = load('lib/server/generate-chapters.ts', {
+        '@/lib/navigator-structured-output': { generateNavigatorObject: async ({ prompt }) => ({
+            output: { scenes: JSON.parse(prompt).groups.map(([{ cue, time }]) => ({
+                cue, title: time === 1350 ? 'Oh My God' : 'Talking Point ' + cue,
+            })) },
+        }) },
+    });
+    const longEpisode = await sparse.generateChapters({}, {
+        cues: continuous.slice(0, 630), duration: 3150, segments: [], episode: 1, title: 'Pilot',
+    }, new AbortController().signal);
+    assert.equal(longEpisode.chapters.find(c => c.start === 1350).title, 'Scene 4');
     const storage = new Map();
     const cache = () => load('lib/media/chapter-cache.ts', {}, {
         navigator: {}, localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },

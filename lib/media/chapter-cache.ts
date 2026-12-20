@@ -3,7 +3,7 @@ import type { Chapter } from "./chapters";
 
 const pending = new Map<string, Promise<Chapter[]>>();
 
-const cacheKey = (identity: string) => "navigator:chapters:v1:" + identity;
+const cacheKey = (identity: string) => "navigator:chapters:v2:" + identity;
 
 export function readCachedChapters(identity: string, duration: number) {
     try {

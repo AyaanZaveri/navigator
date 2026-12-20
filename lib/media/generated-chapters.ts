@@ -9,7 +9,8 @@ export const chapterInput = z.object({
     description: z.string().max(1500).optional(),
     duration: z.number().positive().max(86400),
     segments: z.array(range.extend({ kind: z.enum(["intro", "credits", "recap"]) })).max(10),
-    cues: z.array(z.tuple([z.number().nonnegative(), z.string().max(300)])).min(8).max(4000),
+    cues: z.array(z.union([z.tuple([z.number().nonnegative(), z.string().max(300), z.number().nonnegative()]),
+        z.tuple([z.number().nonnegative(), z.string().max(300)])])).min(8).max(4000),
 }).refine(({ cues, duration, segments }) =>
     cues.every(([time], i) => time < duration && (!i || time >= cues[i - 1][0]))
     && segments.every(s => s.start < s.end && s.end <= duration));
@@ -20,6 +21,10 @@ export const chapterOutput = z.object({
     })).min(2).max(64),
 });
 type Result = z.infer<typeof chapterOutput>;
+
+export function hasChapterSpoiler(title: string) {
+    return /\b(?:dead|gone|cancer|suicide|survivor|betray(?:al|s|ed)?|dies|death|killed|killer|murder(?:s|ed)?|diagnosis|confession|reveal(?:s|ed)?|gone wrong|rescued?|escape[sd]?|sacrifice|funeral|victory|defeat)\b/i.test(title);
+}
 
 export function validTimeline(chapters: Result["chapters"], duration: number) {
     return chapters.every(({ start, end }, i) => start < end && end <= duration
@@ -79,7 +84,7 @@ export function normalizeChapters({ chapters }: Result, { duration, cues, segmen
         && result[0].title === result[2]?.title) result[0].title = "Cold Open";
     // Use the player's ordinary numbered fallback for overt plot reveals.
     result.forEach((chapter, i) => {
-        if (chapter.kind === "content" && /\b(?:betray(?:al|s|ed)?|dies|death|killed|killer|murder(?:s|ed)?|diagnosis|confession|reveal(?:s|ed)?|gone wrong|rescued?|escape[sd]?|sacrifice|funeral|victory|defeat)\b/i.test(chapter.title))
+        if (chapter.kind === "content" && hasChapterSpoiler(chapter.title))
             chapter.title = `Chapter ${i + 1}`;
     });
     if (result.filter(c => c.kind === "content").length < 2 || !validTimeline(result, duration)) throw Error("Invalid chapter timeline");

@@ -57,7 +57,8 @@ export function useGeneratedChapters(source: string | null, duration: number, co
             if (!snapshot || !active) throw Error("No current English transcript");
             const { primaryTitle, showTitle, season, episodeNumber, episode } = getPlaybackTitles(media, details);
             const transcript = snapshot.cues.map(c => [Math.max(0, c.timestamp + snapshot.delay),
-                c.text.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 300)] as const)
+                c.text.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 300),
+                Math.max(0, (c.endTimestamp ?? c.timestamp + 2) + snapshot.delay)] as const)
                 .filter(([time, text]) => time < duration && text);
             if (transcript.length < 8) throw Error("Insufficient transcript");
             const stride = Math.ceil(transcript.length / 4000);
