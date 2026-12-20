@@ -42,7 +42,7 @@ function measureWordmark(image: HTMLImageElement, canSample: boolean, adaptToLig
   }
 }
 
-export function HeroWordmark({ src, alt, className, fetchPriority, onError, adaptToLightBackdrop = false, loading = "eager" }: {
+export function HeroWordmark({ src, alt, className, fetchPriority, onError, adaptToLightBackdrop = false, loading = "eager", maxHeight }: {
   src: string;
   alt: string;
   className?: string;
@@ -51,6 +51,9 @@ export function HeroWordmark({ src, alt, className, fetchPriority, onError, adap
   adaptToLightBackdrop?: boolean;
   /** Grids of cards load their logos as they near the screen. */
   loading?: "eager" | "lazy";
+  /** A CSS height for the logo's visible ink, from its aspect ratio. Replaces
+   * the class-based height limits, as the native composed poster does. */
+  maxHeight?: (aspect: number) => string;
 }) {
   const [analysis, setAnalysis] = useState<({ src: string } & ReturnType<typeof measureWordmark>) | null>(null);
   const [corsFailedSrc, setCorsFailedSrc] = useState<string | null>(null);
@@ -83,8 +86,9 @@ export function HeroWordmark({ src, alt, className, fetchPriority, onError, adap
   const bounds = current?.bounds ?? fullBounds;
   const aspect = current?.aspect ?? 800 / 310;
   const lightBrightness = adaptToLightBackdrop ? current?.lightBrightness : undefined;
-  const style = lightBrightness === undefined ? undefined : {
-    "--wordmark-light-brightness": lightBrightness,
+  const style = lightBrightness === undefined && !maxHeight ? undefined : {
+    ...(lightBrightness === undefined ? {} : { "--wordmark-light-brightness": lightBrightness }),
+    ...(maxHeight ? { "--wordmark-max-height": maxHeight(aspect) } : {}),
   } as CSSProperties;
   return (
     <div
