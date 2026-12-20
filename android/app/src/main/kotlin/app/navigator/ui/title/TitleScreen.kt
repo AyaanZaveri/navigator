@@ -901,6 +901,8 @@ private fun TitleDetailsSection(
         isChoosing = isChoosing,
         // downloads: the Download pill leads the row under Play on a library title (ui/downloads/TitleDownloads.kt).
         secondary = titleDownloadAction(state, access),
+        // seerr: the Request pill under Play when the title can be requested (title/SeerrRequest.kt).
+        request = titleSeerrRequest(state),
         modifier = Modifier
           .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
           .fillMaxWidth(),

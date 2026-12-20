@@ -102,8 +102,33 @@ internal fun TitleActions(
   onChooseStream: (() -> Unit)? = null,
   isChoosing: Boolean = false,
   secondary: (@Composable (Modifier) -> Unit)? = null,
+  request: (@Composable (Modifier) -> Unit)? = null,
 ) {
   val gap = Arrangement.spacedBy(Spacing.s)
+  if (request != null) {
+    // the Seerr Request pill takes its own row under Play, so a long label never squeezes Play and the icon buttons.
+    Column(modifier.testTag("title-actions"), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+        if (action.missing) {
+          NotInLibrary(Modifier.weight(1f))
+        } else {
+          PlayButton(action, onPlay, Modifier.weight(1f))
+          ChooserButton(action, onChooseStream, isChoosing)
+        }
+        if (secondary == null || action.missing) MarkButtons(action, liked, onShuffle, onLike, onToggleWatched)
+      }
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+        request(Modifier.weight(1f))
+      }
+      if (secondary != null && !action.missing) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+          secondary(Modifier.weight(1f))
+          MarkButtons(action, liked, onShuffle, onLike, onToggleWatched)
+        }
+      }
+    }
+    return
+  }
   if (secondary != null && !action.missing) {
     // the rows sit farther apart than the buttons in a row, so they read as two groups.
     Column(modifier.testTag("title-actions"), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {

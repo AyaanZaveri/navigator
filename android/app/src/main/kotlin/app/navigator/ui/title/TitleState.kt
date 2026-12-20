@@ -78,6 +78,8 @@ data class TitleState(
   val railFocus: EpisodeCoordinates? = null,
   /** A watched change shows at once and stays until the server's copy reloads. */
   val watchedOverride: Boolean? = null,
+  /** The page was opened for one episode, which Seerr cannot request on its own. */
+  val isEpisodeRoute: Boolean = false,
 ) {
   val item: MediaItem get() = details?.item ?: summary
   val isSeries: Boolean get() = summary.kind == MediaKind.series
@@ -234,6 +236,7 @@ data class TitleState(
         chosenSeason = episode?.season,
         selectedEpisode = episode,
         railFocus = episode,
+        isEpisodeRoute = episode != null,
       )
       return if (catalog != null) state.applying(catalog.title) else state
     }

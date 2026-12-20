@@ -1,0 +1,460 @@
+package app.navigator.ui.title
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.navigator.LocalAppContainer
+import app.navigator.R
+import app.navigator.core.CatalogKind
+import app.navigator.core.HapticFeedback
+import app.navigator.core.Lucide
+import app.navigator.core.MediaKind
+import app.navigator.core.SeerrError
+import app.navigator.core.SeerrMediaType
+import app.navigator.core.SeerrSeason
+import app.navigator.core.SeerrState
+import app.navigator.core.SeerrTitleStatus
+import app.navigator.core.runCatchingCancellable
+import app.navigator.core.seerrStateRequestable
+import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.FloatingSheet
+import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.PillButton
+import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.rememberFloatingSheetState
+import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Spacing
+import app.navigator.ui.theme.TypeRole
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
+
+// parity: settings.seerr-requests
+/**
+ * What the Request pill shows for one title, from Seerr's status and the
+ * title's seasons. Ported from the web app's `SeerrRequestButton`.
+ */
+internal data class SeerrPill(
+  /** The state the pill shows: for a show whose open seasons are all asked for, the state of those requests. */
+  val state: SeerrState,
+  /** The state Seerr reports for the whole title. */
+  val titleState: SeerrState,
+  val canRequest: Boolean,
+  val type: SeerrMediaType,
+  val seasons: List<SeerrSeason>,
+  /** Whether the pill sends a request, not just reports one. */
+  val requestable: Boolean,
+) {
+  /** Seasons a new request can ask for. */
+  val openSeasons: List<SeerrSeason> get() = seasons.filter { it.state in openStates }
+
+  /** The label the pill reads. */
+  val label: Label
+    get() = when (state) {
+      SeerrState.requestable -> Label.request
+      SeerrState.partial -> Label.requestMore
+      SeerrState.declined, SeerrState.failed -> Label.requestAgain
+      SeerrState.pending -> Label.requested
+      SeerrState.processing -> Label.downloading
+      SeerrState.blocked -> Label.blocked
+      SeerrState.available -> Label.request
+    }
+
+  /** The icon: a plus whenever the pill sends a request, otherwise the state's own. */
+  val icon: Lucide
+    get() = if (requestable) {
+      Lucide.plus
+    } else {
+      when (state) {
+        SeerrState.pending -> Lucide.clock
+        SeerrState.processing -> Lucide.download
+        SeerrState.blocked -> Lucide.circleSlash
+        else -> Lucide.plus
+      }
+    }
+
+  enum class Label { request, requestMore, requestAgain, requested, downloading, blocked }
+
+  companion object {
+    private val openStates = setOf(SeerrState.requestable, SeerrState.declined, SeerrState.failed)
+
+    /** The pill for [status], or null to hide it: not ready, or the title is already on the server. */
+    fun of(status: SeerrTitleStatus, type: SeerrMediaType): SeerrPill? {
+      val ready = status as? SeerrTitleStatus.Ready ?: return null
+      if (ready.state == SeerrState.available) return null
+      val seasons = ready.seasons
+      val open = seasons.orEmpty().filter { it.state in openStates }
+      // a show whose missing seasons are all requested reads as requested, not as "request more"
+      val state = if (type == SeerrMediaType.tv && seasons != null && open.isEmpty() && seerrStateRequestable(ready.state)) {
+        val states = seasons.map { it.state }.toSet()
+        when {
+          SeerrState.processing in states -> SeerrState.processing
+          SeerrState.pending in states -> SeerrState.pending
+          else -> ready.state
+        }
+      } else {
+        ready.state
+      }
+      val requestable = ready.canRequest && seerrStateRequestable(state) && (type == SeerrMediaType.movie || open.isNotEmpty())
+      return SeerrPill(state, ready.state, ready.canRequest, type, seasons.orEmpty(), requestable)
+    }
+  }
+}
+
+/**
+ * The Request pill for a title page, as a slot for the action row, or null
+ * to leave the row as it is. It hides without a Seerr connection, without a
+ * TMDB id, when the status call fails, when the title is on the server, and
+ * on an episode's page. Status is read when the page appears and again when
+ * the app returns to the foreground.
+ */
+@Composable
+internal fun titleSeerrRequest(state: TitleState): (@Composable (Modifier) -> Unit)? {
+  if (LocalInspectionMode.current || state.isEpisodeRoute) return null
+  val type = when (state.summary.kind) {
+    MediaKind.movie -> SeerrMediaType.movie
+    MediaKind.series -> SeerrMediaType.tv
+    else -> return null
+  }
+  val container = LocalAppContainer.current
+  val account = container.seerr
+  val session by account.session.collectAsStateWithLifecycle()
+  val connected = session != null
+
+  // a library title keeps its TMDB id in the server's provider ids; a catalog title has it from its source.
+  val known = state.details?.tmdbID ?: state.details?.metadata?.tmdbID ?: state.catalog?.title?.tmdbID
+  val imdbID = state.details?.imdbID ?: state.catalog?.title?.id
+  var resolved by remember(imdbID) { mutableStateOf<Int?>(null) }
+  LaunchedEffect(connected, known, imdbID) {
+    if (!connected || known != null || imdbID == null || resolved != null) return@LaunchedEffect
+    // the app's own TMDB lookup finds the id from the IMDb one; it needs a TMDB token.
+    resolved = runCatchingCancellable { container.metadataSettings.client.tmdbID(catalogKind(type), imdbID) }.getOrNull()
+  }
+  val tmdbID = known ?: resolved
+
+  // a request approved or finished elsewhere shows when the person comes back to the app.
+  var refresh by remember { mutableIntStateOf(0) }
+  var seenFirstResume by remember { mutableStateOf(false) }
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    if (seenFirstResume) refresh += 1 else seenFirstResume = true
+  }
+  var status by remember(tmdbID) { mutableStateOf<SeerrTitleStatus>(SeerrTitleStatus.NotConnected) }
+  LaunchedEffect(session, tmdbID, refresh) {
+    val id = tmdbID
+    status = if (id == null || !connected) {
+      SeerrTitleStatus.NotConnected
+    } else {
+      runCatchingCancellable { account.titleStatus(type, id) }.getOrDefault(SeerrTitleStatus.Failed("Couldn’t reach Seerr."))
+    }
+  }
+
+  val haptics = LocalHaptics.current
+  val scope = rememberCoroutineScope()
+  var sending by remember { mutableStateOf(false) }
+  var error by remember { mutableStateOf<String?>(null) }
+  var picking by remember { mutableStateOf(false) }
+  // set once a show's request went through, so its sheet slides away instead of vanishing.
+  var sent by remember { mutableStateOf(false) }
+  val genericError = stringResource(R.string.seerr_generic_error)
+
+  val pill = SeerrPill.of(status, type) ?: return null
+  val id = tmdbID ?: return null
+  val send = { seasons: List<Int> ->
+    if (!sending) {
+      sending = true
+      error = null
+      scope.launch {
+        try {
+          status = account.request(type, id, seasons)
+          sent = true
+          haptics.play(HapticFeedback.success)
+        } catch (refused: SeerrError.Refused) {
+          error = refused.message
+          haptics.play(HapticFeedback.failure)
+        } catch (cancel: CancellationException) {
+          throw cancel
+        } catch (_: Throwable) {
+          error = genericError
+          haptics.play(HapticFeedback.failure)
+        } finally {
+          sending = false
+        }
+      }
+    }
+  }
+  val name = state.item.name
+  return { modifier ->
+    SeerrRequestPill(
+      pill = pill,
+      name = name,
+      sending = sending,
+      error = if (picking) null else error,
+      onClick = {
+        error = null
+        sent = false
+        // a movie asks at once; a show asks which seasons first.
+        if (pill.type == SeerrMediaType.movie) send(emptyList()) else picking = true
+      },
+      modifier = modifier,
+    )
+    if (picking) {
+      SeerrSeasonSheet(
+        name = name,
+        seasons = pill.seasons,
+        open = pill.openSeasons.map { it.seasonNumber },
+        sending = sending,
+        error = error,
+        sent = sent,
+        onRequest = send,
+        onDismiss = {
+          picking = false
+          sent = false
+          error = null
+        },
+      )
+    }
+  }
+}
+
+private fun catalogKind(type: SeerrMediaType): CatalogKind = if (type == SeerrMediaType.movie) CatalogKind.movie else CatalogKind.series
+
+/**
+ * The pill: the secondary look, a plus, clock, download or slash and a
+ * label. A state that cannot send a request (asked, downloading, blocked,
+ * or no permission) is dimmed and does nothing.
+ */
+@Composable
+internal fun SeerrRequestPill(
+  pill: SeerrPill,
+  name: String,
+  sending: Boolean,
+  error: String?,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val label = stringResource(
+    when (pill.label) {
+      SeerrPill.Label.request -> R.string.seerr_request
+      SeerrPill.Label.requestMore -> R.string.seerr_request_more
+      SeerrPill.Label.requestAgain -> R.string.seerr_request_again
+      SeerrPill.Label.requested -> R.string.seerr_requested
+      SeerrPill.Label.downloading -> R.string.seerr_downloading
+      SeerrPill.Label.blocked -> R.string.seerr_blocked
+    },
+  )
+  // "Request Dune on Seerr", or "Dune: requested on Seerr" when the pill only reports.
+  val spoken = if (pill.requestable) {
+    stringResource(R.string.seerr_request_spoken, label, name)
+  } else {
+    stringResource(R.string.seerr_status_spoken, name, label.lowercase())
+  }
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+    PillButton(
+      onClick = onClick,
+      kind = PillKind.secondary,
+      enabled = pill.requestable && !sending,
+      haptic = HapticFeedback.impact,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("title-request")
+        .semantics { contentDescription = spoken },
+    ) {
+      if (sending && pill.type == SeerrMediaType.movie) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+        Text(stringResource(R.string.seerr_requesting), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      } else {
+        LucideIcon(pill.icon, size = ControlMetrics.iconSize)
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+    error?.let {
+      Text(
+        it,
+        // talkback announces the failure without moving focus off the pill.
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = TypeRole.notice.style,
+        color = NavigatorTheme.palette.destructive,
+      )
+    }
+  }
+}
+
+/**
+ * The seasons of a show on the app's floating sheet: a checkbox row for each
+ * regular season. Open seasons start checked; a season that is on the server
+ * or already asked for stays checked, dimmed, with its state.
+ */
+@Composable
+private fun SeerrSeasonSheet(
+  name: String,
+  seasons: List<SeerrSeason>,
+  open: List<Int>,
+  sending: Boolean,
+  error: String?,
+  sent: Boolean,
+  onRequest: (List<Int>) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val palette = NavigatorTheme.palette
+  val dismiss by rememberUpdatedState(onDismiss)
+  val sheet = rememberFloatingSheetState()
+  val scope = rememberCoroutineScope()
+  var closing by remember { mutableStateOf(false) }
+  val chosen = remember { mutableStateListOf<Int>().apply { addAll(open) } }
+  val close = {
+    if (!closing) {
+      closing = true
+      scope.launch { sheet.hide() }.invokeOnCompletion { dismiss() }
+    }
+  }
+  LaunchedEffect(sent) { if (sent) close() }
+  FloatingSheet(
+    onDismissRequest = { dismiss() },
+    state = sheet,
+    paneTitle = stringResource(R.string.seerr_season_title, name),
+  ) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.m),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+      Text(
+        stringResource(R.string.seerr_season_title, name),
+        modifier = Modifier.semantics { heading() },
+        style = TypeRole.sheetHeading.style,
+        color = palette.foreground,
+        textAlign = TextAlign.Center,
+      )
+      Text(
+        stringResource(R.string.seerr_season_subtitle),
+        style = TypeRole.notice.style,
+        color = palette.mutedForeground,
+        textAlign = TextAlign.Center,
+      )
+    }
+    LazyColumn(
+      Modifier
+        .weight(1f, fill = false)
+        .fillMaxWidth()
+        .padding(top = Spacing.m),
+    ) {
+      items(seasons, key = { it.seasonNumber }) { season ->
+        val choosable = season.seasonNumber in open
+        val checked = if (choosable) season.seasonNumber in chosen else season.state != SeerrState.requestable
+        val enabled = choosable && !sending
+        val detail = when (season.state) {
+          SeerrState.available -> stringResource(R.string.seerr_season_available)
+          SeerrState.processing -> stringResource(R.string.seerr_season_downloading)
+          SeerrState.pending -> stringResource(R.string.seerr_season_requested)
+          SeerrState.declined -> stringResource(R.string.seerr_season_declined)
+          SeerrState.failed -> stringResource(R.string.seerr_season_failed)
+          else -> if (season.episodeCount > 0) pluralStringResource(R.plurals.seerr_season_episodes, season.episodeCount, season.episodeCount) else ""
+        }
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = ControlMetrics.minHeight)
+            .toggleable(
+              value = checked,
+              enabled = enabled,
+              role = Role.Checkbox,
+              onValueChange = { on -> if (on) chosen.add(season.seasonNumber) else chosen.remove(season.seasonNumber) },
+            )
+            .padding(horizontal = Spacing.xl),
+          horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          // the row toggles, so the checkbox only draws the state.
+          Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = CheckboxDefaults.colors(
+              checkedColor = palette.primary,
+              checkmarkColor = palette.primaryForeground,
+              uncheckedColor = palette.mutedForeground,
+              disabledCheckedColor = palette.mutedForeground.copy(alpha = 0.6f),
+              disabledUncheckedColor = palette.mutedForeground.copy(alpha = 0.4f),
+            ),
+          )
+          Text(season.name, Modifier.weight(1f), color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          if (detail.isNotEmpty()) {
+            Text(detail, style = TypeRole.rowDetail.style, color = palette.mutedForeground, maxLines = 1)
+          }
+        }
+      }
+    }
+    error?.let {
+      Text(
+        it,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = Spacing.xl, vertical = Spacing.s)
+          .semantics { liveRegion = LiveRegionMode.Polite },
+        style = TypeRole.notice.style,
+        color = palette.glassDestructive,
+        textAlign = TextAlign.Center,
+      )
+    }
+    val label = if (chosen.size == open.size && open.size > 1) {
+      stringResource(R.string.seerr_request_all)
+    } else {
+      pluralStringResource(R.plurals.seerr_request_seasons, chosen.size, chosen.size)
+    }
+    PillButton(
+      onClick = { onRequest(chosen.toList().sorted()) },
+      enabled = chosen.isNotEmpty() && !sending,
+      haptic = HapticFeedback.impact,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = Spacing.xl)
+        .padding(top = Spacing.m, bottom = Spacing.xl)
+        .testTag("seerr-season-request"),
+    ) {
+      if (sending) CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+      Text(label, maxLines = 1)
+    }
+  }
+}
