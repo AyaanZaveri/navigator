@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import app.navigator.ui.components.rememberCardSnapFling
+import app.navigator.ui.components.traceFirstFrame
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +82,7 @@ import app.navigator.core.SeriesSeason
 import app.navigator.core.TitleFormat
 import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.ProgressCapsule
@@ -427,7 +429,9 @@ internal fun EpisodeCardArtwork(still: String?, identity: String, layout: Episod
       sources = listOf(still),
       modifier = Modifier
         .fillMaxWidth()
-        .height(imageHeight),
+        .height(imageHeight)
+        // the ci frame check: was the glass ready when the card first drew?
+        .traceFirstFrame("episode-glass") { material != null && ImagePipeline.shared?.isCached(still) == true },
       placeholder = cardSurface,
       identity = identity,
       symbol = false,

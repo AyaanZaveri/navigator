@@ -415,6 +415,11 @@ private fun PosterFace(
     Modifier
       .size(width, height)
       .clip(shape)
+      // the ci frame check: did the card draw its final art, not a waiting surface, on its first frame?
+      .traceFirstFrame("poster-card") {
+        val shown = composed?.poster ?: posterSources.firstOrNull()
+        !pending && shown != null && ImagePipeline.shared?.isCached(shown) == true
+      }
       .clearAndSetSemantics {},
   ) {
     if (composed == null && !pending) {
