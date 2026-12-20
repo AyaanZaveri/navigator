@@ -94,7 +94,7 @@ export function useChapterPreviews(navigation: ChapterNavigation | undefined, ch
         let idleRetry: ReturnType<typeof setTimeout> | undefined;
         let rangeFailed = false;
 
-        function useFallbackWhenReady() {
+        function activateFallbackWhenReady() {
             if (rangeFailed && !checking.size && !signal.aborted) setFailedSource(source);
         }
 
@@ -130,7 +130,7 @@ export function useChapterPreviews(navigation: ChapterNavigation | undefined, ch
                     if (request.foreground) failedVisible.add(start);
                 }
             }
-            if (rangeFailed) useFallbackWhenReady();
+            if (rangeFailed) activateFallbackWhenReady();
             else queueMicrotask(pump);
         }
 
@@ -139,7 +139,7 @@ export function useChapterPreviews(navigation: ChapterNavigation | undefined, ch
             void finish(time, src);
         }, () => {
             rangeFailed = true;
-            useFallbackWhenReady();
+            activateFallbackWhenReady();
         }, true) : undefined;
         const decoder = decoderRef.current;
         const browser = showDecoder && decoderAttached && decoder ? new BrowserPreviewFrames(decoder, (time, src, _videoFrame, unavailable) => {
@@ -215,7 +215,7 @@ export function PlayerChapterChoices({ chapters, media, onSeek, images, showFram
     showFrames(_times: readonly number[]): void;
 }) {
     const list = useRef<HTMLUListElement>(null);
-    const initialImages = useRef(images);
+    const [initialImages] = useState(images);
     const subscribe = useCallback((notify: () => void) => {
         clockEvents.forEach(event => media?.addEventListener(event, notify));
         return () => clockEvents.forEach(event => media?.removeEventListener(event, notify));
@@ -253,7 +253,7 @@ export function PlayerChapterChoices({ chapters, media, onSeek, images, showFram
                         onClick={() => onSeek(chapter.startTime)}
                         className={selectionRowClass}>
                         <span className={selectionThumbnailClass}>
-                            {image && <ArtworkImage src={image} alt="" draggable={false} fallbackText="" reveal={!initialImages.current.has(chapter.startTime)}
+                            {image && <ArtworkImage src={image} alt="" draggable={false} fallbackText="" reveal={!initialImages.has(chapter.startTime)}
                                 className="peer absolute inset-0 size-full object-cover data-[artwork-state=error]:invisible" />}
                             <Clapperboard aria-hidden="true" className="size-4 text-muted-foreground peer-data-[artwork-state=ready]:invisible" />
                         </span>
