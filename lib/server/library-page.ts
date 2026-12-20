@@ -3,6 +3,7 @@ import { getAuthData } from "@/lib/server/auth";
 import { getInstalledAddons } from "@/app/actions/auth";
 import { fetchLibraryItems } from "@/app/actions/media";
 import { selectLibraryPage, type LibraryQuery } from "@/lib/library-page";
+import { cinemetaTitleArtwork } from "@/lib/artwork";
 import type { MediaItem } from "@/types/stremio";
 
 const snapshots = new Map<string, { expires: number; items: MediaItem[] }>();
@@ -29,8 +30,13 @@ export async function loadLibraryPage(addonUrl: string, query: LibraryQuery) {
         if (!request) {
             request = fetchLibraryItems(addonUrl, Number.MAX_SAFE_INTEGER).then(data => {
                 // Only card metadata belongs in this cache or its paged response.
-                // Cards need the poster: without it they show no artwork.
-                const cards = data.items.map(({ id, type, name, poster, year, releaseInfo, imdbRating }) => ({ id, type, name, poster, year, releaseInfo, imdbRating }));
+                // Cards need their art: the poster, and the backdrop for the landscape view.
+                // Titles with an IMDb ID fall back to the public Cinemeta art.
+                const cards = data.items.map(({ id, type, name, poster, background, year, releaseInfo, imdbRating }) => ({
+                    id, type, name, year, releaseInfo, imdbRating,
+                    poster: poster ?? cinemetaTitleArtwork(id, "poster"),
+                    background: background ?? cinemetaTitleArtwork(id, "backdrop"),
+                }));
                 if (!data.incomplete) {
                     snapshots.set(key, { expires: Date.now() + SNAPSHOT_TTL_MS, items: cards });
                     if (snapshots.size > SNAPSHOT_LIMIT) snapshots.delete(snapshots.keys().next().value!);

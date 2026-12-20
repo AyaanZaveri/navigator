@@ -21,13 +21,14 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     'server-only': {},
     '@/app/actions/auth': { getAuthData: async () => ({ authKey: account, scopeKey: account }), getInstalledAddons: async () => installed ? [{ transportUrl: 'addon', manifest: { catalogs: [{ id: 'top' }] } }] : [] }, "@/lib/server/auth": { getAuthData: async () => ({ authKey: account, scopeKey: account }) },
     '@/app/actions/media': { fetchLibraryItems: async () => { calls++; await tick(); return { items: account === 'empty' ? [] : items, totalRecordCount: items.length }; } },
-    '@/lib/library-page': pure,
+    '@/lib/library-page': pure, '@/lib/artwork': load('lib/artwork.ts'),
   }, { Date: { now: () => clock } });
   const pages = await Promise.all([core.loadLibraryPage('addon', initial), core.loadLibraryPage('addon', { ...initial, page: 2 })]);
   assert.equal(calls, 1, 'Concurrent page reads share one snapshot');
   assert.equal(pages[0].items.length, 48);
   assert.equal(pages[0].items[0].description, undefined, 'Pages contain only card metadata');
   assert.equal(pages[0].items[0].poster, 'https://images.metahub.space/poster/small/tt0/img', 'Cards keep their poster');
+  assert.equal(pages[0].items[0].background, 'https://images.metahub.space/background/medium/tt0/img', 'Cards without a backdrop use the Cinemeta one');
   assert.equal(pages[0].totalLibraryCount, 120);
   await core.loadLibraryPage('addon', { ...initial, search: 'Title 119' });
   assert.equal(calls, 1, 'Paging/searching reuse the short-lived catalog read');
