@@ -2,12 +2,10 @@ package app.navigator.ui.settings
 
 import android.content.res.Resources
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import app.navigator.R
 import app.navigator.core.SeerrMethod
 import app.navigator.core.SeerrSession
-import app.navigator.ui.components.DisclosureChevron
 import app.navigator.ui.components.SeerrMark
 import app.navigator.ui.components.SubtitleRow
 import app.navigator.ui.components.groupedSection
@@ -29,16 +27,14 @@ internal fun LazyListScope.seerrSettingsSection(
 ) {
   val header = resources.getString(R.string.seerr_settings_header)
   if (session == null) {
-    groupedSection(key = "seerr", header = header) {
-      row(key = "connect", onClick = onConnect) {
-        SeerrMark(size = 30.dp)
-        SubtitleRow(
-          resources.getString(R.string.seerr_connect),
-          resources.getString(R.string.seerr_connect_note),
-          Modifier.weight(1f),
-        )
-        DisclosureChevron()
-      }
+    // the note goes in the footer, as on ios, so it wraps instead of cutting off beside the mark.
+    groupedSection(key = "seerr", header = header, footer = resources.getString(R.string.seerr_connect_note)) {
+      navigationRow(
+        key = "connect",
+        label = resources.getString(R.string.seerr_connect),
+        onClick = onConnect,
+        leading = { SeerrMark(size = 30.dp) },
+      )
     }
     return
   }
