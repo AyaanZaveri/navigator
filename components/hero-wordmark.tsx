@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { getWordmarkBounds, getWordmarkDensity, getWordmarkLightBrightness } from "@/lib/wordmark-bounds";
 import { publicArtworkUrl } from "@/lib/artwork";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,11 @@ function remember(key: string, analysis: WordmarkAnalysis) {
   measured.delete(key);
   measured.set(key, analysis);
   if (measured.size > MEASURED_LIMIT) measured.delete(measured.keys().next().value!);
+}
+
+/** True when the logo is measured, so it draws at its final size on the first frame. */
+export function isWordmarkMeasured(src: string, adaptToLightBackdrop = false) {
+  return measured.has(measureKey(src, true, adaptToLightBackdrop)) || measured.has(measureKey(src, false, adaptToLightBackdrop));
 }
 
 /** Loads, decodes and measures a logo before its card shows, so the card
@@ -79,7 +84,7 @@ function measureWordmark(image: HTMLImageElement, canSample: boolean, adaptToLig
   }
 }
 
-export function HeroWordmark({ src, alt, className, fetchPriority, onError, adaptToLightBackdrop = false, loading = "eager", maxHeight }: {
+export function HeroWordmark({ src, alt, className, fetchPriority, onError, adaptToLightBackdrop = false, loading = "eager", maxHeight, onReady }: {
   src: string;
   alt: string;
   className?: string;
@@ -91,6 +96,8 @@ export function HeroWordmark({ src, alt, className, fetchPriority, onError, adap
   /** A CSS height for the logo's visible ink, from its aspect ratio. Replaces
    * the class-based height limits, as the native composed poster does. */
   maxHeight?: (aspect: number) => string;
+  /** Called once the logo is measured and drawn at its final size. */
+  onReady?: () => void;
 }) {
   const [analysis, setAnalysis] = useState<({ src: string } & ReturnType<typeof measureWordmark>) | null>(null);
   const [corsFailedSrc, setCorsFailedSrc] = useState<string | null>(null);
@@ -125,6 +132,8 @@ export function HeroWordmark({ src, alt, className, fetchPriority, onError, adap
   }, [imageLoaded, imageFailed]);
 
   const current = (analysis?.src === src ? analysis : null) ?? measured.get(key) ?? null;
+  const ready = Boolean(current);
+  useEffect(() => { if (ready) onReady?.(); }, [ready, src, onReady]);
   const bounds = current?.bounds ?? fullBounds;
   const aspect = current?.aspect ?? 800 / 310;
   const lightBrightness = adaptToLightBackdrop ? current?.lightBrightness : undefined;

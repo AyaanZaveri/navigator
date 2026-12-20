@@ -4,7 +4,7 @@ import { useMetadataIntent } from "@/components/metadata-preload";
 import { projectPlaybackDetails } from "@/lib/media/playback-details";
 
 import { ArtworkImage, ArtworkPlaceholder } from "@/components/artwork-image";
-import { HeroWordmark } from "@/components/hero-wordmark";
+import { HeroWordmark, isWordmarkMeasured } from "@/components/hero-wordmark";
 
 import { preloadPlayer } from "@/lib/preload-tools";
 
@@ -40,6 +40,8 @@ const CARD_ARTWORK_WAIT_MS = 6000;
 // Blur planes already painted this session, so a card that mounts again
 // shows its blur with its poster instead of a frame later.
 const paintedBlurs = new Set<string>();
+// Card images already decoded this session, for the same reason.
+const decodedImages = new Set<string>();
 
 // The native composed poster sizes a logo by its visible ink: 21% of the card
 // width for a 4:1 mark, taller for compact marks, within an 80% x 34% slot.
@@ -205,6 +207,26 @@ export function MediaCard({
   const posterLogo = composedPoster ? [composedArtwork?.logo, artwork.logo].find(logo => logo && logo !== failedLogo) : undefined;
   const posterGenre = item.genres?.find(genre => genre.trim())?.trim();
   const backdropLogo = wordmark && landscape && !continueWatching && imageUrl && imageUrl !== artwork.poster && artwork.logo !== failedLogo ? artwork.logo : undefined;
+  // A card with a logo shows as one picture. The image, blur, shade, logo
+  // and genre stay hidden until every part is ready, then fade in together.
+  // A card whose parts were all ready this session shows at once, with no fade.
+  const compositeLogo = composedPoster ? posterLogo : backdropLogo;
+  const compositeKey = !continueWatching && imageUrl && (composedPoster || backdropLogo) ? `${imageUrl}|${compositeLogo ?? ""}` : undefined;
+  const [readyLogos, setReadyLogos] = useState<string[]>([]);
+  const imageReady = !!imageUrl && (imageUrl === composedPoster || decodedResumeArtwork.includes(imageUrl) || decodedImages.has(imageUrl));
+  const compositeParts = imageReady && ["soft", "strong"].every(layer => blurPainted(`${imageUrl} ${layer}`))
+    && (!compositeLogo || readyLogos.includes(compositeLogo) || isWordmarkMeasured(compositeLogo));
+  const [forcedComposite, setForcedComposite] = useState<string | undefined>(undefined);
+  const compositeReady = !!compositeKey && (compositeParts || forcedComposite === compositeKey);
+  const [shownAtMount] = useState(() => compositeReady ? compositeKey : undefined);
+  // If a blur plane or logo never reports ready, show the card after a while.
+  useEffect(() => {
+    if (!compositeKey || !imageReady || compositeParts) return;
+    const timer = setTimeout(() => setForcedComposite(compositeKey), 3000);
+    return () => clearTimeout(timer);
+  }, [compositeKey, imageReady, compositeParts]);
+  const compositeState = !compositeKey ? undefined : !compositeReady ? "pending" : compositeKey === shownAtMount ? "shown" : "fade";
+  const logoReady = (logo: string) => () => setReadyLogos(previous => previous.includes(logo) ? previous : [...previous, logo]);
   const pressSurface = useRef<HTMLDivElement>(null);
   // Press feedback is local to this paint surface. Updating the attribute
   // in the input handler avoids a React render of the decoded artwork.
@@ -338,15 +360,18 @@ export function MediaCard({
             </div>
           )) : (
             /* Definite bounds keep WebKit image heights inside the poster frame. */
-            <div className={`${styles.artworkBounds} absolute inset-0`}>
+            <div className={`${styles.artworkBounds} absolute inset-0`} data-composite={compositeState}>
               {imageUrl ? (
                 <ArtworkImage
-                  // a prepared textless poster shows at once with its logo; only a cold image fades in.
-                  reveal={imageUrl === composedPoster ? false : "late"} waitForDecode={false}
+                  // A card with a logo fades in as a whole, below; only a plain cold image fades by itself.
+                  reveal={compositeKey || imageUrl === composedPoster ? false : "late"} waitForDecode={false}
                   src={imageUrl} sizes={landscape ? "320px" : undefined}
                   width={landscape ? 320 : 144} height={landscape ? 180 : 216} loading={imageUrl === composedPoster ? "eager" : "lazy"}
                   onUnavailable={failImage}
-                  onReady={backdropLogo || composedPoster ? () => setDecodedResumeArtwork(previous => previous.includes(imageUrl) ? previous : [...previous, imageUrl]) : undefined}
+                  onReady={backdropLogo || composedPoster ? () => {
+                    decodedImages.add(imageUrl);
+                    setDecodedResumeArtwork(previous => previous.includes(imageUrl) ? previous : [...previous, imageUrl]);
+                  } : undefined}
                   alt="" className={`${styles.artwork} block w-full h-full ${landscape && imageUrl === artwork.poster ? "object-contain" : "object-cover"}`}
                   draggable={false}
                 />
@@ -356,8 +381,8 @@ export function MediaCard({
                   bright backdrops. The planes wait for the image, as there. */}
               {(backdropLogo || composedPoster) && imageUrl && (
                 <div className={`${styles.artworkGlass} ${composedPoster ? styles.posterGlass : styles.backdropGlass}`} aria-hidden="true">
-                  {/* A prepared textless poster has decoded already, so its planes mount with it. */}
-                  {(decodedResumeArtwork.includes(imageUrl) || imageUrl === composedPoster) && ["soft", "strong"].map(layer => (
+                  {/* The planes mount once the image has decoded; a prepared textless poster has already. */}
+                  {imageReady && ["soft", "strong"].map(layer => (
                     <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}
                       data-blur-ready={blurPainted(`${imageUrl} ${layer}`) || undefined}>
                       <img ref={watchResumeBlur(`${imageUrl} ${layer}`)} src={imageUrl} width={landscape ? 320 : 144} height={landscape ? 180 : 216}
@@ -366,22 +391,22 @@ export function MediaCard({
                   ))}
                 </div>
               )}
-            </div>
-          )}
-          {backdropLogo && (
-            <div className={styles.backdropWordmark} aria-hidden="true">
-              {/* Sized by its visible ink, not its transparent canvas, as on iOS. */}
-              <HeroWordmark key={backdropLogo} src={backdropLogo} alt="" loading="lazy"
-                className={styles.backdropWordmarkSlot} onError={() => setFailedLogo(backdropLogo)} />
-            </div>
-          )}
-          {composedPoster && (
-            <div className={styles.posterTitle} data-genre={posterGenre ? "" : undefined} aria-hidden="true">
-              {posterLogo ? (
-                <HeroWordmark key={posterLogo} src={posterLogo} alt="" maxHeight={posterLogoHeight}
-                  className={styles.posterWordmarkSlot} onError={() => setFailedLogo(posterLogo)} />
-              ) : <span className={styles.posterFallbackTitle}>{item.name}</span>}
-              {posterGenre && <span className={styles.posterGenre}>{posterGenre}</span>}
+              {backdropLogo && (
+                <div className={styles.backdropWordmark} aria-hidden="true">
+                  {/* Sized by its visible ink, not its transparent canvas, as on iOS. */}
+                  <HeroWordmark key={backdropLogo} src={backdropLogo} alt="" loading="lazy"
+                    className={styles.backdropWordmarkSlot} onReady={logoReady(backdropLogo)} onError={() => setFailedLogo(backdropLogo)} />
+                </div>
+              )}
+              {composedPoster && (
+                <div className={styles.posterTitle} data-genre={posterGenre ? "" : undefined} aria-hidden="true">
+                  {posterLogo ? (
+                    <HeroWordmark key={posterLogo} src={posterLogo} alt="" maxHeight={posterLogoHeight}
+                      className={styles.posterWordmarkSlot} onReady={logoReady(posterLogo)} onError={() => setFailedLogo(posterLogo)} />
+                  ) : <span className={styles.posterFallbackTitle}>{item.name}</span>}
+                  {posterGenre && <span className={styles.posterGenre}>{posterGenre}</span>}
+                </div>
+              )}
             </div>
           )}
         </div>

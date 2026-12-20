@@ -16,6 +16,7 @@ const playbackWarmup = { allowed: true, intent: media => warmCalls.push(['intent
 const backdrop = 'https://image.tmdb.org/t/p/original/backdrop.jpg';
 let cardArtwork = { poster: '/poster.jpg', background: backdrop };
 let composedArtwork = null;
+const measuredLogos = new Set();
 // A textless poster the card has not decoded yet.
 let unpreparedPoster;
 class TestNode {}
@@ -29,7 +30,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({ start() {}, cancel() {} }) };
     if (name === '@/components/raster-artwork-glass') return { RasterArtworkGlass: 'glass-raster' };
     if (name === '@/components/artwork-image') return { ArtworkImage: 'img' };
-    if (name === '@/components/hero-wordmark') return { HeroWordmark: 'hero-wordmark' };
+    if (name === '@/components/hero-wordmark') return { HeroWordmark: 'hero-wordmark', isWordmarkMeasured: src => measuredLogos.has(src) };
     if (name === '@/lib/card-artwork') return { cachedCardArtwork: () => composedArtwork, cardArtworkKey: title => `${title.type}:${title.id}`, loadCardArtwork: async () => null,
         isCardArtworkPrepared: artwork => artwork.poster !== unpreparedPoster, prepareCardArtwork: async () => true };
     if (name === '@/lib/format-runtime') { const runtime = { exports: {} }; vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/format-runtime.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, runtime); return runtime.exports; }
@@ -126,9 +127,35 @@ assert.equal(find(render(false, { landscape: true }), node => node.type === 'img
     assert.equal(typeof find(title, node => node.type === 'hero-wordmark').props.maxHeight, 'function', 'The logo uses the native optical size');
     assert.equal(find(title, node => node.props?.className === 'posterGenre').props.children, 'Drama', 'Show the first named genre');
     assert.equal(title.props['data-genre'], '');
+    // The poster, blur, shade, logo and genre wait together, then show as one.
+    const bounds = node => find(node, candidate => candidate.props?.className?.split(' ').includes('artworkBounds'));
+    assert.equal(bounds(composed).props['data-composite'], 'pending', 'Nothing shows until the blur and logo are ready too');
+    assert.ok(find(bounds(composed), node => node.props?.className === 'posterTitle'), 'The logo and genre share the gated layer');
+    assert.equal(find(composed, node => node.type === 'img').props.reveal, false, 'The poster does not fade in by itself');
+    const blurImages = [];
+    (function collect(node) {
+        if (!node || typeof node !== 'object') return;
+        if (node.props?.className === 'resumeBlurImage') blurImages.push(node);
+        React.Children.forEach(node.props?.children, collect);
+    })(composed);
+    assert.equal(blurImages.length, 2, 'A prepared poster mounts both blur planes with it');
+    blurImages.forEach(image => image.ref({ isConnected: true, complete: true, naturalWidth: 10 }));
+    measuredLogos.add(posterLogo);
+    state.splice(0);
+    const remounted = render(false, { item: { genres: ['Drama'] } });
+    assert.equal(bounds(remounted).props['data-composite'], 'shown', 'A card whose parts are ready shows at once, without a fade');
+    measuredLogos.clear();
     state.splice(0);
     const landscapeCard = render(false, { landscape: true });
     assert.equal(find(landscapeCard, node => node.props?.className === 'posterTitle'), undefined, 'Landscape cards keep their own layout');
+    state.splice(0);
+    const plainArtwork = cardArtwork;
+    cardArtwork = { ...cardArtwork, logo: posterLogo };
+    const libraryCard = render(false, { landscape: true, wordmark: true });
+    assert.equal(bounds(libraryCard).props['data-composite'], 'pending', 'A landscape card waits for its blur and logo too');
+    assert.ok(find(bounds(libraryCard), node => node.props?.className === 'backdropWordmark'), 'Its logo shares the gated layer');
+    assert.equal(find(libraryCard, node => node.type === 'img').props.reveal, false);
+    cardArtwork = plainArtwork;
     state.splice(0);
     composedArtwork = { poster: textless };
     const noLogo = render(false);
