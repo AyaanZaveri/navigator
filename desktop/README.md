@@ -394,6 +394,16 @@ callbacks, gap times in milliseconds and available video drop counters. A hidden
 window, unexpected filter or wrong playback state invalidates the comparison.
 These callbacks cannot measure display scanout or React and thumbnail load.
 
+To reproduce fullscreen seek stutter, add `--aether --seek-only --display`.
+Use one display and install the Xcode command line tools. The test holds the
+drawer still, lets the screen settle, then moves just the seek preview. The
+second pass deliberately signals hidden controls while repeating the motion.
+Compare visible controls during playback with pause, resume and fullscreen
+re-entry. Repeat without `--aether` for libmpv. The sampler polls
+`NSScreen.lastDisplayUpdateTimestamp` independently of WebKit. Compare
+`displayUpdatesPerSecond` and `displayGapsOver25ms` with callback `fps`.
+Sampling can miss updates, and updates include other onscreen content.
+
 1. Sign in and play a direct HTTP(S) MP4/MKV/HLS stream, including one requiring
    addon request headers. Confirm video appears beneath the React controls.
 2. Pause, seek, change volume/speed, choose embedded audio/subtitles, then select
