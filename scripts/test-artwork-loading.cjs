@@ -20,6 +20,7 @@ const dependencies = {
   '@/components/use-playback-warmup': { usePlaybackWarmup: () => ({ allowed: false, intent() {}, leave() {}, take() {} }) },
   '@/components/media-card-menu': { MediaCardMenu: ({ children }) => children },
   '@/components/watched-indicator': { WatchedIndicator: () => null },
+  '@/lib/card-artwork': { cachedCardArtwork: () => null, cardArtworkKey: title => `${title.type}:${title.id}`, loadCardArtwork: async () => null },
   './media-card.module.css': new Proxy({}, { get: (_, key) => key === '__esModule' ? false : key }),
 };
 const imageDependencies = {
