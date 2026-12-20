@@ -9,7 +9,7 @@ appId: app.navigator.android.debug
           direction: LEFT
           duration: 300
 # shows how far the swipes moved the content on this emulator.
-- takeScreenshot: ${OUT}/episodes-left
+- takeScreenshot: episodes-left
 - repeat:
     times: 8
     commands:

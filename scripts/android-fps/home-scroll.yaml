@@ -9,7 +9,7 @@ appId: app.navigator.android.debug
           end: "50%, 30%"
           duration: 350
 # shows how far the swipes moved the content on this emulator.
-- takeScreenshot: ${OUT}/home-down
+- takeScreenshot: home-down
 - repeat:
     times: 4
     commands:

@@ -12,8 +12,6 @@ out="$3/$label"
 here="$(cd "$(dirname "$0")" && pwd)"
 pkg=app.navigator.android.debug
 mkdir -p "$out"
-# absolute, as the flows save screenshots to it.
-out="$(cd "$out" && pwd)"
 
 # A slow software-rendered emulator can raise "isn't responding" dialogs for
 # system apps such as the launcher. They cover the app and take the flows'
@@ -70,7 +68,7 @@ measure() {
   fi
   adbt shell dumpsys gfxinfo "$pkg" reset > /dev/null
   adbt shell log -p d -t NavigatorArt "part $name" || true
-  if ! maestro test -e OUT="$out" --format junit --output "$out/$name.xml" "$here/$flow"; then
+  if ! maestro test --test-output-dir "$out/maestro-$name" --format junit --output "$out/$name.xml" "$here/$flow"; then
     echo "::warning::$label: $name flow failed"
     status=1
   fi
