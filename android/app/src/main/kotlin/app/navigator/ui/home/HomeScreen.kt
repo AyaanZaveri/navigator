@@ -307,9 +307,10 @@ private fun HomeStoreFeed(
   }
   LaunchedEffect(warmRows, tmdbRevision, metrics.posterWidth) {
     if (warmRows.isEmpty()) return@LaunchedEffect
-    CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density)
+    val findsCardArtwork = container.metadataSettings.client.findsCardArtwork
+    CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density, findsCardArtwork)
     delay(4_000)
-    CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density)
+    CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density, findsCardArtwork)
   }
 
   HomeFeed(

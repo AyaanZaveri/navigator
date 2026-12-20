@@ -357,7 +357,10 @@ fun PrefetchCardArtwork(titles: List<CatalogTitle>, cardWidth: Dp? = null, memor
     if (cardWidth == null) return@LaunchedEffect
     // the cards' own images come next, so a card that scrolls in draws its logo with its poster.
     lookups.join()
-    CardArtWarmer.warm(listOf(titles), tmdbRevision, cardWidth, density, memory)
+    CardArtWarmer.warm(
+      listOf(titles), tmdbRevision, cardWidth, density,
+      findsCardArtwork = container.metadataSettings.client.findsCardArtwork, memory = memory, lookedUp = true,
+    )
   }
 }
 
