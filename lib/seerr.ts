@@ -1,0 +1,92 @@
+/** Shared Seerr (Jellyseerr, Overseerr) types and status rules. Safe for client code. */
+
+/** Seerr's media availability codes. Overseerr used 6 for DELETED; Seerr moved that to 7 and uses 6 for BLOCKLISTED. */
+export const SEERR_MEDIA = { UNKNOWN: 1, PENDING: 2, PROCESSING: 3, PARTIAL: 4, AVAILABLE: 5, BLOCKLISTED: 6, DELETED: 7 } as const;
+/** Seerr's request codes. */
+export const SEERR_REQUEST = { PENDING: 1, APPROVED: 2, DECLINED: 3, FAILED: 4, COMPLETED: 5 } as const;
+/** The permission bits that decide whether the Request button shows. */
+export const SEERR_PERMISSION = { ADMIN: 2, REQUEST: 32, REQUEST_MOVIE: 262144, REQUEST_TV: 524288 } as const;
+
+export type SeerrMediaType = "movie" | "tv";
+
+/** What the title page shows, from most to least done. */
+export type SeerrState =
+    | "available" // everything is on the server
+    | "partial" // some seasons are on the server, more can be requested
+    | "processing" // approved and downloading
+    | "pending" // waiting for an admin to approve
+    | "declined" // an admin declined the last request
+    | "failed" // the download service rejected it
+    | "blocked" // an admin blocked this title
+    | "requestable"; // nobody asked yet
+
+export type SeerrSeason = {
+    seasonNumber: number;
+    name: string;
+    episodeCount: number;
+    state: Exclude<SeerrState, "partial" | "blocked">;
+};
+
+export type SeerrTitleStatus =
+    | { connected: false }
+    | { connected: true; error: string; expired?: boolean }
+    | {
+        connected: true;
+        error?: undefined;
+        state: SeerrState;
+        /** False when this Seerr user may not request this kind of title. */
+        canRequest: boolean;
+        /** Regular seasons only, for shows. Specials stay out like Seerr's own season picker. */
+        seasons?: SeerrSeason[];
+        /** Opens the title in Seerr's own web app. */
+        url: string;
+    };
+
+export type SeerrConnection = {
+    connected: boolean;
+    server: string | null;
+    userName: string | null;
+    method: "account" | "key" | null;
+    /** True in the desktop app, where home network addresses work. */
+    localNetwork: boolean;
+};
+
+type RequestLike = { status?: unknown; is4k?: unknown; seasons?: { seasonNumber?: unknown }[] };
+
+/** The state a non-4K request list reports, newest request first. */
+function requestState(requests: RequestLike[] | undefined, season?: number): SeerrState | null {
+    const relevant = (requests ?? []).filter(request => request.is4k !== true
+        && (season === undefined || !Array.isArray(request.seasons) || request.seasons.some(item => item.seasonNumber === season)));
+    for (const request of relevant) {
+        if (request.status === SEERR_REQUEST.PENDING) return "pending";
+        if (request.status === SEERR_REQUEST.APPROVED) return "processing";
+    }
+    const last = relevant[0]?.status;
+    return last === SEERR_REQUEST.DECLINED ? "declined" : last === SEERR_REQUEST.FAILED ? "failed" : null;
+}
+
+/** Maps Seerr's media status and request list onto one state. Requests win over UNKNOWN so a fresh
+ * request shows as pending even before Seerr updates the media row. */
+export function seerrState(status: unknown, requests?: RequestLike[], season?: number): SeerrState {
+    if (status === SEERR_MEDIA.AVAILABLE) return "available";
+    if (status === SEERR_MEDIA.BLOCKLISTED) return "blocked";
+    const fromRequests = requestState(requests, season);
+    if (status === SEERR_MEDIA.PROCESSING) return fromRequests === "pending" ? "pending" : "processing";
+    if (status === SEERR_MEDIA.PENDING) return fromRequests ?? "pending";
+    if (status === SEERR_MEDIA.PARTIAL) return season === undefined ? "partial" : fromRequests ?? "requestable";
+    return fromRequests === "declined" || fromRequests === "failed" ? fromRequests : fromRequests ?? "requestable";
+}
+
+export function seerrCanRequest(permissions: number, type: SeerrMediaType): boolean {
+    const has = (bit: number) => (permissions & bit) === bit;
+    return has(SEERR_PERMISSION.ADMIN) || has(SEERR_PERMISSION.REQUEST)
+        || has(type === "movie" ? SEERR_PERMISSION.REQUEST_MOVIE : SEERR_PERMISSION.REQUEST_TV);
+}
+
+/** True when the Request button can send a new request for this state. */
+export function seerrStateRequestable(state: SeerrState): boolean {
+    return state === "requestable" || state === "partial" || state === "declined" || state === "failed";
+}
+
+/** Settings sends this after connecting or disconnecting Seerr, so an open title page updates. */
+export const SEERR_STATUS_EVENT = "navigator-seerr-status";

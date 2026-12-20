@@ -1,0 +1,93 @@
+const assert = require('node:assert/strict');
+const { load } = require('./test-support/react-hooks.cjs');
+
+const env = { NODE_ENV: 'production' };
+const globals = { process: { env }, Request, Response, Headers, URL, AbortController, AbortSignal, Error, Date, JSON, RegExp,
+    console: { log() {}, error() {} } };
+const plain = value => JSON.parse(JSON.stringify(value));
+const desktop = run => {
+    env.NAVIGATOR_DESKTOP = '1'; env.HOSTNAME = '127.0.0.1';
+    try { return run(); } finally { delete env.NAVIGATOR_DESKTOP; delete env.HOSTNAME; }
+};
+
+// Status rules shared by the title page and the server action.
+const seerr = load('lib/seerr.ts', {}, globals);
+const { SEERR_MEDIA: M, SEERR_REQUEST: R } = seerr;
+assert.equal(seerr.seerrState(M.AVAILABLE, [{ status: R.PENDING }]), 'available');
+assert.equal(seerr.seerrState(undefined), 'requestable');
+assert.equal(seerr.seerrState(M.UNKNOWN, [{ status: R.PENDING }]), 'pending', 'a fresh request wins over UNKNOWN');
+assert.equal(seerr.seerrState(M.PENDING, [{ status: R.APPROVED }]), 'processing');
+assert.equal(seerr.seerrState(M.PROCESSING), 'processing');
+assert.equal(seerr.seerrState(M.UNKNOWN, [{ status: R.DECLINED }]), 'declined');
+assert.equal(seerr.seerrState(M.UNKNOWN, [{ status: R.FAILED }]), 'failed');
+assert.equal(seerr.seerrState(M.PARTIAL), 'partial');
+assert.equal(seerr.seerrState(M.BLOCKLISTED), 'blocked');
+assert.equal(seerr.seerrState(M.DELETED), 'requestable', 'a title removed from the server can be asked for again');
+// 4K requests are a separate queue and must not mark the regular copy as requested.
+assert.equal(seerr.seerrState(M.UNKNOWN, [{ status: R.PENDING, is4k: true }]), 'requestable');
+// Season-level state reads only the requests that name that season.
+const requests = [{ status: R.PENDING, seasons: [{ seasonNumber: 3 }] }];
+assert.equal(seerr.seerrState(undefined, requests, 3), 'pending');
+assert.equal(seerr.seerrState(undefined, requests, 4), 'requestable');
+assert.equal(seerr.seerrState(M.PARTIAL, [], 2), 'requestable');
+
+assert.equal(seerr.seerrCanRequest(2, 'tv'), true, 'admins can request');
+assert.equal(seerr.seerrCanRequest(32, 'movie'), true);
+assert.equal(seerr.seerrCanRequest(262144, 'movie'), true);
+assert.equal(seerr.seerrCanRequest(262144, 'tv'), false, 'movie-only permission');
+assert.equal(seerr.seerrCanRequest(0, 'movie'), false);
+for (const state of ['requestable', 'partial', 'declined', 'failed']) assert.equal(seerr.seerrStateRequestable(state), true, state);
+for (const state of ['available', 'pending', 'processing', 'blocked']) assert.equal(seerr.seerrStateRequestable(state), false, state);
+
+// Server addresses and transport.
+const transport = load('lib/server/outbound-fetch.ts', {
+    'server-only': {}, 'ipaddr.js': require('ipaddr.js'), 'undici': { Agent: class {} }, 'node:dns': { lookup() {} },
+}, globals);
+const calls = [];
+let reply = () => new Response('{}');
+const fixture = { ...globals, fetch: async (url, init) => { calls.push({ url: String(url), init }); return reply(String(url), init); } };
+const api = load('lib/server/seerr/api.ts', { 'server-only': {}, '@/lib/server/outbound-fetch': {
+    ...transport, outboundFetch: (url, init) => fixture.fetch(url, init),
+} }, fixture);
+
+assert.equal(api.normalizeSeerrServer('https://requests.example.com/api/v1/'), 'https://requests.example.com');
+assert.equal(api.normalizeSeerrServer('https://example.com/seerr/?x=1'), 'https://example.com/seerr');
+// The hosted app reaches only public servers. The desktop app may use the home network.
+assert.throws(() => api.normalizeSeerrServer('192.168.1.20:5055'));
+assert.equal(desktop(() => api.normalizeSeerrServer('192.168.1.20:5055')), 'http://192.168.1.20:5055');
+
+(async () => {
+    // An address that answers /status without a version is not Seerr, and no password goes to it.
+    reply = () => new Response('{"ok":true}');
+    await assert.rejects(api.confirmSeerrServer('https://not-seerr.example.com'), /not a Seerr server/);
+
+    // A Jellyfin sign-in keeps only Seerr's session cookie.
+    calls.length = 0;
+    reply = url => url.endsWith('/auth/jellyfin')
+        ? new Response('{"id":2,"displayName":"Demo","permissions":32}', { headers: { 'Set-Cookie': 'connect.sid=s%3Aabc.def; Path=/; HttpOnly' } })
+        : new Response('{}', { status: 404 });
+    const signIn = await api.signInToSeerr('https://requests.example.com', 'demo', 'demo');
+    assert.deepEqual(plain(signIn.auth), { method: 'account', secret: 's%3Aabc.def' });
+    assert.equal(calls[0].url, 'https://requests.example.com/api/v1/auth/jellyfin');
+    assert.equal(calls[0].init.redirect, 'error', 'credentials never follow a redirect');
+
+    // Wrong credentials return null. An email also tries Seerr's local accounts.
+    calls.length = 0;
+    reply = () => new Response('{"message":"Unauthorized"}', { status: 401 });
+    assert.equal(await api.signInToSeerr('https://requests.example.com', 'demo@example.com', 'x'), null);
+    assert.deepEqual(calls.map(call => new URL(call.url).pathname), ['/api/v1/auth/jellyfin', '/api/v1/auth/local']);
+
+    // Sessions send the cookie, keys send X-Api-Key, and Seerr's error message is kept.
+    calls.length = 0;
+    reply = () => new Response('{"message":"Movie Quota exceeded."}', { status: 403 });
+    await assert.rejects(api.seerr({ server: 'https://r.example.com', method: 'account', secret: 'sid' }, '/request', { method: 'POST', body: {} }),
+        error => error.status === 403 && /Quota/.test(error.message));
+    assert.equal(calls[0].init.headers.Cookie, 'connect.sid=sid');
+    reply = () => new Response('{"id":1}');
+    await api.seerr({ server: 'https://r.example.com', method: 'key', secret: 'k' }, '/auth/me');
+    assert.equal(calls[1].init.headers['X-Api-Key'], 'k');
+    assert.equal(calls[1].init.headers.Cookie, undefined);
+
+    assert.equal(api.seerrUserName({ displayName: ' ', jellyfinUsername: 'mark' }), 'mark');
+    console.log('seerr ok');
+})().catch(error => { console.error(error); process.exit(1); });
