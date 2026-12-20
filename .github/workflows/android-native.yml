@@ -46,6 +46,9 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --stacktrace
       - name: Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
+      # the build to hand out for testing: r8 and no debugger, with the debug id and key.
+      - name: Profiling APK
+        run: ./gradlew :app:assembleProfiling --stacktrace
       - name: Upload test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -60,4 +63,10 @@ jobs:
         with:
           name: navigator-android-debug
           path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload profiling APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: navigator-android-profiling
+          path: android/app/build/outputs/apk/profiling/*.apk
           if-no-files-found: error
