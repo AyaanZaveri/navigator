@@ -57,6 +57,8 @@ measure() {
     return
   fi
   echo "::group::$label $name"
+  # marks the trace, so summary.py counts each card under the flow that drew it.
+  adbt shell log -p d -t NavigatorArt "part $name-setup" || true
   if ! maestro test --format junit --output "$out/$name-setup.xml" "$here/$setup"; then
     echo "::warning::$label: $name setup failed"
     adbt exec-out screencap -p > "$out/$name-setup-failed.png" || true
@@ -65,6 +67,7 @@ measure() {
     return
   fi
   adbt shell dumpsys gfxinfo "$pkg" reset > /dev/null
+  adbt shell log -p d -t NavigatorArt "part $name" || true
   if ! maestro test --format junit --output "$out/$name.xml" "$here/$flow"; then
     echo "::warning::$label: $name flow failed"
     status=1
