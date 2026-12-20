@@ -29,7 +29,13 @@ export function validTimeline(chapters: Result["chapters"], duration: number) {
 // Keep known skip ranges exact even when the model omits one. Split content
 // around them so a cold open or post-credit scene remains navigable.
 export function normalizeChapters({ chapters }: Result, { duration, cues, segments }: ChapterInput): Result {
-    const anchors = segments.filter(s => s.kind !== "recap");
+    // Some releases have a few seconds of silent padding outside the skip
+    // range. Avoid duplicating the adjoining story chapter for that sliver.
+    const anchors = segments.filter(s => s.kind !== "recap").map(s => ({
+        ...s,
+        start: s.kind === "intro" && s.start <= 3 && !cues.some(([t]) => t < s.start) ? 0 : s.start,
+        end: s.kind === "credits" && duration - s.end <= 8 && !cues.some(([t]) => t >= s.end) ? duration : s.end,
+    }));
     const credits = cues.find(([time, text]) => time >= duration * .75
         && /^\s*[[（(](?:end|closing) credits(?: roll| music)?[\])）]/i.test(text));
     if (credits && !anchors.some(s => s.kind === "credits"))
@@ -53,6 +59,7 @@ export function normalizeChapters({ chapters }: Result, { duration, cues, segmen
         content.push({ ...item, start });
     }
     if (content.length < 2) throw Error("Insufficient chapters");
+    const intro = anchors.find(s => s.kind === "intro");
     const boundaries = [...new Set([0, duration, ...anchors.flatMap(s => [s.start, s.end]),
         ...content.map(c => c.start).filter(t => !anchors.some(s => t >= s.start - 10 && t <= s.end + 10))])]
         .sort((a, b) => a - b);
@@ -61,8 +68,19 @@ export function normalizeChapters({ chapters }: Result, { duration, cues, segmen
         const anchor = anchors.find(s => start >= s.start && start < s.end);
         if (anchor && anchor.kind !== "recap")
             return { start, end, kind: anchor.kind, title: anchor.kind === "intro" ? "Intro" : "Credits" };
+        // Some models start the menu at Intro and omit the teaser. Never
+        // borrow a later scene name for the opening footage.
+        if (intro && start < intro.start && chapters[0].start >= intro.start)
+            return { start, end, kind: "content" as const, title: "Cold Open" };
         const story = content.filter(c => c.start <= start + (anchors.some(s => s.end === start) ? 10 : 0)).at(-1)!;
         return { ...story, start, end };
+    });
+    if (intro && result[0].kind === "content" && result[1]?.kind === "intro"
+        && result[0].title === result[2]?.title) result[0].title = "Cold Open";
+    // Use the player's ordinary numbered fallback for overt plot reveals.
+    result.forEach((chapter, i) => {
+        if (chapter.kind === "content" && /\b(?:betray(?:al|s|ed)?|dies|death|killed|killer|murder(?:s|ed)?|diagnosis|confession|reveal(?:s|ed)?|gone wrong|rescued?|escape[sd]?|sacrifice|funeral|victory|defeat)\b/i.test(chapter.title))
+            chapter.title = `Chapter ${i + 1}`;
     });
     if (result.filter(c => c.kind === "content").length < 2 || !validTimeline(result, duration)) throw Error("Invalid chapter timeline");
     return { chapters: result };
