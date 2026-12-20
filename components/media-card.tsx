@@ -292,10 +292,25 @@ export function MediaCard({
                   src={imageUrl} sizes={landscape ? "320px" : undefined}
                   width={landscape ? 320 : 144} height={landscape ? 180 : 216} loading="lazy"
                   onUnavailable={failImage}
+                  onReady={backdropLogo ? () => setDecodedResumeArtwork(previous => previous.includes(imageUrl) ? previous : [...previous, imageUrl]) : undefined}
                   alt="" className={`${styles.artwork} block w-full h-full ${landscape && imageUrl === artwork.poster ? "object-contain" : "object-cover"}`}
                   draggable={false}
                 />
               ) : <ArtworkPlaceholder className="w-full h-full" aria-hidden="true" />}
+              {/* As on the iOS landscape card: the logo sits at the foot over the
+                  Continue Watching blur planes and shade, which keep it legible on
+                  bright backdrops. The planes wait for the image, as there. */}
+              {backdropLogo && imageUrl && (
+                <div className={`${styles.artworkGlass} ${styles.backdropGlass}`} aria-hidden="true">
+                  {decodedResumeArtwork.includes(imageUrl) && ["soft", "strong"].map(layer => (
+                    <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}
+                      data-blur-ready={paintedResumeBlur.includes(`${imageUrl} ${layer}`) || undefined}>
+                      <img ref={watchResumeBlur(`${imageUrl} ${layer}`)} src={imageUrl} width={320} height={180}
+                        loading="lazy" decoding="async" alt="" draggable={false} className={styles.resumeBlurImage} />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {backdropLogo && (

@@ -501,25 +501,25 @@
   }
 }
 
-/* Library landscape cards: the title logo at the lower leading corner, clear
-   of the centered Play button. The gradient keeps light logos legible. */
+/* Library landscape cards, as on iOS: the title logo centered at the foot,
+   56% of the card wide and 15% of it tall, 5% above the bottom edge. The
+   blur planes and shade under it come from .artworkGlass. */
 .backdropWordmark {
   position: absolute;
   inset: 0;
   z-index: 22;
   display: flex;
   align-items: flex-end;
-  justify-content: flex-start;
-  padding: 0 0 6% 6%;
+  justify-content: center;
+  /* Percentage padding resolves against the card width, as iOS measures it. */
+  padding-bottom: 5%;
   pointer-events: none;
-  background: linear-gradient(to top, rgb(0 0 0 / 50%), rgb(0 0 0 / 0) 55%);
 }
 
-/* 50% of the card width and about 28% of a 16:9 image's height. */
 .backdropWordmarkSlot {
   position: relative;
-  inline-size: 50%;
-  aspect-ratio: 50 / 16;
+  inline-size: 56%;
+  aspect-ratio: 56 / 15;
 }
 
 .backdropWordmarkSlot .backdropWordmarkImage {
@@ -529,7 +529,26 @@
   inline-size: 100%;
   block-size: 100%;
   object-fit: contain;
-  object-position: left bottom;
+  object-position: center bottom;
   background-color: transparent;
-  filter: drop-shadow(0 1px 4px rgb(0 0 0 / 45%));
+  filter: drop-shadow(0 1px 4px rgb(0 0 0 / 40%));
+}
+
+/* The blur copies zoom with the artwork on hover, so they stay in register. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .backdropGlass .resumeBlurImage {
+    transition: transform var(--duration-instant) var(--ease-out);
+  }
+
+  .card:hover .backdropGlass .resumeBlurImage {
+    transform: scale(1.02);
+  }
+
+  :global(html[data-native-platform="macos"]) .backdropGlass .resumeBlurImage {
+    transform: translateZ(0) scale(1);
+  }
+
+  :global(html[data-native-platform="macos"]) .card:hover .backdropGlass .resumeBlurImage {
+    transform: translateZ(0) scale(1.02);
+  }
 }
