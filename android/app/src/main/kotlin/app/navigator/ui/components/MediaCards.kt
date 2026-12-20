@@ -76,6 +76,9 @@ import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // MARK: Poster card
 
@@ -143,8 +146,7 @@ fun MediaCard(
   var foundArtwork by remember(artworkCacheKey) {
     mutableStateOf(artworkCacheKey?.let(CardArtworkCache.shared::cached))
   }
-  // true only when the card had to wait for its lookup, so it has already
-  // drawn the plain poster. home prefetches its rows, so most cards never do.
+  // true only when the card had to wait for its lookup. home prefetches its rows, so most cards never do.
   var landedLate by remember(artworkCacheKey) { mutableStateOf(false) }
 
   val composed = composedArtwork(artworkTitle, foundArtwork)
@@ -152,23 +154,37 @@ fun MediaCard(
   // a tmdb title carries its textless art; a cinemeta title looks it up.
   val needsLookup = artworkTitle != null && needsCardArtwork(artworkTitle)
   val lookupID = if (needsLookup) "${artworkTitle.kind.rawValue}:${artworkTitle.id}-$titleRevision-$tmdbRevision" else null
+  // the card shows only its final art: while a lookup is out it keeps its plain surface, and the
+  // ordinary poster shows only when the title has no textless poster or the lookup times out.
+  var lookupSettled by remember(artworkCacheKey, lookupID) {
+    mutableStateOf(lookupID == null || container == null || foundArtwork != null)
+  }
   LaunchedEffect(lookupID) {
     val title = artworkTitle ?: return@LaunchedEffect
     if (lookupID == null || container == null) return@LaunchedEffect
     val client = container.metadataSettings.client
     if (!client.findsCardArtwork) {
       foundArtwork = null
+      lookupSettled = true
       return@LaunchedEffect
     }
     val key = artworkCacheKey ?: return@LaunchedEffect
     // already showing the composed poster from the cache: nothing to swap.
     if (foundArtwork != null && CardArtworkCache.shared.cached(key) == foundArtwork) return@LaunchedEffect
     val started = System.nanoTime()
-    val found = lookUpCardArtwork(client, title, key) ?: return@LaunchedEffect
-    // a lookup that lands within a couple of frames replaces a poster nobody
-    // saw, so it snaps instead of dissolving over it.
+    val timeout = launch {
+      delay(CARD_ARTWORK_WAIT_MILLIS)
+      lookupSettled = true
+    }
+    val found = lookUpCardArtwork(client, title, key)
+    // the logo and the poster's blur planes too, so poster, blur, logo and genre show together.
+    composedArtwork(title, found)?.let { prepareComposedPoster(it, width, density) }
+    timeout.cancel()
+    // a card that timed out already shows its ordinary poster, and never swaps it.
+    if (lookupSettled) return@LaunchedEffect
     landedLate = System.nanoTime() - started > lateLookupNanos
     foundArtwork = found
+    lookupSettled = true
   }
 
   // the composed poster dissolves in over the ordinary one only when a lookup
@@ -263,6 +279,7 @@ fun MediaCard(
         PosterFace(
           item = item,
           width = width,
+          pending = !lookupSettled && composed == null,
           composed = composed,
           composedAlpha = { composedAlpha.value },
           genre = genre,
@@ -300,6 +317,25 @@ fun MediaCard(
 
 /** Two frames at 60 Hz: a lookup slower than this replaced a poster already on screen. */
 private const val lateLookupNanos = 32_000_000L
+
+/** How long a card waits for its textless poster before it shows the ordinary poster instead. */
+private const val CARD_ARTWORK_WAIT_MILLIS = 6_000L
+
+/**
+ * Decodes a composed poster's blur planes and its logo with the ink
+ * measurement, as [CardArtWarmer] does, so the card shows them on the
+ * frame its poster appears.
+ */
+private suspend fun prepareComposedPoster(art: ComposedPoster, width: Dp, density: Float) {
+  val pipeline = ImagePipeline.shared ?: return
+  val size = DpSize(width, (width.value * 1.5f).roundToInt().dp)
+  coroutineScope {
+    launch { runCatchingCancellable { ProgressiveArtwork.prewarm(art.poster, ArtworkQuality.poster, size, density) } }
+    art.logo?.let(ArtworkURL::cardLogo)?.let { logo ->
+      launch { runCatchingCancellable { if (pipeline.image(logo) != null) pipeline.wordmark(logo) } }
+    }
+  }
+}
 
 /**
  * Starts the card artwork lookups for these titles as soon as they arrive,
@@ -367,6 +403,7 @@ internal fun composedArtwork(title: CatalogTitle?, found: CardArtwork?): Compose
 private fun PosterFace(
   item: MediaItem,
   width: Dp,
+  pending: Boolean,
   composed: ComposedPoster?,
   composedAlpha: () -> Float,
   genre: String?,
@@ -380,8 +417,12 @@ private fun PosterFace(
       .clip(shape)
       .clearAndSetSemantics {},
   ) {
-    if (composed == null || composedAlpha() < 1f) {
+    if (composed == null && !pending) {
       ArtworkImage(sources = posterSources, identity = item.id, shape = shape, modifier = Modifier.matchParentSize())
+    } else if (composed == null || composedAlpha() < 1f) {
+      // the card's plain surface while its final art is on the way, and under it as it dissolves in:
+      // never the ordinary poster first.
+      Box(Modifier.matchParentSize().background(NavigatorTheme.palette.muted, shape))
     }
     if (composed != null) {
       // the composed poster is always dark, so its wordmark treats logos for a dark surface.
