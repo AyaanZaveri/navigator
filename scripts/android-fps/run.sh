@@ -13,6 +13,12 @@ here="$(cd "$(dirname "$0")" && pwd)"
 pkg=app.navigator.android.debug
 mkdir -p "$out"
 
+# A slow software-rendered emulator can raise "isn't responding" dialogs for
+# system apps such as the launcher. They cover the app and take the flows'
+# key presses, so hide them and close any that are already open.
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
+
 adb install -r "$apk"
 # turns on ArtTrace before the app starts; builds without it ignore the tag.
 adb shell setprop log.tag.NavigatorArt DEBUG
