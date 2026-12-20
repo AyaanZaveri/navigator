@@ -45,7 +45,7 @@ struct SeerrRequestPill: View {
             .accessibilityLabel(requestable ? "\(label) \(title.name) on Seerr" : "\(title.name): \(label.lowercased()) on Seerr")
             .accessibilityValue(sending ? "In progress" : "")
             .accessibilityIdentifier("title-request")
-            .sheet(isPresented: $picking) {
+            .sheet(isPresented: $picking, onDismiss: { model.errorMessage = nil }) {
                 SeerrSeasonSheet(model: model, name: title.name) { seasons in
                     await send(seasons)
                 }

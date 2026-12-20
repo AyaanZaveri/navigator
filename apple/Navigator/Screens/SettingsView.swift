@@ -13,6 +13,9 @@ struct SettingsView: View {
     @Environment(HapticsService.self) private var haptics
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showsSignIn = false
+    #if os(iOS)
+    @State private var showsSeerrConnect = false
+    #endif
 
     var body: some View {
         @Bindable var settings = settings
@@ -23,7 +26,7 @@ struct SettingsView: View {
             JellyfinSection(showsSignIn: $showsSignIn)
 
             #if os(iOS)
-            SeerrSettingsSection()
+            SeerrSettingsSection(showsConnect: $showsSeerrConnect)
             #endif
 
             Section {
@@ -89,6 +92,11 @@ struct SettingsView: View {
             SignInView()
             #endif
         }
+        #if os(iOS)
+        .sheet(isPresented: $showsSeerrConnect) {
+            SeerrConnectView()
+        }
+        #endif
         .onChange(of: model.service != nil) { _, signedIn in
             if signedIn { showsSignIn = false }
         }

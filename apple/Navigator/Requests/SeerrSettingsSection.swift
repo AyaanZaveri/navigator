@@ -10,7 +10,9 @@ import SwiftUI
 struct SeerrSettingsSection: View {
     @Environment(SeerrAccount.self) private var account
     @Environment(HapticsService.self) private var haptics
-    @State private var showsConnect = false
+    /// Owned by Settings, which presents the sheet from a row that stays put
+    /// when the connection flips this section's rows.
+    @Binding var showsConnect: Bool
     @State private var error: String?
 
     var body: some View {
@@ -40,13 +42,6 @@ struct SeerrSettingsSection: View {
             }
         }
         .groupedRows()
-        .sheet(isPresented: $showsConnect) {
-            SeerrConnectView()
-        }
-        // a connection made from the sheet closes it
-        .onChange(of: account.session != nil) { _, connected in
-            if connected { showsConnect = false }
-        }
     }
 
     @ViewBuilder
