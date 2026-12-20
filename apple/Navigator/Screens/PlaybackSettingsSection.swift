@@ -266,12 +266,21 @@ private struct OnlineSkipTimingsSection: View {
             .accessibilityIdentifier("settings-online-skips")
 
             if preferences.onlineSkipTimingsEnabled {
-                ForEach(PlaybackPreferenceValues.onlineSources, id: \.self) { source in
+                // rows follow the viewer's priority. touch and hold to drag a
+                // row; the list lifts it without edit mode.
+                ForEach(preferences.onlineSourceOrder, id: \.self) { source in
                     providerRow(source)
+                }
+                .onMove { offsets, destination in
+                    var order = preferences.onlineSourceOrder
+                    order.move(fromOffsets: offsets, toOffset: destination)
+                    withAnimation(reduceMotion ? nil : Motion.easeOut(0.3)) {
+                        preferences.setOnlineSourceOrder(order)
+                    }
                 }
             }
         } footer: {
-            ListFooter("To find missing timings, Navigator sends title IDs to the selected services. For shows, it includes season and episode numbers. Some services also receive the runtime. Turn this off to use only Jellyfin.")
+            ListFooter("Touch and hold a service, then drag it to choose which one Navigator prefers. To find missing timings, Navigator sends title IDs to the selected services. For shows, it includes season and episode numbers. Some services also receive the runtime. Turn this off to use only Jellyfin.")
         }
         .groupedRows()
     }
@@ -296,7 +305,25 @@ private struct OnlineSkipTimingsSection: View {
             }
         }
         .accessibilityLabel(name)
+        .accessibilityValue(priorityDescription(source))
+        // dragging is hard with VoiceOver, so offer the same moves as actions.
+        .accessibilityActions {
+            if source != preferences.onlineSourceOrder.first {
+                Button("Move up") { preferences.moveOnlineSource(source, by: -1) }
+            }
+            if source != preferences.onlineSourceOrder.last {
+                Button("Move down") { preferences.moveOnlineSource(source, by: 1) }
+            }
+        }
         .accessibilityIdentifier("settings-online-\(source.creditID)")
+    }
+}
+
+private extension OnlineSkipTimingsSection {
+    func priorityDescription(_ source: SkipSegment.Source) -> String {
+        let order = preferences.onlineSourceOrder
+        guard let index = order.firstIndex(of: source) else { return "" }
+        return "Priority \(index + 1) of \(order.count)"
     }
 }
 
