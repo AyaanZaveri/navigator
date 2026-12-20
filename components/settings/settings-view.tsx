@@ -45,6 +45,7 @@ import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
 import { AppUpdates } from "./app-updates";
 import { AccountSettings } from "./account-settings";
+import { SeerrSettings } from "./seerr-settings";
 import { ProviderLogo } from "@/components/provider-logo";
 import type { AccountOverview } from "@/app/actions/accounts";
 import type { JellyfinStatus } from "@/app/actions/jellyfin";
@@ -1108,6 +1109,6 @@ export function SettingsView({ category, accounts, jellyfin }: { category: Setti
     case "navigator":
         return <NavigatorSettings />;
     case "connections":
-        return <><ArtworkSettings /><MDBListSettings /><TorboxSettings /><WebSearchSettings variant="connection" /></>;
+        return <><ArtworkSettings /><MDBListSettings /><SeerrSettings /><TorboxSettings /><WebSearchSettings variant="connection" /></>;
     }
 }
