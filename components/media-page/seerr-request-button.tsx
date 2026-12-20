@@ -12,7 +12,7 @@ import { SEERR_STATUS_EVENT, seerrStateRequestable, type SeerrSeason, type Seerr
 
 const LABELS: Record<SeerrState, string> = {
     available: "Available", partial: "Request more", processing: "Downloading", pending: "Requested",
-    declined: "Request again", failed: "Request again", blocked: "Blocked", requestable: "Request",
+    declined: "Request", failed: "Request", blocked: "Blocked", requestable: "Request",
 };
 const SEASON_LABELS: Record<SeerrSeason["state"], string> = {
     available: "Available", processing: "Downloading", pending: "Requested", declined: "Declined", failed: "Failed", requestable: "",
