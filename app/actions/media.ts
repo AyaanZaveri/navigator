@@ -1029,10 +1029,11 @@ export async function fetchResumeTextlessBackdrops(titles: { id: string; type: "
 
 /** Textless posters and logos for poster cards, as the native apps draw them.
  * Titles without a textless poster are left out, so their cards keep the
- * ordinary poster. Without a TMDB token this returns nothing. */
+ * ordinary poster. Without a TMDB token this returns nothing. When the user
+ * prefers add-on metadata, cards keep the posters their add-ons supply. */
 export async function fetchCardArtwork(titles: { id: string; type: "movie" | "series" }[]): Promise<Record<string, { poster: string; logo?: string }>> {
   const unique = new Map<string, { id: string; type: "movie" | "series" }>();
-  if (!Array.isArray(titles)) return {};
+  if (!Array.isArray(titles) || await getPreferAddonMetadata()) return {};
   for (const title of titles.slice(0, 48)) {
     if (!title || typeof title.id !== "string" || !/^(tt\d+|tmdb:[1-9]\d*)$/.test(title.id)
       || (title.type !== "movie" && title.type !== "series")) continue;

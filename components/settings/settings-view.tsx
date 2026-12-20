@@ -36,6 +36,7 @@ import {
 import { isSmallModelProvider, latestSmallModel, OPENAI_DEFAULT_BASE_URL, type ModelsDevModel } from "@/lib/models-dev";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { clearCardArtwork } from "@/lib/card-artwork";
 import { getArtworkSettings, saveArtworkToken, removeArtworkToken, saveMetadataProvider, savePreferAddonMetadata, type ArtworkSettingsState } from "@/app/actions/artwork-settings";
 import { getMDBListSettings, saveMDBListKey, removeMDBListKey, type MDBListSettingsState } from "@/app/actions/mdblist-settings";
 import { disconnectTorbox, finishTorboxSignIn, getTorboxStatus, saveTorboxKey, startTorboxSignIn, type TorboxSignIn, type TorboxStatus } from "@/app/actions/torbox";
@@ -559,6 +560,7 @@ function ArtworkSettings() {
     }, []);
 
     function invalidateMetadata() {
+        clearCardArtwork();
         queries?.metadata.invalidate();
         invalidateSeriesSeasons();
         if (queries) {
@@ -626,7 +628,7 @@ function ArtworkSettings() {
             <Field orientation="horizontal">
                 <FieldContent>
                     <FieldLabel htmlFor="prefer-addon-metadata">Prefer add-on metadata</FieldLabel>
-                    <FieldDescription id="prefer-addon-metadata-description">Use artwork and title details from your add-ons when available</FieldDescription>
+                    <FieldDescription id="prefer-addon-metadata-description">Use posters and title details from your installed add-ons instead of the provider above</FieldDescription>
                 </FieldContent>
                 <Switch id="prefer-addon-metadata" checked={state.preferAddonMetadata}
                     aria-describedby={providerError ? "prefer-addon-metadata-description metadata-provider-error" : "prefer-addon-metadata-description"} disabled={loading || !!pending}
