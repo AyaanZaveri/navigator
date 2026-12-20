@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- settings: the Requests section. wording from the web app's seerr settings. -->
+    <string name="seerr_settings_header">Requests</string>
+    <string name="seerr_connect">Connect Seerr</string>
+    <string name="seerr_connect_note">Request movies and shows your server doesn’t have</string>
+    <string name="seerr_signed_in_at">Signed in · %1$s</string>
+    <string name="seerr_api_key_at">API key · %1$s</string>
+    <string name="seerr_disconnect">Disconnect</string>
+
+    <!-- the connect sheet -->
+    <string name="seerr_dialog_label">Connect Seerr</string>
+    <string name="seerr_connect_with">Connect with</string>
+    <string name="seerr_method_account">Sign in</string>
+    <string name="seerr_method_key">API key</string>
+    <string name="seerr_server_placeholder">Server address</string>
+    <string name="seerr_username_placeholder">Username or email</string>
+    <string name="seerr_password_placeholder">Password</string>
+    <string name="seerr_key_placeholder">API key</string>
+    <string name="seerr_key_hint">In Seerr, open Settings, General. Requests come from the key’s owner, usually the admin.</string>
+    <string name="seerr_submit">Connect</string>
+    <string name="seerr_in_progress">Connecting</string>
+    <string name="seerr_generic_error">Couldn’t reach this server. Check the address and that Seerr is running.</string>
+
+    <!-- the Request pill on a title page -->
+    <string name="seerr_request">Request</string>
+    <string name="seerr_request_more">Request more</string>
+    <string name="seerr_request_again">Request again</string>
+    <string name="seerr_requested">Requested</string>
+    <string name="seerr_downloading">Downloading</string>
+    <string name="seerr_blocked">Blocked</string>
+    <string name="seerr_requesting">Requesting</string>
+    <string name="seerr_request_spoken">%1$s %2$s on Seerr</string>
+    <string name="seerr_status_spoken">%1$s: %2$s on Seerr</string>
+
+    <!-- the season sheet for a show -->
+    <string name="seerr_season_title">Request %1$s</string>
+    <string name="seerr_season_subtitle">Choose the seasons to add to your server</string>
+    <string name="seerr_season_available">Available</string>
+    <string name="seerr_season_downloading">Downloading</string>
+    <string name="seerr_season_requested">Requested</string>
+    <string name="seerr_season_declined">Declined</string>
+    <string name="seerr_season_failed">Failed</string>
+    <plurals name="seerr_season_episodes">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
+    <string name="seerr_request_all">Request all</string>
+    <plurals name="seerr_request_seasons">
+        <item quantity="one">Request %d season</item>
+        <item quantity="other">Request %d seasons</item>
+    </plurals>
+</resources>

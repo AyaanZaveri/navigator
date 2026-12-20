@@ -57,6 +57,8 @@ import app.navigator.core.MetadataProvider
 import app.navigator.core.MetadataSettings
 import app.navigator.core.PlaybackPreferences
 import app.navigator.core.Route
+import app.navigator.core.SeerrAccount
+import app.navigator.core.SeerrSessionStore
 import app.navigator.core.StoredSession
 import app.navigator.core.TrackPreferences
 import app.navigator.platform.HapticsService
@@ -103,6 +105,7 @@ fun SettingsScreen() {
     appModel = container.appModel,
     appSettings = container.appSettings,
     metadataSettings = container.metadataSettings,
+    seerr = container.seerr,
     playbackPreferences = container.playbackPreferences,
     server = viewModel.server,
     autoplay = autoplay,
@@ -120,6 +123,7 @@ private fun SettingsContent(
   appModel: AppModel,
   appSettings: AppSettings,
   metadataSettings: MetadataSettings,
+  seerr: SeerrAccount,
   playbackPreferences: PlaybackPreferences,
   server: ServerSettingsController?,
   autoplay: ServerSettingsController.AutoplayState,
@@ -136,6 +140,8 @@ private fun SettingsContent(
   val scope = rememberCoroutineScope()
   val menu = remember { SettingsMenuState() }
   var showsSignIn by rememberSaveable { mutableStateOf(false) }
+  var showsSeerrConnect by rememberSaveable { mutableStateOf(false) }
+  val seerrSession by seerr.session.collectAsStateWithLifecycle()
 
   val service by appModel.service.collectAsStateWithLifecycle()
   val homeLibraryOnly by appModel.homeLibraryOnly.collectAsStateWithLifecycle()
@@ -323,6 +329,20 @@ private fun SettingsContent(
         onOpenCredential = { router.open(Route.MetadataCredential(it.rawValue)) },
       )
 
+      seerrSettingsSection(
+        resources = resources,
+        session = seerrSession,
+        onConnect = {
+          haptics.play(HapticFeedback.selection)
+          showsSeerrConnect = true
+        },
+        onDisconnect = {
+          // disconnecting removes a saved sign-in, so it feels like the other deletions.
+          haptics.play(HapticFeedback.remove)
+          scope.launch { seerr.disconnect() }
+        },
+      )
+
       aboutSection(resources, onLicenses = { router.open(Route.Licenses) })
 
       if (session != null) {
@@ -344,6 +364,11 @@ private fun SettingsContent(
   }
 
   SignInSheet(visible = showsSignIn && session == null, onDismiss = { showsSignIn = false })
+  SeerrConnectSheet(
+    visible = showsSeerrConnect && seerrSession == null,
+    jellyfinUser = session?.userName,
+    onDismiss = { showsSeerrConnect = false },
+  )
 }
 
 // parity: home.library-only
@@ -498,6 +523,7 @@ private fun SettingsPreview(signedIn: Boolean, dark: Boolean) {
         appModel = model,
         appSettings = remember { AppSettings(store) },
         metadataSettings = metadata,
+        seerr = remember { SeerrAccount(SeerrSessionStore(secure)) },
         playbackPreferences = model.playbackPreferences,
         server = null,
         autoplay = ServerSettingsController.AutoplayState(load = ServerSettingsController.Autoplay.Loaded(true)),

@@ -15,6 +15,9 @@ import app.navigator.core.MetadataSettings
 import app.navigator.core.NavigatorHttp
 import app.navigator.core.PlaybackPreferences
 import app.navigator.core.SecureStore
+import app.navigator.core.SeerrAccount
+import app.navigator.core.SeerrClient
+import app.navigator.core.SeerrSessionStore
 import app.navigator.core.SettingsStore
 import app.navigator.core.SkipTimingCache
 import app.navigator.core.SkipTimingProviders
@@ -70,6 +73,9 @@ class AppContainer(
 
   /** The metadata provider and its keys. Its secrets go in [secureStore]. */
   val metadataSettings: MetadataSettings = MetadataSettings(session = http, store = secureStore)
+
+  /** The connected Seerr server for requests. Its cookie or key lives in [secureStore]. */
+  val seerr: SeerrAccount = SeerrAccount(store = SeerrSessionStore(secureStore), client = SeerrClient(http))
 
   /** The session and Home content. Call `restore()` once at launch (the root view does). */
   val appModel: AppModel = AppModel(
