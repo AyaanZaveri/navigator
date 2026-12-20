@@ -24,6 +24,30 @@ struct PlaybackPreferencesTests {
         #expect(preferences.values.activeOnlineSources == [.theIntroDB, .skipDB, .introDB])
         #expect(preferences.values == PlaybackPreferenceValues())
         #expect(preferences.values.wantedKinds == [.intro, .recap, .credits])
+        #expect(preferences.onlineSourceOrder == [.skipDB, .theIntroDB, .introDB])
+    }
+
+    @Test func providerOrderSavesAndRestores() {
+        let store = defaults()
+        let preferences = PlaybackPreferences(defaults: store)
+        preferences.moveOnlineSource(.introDB, by: -2)
+        #expect(preferences.onlineSourceOrder == [.introDB, .skipDB, .theIntroDB])
+        preferences.moveOnlineSource(.skipDB, by: 5)
+        #expect(preferences.onlineSourceOrder == [.introDB, .theIntroDB, .skipDB])
+        #expect(store.stringArray(forKey: "navigator.playback.onlineSkipTimings.order") == ["introDB", "theIntroDB", "skipDB"])
+
+        let restored = PlaybackPreferences(defaults: store)
+        #expect(restored.onlineSourceOrder == [.introDB, .theIntroDB, .skipDB])
+        #expect(restored.values.onlineSourceOrder == [.introDB, .theIntroDB, .skipDB])
+    }
+
+    @Test func staleProviderOrderIsRepaired() {
+        let store = defaults()
+        store.set(["introDB", "jellyfin", "nonsense", "introDB"], forKey: "navigator.playback.onlineSkipTimings.order")
+        let preferences = PlaybackPreferences(defaults: store)
+        #expect(preferences.onlineSourceOrder == [.introDB, .skipDB, .theIntroDB])
+        preferences.setOnlineSourceOrder([.theIntroDB, .jellyfin])
+        #expect(preferences.onlineSourceOrder == [.theIntroDB, .skipDB, .introDB])
     }
 
     @Test func savesAndRestores() {

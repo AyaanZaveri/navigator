@@ -10,6 +10,19 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
     ]
     /// Online providers available in settings.
     public static let onlineSources: [SkipSegment.Source] = [.theIntroDB, .skipDB, .introDB]
+    /// The priority of online providers before the viewer changes it.
+    /// SkipDB matches the release, so it leads.
+    public static let defaultOnlineSourceOrder: [SkipSegment.Source] = [.skipDB, .theIntroDB, .introDB]
+
+    /// Keeps known online providers once each, in the given order, then adds
+    /// any missing ones in the default order.
+    public static func normalizedOrder(_ order: [SkipSegment.Source]) -> [SkipSegment.Source] {
+        var result: [SkipSegment.Source] = []
+        for source in order + defaultOnlineSourceOrder where onlineSources.contains(source) && !result.contains(source) {
+            result.append(source)
+        }
+        return result
+    }
 
     public var actions: [SkipSegment.Kind: SkipSegmentAction]
     public var stillWatching: StillWatchingPreset
@@ -17,6 +30,9 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
     public var onlineSkipTimingsEnabled: Bool
     /// Providers left on. Used only when the master switch is on.
     public var enabledOnlineSources: Set<SkipSegment.Source>
+    /// Online providers from first to last choice. When two providers have
+    /// timings of the same quality for a kind, the earlier one wins.
+    public var onlineSourceOrder: [SkipSegment.Source]
 
     // MARK: Streaming quality
     public var streamingQuality: StreamingQuality
@@ -26,12 +42,14 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
                 stillWatching: StillWatchingPreset = .default,
                 onlineSkipTimingsEnabled: Bool = true,
                 enabledOnlineSources: Set<SkipSegment.Source> = Set(onlineSources),
+                onlineSourceOrder: [SkipSegment.Source] = defaultOnlineSourceOrder,
                 streamingQuality: StreamingQuality = .original,
                 preferTrickplay: Bool = true) {
         self.actions = actions
         self.stillWatching = stillWatching
         self.onlineSkipTimingsEnabled = onlineSkipTimingsEnabled
         self.enabledOnlineSources = enabledOnlineSources
+        self.onlineSourceOrder = Self.normalizedOrder(onlineSourceOrder)
         self.streamingQuality = streamingQuality
         self.preferTrickplay = preferTrickplay
     }
@@ -63,6 +81,7 @@ public final class PlaybackPreferences {
         public static let stillWatching = "navigator.playback.stillWatching"
         public static let onlineSkipTimingsEnabled = "navigator.playback.onlineSkipTimings.enabled"
         public static let onlineSkipTimingSources = "navigator.playback.onlineSkipTimings.sources"
+        public static let onlineSkipTimingOrder = "navigator.playback.onlineSkipTimings.order"
         public static let streamingQuality = "navigator.playback.streamingQuality"
         public static let prefetchPlayback = "navigator.playback.prefetch"
         public static let preferTrickplay = "navigator.playback.preferTrickplay"
@@ -86,6 +105,10 @@ public final class PlaybackPreferences {
     /// All providers are on by default. The master switch controls
     /// whether the loader uses them.
     public private(set) var enabledOnlineSources: Set<SkipSegment.Source>
+
+    /// Online providers from first to last choice. Set it with
+    /// `moveOnlineSources(fromOffsets:toOffset:)` or `setOnlineSourceOrder(_:)`.
+    public private(set) var onlineSourceOrder: [SkipSegment.Source]
 
     // MARK: Streaming quality
     public var streamingQuality: StreamingQuality {
@@ -126,6 +149,9 @@ public final class PlaybackPreferences {
         } else {
             enabledOnlineSources = Set(PlaybackPreferenceValues.onlineSources)
         }
+        onlineSourceOrder = PlaybackPreferenceValues.normalizedOrder(
+            (defaults.stringArray(forKey: Key.onlineSkipTimingOrder) ?? []).compactMap(SkipSegment.Source.init(rawValue:))
+        )
     }
 
     public func action(for kind: SkipSegment.Kind) -> SkipSegmentAction {
@@ -149,11 +175,31 @@ public final class PlaybackPreferences {
         defaults.set(saved, forKey: Key.onlineSkipTimingSources)
     }
 
+    /// Saves a new provider priority. Unknown and repeated sources are
+    /// dropped, and missing ones go last.
+    public func setOnlineSourceOrder(_ order: [SkipSegment.Source]) {
+        onlineSourceOrder = PlaybackPreferenceValues.normalizedOrder(order)
+        defaults.set(onlineSourceOrder.map(\.rawValue), forKey: Key.onlineSkipTimingOrder)
+    }
+
+    /// Moves one provider up or down by `offset` places, for the
+    /// accessibility actions.
+    public func moveOnlineSource(_ source: SkipSegment.Source, by offset: Int) {
+        guard let index = onlineSourceOrder.firstIndex(of: source) else { return }
+        let target = min(max(index + offset, 0), onlineSourceOrder.count - 1)
+        guard target != index else { return }
+        var order = onlineSourceOrder
+        order.remove(at: index)
+        order.insert(source, at: target)
+        setOnlineSourceOrder(order)
+    }
+
     /// A copy for the segment loader and the player.
     public var values: PlaybackPreferenceValues {
         PlaybackPreferenceValues(actions: actions, stillWatching: stillWatching,
                                  onlineSkipTimingsEnabled: onlineSkipTimingsEnabled,
-                                 enabledOnlineSources: enabledOnlineSources, streamingQuality: streamingQuality,
+                                 enabledOnlineSources: enabledOnlineSources,
+                                 onlineSourceOrder: onlineSourceOrder, streamingQuality: streamingQuality,
                                  preferTrickplay: preferTrickplay)
     }
 }

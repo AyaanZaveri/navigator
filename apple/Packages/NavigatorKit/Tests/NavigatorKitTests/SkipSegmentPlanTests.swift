@@ -172,6 +172,32 @@ struct SkipSegmentMergeTests {
                 "An uncertain SkipDB intro never beats sound timing")
     }
 
+    @Test func viewerOrderPicksTheProviderWithinATier() {
+        func winner(_ online: [SkipSegment], _ order: [SkipSegment.Source]) -> SkipSegment.Source? {
+            SkipSegmentPlan.merge(jellyfin: [], online: online, duration: 1342.1, order: order).first { $0.kind == .intro }?.source
+        }
+        let sound = [skipDBExact[0], segment(.intro, 80, 92, .theIntroDB, .verified), segment(.intro, 74, 87, .introDB, .verified)]
+        #expect(winner(sound, [.skipDB, .theIntroDB, .introDB]) == .skipDB)
+        #expect(winner(sound, [.introDB, .skipDB, .theIntroDB]) == .introDB)
+        #expect(winner(sound, [.theIntroDB, .introDB, .skipDB]) == .theIntroDB)
+        #expect(winner(Array(sound.dropFirst()), [.skipDB, .introDB]) == .introDB, "A missing provider goes last")
+    }
+
+    @Test func orderNeverLiftsAnUnverifiedTimingAboveASoundOne() {
+        let unverifiedSkipDB = segment(.intro, 72.7, 85.3, .skipDB, .unverified, confidence: 0.6)
+        let weak = segment(.intro, 80, 100, .theIntroDB, .verified, confidence: 0.3)
+        let introDB = segment(.intro, 200, 215, .introDB, .verified)
+        let plan = SkipSegmentPlan.merge(jellyfin: [], online: [unverifiedSkipDB, weak], duration: 1342.1,
+                                         order: [.skipDB, .theIntroDB, .introDB])
+        #expect(plan.first?.source == .theIntroDB)
+        let first = SkipSegmentPlan.merge(jellyfin: [], online: [weak, introDB], duration: 1342.1,
+                                          order: [.theIntroDB, .introDB, .skipDB])
+        #expect(first.first?.source == .introDB, "Weak TheIntroDB consensus stays below sound timings")
+        let jellyfin = SkipSegmentPlan.merge(jellyfin: [segment(.intro, 60, 90)], online: [introDB], duration: 1342.1,
+                                             order: [.introDB])
+        #expect(jellyfin.map(\.source) == [.jellyfin], "Jellyfin always comes first")
+    }
+
     @Test func corroborationPromotesAnUnverifiedIntro() {
         let unverified = segment(.intro, 72.7, 85.3, .skipDB, .unverified, confidence: 0.6)
         let agreeing = SkipSegmentPlan.merge(jellyfin: [], online: [

@@ -43,18 +43,19 @@ public enum SkipSegmentPlan {
     ///
     /// A provider passes `.infinity` as the end of an open range; it ends at
     /// `duration`. Jellyfin segments always win. Online sources fill only the
-    /// kinds Jellyfin did not provide, in this order:
+    /// kinds Jellyfin did not provide, in three tiers. Within each tier the
+    /// providers follow `order`, the viewer's priority:
     ///
-    /// 1. SkipDB, exact, verified or corroborated.
-    /// 2. TheIntroDB with a confidence of 0.5 or more, or none.
-    /// 3. IntroDB.
-    /// 4. TheIntroDB under 0.5.
-    /// 5. SkipDB, unverified.
-    /// 6. TheIntroDB, unverified.
-    /// 7. IntroDB, unverified.
+    /// 1. Sound timings: exact, verified or corroborated, and TheIntroDB
+    ///    with a confidence of 0.5 or more, or none.
+    /// 2. Sound TheIntroDB timings under 0.5.
+    /// 3. Unverified timings.
     ///
-    /// The first group that has a kind supplies every segment of that kind.
-    public static func merge(jellyfin: [SkipSegment], online: [SkipSegment], duration: Double) -> [SkipSegment] {
+    /// The default order (SkipDB, TheIntroDB, IntroDB) is the order the
+    /// desktop tests settled on. The first group that has a kind supplies
+    /// every segment of that kind.
+    public static func merge(jellyfin: [SkipSegment], online: [SkipSegment], duration: Double,
+                             order: [SkipSegment.Source] = PlaybackPreferenceValues.defaultOnlineSourceOrder) -> [SkipSegment] {
         guard duration.isFinite, duration > 0 else { return [] }
         let server = prepared(jellyfin.filter { $0.source == .jellyfin }, duration: duration)
         let candidates = prepared(online.filter { $0.source != .jellyfin }, duration: duration)
@@ -63,21 +64,19 @@ public enum SkipSegmentPlan {
             }
         let checked = corroborated(candidates)
 
-        func from(_ source: SkipSegment.Source, _ test: (SkipSegment) -> Bool) -> [SkipSegment] {
-            checked.filter { $0.source == source && test($0) }
+        // a provider missing from the order still counts, after the listed ones,
+        // so a stale saved order never hides a source.
+        let ranked = PlaybackPreferenceValues.normalizedOrder(order)
+        func tier(_ test: @escaping (SkipSegment) -> Bool) -> [[SkipSegment]] {
+            ranked.map { source in checked.filter { $0.source == source && test($0) } }
         }
         let sound: (SkipSegment) -> Bool = { $0.trust != .unverified }
-        let weak: (SkipSegment) -> Bool = { ($0.confidence ?? 1) < 0.5 }
-        let groups: [[SkipSegment]] = [
-            server,
-            from(.skipDB, sound),
-            from(.theIntroDB) { sound($0) && !weak($0) },
-            from(.introDB, sound),
-            from(.theIntroDB) { sound($0) && weak($0) },
-            from(.skipDB) { !sound($0) },
-            from(.theIntroDB) { !sound($0) },
-            from(.introDB) { !sound($0) },
-        ]
+        // only TheIntroDB averages submissions, so only its low confidence means weak consensus.
+        let weak: (SkipSegment) -> Bool = { $0.source == .theIntroDB && ($0.confidence ?? 1) < 0.5 }
+        let groups: [[SkipSegment]] = [server]
+            + tier { sound($0) && !weak($0) }
+            + tier { sound($0) && weak($0) }
+            + tier { !sound($0) }
         var merged: [SkipSegment] = []
         for group in groups {
             let covered = Set(merged.map(\.kind))

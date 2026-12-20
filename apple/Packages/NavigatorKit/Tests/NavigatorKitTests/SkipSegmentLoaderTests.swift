@@ -103,6 +103,18 @@ struct SkipSegmentLoaderTests {
         #expect(Set(log.all) == [.skipDB, .theIntroDB, .introDB])
     }
 
+    @Test func followsTheViewersProviderOrder() async {
+        let log = CallLog()
+        let skipDB = SkipSegment(kind: .intro, start: 65.7, end: 78, source: .skipDB)
+        let introDB = SkipSegment(kind: .intro, start: 66, end: 79, source: .introDB)
+        let values = await collect(SkipSegmentLoader.segments(
+            durationSeconds: duration, preferences: PlaybackPreferenceValues(onlineSourceOrder: [.introDB, .skipDB, .theIntroDB]),
+            providers: [FakeProvider(source: .skipDB, segments: [skipDB], log: log),
+                        FakeProvider(source: .introDB, segments: [introDB], log: log)],
+            jellyfin: { [] }, query: { query }))
+        #expect(values.last == [introDB])
+    }
+
     @Test func respectsProviderSwitchesAndSkipsJellyfinWithoutSegments() async {
         let log = CallLog()
         var preferences = online

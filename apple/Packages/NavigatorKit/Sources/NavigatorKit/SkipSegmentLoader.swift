@@ -53,7 +53,8 @@ public enum SkipSegmentLoader {
         let (stream, continuation) = AsyncStream.makeStream(of: [SkipSegment].self, bufferingPolicy: .bufferingNewest(1))
         let task = Task {
             let server = (try? await jellyfin?()) ?? []
-            var plan = SkipSegmentPlan.merge(jellyfin: server, online: [], duration: durationSeconds)
+            var plan = SkipSegmentPlan.merge(jellyfin: server, online: [], duration: durationSeconds,
+                                             order: preferences.onlineSourceOrder)
             continuation.yield(plan)
 
             // Online sources only fill kinds Jellyfin did not provide.
@@ -72,7 +73,8 @@ public enum SkipSegmentLoader {
                 var online: [SkipSegment] = []
                 for await answer in group {
                     online += answer.filter { missing.contains($0.kind) && $0.source != .jellyfin }
-                    let next = SkipSegmentPlan.merge(jellyfin: server, online: online, duration: durationSeconds)
+                    let next = SkipSegmentPlan.merge(jellyfin: server, online: online, duration: durationSeconds,
+                                                     order: preferences.onlineSourceOrder)
                     if next != plan, !Task.isCancelled {
                         plan = next
                         continuation.yield(plan)
