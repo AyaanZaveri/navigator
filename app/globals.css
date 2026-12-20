@@ -422,5 +422,10 @@ html[data-input-modality="pointer"] :focus-visible:not(:is(input, textarea, sele
   --ring: transparent;
   --focus-halo: transparent;
   outline-color: transparent !important;
+}
+
+/* menus focus their own container when the pointer leaves a row. containers never draw a
+   focus halo, so leave their floating shadow alone; wiping it made the shadow blink on hover. */
+html[data-input-modality="pointer"] :focus-visible:not(:is(input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"])):not(:where([data-player-subtitle-menu], [data-subtitle-timing], [data-audio-timing])) {
   box-shadow: var(--tw-shadow, 0 0 #0000) !important;
 }
