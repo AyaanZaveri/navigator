@@ -12,6 +12,7 @@ pub struct Placement {
     pub maximized: bool,
 }
 
+#[cfg(any(windows, test))]
 pub struct Display {
     pub x: i32,
     pub y: i32,
@@ -28,6 +29,7 @@ impl Placement {
         }
     }
 
+    #[cfg(any(windows, test))]
     pub fn restore(&self, displays: &[Display]) -> Option<Self> {
         if !self.width.is_finite()
             || !self.height.is_finite()

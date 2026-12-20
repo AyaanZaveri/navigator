@@ -2,7 +2,7 @@ use crate::{
     App, desktop_media, platform, protocol, receive,
     server::Server,
     startup_log::record,
-    window_state::{Display, Placement},
+    window_state::Placement,
 };
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -14,7 +14,7 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Window, WindowBuilder};
@@ -108,11 +108,7 @@ impl Drop for PendingBackend {
     }
 }
 
-fn placement(window: &Window) -> Option<Placement> {
-    let position = window.outer_position().ok()?;
-    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
-    Some(Placement { x: position.x, y: position.y, width: size.width, height: size.height, maximized: false })
-}
+mod placement;
 
 fn defer_window_action(window: &Rc<Window>, action: impl FnOnce(&Window) + Send + 'static) {
     use dispatch2::{DispatchQueue, MainThreadBound};
@@ -154,16 +150,11 @@ pub fn run(mut app: App) -> Result<(), String> {
         }
     })?;
     let state_path = app.data.join("window.json");
-    let displays: Vec<_> = event_loop.available_monitors().map(|monitor| Display {
-        x: monitor.position().x, y: monitor.position().y,
-        width: monitor.size().width, height: monitor.size().height, scale: monitor.scale_factor(),
-    }).collect();
     let saved = (!app.smoke).then(|| std::fs::read(&state_path).ok())
-        .flatten().and_then(|bytes| serde_json::from_slice::<Placement>(&bytes).ok())
-        .and_then(|placement| placement.restore(&displays));
+        .flatten().and_then(|bytes| serde_json::from_slice::<Placement>(&bytes).ok());
     let builder = WindowBuilder::new()
         .with_title("Navigator")
-        .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_inner_size(LogicalSize::new(1200.0, 750.0))
         .with_min_inner_size(LogicalSize::new(720.0, 480.0));
     // Keep AppKit's real window buttons/fullscreen behavior, with the WebView
     // extending behind the transparent titlebar instead of a separate strip.
@@ -174,9 +165,9 @@ pub fn run(mut app: App) -> Result<(), String> {
         .with_fullsize_content_view(true)
         // Eight points higher, matching the player Back button's center.
         .with_traffic_light_inset(LogicalPosition::new(16.0, 30.0));
-    let builder = if let Some(saved) = saved {
-        builder.with_position(PhysicalPosition::new(saved.x, saved.y))
-            .with_inner_size(LogicalSize::new(saved.width.max(720.0), saved.height.max(480.0)))
+    let builder = if let Some(frame) = placement::initial(saved) {
+        builder.with_position(frame.origin)
+            .with_inner_size(LogicalSize::new(frame.width, frame.height))
     } else { builder };
     let window = Rc::new(builder.build(&event_loop).map_err(|e| e.to_string())?);
     record(&startup_log, started, "window-created");
@@ -184,7 +175,7 @@ pub fn run(mut app: App) -> Result<(), String> {
         .map(|(resources, port)| PendingBackend::start(resources, port, proxy.clone(), startup_log.clone(), started))
         .transpose()?;
     let packaged = backend.is_some();
-    let mut normal = placement(&window);
+    let mut normal = placement::current(&window);
     let mut media_session = desktop_media::Session::default();
     let mut media_controls = (!app.smoke).then(|| desktop_media::Controls::new({
         let proxy = proxy.clone();
@@ -584,7 +575,7 @@ pub fn run(mut app: App) -> Result<(), String> {
                 surface.resize(size.width, size.height);
                 #[cfg(target_os = "macos")]
                 surface.refresh_hdr();
-                if !fullscreen && window.fullscreen().is_none() && window.is_visible() { normal = placement(&window); }
+                if !fullscreen && window.fullscreen().is_none() && window.is_visible() { normal = placement::current(&window); }
             }
             Event::WindowEvent {
                 event: WindowEvent::ScaleFactorChanged { new_inner_size, .. },
@@ -593,7 +584,7 @@ pub fn run(mut app: App) -> Result<(), String> {
                 surface.resize(new_inner_size.width, new_inner_size.height);
                 #[cfg(target_os = "macos")]
                 surface.refresh_hdr();
-                if !fullscreen && window.fullscreen().is_none() && window.is_visible() { normal = placement(&window); }
+                if !fullscreen && window.fullscreen().is_none() && window.is_visible() { normal = placement::current(&window); }
             }
             Event::WindowEvent {
                 event: WindowEvent::Moved(_) | WindowEvent::Focused(true),
@@ -602,7 +593,7 @@ pub fn run(mut app: App) -> Result<(), String> {
                 #[cfg(target_os = "macos")]
                 surface.refresh_hdr();
                 if !fullscreen && window.fullscreen().is_none() && window.is_visible() && !window.is_minimized() {
-                    normal = placement(&window);
+                    normal = placement::current(&window);
                 }
             }
             Event::WindowEvent {
