@@ -42,9 +42,10 @@ function ProfileMenu({ email, profile, onSignOut = logout }: ProfileMenuProps) {
                 { label: "Home", icon: <Home size={16} aria-hidden="true" />, onSelect: () => router.push("/") },
                 // Jellyfin libraries and add-on catalogs, one chip row for each account.
                 { label: "Libraries", icon: <LibraryBig size={16} aria-hidden="true" />, onSelect: () => router.push("/libraries") },
-                { label: "Settings", keys: [shortcutModifier, ","], icon: <Settings size={16} aria-hidden="true" />, onSelect: () => router.push("/settings") },
                 { label: "Accounts", icon: <Users size={16} aria-hidden="true" />, onSelect: () => router.push("/settings/accounts") },
                 { label: "Add-ons", icon: <Puzzle size={16} aria-hidden="true" />, onSelect: () => router.push("/addons") },
+                // Last, beside Theme: both are app preferences.
+                { label: "Settings", keys: [shortcutModifier, ","], icon: <Settings size={16} aria-hidden="true" />, onSelect: () => router.push("/settings") },
                 ...(mounted && ["android", "ios"].includes(desktopBridge()?.platform ?? "") ? [
                     { label: "App settings", icon: <Settings size={16} aria-hidden="true" />, onSelect: () => desktopBridge()?.send({ type: "settings" }) },
                 ] : []),
