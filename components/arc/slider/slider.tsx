@@ -189,7 +189,7 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
   const lag0 = useMotionValue(0), lag1 = useMotionValue(0);
   const shown0 = useTransform(() => pos0.get() + lag0.get());
   const shown1 = useTransform(() => pos1.get() + lag1.get());
-  const clipPath = useTransform(() => { const from = isRange ? clamp(shown0.get(), 0, 100) : 0; const to = clamp((isRange ? shown1 : shown0).get(), 0, 100); return `inset(0 ${(100 - to).toFixed(3)}% 0 ${from.toFixed(3)}% round 999px)`; });
+  const clipPath = useTransform(() => { const from = isRange ? clamp(shown0.get(), 0, 100) : 0; const to = clamp((isRange ? shown1 : shown0).get(), 0, 100); const edge = (share: number) => `calc(var(--slider-thumb) / 2 + (100% - var(--slider-thumb)) * ${(share / 100).toFixed(5)})`; return `inset(0 ${edge(100 - to)} 0 ${isRange ? edge(from) : "0px"} round 999px)`; });
   const thumbs = [{ pos: pos0, lag: lag0, shown: shown0 }, { pos: pos1, lag: lag1, shown: shown1 }];
 
   const emit = (next: number[]) => (isRange ? [next[0], next[1]] : next[0]) as T;
@@ -385,7 +385,7 @@ export function Slider<T extends SliderValue = number>({ label, value, defaultVa
       <div className={styles.control} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd} onMouseDown={event => event.preventDefault()}>
         <div ref={trackRef} className={styles.track}>
           {ticks.map(mark => <span key={mark.value} className={styles.tick} style={{ left: `${pct(mark.value)}%` }} />)}
-          <motion.div className={styles.fill} style={{ clipPath }}>{ticks.map(mark => <span key={mark.value} className={styles.tick} style={{ left: `${pct(mark.value)}%` }} />)}</motion.div>
+          <motion.div className={styles.fill} style={{ clipPath }}><span className={styles.fillTicks}>{ticks.map(mark => <span key={mark.value} className={styles.tick} style={{ left: `${pct(mark.value)}%` }} />)}</span></motion.div>
         </div>
         <div ref={thumbsRef} className={styles.thumbs}>
           {values.map((item, index) => <Thumb key={index} quiet={quiet === index} index={index} shown={thumbs[index]!.shown} value={item} text={formatValue(item)} low={lowOf(index, values)} high={highOf(index, values)}

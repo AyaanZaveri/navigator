@@ -1,4 +1,4 @@
-/* Set --slider-thumb and --slider-track to resize. The track is inset by half a thumb, so a thumb at either limit stays inside the box. */
+/* Set --slider-thumb and --slider-track to resize. The bar runs edge to edge so it lines up with the label; only the thumb's travel is inset by half a thumb, so a thumb at either limit stays inside the box. */
 .root { --slider-thumb: 22px; --slider-track: 6px; display: grid; width: 100%; min-width: 0; color: var(--foreground); font-size: var(--text-sm); line-height: var(--leading-body); letter-spacing: var(--tracking-body); user-select: none; -webkit-user-select: none; }
 .header { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
 .label { min-width: 0; font-weight: 500; }
@@ -10,9 +10,12 @@
 .end { display: flex; grid-area: 1 / 3; margin-left: var(--space-3); }
 /* The whole row takes the press; vertical pans still scroll the page on touch. */
 .control { position: relative; grid-area: 1 / 2; height: var(--control-height-md); cursor: pointer; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
-.track { position: absolute; top: 50%; right: calc(var(--slider-thumb) / 2); left: calc(var(--slider-thumb) / 2); height: var(--slider-track); margin-top: calc(var(--slider-track) / -2); border-radius: var(--radius-pill); background: var(--control-track); }
-/* The fill spans the track and is revealed by a clip that follows the thumbs on the same frame. Ticks inside it are the "on" set, cut exactly at the thumb. */
-.fill { position: absolute; inset: 0; border-radius: inherit; background: var(--control-fill); }
+/* .track is the thumb's travel, which pointer math and ticks measure; the bar it draws reaches past it by half a thumb on each side. */
+.track { position: absolute; top: 50%; right: calc(var(--slider-thumb) / 2); left: calc(var(--slider-thumb) / 2); height: var(--slider-track); margin-top: calc(var(--slider-track) / -2); border-radius: var(--radius-pill); }
+.track::before { content: ""; position: absolute; inset: 0 calc(var(--slider-thumb) / -2); border-radius: inherit; background: var(--control-track); }
+/* The fill spans the whole bar and is revealed by a clip that follows the thumbs on the same frame. Ticks inside it are the "on" set, cut exactly at the thumb. */
+.fill { position: absolute; inset: 0 calc(var(--slider-thumb) / -2); border-radius: inherit; background: var(--control-fill); }
+.fillTicks { position: absolute; inset: 0 calc(var(--slider-thumb) / 2); }
 .tick { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--foreground) 30%, transparent); }
 .fill .tick { background: color-mix(in oklab, var(--control-glyph) 60%, transparent); }
 .thumbs { position: absolute; inset: 0 calc(var(--slider-thumb) / 2); container-type: inline-size; pointer-events: none; }
