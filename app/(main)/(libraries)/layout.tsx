@@ -7,9 +7,10 @@ import { LibraryChips } from "@/components/library-chips";
 export default async function LibrariesLayout({ children }: { children: ReactNode }) {
     const { links } = await currentLibraryLinks().catch(() => ({ links: [] }));
     return (
-        <div data-chips={links.length > 1 ? "" : undefined} className="group/libraries relative px-[var(--page-gutter)] py-6 max-w-full overflow-hidden">
+        <div data-chips={links.length > 1 ? "" : undefined} className="group/libraries relative px-[var(--page-gutter)] pt-3 pb-6 max-w-full overflow-hidden">
             {/* The chosen chip names the library, so the page title is then only for
-                screen readers. Spacing shows the groups: 24px under the chip row (or the
+                screen readers. Spacing shows the groups: 32px from the header's search
+                field (its 20px padding and 12px here), 24px under the chip row (or the
                 title), and the toolbar stays 16px above the grid it controls. */}
             <div className="relative z-10">
                 {links.length > 1 && <div className="mb-6"><LibraryChips links={links} /></div>}
