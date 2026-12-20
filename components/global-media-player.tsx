@@ -20,7 +20,8 @@ import type { SkipSegment } from "@/lib/media/skip-segments";
 import { ClockedSkipSegments, PlayerSubtitleLayer, PlayerEndTime } from "@/components/player-clock-islands";
 import { parseSubtitleTextContent } from "@/lib/media/subtitle-content";
 import { subtitleMediaKey } from "@/lib/media/subtitle-snapshot";
-import { createSubtitleCueIndex } from "@/lib/media/subtitle-cue-index";
+import { createSubtitleCueIndex, type SubtitleCue } from "@/lib/media/subtitle-cue-index";
+import { secondaryChoiceValue, textTrackCueLookup, type SecondarySubtitleChoice } from "@/lib/media/secondary-subtitles";
 import { useEpisodeContinuation } from "@/lib/media/use-episode-continuation";
 import { nextEpisodeRequest } from "@/lib/media/episode-continuation";
 import { safeResumePosition } from "@/lib/media/resume-playback";
@@ -116,7 +117,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     routedRequest.current = playbackRequest;
     router.push(playbackRequest.detailsPath, { scroll: false });
   }, [isPlayerVisible, playbackRequest, router]);
-  const { videoBitrate, subtitleSize, setSubtitleSize, subtitleOutline, subtitleWeight, subtitleColor, subtitlePosition, playbackPreferences, updatePlaybackPreferences } = useSettings();
+  const { videoBitrate, subtitleSize, setSubtitleSize, subtitleOutline, subtitleWeight, subtitleColor, subtitlePosition, secondarySubtitlePlacement, secondarySubtitleSize, secondarySubtitleOpacity, playbackPreferences, updatePlaybackPreferences } = useSettings();
   const [preparedPlayback, setPreparedPlayback] = useState<{ request: MediaToPlay; media: MediaToPlay } | null>(null);
   const currentMedia = preparedPlayback && preparedPlayback.request === playbackRequest
     ? preparedPlayback.media : playbackRequest;
@@ -188,6 +189,15 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     subtitleFeedbackTimer.current = feedback ? setTimeout(() => setSubtitleShortcutFeedback(null), 650) : undefined;
   }, []);
   const [requestedSubtitleSrc, setRequestedSubtitleSrc] = useState<string | null>(null);
+  // the second subtitle line lasts for this playback only
+  const [secondarySubtitle, setSecondarySubtitle] = useState<SecondarySubtitleChoice>(null);
+  const [secondaryCues, setSecondaryCues] = useState<SubtitleCue[] | null>(null);
+  const secondaryRequest = useRef(0);
+  const resetSecondarySubtitle = useCallback(() => {
+    secondaryRequest.current++;
+    setSecondarySubtitle(null);
+    setSecondaryCues(null);
+  }, []);
   const [subtitleOptionsReady, setSubtitleOptionsReady] = useState(false);
   const [subtitleData, setSubtitleData] = useState<
     Array<{
@@ -516,11 +526,12 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     setWaitingForSubtitles(false);
     showSubtitleShortcutFeedback(null);
     setRequestedSubtitleSrc(null);
+    resetSecondarySubtitle();
     setCurrentMediaWithSource(null);
     setVideoReady(false);
     setPlaybackError(null);
     lastLoadedPlaybackKeyRef.current = null;
-  }, [sendPlaybackUpdate, setCurrentMediaWithSource, setIsPlayerVisible, reportNavigatorPlayback, showSubtitleShortcutFeedback]);
+  }, [sendPlaybackUpdate, setCurrentMediaWithSource, setIsPlayerVisible, reportNavigatorPlayback, showSubtitleShortcutFeedback, resetSecondarySubtitle]);
 
   useEffect(() => {
     if (!nativePlayback || !isPlayerVisible) return;
@@ -587,6 +598,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     setWaitingForSubtitles(false);
     showSubtitleShortcutFeedback(null);
     setRequestedSubtitleSrc(null);
+    resetSecondarySubtitle();
     metadataAbortRef.current?.abort();
     const metadataAbort = new AbortController();
     metadataAbortRef.current = metadataAbort;
@@ -792,7 +804,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [nativePlayback, setCurrentMediaWithSource, streamQueries, metadataQueries, subtitleQueries, showSubtitleShortcutFeedback]);
+  }, [nativePlayback, setCurrentMediaWithSource, streamQueries, metadataQueries, subtitleQueries, showSubtitleShortcutFeedback, resetSecondarySubtitle]);
   loadMediaRef.current = loadMedia;
 
   useEffect(() => {
@@ -870,6 +882,67 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
       lastLoadedPlaybackKeyRef.current = null;
     };
   }, []);
+
+  const selectSecondarySubtitle = useCallback(async (value: string) => {
+    const request = ++secondaryRequest.current;
+    const media = videoRef.current;
+    const controller = (media as unknown as MpvElementHandle | null)?.controller;
+    // drop the previous second track before choosing another
+    if (nativePlayback) controller?.selectSecondarySubtitle("no");
+    else for (const track of Array.from(media?.textTracks ?? [])) if (track.mode === "hidden" && ["subtitles", "captions"].includes(track.kind)) track.mode = "disabled";
+    setSecondaryCues(null);
+    const [kind, id] = value.split(":");
+    if (kind === "embedded") {
+      setSecondarySubtitle({ kind: "embedded", id });
+      if (nativePlayback) controller?.selectSecondarySubtitle(id);
+      else {
+        const track = media?.textTracks[Number(id)];
+        // hidden keeps the cues loading without the browser drawing them
+        if (track && track.mode !== "showing") track.mode = "hidden";
+      }
+      return;
+    }
+    const track = kind === "external" ? subtitleTracks[Number(id)] : undefined;
+    if (!track) { setSecondarySubtitle(null); return; }
+    setSecondarySubtitle({ kind: "external", src: track.src });
+    try {
+      const result = await subtitleLoaderRef.current?.file(track.src);
+      if (request !== secondaryRequest.current) return;
+      if (!result?.success) throw new Error("Subtitle download failed");
+      const cues = result.cues || parseSubtitleTextContent(result.content);
+      if (!cues.length) throw new Error("No subtitle cues found");
+      setSecondaryCues(cues);
+    } catch {
+      if (request !== secondaryRequest.current) return;
+      setSecondarySubtitle(null);
+      toast.error("Couldn’t load these subtitles. Try another track.");
+    }
+  }, [nativePlayback, subtitleTracks]);
+
+  // the main menu turns every other browser track off, so keep the hidden second track alive
+  useEffect(() => {
+    if (nativePlayback || secondarySubtitle?.kind !== "embedded") return;
+    const tracks = videoRef.current?.textTracks;
+    const keep = () => {
+      const track = tracks?.[Number(secondarySubtitle.id)];
+      if (!track) return;
+      if (track.mode === "showing") setSecondarySubtitle(null);
+      else if (track.mode === "disabled") track.mode = "hidden";
+    };
+    keep();
+    tracks?.addEventListener("change", keep);
+    return () => tracks?.removeEventListener("change", keep);
+  }, [nativePlayback, secondarySubtitle]);
+
+  const secondaryLookup = useMemo(() => {
+    if (!secondarySubtitle) return null;
+    if (secondarySubtitle.kind === "external") return secondaryCues
+      // the second line keeps its chosen place, so drop top-placement tags
+      ? createSubtitleCueIndex(secondaryCues, text => ({ text: processSubtitleText(text).text, positionTop: false })) : null;
+    if (nativePlayback) return () => (videoRef.current as unknown as MpvElementHandle | null)?.controller?.secondarySubtitleText || null;
+    const track = videoRef.current?.textTracks[Number(secondarySubtitle.id)];
+    return track ? textTrackCueLookup(track) : null;
+  }, [secondarySubtitle, secondaryCues, nativePlayback, processSubtitleText]);
 
   const selectSubtitle = useCallback(async (track: { src: string } | null, keepEmbedded = false) => {
     const request = ++subtitleSelectionRequest.current;
@@ -1267,7 +1340,8 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
         {/* Clock-driven captions subscribe independently of the player shell. */}
         <PlayerSubtitleLayer key={`subtitles:${streamUrl}:${playerAttempt}`} mediaRef={videoRef} lookup={findCurrentSubtitle}
           delay={subtitleTiming.seconds} native={nativePlayback} enabled={!loading && videoReady}
-          size={subtitleSize} outline={subtitleOutline} weight={subtitleWeight} color={subtitleColor} position={subtitlePosition} />
+          size={subtitleSize} outline={subtitleOutline} weight={subtitleWeight} color={subtitleColor} position={subtitlePosition}
+          secondary={secondaryLookup ? { lookup: secondaryLookup, placement: secondarySubtitlePlacement, size: secondarySubtitleSize, opacity: secondarySubtitleOpacity } : null} />
 
         {!loading && streamUrl && videoReady && !playbackError && (
           <Button
@@ -1352,6 +1426,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
               onOpen: () => { setTimingOpenKey(null); setAudioTimingOpenKey(audioTiming.key); }, onClose: () => setAudioTimingOpenKey(null) }} />
           <PlayerSubtitles mediaRef={videoRef} sourceKey={`${streamUrl}:${playerAttempt}`} native={nativePlayback}
             tracks={subtitleTracks} requestedSrc={requestedSubtitleSrc} onTrackChange={handleCustomSubtitleChange}
+            secondary={{ value: secondaryChoiceValue(secondarySubtitle, subtitleTracks), onChange: value => void selectSecondarySubtitle(value) }}
             timing={{ seconds: subtitleTiming.seconds, open: timingOpen,
               onOpen: () => { setAudioTimingOpenKey(null); setTimingOpenKey(subtitleTiming.key); }, onClose: () => setTimingOpenKey(null) }} />
           <PlayerVideoFit key={`${streamUrl}:${playerAttempt}`} mediaRef={videoRef} sourceKey={`${streamUrl}:${playerAttempt}`} />

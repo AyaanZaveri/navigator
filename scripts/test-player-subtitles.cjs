@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { load, hooks } = require('./test-support/react-hooks.cjs');
 const flags = load('lib/media/track-flags.ts');
 const labels = load('lib/media/track-label.ts', { './track-flags': flags }, { URL });
-const names = ['DropdownMenu','DropdownMenuTrigger','DropdownMenuContent','DropdownMenuGroup','DropdownMenuLabel','DropdownMenuRadioGroup','DropdownMenuRadioItem','DropdownMenuSeparator','DropdownMenuItem'];
+const names = ['DropdownMenuSub','DropdownMenuSubTrigger','DropdownMenuSubContent','DropdownMenu','DropdownMenuTrigger','DropdownMenuContent','DropdownMenuGroup','DropdownMenuLabel','DropdownMenuRadioGroup','DropdownMenuRadioItem','DropdownMenuSeparator','DropdownMenuItem'];
 function find(tree,type) {
  if (Array.isArray(tree)) return tree.flatMap(node=>find(node,type));
  if (!tree || typeof tree !== 'object') return [];
@@ -23,7 +23,7 @@ function mount(native) {
   '@/components/motion-primitives/activity-text-shimmer':{ActivityTextShimmer:'shimmer'},
   '@/components/ui/media-player':{MediaPlayerTooltip:'MediaPlayerTooltip'},
   '@/components/arc/dropdown-menu/dropdown-menu':Object.fromEntries(names.map(n=>[n,n])),
-  '@/lib/media/track-label':labels,'./player-subtitles.module.css':{},
+  '@/lib/media/track-label':labels,'./player-subtitles.module.css':{},'@/lib/media/secondary-subtitles':load('lib/media/secondary-subtitles.ts'),
  });
  let closed=0,opened=0;
  const tracks=[{src:'https://files.test/first',language:'eng',label:'English first',active:false}, {src:'https://files.test/second?token=private',language:'eng',label:'English second',active:false}];
@@ -90,4 +90,19 @@ choose('off');assert.equal(web.textTracks[1].mode,'disabled');
 assert.equal(web.textTracks[0].mode,'hidden','Subtitle selection must preserve chapter/metadata tracks');
 assert.ok(!find(web.tree,'DropdownMenuRadioItem').some(n=>n.props.value==='embedded:0'),'Metadata tracks must never become caption choices');
 web.host.unmount();assert.equal(web.events.size,0);
-console.log('PASS: one subtitle menu, embedded-before-external grouping, Off, actual decoder IDs, web track modes, timing, scrolling ownership and source cleanup');
+// second subtitles: every other text track, never the main one or a picture track
+{
+ const second=mount(true), chosen=[];
+ second.controller.tracks.push({id:12,type:'sub',lang:'fre',codec:'hdmv_pgs_subtitle'});
+ second.props.secondary={value:'off',onChange:value=>chosen.push(value)};second.events.get('trackschange')();
+ const tree=second.render(), group=find(tree,'DropdownMenuRadioGroup')[1];
+ assert.equal(find(tree,'DropdownMenuSubTrigger').length,1);
+ assert.deepEqual(find(group,'DropdownMenuRadioItem').map(n=>n.props.value),['off','embedded:91','external:0','external:1']);
+ group.props.onValueChange('external:1');assert.deepEqual(chosen,['external:1']);
+ second.props.secondary.value='embedded:75';
+ assert.equal(find(second.render(),'DropdownMenuRadioGroup')[1].props.value,'off','A track shown as the main line is never also the second line');
+ second.props.secondary.value='external:1';
+ assert.equal(find(second.render(),'DropdownMenuSubTrigger')[0].props.children[1].props.children,'English');
+ second.host.unmount();
+}
+console.log('PASS: second subtitle choices, one subtitle menu, embedded-before-external grouping, Off, actual decoder IDs, web track modes, timing, scrolling ownership and source cleanup');

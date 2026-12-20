@@ -9,10 +9,12 @@ import { MediaPlayerTooltip } from "@/components/ui/media-player";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup,
   DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuItem,
+  DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent,
 } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { trackOptions } from "@/lib/media/track-label";
 import type { MpvElementHandle } from "@/lib/desktop/mpv-element";
 import type { SubtitleTimingAction } from "@/components/player-settings-menu";
+import { isTextSubtitleCodec } from "@/lib/media/secondary-subtitles";
 import styles from "./player-subtitles.module.css";
 
 export interface ExternalSubtitleTrack {
@@ -24,9 +26,15 @@ export interface ExternalSubtitleTrack {
   active: boolean;
 }
 
-interface EmbeddedSubtitle { id: string; language?: string; label?: string; selected: boolean }
+interface EmbeddedSubtitle { id: string; language?: string; label?: string; selected: boolean; codec?: string }
 
-export function PlayerSubtitles({ mediaRef, sourceKey, native, tracks, requestedSrc, onTrackChange, timing }: {
+export interface SecondarySubtitleMenu {
+  /** "off", "embedded:<id>" or "external:<index>", as in the main list. */
+  value: string;
+  onChange(_value: string): void;
+}
+
+export function PlayerSubtitles({ mediaRef, sourceKey, native, tracks, requestedSrc, onTrackChange, timing, secondary }: {
   mediaRef: RefObject<HTMLVideoElement | null>;
   sourceKey: string;
   native: boolean;
@@ -34,6 +42,7 @@ export function PlayerSubtitles({ mediaRef, sourceKey, native, tracks, requested
   requestedSrc?: string | null;
   onTrackChange(track: ExternalSubtitleTrack | null, _keepEmbedded?: boolean): void;
   timing: SubtitleTimingAction;
+  secondary?: SecondarySubtitleMenu;
 }) {
   const [snapshot, setSnapshot] = useState<{ tracks: EmbeddedSubtitle[]; container: HTMLElement | null }>({ tracks: [], container: null });
   const openingTiming = useRef(false);
@@ -43,7 +52,7 @@ export function PlayerSubtitles({ mediaRef, sourceKey, native, tracks, requested
       tracks: native
         ? ((element as unknown as MpvElementHandle | null)?.controller?.tracks ?? [])
           .filter(track => track.type === "sub")
-          .map(track => ({ id: String(track.id), language: track.lang, label: track.title, selected: Boolean(track.selected) }))
+          .map(track => ({ id: String(track.id), language: track.lang, label: track.title, selected: Boolean(track.selected), codec: track.codec }))
         : Array.from(element?.textTracks ?? [])
           .map((track, index) => ({ id: String(index), language: track.language, label: track.label, selected: track.mode === "showing", kind: track.kind }))
           .filter(track => track.kind === "subtitles" || track.kind === "captions"),
@@ -66,6 +75,12 @@ export function PlayerSubtitles({ mediaRef, sourceKey, native, tracks, requested
   const requestedExternal = tracks.findIndex(track => track.src === requestedSrc);
   const activeEmbedded = snapshot.tracks.find(track => track.selected);
   const value = requestedExternal >= 0 ? `external:${requestedExternal}` : activeExternal >= 0 ? `external:${activeExternal}` : activeEmbedded ? `embedded:${activeEmbedded.id}` : "off";
+  // the second line can show any other text track; picture tracks have no text to draw
+  const secondaryEmbedded = embedded.filter(option => option.value !== value
+    && isTextSubtitleCodec(snapshot.tracks.find(track => `embedded:${track.id}` === option.value)?.codec));
+  const secondaryExternal = external.filter(option => option.value !== value);
+  const secondaryValue = secondary && secondary.value !== value ? secondary.value : "off";
+  const secondarySummary = [...secondaryEmbedded, ...secondaryExternal].find(option => option.value === secondaryValue)?.label;
   const select = (next: string) => {
     const [kind, id] = next.split(":");
     if (kind === "embedded" && !snapshot.tracks.some(track => track.id === id)) return;
@@ -115,6 +130,23 @@ export function PlayerSubtitles({ mediaRef, sourceKey, native, tracks, requested
           {!embedded.length && !external.length && <p className={styles.empty}>No subtitle tracks available</p>}
         </ScrollArea>
         <DropdownMenuSeparator />
+        {secondary && (embedded.length > 0 || external.length > 0) && <DropdownMenuSub>
+          <DropdownMenuSubTrigger data-slot="media-player-secondary-subtitles">
+            <span className={styles.timingLabel}>Second subtitles</span>
+            <span className={styles.summary}>{secondarySummary ?? "Off"}</span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent data-player-native-glass="" container={snapshot.container} aria-label="Second subtitles" className={styles.menu}>
+            <ScrollArea className={styles.list}>
+              <DropdownMenuRadioGroup value={secondaryValue} onValueChange={secondary.onChange} aria-label="Second subtitle track">
+                <DropdownMenuRadioItem value="off" icon={<CaptionsOff size={14} aria-hidden="true" />}>Off</DropdownMenuRadioItem>
+                {secondaryEmbedded.length > 0 && <><DropdownMenuSeparator /><DropdownMenuLabel className={styles.heading}>Embedded</DropdownMenuLabel>
+                  {secondaryEmbedded.map(({ label, ...option }) => <DropdownMenuRadioItem key={option.value} {...option}>{label}</DropdownMenuRadioItem>)}</>}
+                {secondaryExternal.length > 0 && <><DropdownMenuSeparator /><DropdownMenuLabel className={styles.heading}>External</DropdownMenuLabel>
+                  {secondaryExternal.map(({ label, ...option }) => <DropdownMenuRadioItem key={option.value} {...option}>{label}</DropdownMenuRadioItem>)}</>}
+              </DropdownMenuRadioGroup>
+            </ScrollArea>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>}
         <DropdownMenuItem data-slot="media-player-subtitle-timing" aria-haspopup="dialog"
           onSelect={() => { openingTiming.current = true; }}>
           <span className={styles.timingLabel}>Subtitle timing</span>
