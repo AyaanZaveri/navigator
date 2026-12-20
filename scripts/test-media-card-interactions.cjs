@@ -15,6 +15,7 @@ let warmed = null;
 const playbackWarmup = { allowed: true, intent: media => warmCalls.push(['intent', media.id, media.resumePositionTicks]), leave: media => warmCalls.push(['leave', media.id]), take: () => warmed };
 const backdrop = 'https://image.tmdb.org/t/p/original/backdrop.jpg';
 let cardArtwork = { poster: '/poster.jpg', background: backdrop };
+let composedArtwork = null;
 class TestNode {}
 class TestElement extends TestNode { matches(selector) { return selector === ':focus-visible'; } }
 const routeContext = { exports: {} };
@@ -27,6 +28,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === '@/components/raster-artwork-glass') return { RasterArtworkGlass: 'glass-raster' };
     if (name === '@/components/artwork-image') return { ArtworkImage: 'img' };
     if (name === '@/components/hero-wordmark') return { HeroWordmark: 'hero-wordmark' };
+    if (name === '@/lib/card-artwork') return { cachedCardArtwork: () => composedArtwork, cardArtworkKey: title => `${title.type}:${title.id}`, loadCardArtwork: async () => null };
     if (name === '@/lib/format-runtime') { const runtime = { exports: {} }; vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/format-runtime.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, runtime); return runtime.exports; }
     if (name === '@/lib/preload-tools') return { preloadPlayer() {} };
     if (name === '@/lib/media/playback-details') return require('./test-support/playback-context.cjs').details;
@@ -38,7 +40,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     }) };
     if (name === 'react') return { ...React, useState(initial) {
         const index = stateIndex++;
-        if (!(index in state)) state[index] = initial;
+        if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
         return [state[index], value => { state[index] = value; stateWrites++; }];
     }, useRef: initial => ({ current: initial }), useCallback: callback => callback, useEffect() {} };
     if (name === '@/lib/artwork') return { mediaArtwork: () => cardArtwork, backdropVariantUrl: (url, width) => url ? `${url}?width=${width}` : undefined, publicArtworkUrl: url => url, episodeHeroStillUrl: url => url };
@@ -105,6 +107,36 @@ assert.ok(find(collectionCard, node => node.props?.className?.includes('line-cla
 assert.equal(collectionCard.props['data-continue-watching'], undefined, 'Collections do not opt into resume behavior');
 assert.equal(find(render(false, { landscape: true }), node => node.type === 'img').props.src, `${backdrop}?width=780`, 'Missing English artwork falls back to the normal backdrop');
 
+{
+    // Composed poster: a textless poster, the title logo and first genre,
+    // over its own blur planes and shade. Fresh hook state for this card.
+    const saved = state.splice(0);
+    const textless = 'https://image.tmdb.org/t/p/w500/textless.jpg';
+    const posterLogo = 'https://image.tmdb.org/t/p/w500/logo.png';
+    composedArtwork = { poster: textless, logo: posterLogo };
+    const composed = render(false, { item: { genres: ['', 'Drama', 'Crime'] } });
+    assert.equal(find(composed, node => node.type === 'img').props.src, textless, 'A decoded textless poster replaces the ordinary poster');
+    assert.ok(find(composed, node => node.props?.className?.includes('posterGlass')), 'The poster has its own blur and shade');
+    const title = find(composed, node => node.props?.className === 'posterTitle');
+    assert.equal(title.props['aria-hidden'], 'true', 'The visible title below the card stays the accessible name');
+    assert.equal(find(title, node => node.type === 'hero-wordmark').props.src, posterLogo);
+    assert.equal(typeof find(title, node => node.type === 'hero-wordmark').props.maxHeight, 'function', 'The logo uses the native optical size');
+    assert.equal(find(title, node => node.props?.className === 'posterGenre').props.children, 'Drama', 'Show the first named genre');
+    assert.equal(title.props['data-genre'], '');
+    state.splice(0);
+    const landscapeCard = render(false, { landscape: true });
+    assert.equal(find(landscapeCard, node => node.props?.className === 'posterTitle'), undefined, 'Landscape cards keep their own layout');
+    state.splice(0);
+    composedArtwork = { poster: textless };
+    const noLogo = render(false);
+    assert.equal(find(noLogo, node => node.props?.className === 'posterFallbackTitle').props.children, 'Fixture', 'A title without a logo uses white text');
+    assert.equal(find(noLogo, node => node.props?.className === 'posterTitle').props['data-genre'], undefined);
+    state.splice(0);
+    composedArtwork = null;
+    assert.equal(find(render(false), node => node.props?.className === 'posterTitle'), undefined, 'Without a textless poster the card is unchanged');
+    state.splice(0, state.length, ...saved);
+    console.log('PASS: poster cards compose a textless poster with the logo and first genre, as on iOS.');
+}
 for (const pointerType of ['touch', 'pen']) render().props.onPointerEnter({ pointerType });
 assert.equal(palettes.length, 0, 'Touch and pen cannot create hover palette changes');
 finePointer = false; render().props.onPointerEnter({ pointerType: 'mouse' }); assert.equal(palettes.length, 0);

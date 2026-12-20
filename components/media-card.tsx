@@ -19,6 +19,7 @@ import { buildEpisodePath, parseSeriesRouteId } from "@/lib/series-route";
 import styles from "./media-card.module.css";
 import { WatchedIndicator } from "@/components/watched-indicator";
 import { formatTimeLeft } from "@/lib/format-runtime";
+import { cachedCardArtwork, cardArtworkKey, loadCardArtwork, type CardArtwork } from "@/lib/card-artwork";
 import { MediaCardMenu, type CardPlayback } from "@/components/media-card-menu";
 import { useContinueWatchingWarmup } from "@/components/continue-watching-warmup";
 import { usePlaybackWarmup } from "@/components/use-playback-warmup";
@@ -28,6 +29,14 @@ import type { MediaToPlay } from "@/lib/atoms";
 const RESUME_IMAGE_SIZES = "(min-width: 1024px) 360px, (min-width: 720px) min(360px, calc((100vw - 48px) / 2.4)), min(264px, max(216px, 64vw))";
 
 type ResumeArtworkPlane = { owner: string; uri: string; srcSet?: string; preferred: boolean; reveal: boolean };
+
+// Titles the TMDB card lookup can resolve: IMDb ids and TMDB ids.
+const CARD_ARTWORK_ID = /^(tt\d+|tmdb:[1-9]\d*)$/;
+
+// The native composed poster sizes a logo by its visible ink: 21% of the card
+// width for a 4:1 mark, taller for compact marks, within an 80% x 34% slot.
+const posterLogoHeight = (aspect: number) =>
+  `min(${(21 * Math.pow(aspect / 4, -.4)).toFixed(2)}cqi, 34cqi, ${(80 / aspect).toFixed(2)}cqi)`;
 
 function resumeImageSet(source: string) {
   return source.startsWith("https://image.tmdb.org/t/p/")
@@ -110,6 +119,32 @@ export function MediaCard({
   // metadata request per card and preserves posters in the title's own language.
   const suppliedPoster = item.poster?.startsWith("https://image.tmdb.org/t/p/") ? item.poster : undefined;
   const [failedImages, setFailedImages] = useState<string[]>([]);
+  // As on iOS, poster cards draw a textless poster with the title logo and
+  // first genre at the foot. It replaces the ordinary poster only after it
+  // has decoded, so the card never shows an empty frame.
+  const cardKind = item.type === "movie" || item.type === "series" ? item.type : undefined;
+  const cardTitle = !continueWatching && !landscape && cardKind && CARD_ARTWORK_ID.test(item.id)
+    ? { id: item.id, type: cardKind } : undefined;
+  const cardKey = cardTitle ? cardArtworkKey(cardTitle) : undefined;
+  const [composed, setComposed] = useState<{ key: string; artwork: CardArtwork } | null>(() => {
+    const cached = cardTitle ? cachedCardArtwork(cardTitle) : undefined;
+    return cached && cardKey ? { key: cardKey, artwork: cached } : null;
+  });
+  const composedArtwork = composed && composed.key === cardKey ? composed.artwork : undefined;
+  useEffect(() => {
+    if (!cardKey || composed?.key === cardKey) return;
+    const [type, ...rest] = cardKey.split(":");
+    let live = true;
+    void loadCardArtwork({ id: rest.join(":"), type: type as "movie" | "series" }).then(found => {
+      if (!found || !live) return;
+      const image = new Image();
+      image.src = found.poster;
+      const show = () => { if (live) setComposed({ key: cardKey, artwork: found }); };
+      if (typeof image.decode === "function") void image.decode().then(show, () => {});
+      else image.onload = show;
+    });
+    return () => { live = false; };
+  }, [cardKey, composed?.key]);
   const backdrop = backdropVariantUrl(artwork.background, 780);
   const wide = continueWatching || landscape;
   const textlessBackdrop = continueWatching && cardBackdrop ? backdropVariantUrl(publicArtworkUrl(cardBackdrop), 780) : undefined;
@@ -117,7 +152,8 @@ export function MediaCard({
   // logo over them when a landscape backdrop is unavailable.
   const candidates = continueWatching ? [textlessBackdrop, backdrop]
     : landscape ? [publicArtworkUrl(cardBackdrop), backdrop, artwork.poster] : [suppliedPoster, artwork.poster];
-  const candidate = candidates.find((source): source is string => !!source && !failedImages.includes(source));
+  const composedPoster = composedArtwork && !failedImages.includes(composedArtwork.poster) ? composedArtwork.poster : undefined;
+  const candidate = composedPoster ?? candidates.find((source): source is string => !!source && !failedImages.includes(source));
   const [presentedResumeArtwork, setPresentedResumeArtwork] = useState<ResumeArtworkPlane | undefined>(undefined);
   // Sources whose sharp image has decoded. The blur planes mount only then.
   const [decodedResumeArtwork, setDecodedResumeArtwork] = useState<string[]>([]);
@@ -152,6 +188,8 @@ export function MediaCard({
   const [failedLogo, setFailedLogo] = useState<string | undefined>(undefined);
   const resumeLogo = continueWatching && artwork.logo !== failedLogo ? artwork.logo : undefined;
   // Only over a backdrop: posters already carry their title.
+  const posterLogo = composedPoster ? [composedArtwork?.logo, artwork.logo].find(logo => logo && logo !== failedLogo) : undefined;
+  const posterGenre = item.genres?.find(genre => genre.trim())?.trim();
   const backdropLogo = wordmark && landscape && !continueWatching && imageUrl && imageUrl !== artwork.poster && artwork.logo !== failedLogo ? artwork.logo : undefined;
   const pressSurface = useRef<HTMLDivElement>(null);
   // Press feedback is local to this paint surface. Updating the attribute
@@ -293,7 +331,7 @@ export function MediaCard({
                   src={imageUrl} sizes={landscape ? "320px" : undefined}
                   width={landscape ? 320 : 144} height={landscape ? 180 : 216} loading="lazy"
                   onUnavailable={failImage}
-                  onReady={backdropLogo ? () => setDecodedResumeArtwork(previous => previous.includes(imageUrl) ? previous : [...previous, imageUrl]) : undefined}
+                  onReady={backdropLogo || composedPoster ? () => setDecodedResumeArtwork(previous => previous.includes(imageUrl) ? previous : [...previous, imageUrl]) : undefined}
                   alt="" className={`${styles.artwork} block w-full h-full ${landscape && imageUrl === artwork.poster ? "object-contain" : "object-cover"}`}
                   draggable={false}
                 />
@@ -301,12 +339,12 @@ export function MediaCard({
               {/* As on the iOS landscape card: the logo sits at the foot over the
                   Continue Watching blur planes and shade, which keep it legible on
                   bright backdrops. The planes wait for the image, as there. */}
-              {backdropLogo && imageUrl && (
-                <div className={`${styles.artworkGlass} ${styles.backdropGlass}`} aria-hidden="true">
+              {(backdropLogo || composedPoster) && imageUrl && (
+                <div className={`${styles.artworkGlass} ${composedPoster ? styles.posterGlass : styles.backdropGlass}`} aria-hidden="true">
                   {decodedResumeArtwork.includes(imageUrl) && ["soft", "strong"].map(layer => (
                     <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}
                       data-blur-ready={paintedResumeBlur.includes(`${imageUrl} ${layer}`) || undefined}>
-                      <img ref={watchResumeBlur(`${imageUrl} ${layer}`)} src={imageUrl} width={320} height={180}
+                      <img ref={watchResumeBlur(`${imageUrl} ${layer}`)} src={imageUrl} width={landscape ? 320 : 144} height={landscape ? 180 : 216}
                         loading="lazy" decoding="async" alt="" draggable={false} className={styles.resumeBlurImage} />
                     </div>
                   ))}
@@ -319,6 +357,15 @@ export function MediaCard({
               {/* Sized by its visible ink, not its transparent canvas, as on iOS. */}
               <HeroWordmark key={backdropLogo} src={backdropLogo} alt="" loading="lazy"
                 className={styles.backdropWordmarkSlot} onError={() => setFailedLogo(backdropLogo)} />
+            </div>
+          )}
+          {composedPoster && (
+            <div className={styles.posterTitle} data-genre={posterGenre ? "" : undefined} aria-hidden="true">
+              {posterLogo ? (
+                <HeroWordmark key={posterLogo} src={posterLogo} alt="" loading="lazy" maxHeight={posterLogoHeight}
+                  className={styles.posterWordmarkSlot} onError={() => setFailedLogo(posterLogo)} />
+              ) : <span className={styles.posterFallbackTitle}>{item.name}</span>}
+              {posterGenre && <span className={styles.posterGenre}>{posterGenre}</span>}
             </div>
           )}
         </div>

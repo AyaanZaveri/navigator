@@ -13,6 +13,7 @@ const { MediaCard } = load('components/media-card.tsx', {
   '@/contexts/MediaPlayerContext': { usePlaybackActions: () => ({}) },
   '@/components/media-card-menu': { MediaCardMenu: ({ children }) => children },
   '@/components/watched-indicator': { WatchedIndicator: 'watched' },
+  '@/lib/card-artwork': { cachedCardArtwork: () => null, cardArtworkKey: title => `${title.type}:${title.id}`, loadCardArtwork: async () => null },
   '@/components/continue-watching-warmup': { useContinueWatchingWarmup: () => null },
   './media-card.module.css': {},
 });
