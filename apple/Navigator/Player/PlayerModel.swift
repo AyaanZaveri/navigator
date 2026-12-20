@@ -105,6 +105,8 @@ final class PlayerModel {
     @ObservationIgnored private var endCountdownUsed = false
     @ObservationIgnored private var schedule = PlaybackReportSchedule()
     @ObservationIgnored private let trackSelection = PlayerTrackSelection()
+    // parity: player.subtitle-secondary
+    let secondarySubtitle = PlayerSecondarySubtitle()
     @ObservationIgnored private var reportChain: Task<Void, Never>?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
@@ -469,6 +471,7 @@ final class PlayerModel {
             SkipSegmentPlan.completesItem(position: $0.ended ? $0.duration : $0.position, duration: $0.duration, creditsStart: creditsStart)
         } == true
         closed = true
+        secondarySubtitle.cancel()
         loop?.cancel()
         startTask?.cancel()
         segmentTask?.cancel()
@@ -805,6 +808,28 @@ final class PlayerModel {
     func selectSubtitle(_ id: Int?) {
         if let engine, let session { trackSelection.selectSubtitle(id, engine: engine, session: session) }
         bumpAutoHide()
+    }
+
+    /// Text tracks the viewer can add as the second line: every text stream
+    /// except the main one. Empty until the session and engine are up.
+    var secondarySubtitleOptions: [SecondarySubtitleOption] {
+        guard let engine, let session else { return [] }
+        let main = trackSelection.selectedSubtitleServerIndex(engine: engine, session: session)
+        return SecondarySubtitle.options(in: session.streams, urls: session.secondarySubtitleURLs, excluding: main)
+    }
+
+    func selectSecondarySubtitle(_ option: SecondarySubtitleOption?) {
+        secondarySubtitle.select(option)
+        bumpAutoHide()
+    }
+
+    /// The second line showing now. Hidden while the viewer has also chosen
+    /// the same track as the main subtitle, so one track never shows twice.
+    var secondarySubtitleText: String {
+        guard let engine, let session, let index = secondarySubtitle.selectedIndex,
+              session.secondarySubtitleURLs[index] != nil,
+              index != trackSelection.selectedSubtitleServerIndex(engine: engine, session: session) else { return "" }
+        return secondarySubtitle.text(clock: engine.position, delay: engine.subtitleDelay)
     }
 
     /// Retimes the subtitles of this file. Timing is kept for this file

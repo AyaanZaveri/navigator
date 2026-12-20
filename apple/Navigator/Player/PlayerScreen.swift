@@ -251,8 +251,18 @@ private struct PlayerContent: View {
                 .accessibilityHidden(true)
         }
 
-        if live, let text = engine?.subtitleText, !text.isEmpty {
-            subtitles(text, layout: layout, size: size)
+        if live {
+            let main = engine?.subtitleText ?? ""
+            let second = model.secondarySubtitleText
+            let placement = settings.secondarySubtitlePlacement
+            // above stacks with the main block, so it moves with the chrome
+            // lift. top is its own layer, fixed near the top of the picture.
+            if !main.isEmpty || (!second.isEmpty && placement == .above) {
+                subtitles(main, above: placement == .above ? second : "", layout: layout, size: size)
+            }
+            if !second.isEmpty, placement == .top {
+                secondarySubtitleTop(second, layout: layout, size: size)
+            }
         }
 
         if live {
@@ -297,7 +307,7 @@ private struct PlayerContent: View {
 
     // MARK: Subtitles
 
-    private func subtitles(_ text: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
+    private func subtitles(_ text: String, above: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
         // Above the title and utility circles while the chrome shows.
         let tops = model.controlsVisible ? [identityTop, utilityCircleTop].compactMap { $0 } : []
         var raised = tops.isEmpty && !model.controlsVisible
@@ -317,14 +327,23 @@ private struct PlayerContent: View {
         let lift = max(0, raised - layout.subtitleBaseBottom)
         return VStack {
             Spacer(minLength: 0)
-            PlayerSubtitleText(
-                text: text,
-                fontSize: layout.subtitleFontSize,
-                size: settings.subtitleSize,
-                color: settings.subtitleColor,
-                outline: settings.subtitleOutline
-            )
-                .frame(maxWidth: maxWidth)
+            // the second line sits right above the main block; with no main
+            // cue it takes the place the main block would have
+            if !above.isEmpty {
+                secondarySubtitleText(above, layout: layout)
+                    .frame(maxWidth: maxWidth)
+                    .padding(.bottom, text.isEmpty ? 0 : 4)
+            }
+            if !text.isEmpty {
+                PlayerSubtitleText(
+                    text: text,
+                    fontSize: layout.subtitleFontSize,
+                    size: settings.subtitleSize,
+                    color: settings.subtitleColor,
+                    outline: settings.subtitleOutline
+                )
+                    .frame(maxWidth: maxWidth)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, layout.horizontalInset)
@@ -332,6 +351,34 @@ private struct PlayerContent: View {
         .offset(y: -lift)
         .animation(reduceMotion ? nil : PlayerStyle.ease(0.2), value: lift)
         .animation(reduceMotion ? nil : PlayerStyle.ease(0.2), value: maxWidth)
+        .allowsHitTesting(false)
+    }
+
+    // parity: player.subtitle-secondary
+    /// The second track in the main subtitles' color, weight and outline,
+    /// with its own size and opacity.
+    private func secondarySubtitleText(_ text: String, layout: PlayerLayoutMetrics) -> some View {
+        PlayerSubtitleText(
+            text: text,
+            fontSize: layout.subtitleFontSize,
+            size: settings.secondarySubtitleSize,
+            color: settings.subtitleColor,
+            outline: settings.subtitleOutline
+        )
+        .opacity(Double(settings.secondarySubtitleOpacity) / 100)
+        .accessibilityIdentifier("player-subtitle-secondary")
+    }
+
+    /// Near the top of the picture, about 8% down and inside the safe area.
+    private func secondarySubtitleTop(_ text: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
+        VStack {
+            secondarySubtitleText(text, layout: layout)
+                .frame(maxWidth: size.width * PlayerSubtitleStyle.maxWidthFraction)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, layout.horizontalInset)
+        .padding(.top, PlayerSubtitleStyle.secondaryTop(height: size.height, topInset: layout.drawerTopInset))
         .allowsHitTesting(false)
     }
 

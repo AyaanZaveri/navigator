@@ -1,3 +1,4 @@
+import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
@@ -151,6 +152,7 @@ struct PlayerDrawer: View {
                 }
             }
         }
+        secondarySubtitles
         if audio.isEmpty, subtitles.isEmpty {
             Text("No audio or subtitle tracks are available for this stream.")
                 .playerFont(.drawerEmpty)
@@ -165,6 +167,37 @@ struct PlayerDrawer: View {
         }
         // last, so the track lists keep their places; timing is the rarer change
         PlayerTimingSection(model: model, engine: engine)
+    }
+
+    // parity: player.subtitle-secondary
+    /// A second text track drawn above or over the main one. Off, then every
+    /// text track but the main one.
+    @ViewBuilder private var secondarySubtitles: some View {
+        let options = PlayerTrackLanguage.sorted(Array(model.secondarySubtitleOptions.enumerated())) {
+            PlayerTrackLanguage.display(name: $0.element.title, language: $0.element.language, codec: $0.element.codec, index: $0.offset)
+        }
+        if !options.isEmpty {
+            section("Second subtitles") {
+                DrawerRow(
+                    label: "Off",
+                    leading: .icon(.captionsOff),
+                    selected: model.secondarySubtitle.selectedIndex == nil,
+                    identifier: "playback-second-subtitle-off",
+                    selectedIdentifier: "playback-second-subtitle-active"
+                ) { model.selectSecondarySubtitle(nil) }
+                ForEach(Array(options.enumerated()), id: \.element.element.id) { position, entry in
+                    let display = PlayerTrackLanguage.display(name: entry.element.title, language: entry.element.language, codec: entry.element.codec, index: entry.offset)
+                    DrawerRow(
+                        label: display.label,
+                        detail: display.detail,
+                        leading: .language(display.language, flag: display.flag),
+                        selected: model.secondarySubtitle.selectedIndex == entry.element.streamIndex,
+                        identifier: position == 0 ? "playback-second-subtitle-select-first" : "playback-second-subtitle-select-\(position)",
+                        selectedIdentifier: "playback-second-subtitle-active"
+                    ) { model.selectSecondarySubtitle(entry.element) }
+                }
+            }
+        }
     }
 
     private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {

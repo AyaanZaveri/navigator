@@ -124,6 +124,13 @@ final class PlayerTrackSelection {
         engine.selectSubtitleTrack(id)
     }
 
+    /// The server index of the main subtitle track, so the second track's
+    /// list can leave it out.
+    func selectedSubtitleServerIndex(engine: any PlayerEngine, session: PlaybackSession) -> Int? {
+        guard let id = engine.selectedSubtitleTrackID else { return nil }
+        return mapped(engine, session, kind: .subtitle).first { $0.id == id }?.serverIndex
+    }
+
     /// The tracks playing now, as languages, so a reload of the same item
     /// (such as a quality change) can pick them again.
     func current(engine: any PlayerEngine, session: PlaybackSession) -> RememberedTracks {
