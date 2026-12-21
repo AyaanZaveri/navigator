@@ -166,7 +166,7 @@ private struct LivePlayerContent: View {
     }
 
     private var loadingMetadata: PlayerMetadata {
-        PlayerMetadata(title: model.channel.name, logo: LiveChannelArt.logoURL(model.channel, service: app.service, pixels: 720))
+        PlayerMetadata(title: model.channel.name, logo: LiveLogoTiles.shared.artworkURL(model.channel, service: app.service))
     }
 
     // MARK: Top bar
@@ -266,29 +266,39 @@ private struct LivePlayerContent: View {
     private func bottomChrome(layout: PlayerLayoutMetrics, live: Bool) -> some View {
         let visible = model.controlsVisible && !model.failed
         let slack = (48 - layout.chromeButtonSize) / 2
+        // each part fades alone: glass inside a fading group turns flat.
+        let fade = LiveChromeFade(visible: visible, reduceMotion: reduceMotion)
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    // the channel over the program, as an episode sits over its show.
-                    if model.program != nil {
-                        Text(model.channel.name)
-                            .playerFont(.metadata)
-                            .foregroundStyle(PlayerStyle.metadataColor)
-                            .accessibilityIdentifier("live-player-channel")
+                HStack(spacing: Spacing.m) {
+                    // the guide's tile, so the channel looks the same in both places.
+                    LiveChannelLogo(channel: model.channel, size: CGSize(width: 72, height: 48), cornerRadius: 10)
+                        .modifier(fade)
+                    VStack(alignment: .leading, spacing: 3) {
+                        // the channel over the program, as an episode sits over its show.
+                        HStack(spacing: Spacing.s) {
+                            if model.program != nil {
+                                Text(model.channel.name)
+                                    .playerFont(.metadata)
+                                    .foregroundStyle(PlayerStyle.metadataColor)
+                                    .lineLimit(1)
+                                    .accessibilityIdentifier("live-player-channel")
+                                    .modifier(fade)
+                            }
+                            if live, let facts = model.engine?.videoFacts { LiveQualityBadge(facts: facts, visible: visible) }
+                        }
+                        Text(model.program?.name ?? model.channel.name)
+                            .playerFont(.title(layout.titleFontSize))
+                            .foregroundStyle(.white)
+                            .lineLimit(layout.titleMaxLines)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("player-title")
+                            .modifier(fade)
                     }
-                    Text(model.program?.name ?? model.channel.name)
-                        .playerFont(.title(layout.titleFontSize))
-                        .foregroundStyle(.white)
-                        .lineLimit(layout.titleMaxLines)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("player-title")
                 }
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(visible ? 1 : 0)
-                .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.18 : 0.12), value: visible)
-                .accessibilityHidden(!visible)
 
                 utilities(layout: layout, visible: visible, live: live)
                     .padding(.trailing, -slack)
@@ -415,6 +425,37 @@ private struct LivePlayerContent: View {
             PlayerHaptics.play(.failure)
             AccessibilityNotification.Announcement("\(model.channel.name) is not available").post()
         }
+    }
+}
+
+private struct LiveChromeFade: ViewModifier {
+    let visible: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(visible ? 1 : 0)
+            .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.18 : 0.12), value: visible)
+            .accessibilityHidden(!visible)
+    }
+}
+
+/// The picture's size and frame rate.
+private struct LiveQualityBadge: View {
+    let facts: PlayerVideoFacts
+    let visible: Bool
+
+    var body: some View {
+        PlayerStatusPill(visible: visible, compact: true) {
+            Text(facts.label)
+                .playerFont(.speedBadge)
+                .foregroundStyle(.white)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Picture quality: \(facts.label.replacing(" ·", with: ","))")
+        .accessibilityIdentifier("live-player-quality")
+        .accessibilityHidden(!visible)
     }
 }
 #endif

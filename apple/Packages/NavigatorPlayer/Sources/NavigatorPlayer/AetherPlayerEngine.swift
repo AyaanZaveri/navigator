@@ -37,6 +37,7 @@ public final class AetherPlayerEngine: PlayerEngine {
     public private(set) var subtitleDelay = 0.0
     public private(set) var audioDelay = 0.0
     public private(set) var secondsBehindLive = 0.0
+    public private(set) var videoFacts: PlayerVideoFacts?
     public private(set) var liveRange: ClosedRange<Double>?
     public private(set) var liveResets = 0
     public let supportsAudioDelay = true
@@ -412,6 +413,8 @@ public final class AetherPlayerEngine: PlayerEngine {
         let window = live ? engine.seekableLiveRange : nil
         // whole seconds, so a growing window does not publish every tick.
         update(\.liveRange, window.map { $0.lowerBound.rounded(.up)...max($0.lowerBound.rounded(.up), $0.upperBound.rounded(.down)) })
+        let height = Int(engine.sourceVideoHeight)
+        update(\.videoFacts, height > 0 ? PlayerVideoFacts(width: Int(engine.sourceVideoWidth), height: height, frameRate: engine.sourceVideoFrameRate) : nil)
         update(\.secondsBehindLive, live ? max(0, engine.behindLiveSeconds.rounded()) : 0)
         update(\.canSeek, engine.canSeek)
         update(\.maxRate, Double(engine.maxSupportedRate))

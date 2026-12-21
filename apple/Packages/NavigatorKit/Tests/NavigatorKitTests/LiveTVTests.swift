@@ -291,3 +291,201 @@ struct LiveRecoveryTests {
         #expect(recovery.next(at: 161) == 0.5)
     }
 }
+
+struct LiveEdgeTests {
+    /// A stream in ten-second segments: the distance climbs and drops all the time.
+    private func run(_ edge: inout LiveEdge, from start: Double, seconds: Double, offset: Double = 0, playing: Bool = true) -> Set<Bool> {
+        var seen: Set<Bool> = []
+        for step in 0..<Int(seconds * 4) {
+            let time = start + Double(step) / 4
+            edge.update(distance: offset + 4 + time.truncatingRemainder(dividingBy: 10), playing: playing, buffering: false, at: time)
+            seen.insert(edge.isBehind)
+        }
+        return seen
+    }
+
+    @Test func aMovingBufferNeverChangesTheAnswer() {
+        var edge = LiveEdge()
+        #expect(run(&edge, from: 0, seconds: 120) == [false])
+        edge.jumpedBack()
+        #expect(run(&edge, from: 120, seconds: 120, offset: 10) == [true])
+        edge.returnedToLive()
+        #expect(run(&edge, from: 240, seconds: 120) == [false])
+    }
+
+    @Test func onlyALongPausePutsTheViewerBehind() {
+        var edge = LiveEdge()
+        _ = run(&edge, from: 0, seconds: 20)
+        #expect(run(&edge, from: 20, seconds: 3, playing: false) == [false])
+        #expect(run(&edge, from: 23, seconds: 4, playing: false).contains(true))
+    }
+
+    @Test func aJumpThatLandsNearLiveCountsAsLive() {
+        var edge = LiveEdge()
+        _ = run(&edge, from: 0, seconds: 20)
+        edge.jumpedBack()
+        edge.update(distance: 22, playing: true, buffering: false, at: 20)
+        #expect(edge.reachesLive(by: 10))
+        edge.update(distance: 34, playing: true, buffering: false, at: 20.25)
+        #expect(!edge.reachesLive(by: 10))
+    }
+}
+
+struct LogoTileTests {
+    /// A 60 by 30 logo from a rule for each pixel.
+    private func logo(_ pixel: (Int, Int) -> (UInt8, UInt8, UInt8, UInt8)) -> LogoTile? {
+        var rgba: [UInt8] = []
+        for y in 0..<30 { for x in 0..<60 { let p = pixel(x, y); rgba += [p.0, p.1, p.2, p.3] } }
+        return LogoTile.make(rgba: rgba, width: 60, height: 30)
+    }
+
+    private func inside(_ x: Int, _ y: Int, _ inset: Int) -> Bool { x >= inset && x < 60 - inset && y >= inset && y < 30 - inset }
+
+    @Test func aOneColorMarkTurnsWhiteOnItsColor() throws {
+        // a red ring with a white hole.
+        let tile = try #require(logo { x, y in
+            inside(x, y, 10) ? (255, 255, 255, 255) : inside(x, y, 4) ? (220, 0, 0, 255) : (0, 0, 0, 0)
+        })
+        #expect(tile.route == .redrawn)
+        #expect(tile.color == .init(220, 0, 0))
+        let pixels = try #require(tile.pixels)
+        #expect(Array(pixels[((5 * 60 + 30) * 4)...].prefix(3)) == [255, 255, 255])
+        #expect(Array(pixels[((15 * 60 + 30) * 4)...].prefix(3)) == [220, 0, 0])
+    }
+
+    @Test func aPaleColorDarkensUntilWhiteReadsOnIt() {
+        #expect(LogoTile.whiteContrast(LogoTile.darkened(.init(255, 230, 0))) >= 3)
+        #expect(LogoTile.darkened(.init(200, 0, 0)) == .init(200, 0, 0))
+    }
+
+    @Test func aFilledLogoGivesTheTileItsEdgeColor() throws {
+        let tile = try #require(logo { x, y in inside(x, y, 10) ? (255, 255, 255, 255) : (20, 40, 120, 255) })
+        #expect(tile.route == .border)
+        #expect(tile.pixels != nil)
+        #expect(tile.color == .init(20, 40, 120))
+        #expect(abs(tile.ink.left - 10.0 / 60) < 0.001)
+    }
+
+    @Test func whiteLetteringStaysAsItIs() throws {
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 8) else { return (0, 0, 0, 0) }
+            return x > 48 ? (250, 180, 0, 255) : (255, 255, 255, 255)
+        })
+        #expect(tile.route == .plain)
+        #expect(tile.pixels == nil)
+    }
+
+    @Test func blackInkTurnsWhiteOnTheNeutralTile() throws {
+        let tile = try #require(logo { x, y in inside(x, y, 8) ? (0, 0, 0, 255) : (0, 0, 0, 0) })
+        #expect(tile.route == .whitened)
+        #expect(tile.color == nil)
+    }
+
+    @Test func darkLetteringOnAColoredBoxKeepsItsColors() throws {
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x % 8 < 3 && inside(x, y, 10) ? (0, 0, 0, 255) : (250, 200, 30, 255)
+        })
+        #expect(tile.route == .plain)
+        #expect(tile.pixels == nil)
+    }
+
+    @Test func aSmallSecondColorDoesNotDecideTheTile() throws {
+        // three quarters yellow and one quarter pink.
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x > 41 ? (255, 40, 80, 255) : (240, 240, 0, 255)
+        })
+        #expect(tile.route == .plain)
+    }
+
+    @Test func onlyWhiteLogosTakeAnotherColor() throws {
+        let white = try #require(logo { x, y in inside(x, y, 8) ? (255, 255, 255, 255) : (0, 0, 0, 0) })
+        #expect(white.recolored(.init(0, 90, 170))?.color == .init(0, 90, 170))
+        // white does not read on yellow, and a gray banner has no color to give.
+        #expect(white.recolored(.init(250, 220, 0)) == nil)
+        #expect(white.recolored(.init(60, 60, 64)) == nil)
+        let red = try #require(logo { x, y in inside(x, y, 8) ? (220, 0, 0, 255) : (0, 0, 0, 0) })
+        #expect(red.recolored(.init(0, 90, 170)) == nil)
+    }
+}
+
+struct ChannelLogoCatalogTests {
+    private func path(_ name: String, region: String? = "US") -> String? {
+        ChannelLogoCatalog.shared.match(name, region: region)?.url.lastPathComponent
+    }
+
+    @Test(arguments: [
+        ("CNN", "cnn-us.png"), ("CNN (SD)", "cnn-us.png"), ("HBO (WEST)", "hbo-us.png"), ("US | A&E (West)", "a-and-e-us.png"),
+        ("UK | SyFy [UHD]", "syfy-uk.png"), ("PT | SPORT TV 2 HD", "sport-tv-2-pt.png"), ("FR | CANAL+ FOOT", "canal-plus-foot-fr.png"),
+        ("NBA: ESPN (GAMES ONLY)", "espn-us.png"), ("NAT GEO", "national-geographic-us.png"),
+    ])
+    func findsAChannelBehindItsProviderTags(name: String, file: String) {
+        #expect(path(name) == file)
+    }
+
+    @Test func aLocalStationUsesItsOwnLogoOrItsNetworks() {
+        #expect(path("ABC (KABC) Los Angeles CA") == "abc-7-kabc-us.png")
+        // CA is California here.
+        #expect(path("CA | SAN DIEGO | FOX - KSWB") == "fox-5-kswb-us.png")
+        #expect(path("TX | EL PASO | NBC - KTSM") == "nbc-us.png")
+    }
+
+    @Test func theCountryDecidesBetweenChannelsWithOneName() {
+        #expect(path("AU: ABC", region: "US") == "abc-au.png")
+        #expect(path("ABC", region: "AU") == "abc-au.png")
+    }
+
+    @Test func aNumberedFeedIsOnlyAMatchForItsSeries() throws {
+        let match = try #require(ChannelLogoCatalog.shared.match("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET", region: "US"))
+        #expect(match.isSeries)
+        #expect(match.url.lastPathComponent == "espn-plus-us.png")
+    }
+
+    @Test(arguments: ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
+    func anUnknownNameFindsNothing(name: String) {
+        #expect(ChannelLogoCatalog.shared.match(name, region: "US").map { !$0.isSeries } != true)
+    }
+
+    @Test func searchesPastBothEndsOfTheIndex() {
+        #expect(ChannelLogoCatalog.shared.lookup("0").isEmpty)
+        #expect(ChannelLogoCatalog.shared.lookup("zzzzzz").isEmpty)
+        #expect(ChannelLogoCatalog.url("t:united-states/cnn-us")?.scheme == "https")
+    }
+}
+
+struct EPGLogoDirectoryTests {
+    /// A guide file cut off inside its first program, gzipped with its file name in the header.
+    private static let guide = "H4sICPmtKWsAA2d1aWRlLnhtbACN0T0LwjAQgOG/cmRwa6PQSdOI1uogdBFxjmlog/koSWj13ytYkEoL3Y47eJ/hyPapFbTCeWlNilbxEm0pCS0lvGbGCAWyTFGGKCmlbxR7RYZpQa8XiCArCkjOBA8uRHJrwDueojqExq8xFrF1FU4eCFOC++ywf5jqz41zY6br+Wh9t2C62eRzBSamgeM4sM8gZz7A7TPNZTp259PQaRQqrLKV/Rd+hcbZyjGtBfSr70ODDErQQnT+DXSorFgFAgAA"
+
+    @Test(arguments: [40, 100_000])
+    func readsTheChannelListFromTheStartOfAGuide(pieceSize: Int) throws {
+        let file = try #require(Data(base64Encoded: Self.guide))
+        var head = GuideHead()
+        for start in stride(from: 0, to: file.count, by: pieceSize) { try head.add(file[start..<min(file.count, start + pieceSize)]) }
+        #expect(head.isComplete)
+
+        let logos = EPGLogoDirectory.channels(in: head.xml)
+        // not the one with "4K" drawn on.
+        #expect(logos["cnn"]?.absoluteString == "https://e.org/cnn")
+        #expect(logos["aande"]?.absoluteString == "https://e.org/ae")
+        #expect(logos["wabc"]?.absoluteString == "https://e.org/wabc")
+        #expect(logos["nologo"] == nil)
+    }
+
+    @Test func refusesAFileThatIsNotGzip() {
+        var head = GuideHead()
+        #expect(throws: (any Error).self) { try head.add(Data("<!DOCTYPE html><html></html>".utf8)) }
+    }
+}
+
+struct LiveChannelInSearchTests {
+    @Test func aChannelListedAsAMovieIsNotATitle() {
+        // aiostreams answers a movie search with live channels too.
+        let channel = BaseItemDto(genres: ["SPORTS NETWORKS"], id: "1", name: "SPORTSNET", primaryImageAspectRatio: 1, type: .movie)
+        let movie = BaseItemDto(id: "2", name: "Dune", primaryImageAspectRatio: 0.67, productionYear: 2021, type: .movie)
+        // a home video has a wide picture, but also a length.
+        let video = BaseItemDto(id: "3", name: "Beach", primaryImageAspectRatio: 1.78, runTimeTicks: 600_000_000, type: .movie)
+        #expect(JellyfinService.searchEntries([channel, movie, video]).map(\.title.name) == ["Dune", "Beach"])
+    }
+}

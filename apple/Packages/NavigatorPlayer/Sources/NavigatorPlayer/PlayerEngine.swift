@@ -181,6 +181,8 @@ public protocol PlayerEngine: AnyObject, Observable {
     func prewarmThumbnails()
     func stop()
 
+    /// The picture's size and rate, once the stream has said.
+    var videoFacts: PlayerVideoFacts? { get }
     /// How far behind the broadcast playback is, in whole seconds. 0 at the
     /// live edge and for everything that is not live.
     var secondsBehindLive: Double { get }
@@ -219,6 +221,7 @@ public extension PlayerEngine {
 
     // avplayer, the fallback, plays a live stream at its edge only.
     var secondsBehindLive: Double { 0 }
+    var videoFacts: PlayerVideoFacts? { nil }
     var liveRange: ClosedRange<Double>? { nil }
     var liveResets: Int { 0 }
     func seekToLive() async {}
@@ -227,4 +230,24 @@ public extension PlayerEngine {
     // avplayer hands the receiver the stream itself, so only aether needs to know
     func setAirPlayReceiverShowsVideo(_ shows: Bool) {}
     #endif
+}
+
+/// What the picture on screen is.
+public struct PlayerVideoFacts: Equatable, Sendable {
+    public var width: Int
+    public var height: Int
+    public var frameRate: Double?
+
+    public init(width: Int, height: Int, frameRate: Double? = nil) {
+        self.width = width
+        self.height = height
+        self.frameRate = frameRate
+    }
+
+    /// Such as "1080p · 60 fps". 4K goes by width, since a wide film has fewer lines.
+    public var label: String {
+        let size = width >= 3840 || height >= 2160 ? "4K" : "\(height)p"
+        guard let frameRate, frameRate >= 1 else { return size }
+        return "\(size) · \(Int(frameRate.rounded())) fps"
+    }
 }

@@ -4,7 +4,10 @@ import NavigatorPlayer
 import SwiftUI
 
 /// Whether a load has thrown, read while waiting for its first picture.
-@MainActor private final class LoadOutcome { var failed = false }
+@MainActor private final class LoadOutcome {
+    var began = false
+    var failed = false
+}
 
 // a model of its own, not a mode of `PlayerModel`: a channel has no resume
 // point, length, chapters, segments, next episode or progress reports, and
@@ -39,6 +42,7 @@ final class LivePlayerModel {
     @ObservationIgnored private var lastInteraction = ProcessInfo.processInfo.systemUptime
     @ObservationIgnored private var recovery = LiveRecovery()
     @ObservationIgnored private var seenResets = 0
+    @ObservationIgnored private var edge = LiveEdge()
     @ObservationIgnored private var stalledSince: TimeInterval?
     @ObservationIgnored private var closed = false
 
@@ -57,9 +61,8 @@ final class LivePlayerModel {
 
     var controlsVisible: Bool { !firstFrame || failed || chromeVisible }
     var isPlaying: Bool { engine?.isPlaying ?? false }
-    /// Far enough behind the broadcast to offer the way back. The engine
-    /// plays a few seconds behind the newest picture even at the live edge.
-    var isBehind: Bool { (engine?.secondsBehindLive ?? 0) >= 15 }
+    /// Behind the broadcast, so there is a way back to offer.
+    private(set) var isBehind = false
     var canGoBack: Bool {
         guard let engine, let range = engine.liveRange else { return false }
         return engine.position - range.lowerBound > 3
@@ -162,15 +165,22 @@ final class LivePlayerModel {
             self.engine = engine
         }
         seenResets = engine.liveResets
+        // a new load starts at live.
+        edge = LiveEdge()
+        isBehind = false
         let nowPlaying = PlayerNowPlaying(title: program?.name ?? channel.name, subtitle: program == nil ? nil : channel.name,
-                                          artwork: LiveChannelArt.logoURL(channel, service: service, pixels: 720))
+                                          artwork: LiveLogoTiles.shared.artworkURL(channel, service: service))
         let started = ProcessInfo.processInfo.systemUptime
-        // an open that never answers must not hold up the next stream.
-        let load = Task { try await engine.load(PlayerLoadRequest(url: stream.url, headers: stream.headers, nowPlaying: nowPlaying, isLive: true)) }
         let outcome = LoadOutcome()
+        // an open that never answers must not hold up the next stream.
+        let load = Task {
+            outcome.began = true
+            try await engine.load(PlayerLoadRequest(url: stream.url, headers: stream.headers, nowPlaying: nowPlaying, isLive: true))
+        }
         Task { do { try await load.value } catch { outcome.failed = true } }
         while !Task.isCancelled, !closed, self.engine === engine {
-            if engine.hasFirstFrame {
+            // until the load begins, the engine still reports the last channel's picture.
+            if outcome.began, engine.hasFirstFrame {
                 firstFrame = true
                 reconnecting = false
                 recovery.played(at: ProcessInfo.processInfo.systemUptime)
@@ -249,6 +259,8 @@ final class LivePlayerModel {
             stalledSince = stalledSince ?? uptime
         } else {
             stalledSince = nil
+            edge.update(distance: engine.secondsBehindLive, playing: engine.isPlaying, buffering: false, at: uptime)
+            syncEdge()
             if engine.isPlaying { recovery.played(at: uptime) }
         }
         let stalled = stalledSince.map { uptime - $0 > Self.stallTimeout } ?? false
@@ -312,9 +324,13 @@ final class LivePlayerModel {
     func seek(by delta: Double) -> Bool {
         guard let engine, let range = engine.liveRange, delta < 0 ? canGoBack : isBehind else { return false }
         bumpAutoHide()
-        let target = engine.position + delta
-        Task {
-            if target >= range.upperBound - 1 { await engine.seekToLive() } else { await engine.seek(to: max(range.lowerBound, target)) }
+        let target = max(range.lowerBound, engine.position + delta)
+        if delta > 0, edge.reachesLive(by: delta) {
+            goLive()
+        } else {
+            if delta < 0 { edge.jumpedBack() }
+            syncEdge()
+            Task { await engine.seek(to: target) }
         }
         flashSeekFeedback(forward: delta > 0)
         return true
@@ -323,7 +339,17 @@ final class LivePlayerModel {
     func goLive() {
         guard let engine else { return }
         bumpAutoHide()
-        Task { await engine.seekToLive() }
+        edge.returnedToLive()
+        syncEdge()
+        Task {
+            await engine.seekToLive()
+            // back to live from a pause means watching it.
+            if !engine.isPlaying { engine.play() }
+        }
+    }
+
+    private func syncEdge() {
+        if isBehind != edge.isBehind { isBehind = edge.isBehind }
     }
 
     func cycleVideoFit() {

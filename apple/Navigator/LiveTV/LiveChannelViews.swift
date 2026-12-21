@@ -3,76 +3,85 @@
 import NavigatorKit
 import SwiftUI
 
-/// A channel's logo fitted on a neutral tile, or its name when it has none.
-/// Providers' logos come in every shape, so nothing is cropped, and a
-/// one-color logo is redrawn when it would vanish on the tile.
+/// A channel's logo on a tile in the channel's own color (`LogoTile`), or
+/// its name when it has none.
 struct LiveChannelLogo: View {
     let channel: LiveChannel
     let size: CGSize
     var cornerRadius: CGFloat = Radius.large
 
     @Environment(AppModel.self) private var app
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var logo: UIImage?
-    @State private var analysis: WordmarkAnalysis?
+    @State private var logo: LiveLogoTile?
     @State private var failed = false
 
     var body: some View {
-        Palette.muted
-            .overlay {
-                if let logo {
-                    Image(uiImage: logo)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .modifier(WordmarkTreatment(treatment: Wordmark.treatment(analysis, light: colorScheme == .light)))
-                        .padding(.horizontal, size.width * 0.14)
-                        .padding(.vertical, size.height * 0.2)
-                        .transition(.opacity)
-                } else if url == nil || failed {
-                    Text(channel.name)
-                        .navigatorFont(.chip)
-                        .foregroundStyle(Palette.foreground)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .padding(Spacing.xs)
-                }
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            Color(logo?.tile.color ?? LogoTile.base)
+            if let logo {
+                artwork(logo).transition(.opacity)
+            } else if failed {
+                Text(channel.name)
+                    .navigatorFont(.chip)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .padding(Spacing.xs)
             }
-            .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .task(id: url) { await load() }
-            .accessibilityHidden(true)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(shape)
+        // black tiles on the dark page and white ones on the light page need an edge.
+        .overlay { shape.strokeBorder(Palette.border, lineWidth: 1) }
+        .task(id: "\(channel.id) \(settings.channelLogoSource.rawValue)") { await load() }
+        .accessibilityHidden(true)
     }
 
-    private var url: URL? { LiveChannelArt.logoURL(channel, service: app.service, pixels: size.width * displayScale) }
+    /// The canvas drawn so that its ink fills the middle of the tile. The
+    /// sides get more air than the top, or a wide wordmark towers over a square mark.
+    private func artwork(_ logo: LiveLogoTile) -> some View {
+        let box = CGSize(width: size.width * 0.72, height: size.height * 0.66)
+        let place = logo.tile.placement(width: box.width, height: box.height)
+        return Image(uiImage: logo.image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: place.width, height: place.height)
+            // a finished picture has corners of its own; every other logo ends in clear space or the tile's color.
+            .clipShape(RoundedRectangle(cornerRadius: logo.tile.route == .plain ? 4 : 0, style: .continuous))
+            .position(x: (size.width - box.width) / 2 + place.x + place.width / 2,
+                      y: (size.height - box.height) / 2 + place.y + place.height / 2)
+    }
 
     private func load() async {
         failed = false
-        guard let url else { logo = nil; return }
-        if let cached = ImagePipeline.shared.cached(url), let known = ImagePipeline.shared.cachedWordmark(url) {
-            (logo, analysis) = (cached, known)
+        LiveLogoTiles.shared.use(settings.channelLogoSource)
+        if let known = LiveLogoTiles.shared.cached(channel) {
+            logo = known
             return
         }
         logo = nil
         // a fling passes hundreds of rows; only the ones that stay load.
         guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
-        // measured before it shows, so its color never flips on screen.
-        let measured = await ImagePipeline.shared.wordmark(for: url)
-        let image = await ImagePipeline.shared.image(for: url)
-        guard !Task.isCancelled else { return }
-        analysis = measured
-        guard let image else { failed = true; return }
-        withAnimation(reduceMotion ? nil : Motion.easeOut(0.2)) { logo = image }
+        // the name stands in after the first try; a row still on screen gets two more.
+        for wait in [Duration.seconds(4), .seconds(15), .zero] {
+            let found = await LiveLogoTiles.shared.tile(for: channel, service: app.service)
+            guard !Task.isCancelled else { return }
+            if let found {
+                withAnimation(reduceMotion ? nil : Motion.easeOut(0.2)) { logo = found }
+                return
+            }
+            failed = true
+            guard wait > .zero, (try? await Task.sleep(for: wait)) != nil else { return }
+        }
     }
 }
 
-enum LiveChannelArt {
-    @MainActor
-    static func logoURL(_ channel: LiveChannel, service: JellyfinService?, pixels: CGFloat) -> URL? {
-        channel.logo.flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) }
+private extension Color {
+    init(_ rgb: LogoTile.RGB) {
+        self.init(.sRGB, red: Double(rgb.red) / 255, green: Double(rgb.green) / 255, blue: Double(rgb.blue) / 255)
     }
 }
 

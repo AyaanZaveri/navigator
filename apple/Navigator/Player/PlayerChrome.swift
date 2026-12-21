@@ -140,14 +140,16 @@ struct PlayerGlassGroup<Content: View>: View {
 /// A small status capsule, such as "2× speed" or "Buffering…".
 struct PlayerStatusPill<Content: View>: View {
     var visible = true
+    /// For a badge beside text, where the full pill would push the lines apart.
+    var compact = false
     @ViewBuilder let content: () -> Content
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let inner = HStack(spacing: 6) { content() }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, compact ? 8 : 12)
+            .padding(.vertical, compact ? 3 : 6)
             .opacity(visible ? 1 : 0)
             .animation(PlayerStyle.ease(visible ? 0.14 : 0.12), value: visible)
         #if os(iOS)

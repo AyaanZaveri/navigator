@@ -13,6 +13,8 @@ struct LiveGuideLayout: Equatable {
     /// Between rows and between programs.
     static let gap: CGFloat = Spacing.xs
     static let headerHeight: CGFloat = 32
+    /// The line that marks the time now.
+    static let nowWidth: CGFloat = 2
 
     init(metrics: LayoutMetrics, gutter: CGFloat, textLines: CGFloat) {
         self.gutter = gutter
@@ -128,6 +130,14 @@ struct LiveGuide: View {
         let to = start.addingTimeInterval(Double(slots.upperBound) * LiveGuideTimeline.slot)
         let shown = rows.clamped(to: 0..<total)
         return ZStack(alignment: .topLeading) {
+            // the time now, between the rows on screen. each current program
+            // draws its own part under its words, so the line never crosses them.
+            Rectangle()
+                .fill(Palette.primary)
+                .frame(width: LiveGuideLayout.nowWidth, height: CGFloat(shown.count) * layout.pitch)
+                .offset(x: layout.x(now.timeIntervalSince(start)) - LiveGuideLayout.nowWidth / 2, y: CGFloat(shown.lowerBound) * layout.pitch)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             ForEach(shown, id: \.self) { index in
                 Group {
                     if let channel = store.channel(at: index) {
@@ -145,13 +155,6 @@ struct LiveGuide: View {
                 }
                 .offset(y: CGFloat(index) * layout.pitch)
             }
-            // the time now, over the rows on screen only.
-            Rectangle()
-                .fill(Palette.primary)
-                .frame(width: 2, height: CGFloat(shown.count) * layout.pitch)
-                .offset(x: layout.x(now.timeIntervalSince(start)) - 1, y: CGFloat(shown.lowerBound) * layout.pitch)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
         }
         .frame(width: layout.width, height: height(total), alignment: .topLeading)
         .padding(.trailing, layout.gutter)
@@ -360,10 +363,12 @@ private struct LiveGuideRow: View, Equatable {
         let shape = RoundedRectangle(cornerRadius: min(Radius.large, width / 2), style: .continuous)
         return ZStack(alignment: .leading) {
             Palette.muted
-            if airing, block.program != nil {
-                // how much has aired, up to the line that marks now.
-                Palette.foreground.opacity(0.07)
-                    .frame(width: max(0, min(width, layout.x(now.timeIntervalSince(block.start)))))
+            if airing {
+                let aired = max(0, min(width, layout.x(now.timeIntervalSince(block.start))))
+                if block.program != nil { Palette.foreground.opacity(0.07).frame(width: aired) }
+                Palette.primary
+                    .frame(width: LiveGuideLayout.nowWidth)
+                    .offset(x: aired - LiveGuideLayout.nowWidth / 2)
             }
             // under 20 minutes there is no room for a word; the cell still opens the program.
             if width > 48 {

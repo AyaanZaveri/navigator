@@ -168,6 +168,9 @@ private struct HomeLaunchSkeleton: View {
 }
 
 private struct HomeFeed: View {
+    #if os(iOS)
+    @Environment(AppRouter.self) private var router
+    #endif
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
     @Environment(HapticsService.self) private var haptics
@@ -301,7 +304,16 @@ private struct HomeFeed: View {
             HomeMessage(
                 title: signedIn ? "Nothing in your library yet" : "Browse movies and TV shows",
                 message: signedIn ? "Add movies and shows to your Jellyfin server. Navigator shows titles that have an IMDb ID." : nil
-            ) { EmptyView() }
+            ) {
+                #if os(iOS)
+                // a server with only channels is not empty.
+                if signedIn, model.liveTV?.isAvailable == true {
+                    Button("Open Live TV") { router.tab = .liveTV }
+                        .navigatorButton(.primary)
+                        .accessibilityIdentifier("home-open-live-tv")
+                }
+                #endif
+            }
         }
     }
 

@@ -27,6 +27,7 @@ public final class AppSettings {
         public static let hapticsEnabled = "navigator.haptics.enabled"
         public static let liquidGlassEnabled = "navigator.liquidGlass.enabled"
         public static let askNavigatorEnabled = "navigator.askNavigator.enabled"
+        public static let channelLogoSource = "navigator.liveTV.channelLogos"
         public static let subtitleSize = "navigator.subtitles.size"
         public static let subtitleColor = "navigator.subtitles.color"
         public static let subtitleOutline = "navigator.subtitles.outline"
@@ -55,6 +56,12 @@ public final class AppSettings {
     /// Shows Ask Navigator in the tab bar. On by default.
     public var askNavigatorEnabled: Bool {
         didSet { defaults.set(askNavigatorEnabled, forKey: Key.askNavigatorEnabled) }
+    }
+
+    // parity: settings.channel-logos
+    /// Where channel logos come from. Automatic by default: it needs no download.
+    public var channelLogoSource: ChannelLogoSource {
+        didSet { defaults.set(channelLogoSource.rawValue, forKey: Key.channelLogoSource) }
     }
 
     /// Text subtitle size. Standard by default.
@@ -120,6 +127,7 @@ public final class AppSettings {
         hapticsEnabled = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
         liquidGlassEnabled = defaults.object(forKey: Key.liquidGlassEnabled) as? Bool ?? true
         askNavigatorEnabled = defaults.object(forKey: Key.askNavigatorEnabled) as? Bool ?? true
+        channelLogoSource = defaults.string(forKey: Key.channelLogoSource).flatMap(ChannelLogoSource.init(rawValue:)) ?? .automatic
         subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard
         subtitleColor = defaults.string(forKey: Key.subtitleColor).flatMap(SubtitleColor.init(rawValue:)) ?? .white
         subtitleOutline = defaults.string(forKey: Key.subtitleOutline).flatMap(SubtitleOutline.init(rawValue:)) ?? .thin
