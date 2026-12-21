@@ -141,44 +141,12 @@ struct SearchView: View {
     }
 
     private var field: some View {
-        HStack(spacing: 10) {
-            LucideIcon(.search, size: 20)
-                .foregroundStyle(Palette.mutedForeground)
-            TextField(
-                hasLiveTV ? "Search movies, TV shows and channels" : "Search movies and TV shows",
-                text: Binding(get: { query }, set: { query = String($0.prefix(300)) }),
-                prompt: Text(hasLiveTV ? "Search titles and channels" : "Search titles").foregroundStyle(Palette.mutedForeground)
-            )
-            .font(TypeRole.body.size(17).font)
-            .focused($editing)
-            .autocorrectionDisabled()
-            .submitLabel(.search)
-            .onSubmit { editing = false }
-            .accessibilityIdentifier("search-input")
-            if !query.isEmpty {
-                Button {
-                    haptics.play(.selection)
-                    query = ""
-                } label: {
-                    LucideIcon(.x, size: 22)
-                        .foregroundStyle(Palette.mutedForeground)
-                        .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
-                        .contentShape(Rectangle())
-                }
-                .cardButton()
-                .accessibilityLabel("Clear search")
-                .accessibilityIdentifier("search-clear")
-            }
-        }
-        .padding(.leading, Spacing.l)
-        .padding(.trailing, query.isEmpty ? Spacing.l : Spacing.xs)
-        .frame(minHeight: 52)
-        .tint(Palette.primary)
-        .background {
-            Color.clear
-                .glassSurface(in: Capsule(), fallback: .fill(Palette.muted))
-                .allowsHitTesting(false)
-        }
+        SearchField(
+            title: hasLiveTV ? "Search movies, TV shows and channels" : "Search movies and TV shows",
+            prompt: hasLiveTV ? "Search titles and channels" : "Search titles",
+            text: Binding(get: { query }, set: { query = String($0.prefix(300)) }),
+            identifier: "search", focus: $editing
+        )
     }
 
     private var filters: some View {

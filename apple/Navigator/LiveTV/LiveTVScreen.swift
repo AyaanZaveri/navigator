@@ -198,6 +198,7 @@ private struct LiveGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(HapticsService.self) private var haptics
     @State private var query = ""
+    @FocusState private var searching: Bool
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -210,11 +211,12 @@ private struct LiveGroupSheet: View {
                         live.select(group)
                         dismiss()
                     } label: {
-                        HStack {
+                        HStack(spacing: Spacing.m) {
+                            LiveGroupMark(icon: LiveGroupIcon(group))
                             Text(group.label)
                                 .font(TypeRole.row.font)
                                 .foregroundStyle(Palette.foreground)
-                            Spacer(minLength: Spacing.m)
+                            Spacer(minLength: 0)
                             if group == live.selected {
                                 LucideIcon(.check, size: 18, strokeWidth: 2.5)
                                     .foregroundStyle(Palette.primary)
@@ -225,6 +227,8 @@ private struct LiveGroupSheet: View {
                     .accessibilityAddTraits(group == live.selected ? .isSelected : [])
                     .accessibilityIdentifier("live-group-row-\(group.id)")
                 }
+                // the list's own margin is a section's; the field above is part of this one.
+                .contentMargins(.top, Spacing.s, for: .scrollContent)
                 .onAppear { reader.scrollTo(live.selected.id, anchor: .center) }
             }
             .overlay {
@@ -232,8 +236,12 @@ private struct LiveGroupSheet: View {
                     LibraryMessage(title: "No groups found", hint: "Try another name.", icon: .search, identifier: "live-groups-empty") { EmptyView() }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search groups")
-            .autocorrectionDisabled()
+            .modifier(PinnedOnTop {
+                SearchField(title: "Search groups", prompt: "Search groups", text: $query, identifier: "live-groups-search",
+                            focus: $searching, iconColor: Palette.foreground, height: ControlMetrics.minHeight)
+                    .padding(.horizontal, Spacing.l)
+                    .padding(.bottom, Spacing.xs)
+            })
             .navigationTitle("Channel groups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -245,6 +253,46 @@ private struct LiveGroupSheet: View {
         }
         .presentationDetents([.medium, .large])
         .accessibilityIdentifier("live-groups-sheet")
+    }
+}
+
+/// Holds a view over a list, which scrolls under it and fades there.
+private struct PinnedOnTop<Bar: View>: ViewModifier {
+    @ViewBuilder let bar: () -> Bar
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.safeAreaBar(edge: .top, spacing: 0, content: bar)
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) { bar().background(.bar) }
+        }
+    }
+}
+
+/// A country's flag, or a Lucide icon in the same space so the names line up.
+private struct LiveGroupMark: View {
+    let icon: LiveGroupIcon
+
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 22
+
+    var body: some View {
+        Group {
+            switch icon {
+            case let .flag(code):
+                Image("flag-\(code)")
+                    .resizable()
+                    .clipShape(Circle())
+                    // white flags need an edge on a light row.
+                    .overlay { Circle().strokeBorder(Palette.border, lineWidth: 1) }
+            case let .symbol(symbol):
+                LucideIcon(symbol, size: size * 20 / 22)
+                    // the sheet is glass over bright tiles, where gray is lost.
+                    .foregroundStyle(Palette.foreground)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 #endif

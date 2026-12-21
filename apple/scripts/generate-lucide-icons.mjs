@@ -46,8 +46,8 @@ const EXTRA_ICONS = [
   'ArrowUp',
   // The Request pill's states on the title page.
   'CircleSlash', 'Clock', 'Plus',
-  // Live TV's channel group list.
-  'List',
+  // Live TV's channel groups (NavigatorKit `LiveGroupIcon`).
+  'Church', 'Globe', 'LayoutGrid', 'List', 'RadioTower', 'Repeat', 'Ticket', 'TreePine',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own
