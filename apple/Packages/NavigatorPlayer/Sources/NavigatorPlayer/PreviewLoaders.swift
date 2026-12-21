@@ -455,7 +455,7 @@ public final class ChapterPreviewLoader {
     /// because the drawer opens on the current chapter. Safe to call
     /// repeatedly. `source` is the title's HTTP(S) stream for the origin reader.
     public func load(_ chapters: [PlayerChapter], duration: Double, playhead: Double, engine: any PlayerEngine, source: (url: URL, headers: [String: String])?) {
-        if self.engine !== engine || self.chapters != chapters || self.source?.url != source?.url {
+        if self.engine !== engine || !self.chapters.elementsEqual(chapters, by: { $0.time == $1.time && $0.imageURL == $1.imageURL }) || self.source?.url != source?.url {
             worker?.cancel()
             worker = nil
             images = [:]

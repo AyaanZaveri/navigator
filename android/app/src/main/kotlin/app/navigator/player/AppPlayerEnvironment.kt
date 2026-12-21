@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import app.navigator.AppContainer
+import app.navigator.ask.AskAvailability
 import app.navigator.core.ImageRef
 import app.navigator.core.JellyfinService
 import app.navigator.core.MediaItem
@@ -41,6 +42,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -108,6 +110,17 @@ class AppPlayerEnvironment(
 
   override suspend fun readEmbeddedChapters(url: String, headers: Map<String, String>): List<PlaybackChapter> =
     EmbeddedChapters.read(url, headers, container.http)
+
+  override suspend fun autoChapters(
+    session: PlaybackSession, item: MediaItem, original: List<PlaybackChapter>, segments: List<SkipSegment>, duration: Double,
+  ): List<app.navigator.core.player.AutoChapters.Mark> {
+    val account = service?.session?.let { "${it.server}|${it.userID}" } ?: "offline"
+    return PlayerAutoChapters({
+      container.askEngines.availability.first { it != AskAvailability.Checking }
+      container.askEngines.engine()
+    }, container.settingsStore, ::subtitleCues)
+      .load(session, account, item, original, segments, duration)
+  }
 
   override val playbackPreferences: PlaybackPreferenceValues get() = container.playbackPreferences.values
 

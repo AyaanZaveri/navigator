@@ -176,7 +176,7 @@ final class PlayerModel {
     var centerVisible: Bool { secondaryVisible && firstFrame && !failed && drawer == nil }
 
     /// Server chapters carry images; the container's chapters are the fallback.
-    var chapters: [PlayerChapter] {
+    private var authoredChapters: [PlayerChapter] {
         if let session, !session.chapters.isEmpty {
             return session.chapters.enumerated().map { index, chapter in
                 PlayerChapter(title: chapter.name ?? "Chapter \(index + 1)", time: chapter.startSeconds, imageURL: chapter.imageURL)
@@ -184,6 +184,52 @@ final class PlayerModel {
         }
         return engine?.chapters ?? []
     }
+
+    private var generated: [AutoChapters.Mark] = []
+    @ObservationIgnored private var chapterTask: Task<Void, Never>?
+
+    var chapters: [PlayerChapter] {
+        let source = authoredChapters
+        guard !generated.isEmpty else { return source }
+        if AutoChapters.markers(source.map { .init($0.time, $0.title) }, duration: duration) != nil {
+            return generated.map { PlayerChapter(title: $0.title, time: $0.time) }
+        }
+        return source.map { chapter in
+            guard AutoChapters.generic(chapter.title),
+                  let name = generated.first(where: { $0.time == chapter.time }) else { return chapter }
+            var named = chapter
+            named.title = name.title
+            return named
+        }
+    }
+
+    private func resetAutoChapters() {
+        chapterTask?.cancel()
+        chapterTask = nil
+        generated = []
+        chapterImagesStarted = false
+    }
+
+    #if os(iOS)
+    private func startAutoChapters(_ session: PlaybackSession) {
+        guard preferences.autoChapters, chapterTask == nil, duration > 0 else { return }
+        let pending = segmentTask
+        chapterTask = Task { [weak self] in
+            await pending?.value
+            guard let self, !Task.isCancelled, !self.closed else { return }
+            let account = self.appModel.service.map { "\($0.session.server.absoluteString)|\($0.session.userID)" }
+                ?? self.downloadID?.uuidString ?? ""
+            let original = self.authoredChapters
+            let marks = await PlayerAutoChapters.load(
+                session: session, account: account, original: original,
+                duration: session.durationSeconds ?? self.duration,
+                title: [self.metadata.title, self.metadata.metadataLine].compactMap { $0 }.joined(separator: " · "),
+                episode: self.item.kind == .episode, segments: self.segments)
+            guard !Task.isCancelled, !self.closed, self.authoredChapters == original else { return }
+            self.generated = marks
+        }
+    }
+    #endif
 
     /// The skip pill shows: Undo for 5 s after an auto-skip, or a segment
     /// under the playhead for 8 s and whenever the chrome shows. Never with
@@ -248,6 +294,7 @@ final class PlayerModel {
     }
 
     private func beginOpen() {
+        resetAutoChapters()
         let previous = reportChain
         startTask = Task { [weak self] in
             // finish the old playback session before starting another one.
@@ -407,6 +454,7 @@ final class PlayerModel {
                 self.session = nil
                 await reportChain?.value
                 guard !closed, !Task.isCancelled else { return }
+                resetAutoChapters()
                 await open(preferAether: false)
             } else {
                 loadFailed = true
@@ -471,6 +519,7 @@ final class PlayerModel {
             SkipSegmentPlan.completesItem(position: $0.ended ? $0.duration : $0.position, duration: $0.duration, creditsStart: creditsStart)
         } == true
         closed = true
+        resetAutoChapters()
         secondarySubtitle.cancel()
         loop?.cancel()
         startTask?.cancel()
@@ -596,6 +645,9 @@ final class PlayerModel {
         }
 
         if engine.hasFirstFrame, let session {
+            #if os(iOS)
+            startAutoChapters(session)
+            #endif
             // parallel origin readers can restart the same server transcode.
             if session.streamingQuality == .original || session.method == .directPlay {
                 scrubPreviews.openOrigin(url: session.url, headers: session.httpHeaders, playhead: engine.position)

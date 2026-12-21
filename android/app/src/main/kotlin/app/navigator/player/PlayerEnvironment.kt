@@ -65,6 +65,10 @@ interface PlayerEnvironment {
   /** Chapters stored inside the file at [url], for servers that send none. */
   suspend fun readEmbeddedChapters(url: String, headers: Map<String, String>): List<PlaybackChapter> = emptyList()
 
+  suspend fun autoChapters(
+    session: PlaybackSession, item: MediaItem, original: List<PlaybackChapter>, segments: List<SkipSegment>, duration: Double,
+  ): List<app.navigator.core.player.AutoChapters.Mark> = emptyList()
+
   // MARK: Settings
 
   val playbackPreferences: PlaybackPreferenceValues

@@ -61,7 +61,9 @@ class ChapterPreviewLoader(
     shared: () -> OriginPreviewSource?,
     open: (suspend () -> OriginPreviewSource?)?,
   ) {
-    if (key != this.key || chapters != this.chapters) {
+    if (key != this.key || chapters.size != this.chapters.size || chapters.indices.any {
+        chapters[it].time != this.chapters[it].time || chapters[it].imageURL != this.chapters[it].imageURL
+      }) {
       worker?.cancel()
       worker = null
       _images.value = emptyMap()

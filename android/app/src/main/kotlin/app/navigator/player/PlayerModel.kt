@@ -20,6 +20,7 @@ import app.navigator.core.SkipSegmentAction
 import app.navigator.core.SkipSegmentPlan
 import app.navigator.core.SkipSegmentState
 import app.navigator.core.StreamingQuality
+import app.navigator.core.player.AutoChapters
 import app.navigator.core.player.PlayerContinuationMath
 import app.navigator.core.player.PlayerTextCue
 import app.navigator.core.player.PlayerTrackLanguage
@@ -203,6 +204,8 @@ class PlayerModel(
   val chapterImages: StateFlow<Map<Double, PlayerThumbnail>> = chapterPreviews.images
 
   // chapters read from the file when the server sends none, as iOS does.
+  private var chapterTask: Job? = null
+  private var generated: List<AutoChapters.Mark> = emptyList()
   private var embeddedChapters: List<PlaybackChapter> = emptyList()
   private var embeddedChaptersKey: String? = null
   private var embeddedChaptersTask: Job? = null
@@ -252,7 +255,14 @@ class PlayerModel(
   private fun chapters(): List<PlayerChapterItem> {
     val server = session?.chapters.orEmpty()
     val list = server.ifEmpty { embeddedChapters }
-    return list.mapIndexed { index, chapter -> PlayerChapterItem(index, chapter.name, chapter.startSeconds, chapter.imageURL) }
+    if (generated.isNotEmpty() && AutoChapters.markers(list.map { AutoChapters.Mark(it.startSeconds, it.name.orEmpty()) },
+        session?.durationSeconds ?: Double.MAX_VALUE) != null) return generated.mapIndexed { index, mark -> PlayerChapterItem(index, mark.title, mark.time) }
+    return list.mapIndexed { index, chapter ->
+      val title = if (generated.isNotEmpty() && AutoChapters.generic(chapter.name.orEmpty())) {
+        generated.firstOrNull { it.time == chapter.startSeconds }?.title ?: chapter.name
+      } else chapter.name
+      PlayerChapterItem(index, title, chapter.startSeconds, chapter.imageURL)
+    }
   }
 
   /**
@@ -561,6 +571,7 @@ class PlayerModel(
         session = null
         reportChain?.join()
         if (closed) return
+        resetChapters()
         open(preferDirect = false)
       } else {
         loadFailed = true
@@ -759,6 +770,7 @@ class PlayerModel(
     if (s.hasFirstFrame && session != null) {
       ensureOriginPreview(s)
       ensureEmbeddedChapters()
+      ensureAutoChapters(s)
       ensureChapterImages(s)
       scrubPreviews.playback(position = s.position, ahead = s.buffered - s.position, stalled = s.isBuffering)
     }
@@ -1139,7 +1151,29 @@ class PlayerModel(
     )
   }
 
+  private fun ensureAutoChapters(s: PlayerEngineSnapshot) {
+    val source = session ?: return
+    val duration = source.durationSeconds ?: s.totalDuration
+    if (!preferences.autoChapters || chapterTask != null || duration <= 0) return
+    chapterTask = viewModelScope.launch {
+      embeddedChaptersTask?.join()
+      segmentTask?.join()
+      if (closed || session !== source) return@launch
+      val original = source.chapters.ifEmpty { embeddedChapters }
+      val marks = runCatchingCancellable {
+        environment.autoChapters(source, item, original, segments, duration)
+      }.getOrNull() ?: return@launch
+      if (isActive && !closed && session === source && marks.isNotEmpty()) {
+        generated = marks
+        publish()
+      }
+    }
+  }
+
   private fun resetChapters() {
+    chapterTask?.cancel()
+    chapterTask = null
+    generated = emptyList()
     chapterPreviews.close()
     embeddedChaptersTask?.cancel()
     embeddedChaptersTask = null

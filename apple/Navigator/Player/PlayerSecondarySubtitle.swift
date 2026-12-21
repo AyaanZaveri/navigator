@@ -61,7 +61,7 @@ final class PlayerSecondarySubtitle {
         return WebVTT.activeText(cues, clock: clock, delay: delay)
     }
 
-    private nonisolated static func fetchCues(from url: URL) async -> [PlayerTextCue]? {
+    nonisolated static func fetchCues(from url: URL) async -> [PlayerTextCue]? {
         do {
             // URLSession reads a downloaded file:// subtitle the same way
             let (data, response) = try await URLSession.shared.data(from: url)

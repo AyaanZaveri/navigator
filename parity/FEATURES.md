@@ -103,6 +103,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.scrub-keyframes` | Scrub previews from the file's keyframes | yes | yes | |
 | `player.scrub-trickplay` | Scrub previews from Jellyfin trickplay | yes | yes | |
 | `player.scrub-fallback` | Scrub previews when the origin cannot be read | yes | partial | iOS falls back to AetherEngine thumbnails. Android has no engine thumbnail tier. |
+| `player.auto-chapters` | Generate missing chapters and name numbered ones | yes | yes | Uses English subtitles on device with Apple Intelligence or Gemini Nano when available. A file that marks only its intro or credits counts as having none. |
 | `player.chapters` | Chapters drawer | yes | yes | Android reads Matroska chapters itself. |
 | `player.skip-segments` | Skip intro, recap and credits | yes | yes | |
 | `player.up-next` | Up Next card and autoplay | yes | yes | |
