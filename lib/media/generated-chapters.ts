@@ -2,24 +2,36 @@ import { z } from "zod";
 import type { Chapter } from "./chapters";
 
 const range = z.object({ start: z.number().nonnegative(), end: z.number().positive() });
+export type ChapterRange = z.infer<typeof range>;
+export const chapterNameBatchSize = 64;
+
+// Match the whole label so "Chapter 2: The Party" and years survive.
+export function genericChapterTitle(text: string) {
+    return /^(?:(?:chapter|ch\.?|scene)[\s._:#-]*\d+|#?\d{1,3})[.)]?$/i.test(text.trim()) || !text.trim();
+}
+
 export const chapterInput = z.object({
     title: z.string().max(500), show: z.string().max(500).optional(),
     season: z.number().int().optional(), episode: z.number().int().optional(),
     year: z.number().optional(), genres: z.array(z.string().max(100)).max(20).optional(),
     description: z.string().max(1500).optional(),
     duration: z.number().positive().max(86400),
+    nameRanges: z.array(range).min(1).max(chapterNameBatchSize).optional(),
     segments: z.array(range.extend({ kind: z.enum(["intro", "credits", "recap"]) })).max(10),
     cues: z.array(z.union([z.tuple([z.number().nonnegative(), z.string().max(300), z.number().nonnegative()]),
-        z.tuple([z.number().nonnegative(), z.string().max(300)])])).min(8).max(4000),
-}).refine(({ cues, duration, segments }) =>
-    cues.every(([time], i) => time < duration && (!i || time >= cues[i - 1][0]))
+        z.tuple([z.number().nonnegative(), z.string().max(300)])])).min(1).max(4000),
+}).refine(({ cues, duration, segments, nameRanges }) =>
+    (nameRanges ? nameRanges.every(({ start, end }, i) => start < end && end <= duration
+        && (!i || start >= nameRanges[i - 1].end)) : cues.length >= 8)
+    && cues.every(([time], i) => time < duration && (!i || time >= cues[i - 1][0]))
     && segments.every(s => s.start < s.end && s.end <= duration));
 export type ChapterInput = z.infer<typeof chapterInput>;
-export const chapterOutput = z.object({
-    chapters: z.array(range.extend({
-        kind: z.enum(["intro", "credits", "content"]), title: z.string().trim().min(1).max(60),
-    })).min(2).max(64),
+const chapter = range.extend({
+    kind: z.enum(["intro", "credits", "content"]), title: z.string().trim().min(1).max(60),
 });
+export const chapterOutput = z.object({ chapters: z.array(chapter).min(2).max(64) });
+// A rename may cover just one chapter, or leave silent chapters unchanged.
+export const chapterNameOutput = z.object({ chapters: z.array(chapter).max(512) });
 type Result = z.infer<typeof chapterOutput>;
 
 export function hasChapterSpoiler(title: string) {
