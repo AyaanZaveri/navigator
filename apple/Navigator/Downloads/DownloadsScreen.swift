@@ -62,7 +62,12 @@ struct DownloadsScreen: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label("No downloads", systemImage: "arrow.down.circle")
+            // lucide like the library's empty state and android's, not the sf circle
+            Label {
+                Text("No downloads")
+            } icon: {
+                LucideIcon(.download, size: 40)
+            }
         } description: {
             Text(app.service == nil
                  ? "Sign in to Jellyfin to download movies and episodes."

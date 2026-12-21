@@ -4,8 +4,8 @@ import UIKit
 
 // parity: player.speed
 /// The playback speed control: a glass circle with a gauge, or the speed
-/// when it is not 1×, that opens the system menu. The trigger keeps the SF
-/// Symbol `gauge.with.needle`, as the mobile app's native iOS menu does.
+/// when it is not 1×, that opens the system menu. The gauge is Lucide's,
+/// like the other player buttons and the Android speed button.
 ///
 /// On iOS the circle is an ordinary chrome button, so its interactive glass
 /// grows under a held finger like its neighbours. The menu opens when the
@@ -53,8 +53,7 @@ struct PlayerSpeedMenu: View, Equatable {
     @ViewBuilder private var glyph: some View {
         Group {
             if normal {
-                Image(systemName: "gauge.with.needle")
-                    .font(.system(size: iconSize - 1, weight: .medium))
+                PlayerIconView(icon: .gauge, size: iconSize)
             } else {
                 Text(label)
                     .playerFont(.speedBadge)
