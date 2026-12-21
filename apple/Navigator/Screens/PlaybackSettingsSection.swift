@@ -35,6 +35,16 @@ private struct TrickplaySection: View {
 
     var body: some View {
         Section {
+            Toggle("Auto chapters", isOn: Binding(
+                get: { preferences.autoChapters },
+                set: { preferences.autoChapters = $0 }
+            ))
+            .accessibilityIdentifier("settings-auto-chapters")
+        } footer: {
+            ListFooter("When available, Apple Intelligence uses English subtitles on this device to add missing chapters and name numbered ones.")
+        }
+        .groupedRows()
+        Section {
             Toggle("Prefer trickplay", isOn: Binding(
                 get: { preferences.preferTrickplay },
                 set: { preferences.preferTrickplay = $0 }

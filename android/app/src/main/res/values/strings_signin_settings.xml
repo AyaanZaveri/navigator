@@ -73,6 +73,8 @@
     <string name="settings_online_skips_move_down">Move down</string>
     <string name="settings_prefetch">Load before you press Play</string>
     <string name="settings_prefetch_footer">Title pages and the stream list start loading the first few seconds, so Play starts sooner. On mobile data, only the stream lookup loads. Off with Data Saver.</string>
+    <string name="settings_auto_chapters">Auto chapters</string>
+    <string name="settings_auto_chapters_footer">When available, Gemini Nano uses English subtitles on this device to add missing chapters and name numbered ones.</string>
     <string name="settings_prefer_trickplay">Prefer trickplay</string>
     <string name="settings_prefer_trickplay_footer">Use the server\'s preview images when it has them. Otherwise previews come from the video.</string>
     <string name="settings_streaming_quality">Streaming quality</string>

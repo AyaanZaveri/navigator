@@ -24,6 +24,7 @@ public data class PlaybackPreferenceValues(
   val streamingQuality: StreamingQuality = StreamingQuality.original,
   /** Use server trickplay tiles for seek previews when available. On by default. */
   val preferTrickplay: Boolean = true,
+  val autoChapters: Boolean = true,
 ) {
   // swift normalizes the order in init; a data class val cannot be reassigned,
   // so PlaybackPreferences saves a normalized list and merge normalizes again.
@@ -84,6 +85,7 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
     public const val onlineSkipTimingOrder: String = "navigator.playback.onlineSkipTimings.order"
     public const val streamingQuality: String = "navigator.playback.streamingQuality"
     public const val prefetchPlayback: String = "navigator.playback.prefetch"
+    public const val autoChapters: String = "navigator.playback.autoChapters"
     public const val preferTrickplay: String = "navigator.playback.preferTrickplay"
   }
 
@@ -150,6 +152,14 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
   public fun setPrefetchPlayback(value: Boolean) {
     _prefetchPlayback.value = value
     defaults.setBoolean(Key.prefetchPlayback, value)
+  }
+
+  private val _autoChapters = MutableStateFlow(defaults.getBoolean(Key.autoChapters) ?: true)
+  public val autoChapters: StateFlow<Boolean> = _autoChapters.asStateFlow()
+
+  public fun setAutoChapters(value: Boolean) {
+    _autoChapters.value = value
+    defaults.setBoolean(Key.autoChapters, value)
   }
 
   private val _preferTrickplay = MutableStateFlow(defaults.getBoolean(Key.preferTrickplay) ?: true)
@@ -230,5 +240,6 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
       onlineSourceOrder = _onlineSourceOrder.value,
       streamingQuality = _streamingQuality.value,
       preferTrickplay = _preferTrickplay.value,
+      autoChapters = _autoChapters.value,
     )
 }

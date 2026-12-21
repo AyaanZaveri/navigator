@@ -52,6 +52,7 @@ internal data class PlaybackValues(
   val onlineSourceOrder: List<SkipSegment.Source>,
   val prefetchPlayback: Boolean,
   val preferTrickplay: Boolean,
+  val autoChapters: Boolean,
 ) {
   fun action(kind: SkipSegment.Kind): SkipSegmentAction =
     actions[kind] ?: PlaybackPreferenceValues.defaultActions[kind] ?: SkipSegmentAction.off
@@ -68,7 +69,8 @@ internal fun collectPlaybackValues(preferences: PlaybackPreferences): PlaybackVa
   val order by preferences.onlineSourceOrder.collectAsStateWithLifecycle()
   val prefetch by preferences.prefetchPlayback.collectAsStateWithLifecycle()
   val preferTrickplay by preferences.preferTrickplay.collectAsStateWithLifecycle()
-  return PlaybackValues(stillWatching, quality, actions, online, sources, order, prefetch, preferTrickplay)
+  val autoChapters by preferences.autoChapters.collectAsStateWithLifecycle()
+  return PlaybackValues(stillWatching, quality, actions, online, sources, order, prefetch, preferTrickplay, autoChapters)
 }
 
 /**
@@ -100,6 +102,14 @@ internal fun LazyListScope.playbackSettingsSections(
   skipActionsSection(resources, menu, haptics, preferences, values)
   onlineSkipTimingsSection(resources, haptics, preferences, values, providerReorder)
   prefetchSection(resources, preferences, values)
+  groupedSection(key = "autoChapters", footer = resources.getString(R.string.settings_auto_chapters_footer)) {
+    toggleRow(
+      key = "autoChapters",
+      label = resources.getString(R.string.settings_auto_chapters),
+      checked = values.autoChapters,
+      onChange = preferences::setAutoChapters,
+    )
+  }
   trickplaySection(resources, preferences, values)
 }
 
