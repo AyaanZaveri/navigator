@@ -1,0 +1,186 @@
+import Foundation
+
+/// The device model can name openings. It never controls playback times.
+public struct AutoChapters: Sendable {
+    public struct Mark: Codable, Equatable, Sendable {
+        public let time: Double
+        public let title: String
+        public init(_ time: Double, _ title: String) { self.time = time; self.title = title }
+    }
+    public struct Opening: Sendable {
+        public let time: Double
+        public let dialogue: String
+    }
+    public let openings: [Opening]
+    private let original: [Mark]
+    private let fixed: [Mark]
+    private var resumes: [Mark] = []
+    private let duration: Double
+
+    public static func generic(_ title: String) -> Bool {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty || text.range(of: #"^(?:(?:chapter|ch\.?|scene)[\s._:#-]*\d+|#?\d{1,3})[.)]?$"#,
+                                          options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Streaming rips often mark only the intro or credits. Returns those marks as
+    /// ranges, or nil when the file has real chapters. Empty means no chapters.
+    public static func markers(_ chapters: [Mark], duration: Double) -> [PlayerTextCue]? {
+        guard chapters.count <= 3 else { return nil }
+        var found: [PlayerTextCue] = []
+        for (i, mark) in chapters.enumerated() {
+            let next = i + 1 < chapters.count ? chapters[i + 1].time : nil
+            switch mark.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "credits", "end credits", "closing credits", "outro":
+                found.append(PlayerTextCue(start: mark.time, end: next ?? duration, text: "Credits"))
+            case let name where ["intro", "opening credits", "recap"].contains(name):
+                // without a next mark the end is unknown, so leave it to the skip data.
+                if let next, next - mark.time <= 240 {
+                    found.append(PlayerTextCue(start: mark.time, end: next, text: name == "recap" ? "Recap" : "Intro"))
+                }
+            default: return nil
+            }
+        }
+        return found
+    }
+
+    public static func english(_ language: String?) -> Bool {
+        guard let code = language?.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first else { return false }
+        return ["en", "eng", "english"].contains(String(code))
+    }
+
+    public init(original: [Mark], cues: [PlayerTextCue], skips: [PlayerTextCue], duration: Double, episode: Bool) {
+        self.original = original
+        self.duration = duration
+        guard duration.isFinite, duration > 0, duration <= 86400 else { fixed = []; openings = []; return }
+        let lines = cues.filter { $0.start >= 0 && $0.start < duration && $0.end > $0.start && !$0.text.isEmpty }
+            .sorted { $0.start < $1.start }
+        // an intro that starts a moment in would leave a chapter a second long.
+        var anchors = skips.filter { $0.start >= 0 && $0.start < $0.end && $0.end <= duration }
+            .map { PlayerTextCue(start: original.isEmpty && $0.start < 8 ? 0 : $0.start, end: $0.end, text: $0.text) }
+        if !anchors.contains(where: { $0.text == "Credits" }),
+           let end = lines.first(where: { $0.start >= duration * 0.75 && $0.text.range(of: #"^\s*[\[(](end|closing) credits( roll| music)?[\])]"#, options: [.regularExpression, .caseInsensitive]) != nil }) {
+            anchors.append(.init(start: end.start, end: duration, text: "Credits"))
+        }
+        var labels: [Mark] = []
+        var times: [Double]
+        if original.isEmpty {
+            guard lines.count >= 8 else { fixed = []; openings = []; return }
+            var cuts: Set<Double> = [0]
+            for skip in anchors {
+                cuts.insert(skip.start)
+                labels.append(Mark(skip.start, skip.text))
+                if skip.end < duration - 8 || lines.contains(where: { $0.start >= skip.end }) {
+                    cuts.insert(skip.end)
+                    resumes.append(Mark(skip.end, "After the " + skip.text))
+                }
+            }
+            let start = anchors.first { $0.text == "Intro" }?.end ?? 0
+            let end = anchors.first { $0.text == "Credits" }?.start ?? duration
+            let length = max(0, end - start)
+            let count = min(episode ? 7 : 37, max(2, Int((length / (episode ? 185 : 220)).rounded())))
+            let spacing = length / Double(count)
+            if spacing > 0 {
+                for i in 1..<count {
+                    let center = start + Double(i) * spacing
+                    var best = -Double.infinity, next = 0.0
+                    for j in lines.indices.dropFirst() {
+                        let t = lines[j].start
+                        let distance = abs(t - center) / spacing
+                        guard distance <= 0.45, t <= end - spacing * 0.45,
+                              !cuts.contains(where: { abs($0 - t) < spacing * 0.48 }),
+                              !anchors.contains(where: { $0.start <= t && t < $0.end }) else { continue }
+                        let last = lines[j - 1]
+                        let pause = max(0, t - last.end)
+                        let continuation = last.text.last.map { ",-–".contains($0) } == true || lines[j].text.first?.isLowercase == true
+                        let score = log1p(pause) - 2 * distance - (continuation ? 1.8 : 0)
+                        if score > best { best = score; next = t }
+                    }
+                    if best.isFinite { cuts.insert(next) }
+                }
+            }
+            times = cuts.sorted()
+        } else {
+            times = original.map(\.time)
+        }
+
+        // Some OCR tracks repeatedly substitute uppercase I for lowercase L.
+        let ocr = lines.lazy.filter { $0.text.range(of: "[a-z]I[a-z]", options: .regularExpression) != nil }.prefix(3).count == 3
+        var choices: [Opening] = []
+        for (i, time) in times.enumerated() {
+            let limit = i + 1 < times.count ? times[i + 1] : duration
+            guard time >= 0, time < limit, limit <= duration else { continue }
+            if !original.isEmpty {
+                guard Self.generic(original[i].title) else { continue }
+                if let skip = anchors.first(where: { abs($0.start - time) <= 3 && abs($0.end - limit) <= 8 && $0.start < limit && $0.end > time }) {
+                    labels.append(Mark(time, skip.text))
+                    continue
+                }
+            } else if labels.contains(where: { $0.time == time }) { continue }
+            let excerpt = lines.lazy.filter { $0.start >= time && $0.start < min(limit, time + 60) }
+                .prefix(10).map(\.text).joined(separator: " ")
+            var dialogue = String(excerpt.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(320))
+            if ocr { dialogue = Self.repaired(dialogue) }
+            if !dialogue.isEmpty { choices.append(Opening(time: time, dialogue: dialogue)) }
+        }
+        fixed = labels
+        openings = choices
+    }
+
+    /// Only cache additions, never the original titles, artwork URLs or subtitle text.
+    /// Each opening takes its first suggestion that the dialogue supports. No
+    /// marks when no name passed, so an empty answer is never cached.
+    public func resolve(_ names: [Double: [String]]) -> [Mark] {
+        var used = Set(original.map { $0.title.lowercased() })
+        var result = fixed
+        for scene in openings {
+            guard let title = names[scene.time]?.lazy.map(Self.clean).first(where: {
+                Self.supported($0, by: scene.dialogue) && !used.contains($0.lowercased())
+            }) else { continue }
+            used.insert(title.lowercased())
+            result.append(Mark(scene.time, title))
+        }
+        guard openings.isEmpty || result.count > fixed.count else { return [] }
+        if original.isEmpty {
+            for mark in resumes where !result.contains(where: { $0.time == mark.time }) { result.append(mark) }
+            if !result.contains(where: { $0.time == 0 }) { result.append(Mark(0, "Opening Scene")) }
+            guard result.count > 1 else { return [] }
+            // keep an unnamed jump when losing it leaves over twelve minutes to scrub.
+            for scene in openings where !result.contains(where: { $0.time == scene.time }) {
+                let before = result.filter { $0.time < scene.time }
+                let next = result.filter { $0.time > scene.time }.map(\.time).min() ?? duration
+                if next - (before.map(\.time).max() ?? 0) > 720 { result.append(Mark(scene.time, "Scene \(before.count + 1)")) }
+            }
+        }
+        return result.sorted { $0.time < $1.time }
+    }
+
+    /// Undoes capital I for lowercase L, as in "aII" and "Iike". Leaves "Ian" and "Iowa" alone.
+    private static func repaired(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?<=[a-z]|[a-z]I)I|\bI(?=[eiu]|a(?!n\b)|o(?!wa))"#, with: "l", options: .regularExpression)
+    }
+
+    /// Keeps "haven't" whole, so half of it cannot pass as a detail.
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().filter { $0 != "'" && $0 != "’" }.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
+    /// Small models number, quote and punctuate their answers.
+    private static func clean(_ answer: String) -> String {
+        let text = answer.replacingOccurrences(of: #"^\s*(?:\d+[.)]|[-*•])\s+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\.{2,}|…"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \t\"“”‘'*.,;:-–…"))
+        return text.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
+    private static func supported(_ title: String, by dialogue: String) -> Bool {
+        let words = Self.words(title)
+        guard (2...7).contains(words.count), title.count <= 60, !generic(title), !title.contains("\n"),
+              !["the", "of", "and", "into", "on", "to", "at", "having"].contains(words.last ?? ""),
+              Set(words).isDisjoint(with: ["dead", "death", "dies", "killed", "killer", "murder", "betrayal", "revealed", "diagnosis", "cancer", "suicide", "funeral", "escape", "victory", "credits", "crush", "betrays", "confession", "reveals", "murdered", "shit", "fuck", "fucking", "bitch"]) else { return false }
+        let evidence = Set(Self.words(dialogue))
+        let common = ["the", "and", "you", "with", "this", "that", "for", "from", "his", "her", "are", "have", "what", "they", "your", "there", "just", "hey", "hello", "sorry", "amazing", "how", "look", "really", "yeah", "back", "welcome", "nothing", "shut", "hell", "god", "think", "trying", "doing", "happened", "good", "morning", "havent", "dont", "didnt", "doesnt", "cant", "wont", "isnt", "wasnt", "arent", "couldnt", "wouldnt", "thats", "its", "youre", "theyre", "were", "whats", "ive", "ill", "youll", "lets", "not", "was", "did", "has", "had", "know"]
+        let details = words.filter { $0.count >= 3 && !common.contains($0) }
+        return !details.isEmpty && details.allSatisfy(evidence.contains)
+    }
+}
