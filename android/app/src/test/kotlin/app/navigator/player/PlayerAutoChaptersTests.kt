@@ -17,51 +17,42 @@ import app.navigator.core.player.AutoChapters.Mark
 import app.navigator.core.player.PlayerTextCue
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PlayerAutoChaptersTests {
-  @Test fun `a refused batch is asked again scene by scene`() = runTest {
+  @Test fun `a refused scene costs only its own name`() = runTest {
     val cues = List(30) { PlayerTextCue(it * 10.0, it * 10.0 + 2, if (it in 10..19) "Rough Words" else "Blue Bookcase $it") }
     val plan = AutoChapters(listOf(Mark(0.0, "1"), Mark(100.0, "2"), Mark(200.0, "3")), cues, emptyList(), 300.0, true)
-    var sessions = 0
     val engine = object : AskEngine {
       override suspend fun prewarm() = Unit
       override fun openSession(instructions: String, tools: List<AskTool>) = object : AskSession {
-        override fun respond(prompt: String, options: AskGenerationOptions) = flow<String> {
-          sessions++
+        override fun respond(prompt: String, options: AskGenerationOptions) = flow {
           if ("Rough" in prompt) throw AskEngineException(AskEngineException.Reason.refused)
-          tools.single().call(buildJsonObject { put("scene1", if ("Bookcase 0" in prompt) "Blue Bookcase 0" else "Blue Bookcase 20") })
+          emit("1. Unknown")
+          emit("1. Unknown Location\n2. " + if ("Bookcase 0" in prompt) "\"Blue Bookcase 0\"" else "Blue Bookcase 20")
         }
         override fun close() = Unit
       }
     }
     assertEquals(listOf(Mark(0.0, "Blue Bookcase 0"), Mark(200.0, "Blue Bookcase 20")), ChapterNamer.name(engine, plan, "Film"))
-    assertEquals(4, sessions)
   }
 
-  @Test fun `only English openings reach the naming tool and the same cut is cached`() = runTest {
+  @Test fun `only English openings reach the model and the same cut is cached`() = runTest {
     var sessions = 0
     val engine = object : AskEngine {
       override suspend fun prewarm() = Unit
       override fun openSession(instructions: String, tools: List<AskTool>): AskSession {
         sessions++
-        val tool = tools.single()
-        assertEquals("nameChapters", tool.name)
-        assertEquals(listOf("scene1"), tool.arguments.map { it.name })
+        // subtitles must never reach the actions ask navigator can take.
+        assertTrue(tools.isEmpty())
         return object : AskSession {
           override fun respond(prompt: String, options: AskGenerationOptions) = flow {
             assertFalse(prompt.contains("private"))
             assertTrue(prompt.contains("Bookcase"))
-            tool.call(buildJsonObject {
-              put("scene1", "The Bookcase")
-              put("scene2", "Unknown Location")
-            })
-            emit("Untrusted plain text")
+            emit("Unknown Location, The Bookcase")
           }
           override fun close() = Unit
         }
