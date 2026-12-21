@@ -1,5 +1,8 @@
 package app.navigator.ui.title
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,8 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,12 +29,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -58,13 +62,17 @@ import app.navigator.core.runCatchingCancellable
 import app.navigator.core.seerrStateRequestable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.FloatingSheet
-import app.navigator.ui.components.GlassIconButton
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.SubtitleRow
+import app.navigator.ui.components.focusRing
+import app.navigator.ui.components.groupedSection
 import app.navigator.ui.components.rememberFloatingSheetState
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import kotlin.coroutines.cancellation.CancellationException
@@ -145,7 +153,8 @@ internal data class SeerrPill(
  * Seerr's slot in the title page's action row, or null to leave the row as
  * it is. A title missing from the library gets the Request pill where "Not
  * in your Jellyfin library" sits. A library show with seasons still to ask
- * for gets a round plus beside Like that opens the season sheet. Anything
+ * for gets "Request seasons" in the episode rail's season header, which
+ * opens the season sheet. Anything
  * else (a library movie, a request already made, no Seerr connection, no
  * TMDB id, a failed status call, an episode's page) leaves the row alone.
  * Status is read when the page appears and again when the app returns to
@@ -245,17 +254,15 @@ internal fun titleSeerrRequest(state: TitleState, missing: Boolean): (@Composabl
         modifier = modifier,
       )
     } else {
-      // the same round glass button as like and watched, so a library page keeps its two rows.
-      GlassIconButton(
-        icon = Lucide.plus,
+      // beside the season menu, where the seasons are: a plus in the play row read as "add to list".
+      SeerrSeasonsAction(
         contentDescription = moreSeasons,
         onClick = {
           error = null
           sent = false
           picking = true
         },
-        haptic = HapticFeedback.impact,
-        modifier = Modifier.testTag("title-request"),
+        modifier = modifier,
       )
     }
     if (picking) {
@@ -274,6 +281,36 @@ internal fun titleSeerrRequest(state: TitleState, missing: Boolean): (@Composabl
         },
       )
     }
+  }
+}
+
+/**
+ * "Request seasons" at the trailing end of the season header: a plus and
+ * muted text, like a section header's "See all", so it stays quieter than
+ * the season name. It dims while pressed, as text actions do.
+ */
+@Composable
+private fun SeerrSeasonsAction(contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val palette = NavigatorTheme.palette
+  val haptics = LocalHaptics.current
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  Row(
+    modifier
+      .heightIn(min = ControlMetrics.minHeight)
+      .focusRing(interaction, RoundedCornerShape(Radius.medium))
+      .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+        haptics.play(HapticFeedback.impact)
+        onClick()
+      }
+      .clearAndSetSemantics { this.contentDescription = contentDescription }
+      .alpha(if (pressed) Motion.pressedOpacity else 1f)
+      .testTag("title-request"),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    LucideIcon(Lucide.plus, size = 16.dp, strokeWidth = 2.25f, tint = palette.mutedForeground)
+    Text(stringResource(R.string.seerr_request_seasons_action), style = TypeRole.control.style, color = palette.mutedForeground, maxLines = 1)
   }
 }
 
@@ -339,9 +376,10 @@ internal fun SeerrRequestPill(
 }
 
 /**
- * The seasons of a show on the app's floating sheet: a checkbox row for each
- * regular season. Open seasons start checked; a season that is on the server
- * or already asked for stays checked, dimmed, with its state.
+ * The seasons of a show on the app's floating sheet, as grouped lists. Seasons
+ * nobody asked for are checkbox rows and start checked; seasons on the server
+ * or already asked for sit in their own group with their state, since a
+ * dimmed, checked box read as a choice the person could not make.
  */
 @Composable
 private fun SeerrSeasonSheet(
@@ -367,95 +405,82 @@ private fun SeerrSeasonSheet(
     }
   }
   LaunchedEffect(sent) { if (sent) close() }
+  val openHeader = stringResource(R.string.seerr_seasons_open)
+  val settledHeader = stringResource(R.string.seerr_seasons_settled)
+  val details = seasons.associate { season ->
+    season.seasonNumber to when (season.state) {
+      SeerrState.available -> stringResource(R.string.seerr_season_available)
+      SeerrState.processing -> stringResource(R.string.seerr_season_downloading)
+      SeerrState.pending -> stringResource(R.string.seerr_season_requested)
+      SeerrState.declined -> stringResource(R.string.seerr_season_declined)
+      SeerrState.failed -> stringResource(R.string.seerr_season_failed)
+      else -> if (season.episodeCount > 0) pluralStringResource(R.plurals.seerr_season_episodes, season.episodeCount, season.episodeCount) else ""
+    }
+  }
+  val choosable = seasons.filter { it.seasonNumber in open }
+  val settled = seasons.filter { it.seasonNumber !in open }
   FloatingSheet(
     onDismissRequest = { dismiss() },
     state = sheet,
     paneTitle = stringResource(R.string.seerr_season_title, name),
   ) {
-    Column(
-      Modifier
+    Text(
+      name,
+      modifier = Modifier
         .fillMaxWidth()
-        .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.m),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-      Text(
-        stringResource(R.string.seerr_season_title, name),
-        modifier = Modifier.semantics { heading() },
-        style = TypeRole.sheetHeading.style,
-        color = palette.foreground,
-        textAlign = TextAlign.Center,
-      )
-      Text(
-        stringResource(R.string.seerr_season_subtitle),
-        style = TypeRole.notice.style,
-        color = palette.mutedForeground,
-        textAlign = TextAlign.Center,
-      )
-    }
+        .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.m)
+        .semantics { heading() },
+      style = TypeRole.sheetHeading.style,
+      color = palette.foreground,
+      textAlign = TextAlign.Center,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
     LazyColumn(
       Modifier
         .weight(1f, fill = false)
-        .fillMaxWidth()
-        .padding(top = Spacing.m),
+        .fillMaxWidth(),
     ) {
-      items(seasons, key = { it.seasonNumber }) { season ->
-        val choosable = season.seasonNumber in open
-        val checked = if (choosable) season.seasonNumber in chosen else season.state != SeerrState.requestable
-        val enabled = choosable && !sending
-        val detail = when (season.state) {
-          SeerrState.available -> stringResource(R.string.seerr_season_available)
-          SeerrState.processing -> stringResource(R.string.seerr_season_downloading)
-          SeerrState.pending -> stringResource(R.string.seerr_season_requested)
-          SeerrState.declined -> stringResource(R.string.seerr_season_declined)
-          SeerrState.failed -> stringResource(R.string.seerr_season_failed)
-          else -> if (season.episodeCount > 0) pluralStringResource(R.plurals.seerr_season_episodes, season.episodeCount, season.episodeCount) else ""
-        }
-        Row(
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = ControlMetrics.minHeight)
-            .toggleable(
-              value = checked,
-              enabled = enabled,
-              role = Role.Checkbox,
-              onValueChange = { on -> if (on) chosen.add(season.seasonNumber) else chosen.remove(season.seasonNumber) },
+      groupedSection(key = "open", header = openHeader, footer = error, footerIsError = true) {
+        choosable.forEach { season ->
+          val number = season.seasonNumber
+          row(
+            key = "season-$number",
+            onClick = if (sending) null else ({ if (number in chosen) chosen.remove(number) else chosen.add(number) }),
+            role = Role.Checkbox,
+            haptic = HapticFeedback.selection,
+            modifier = { Modifier.testTag("seerr-season-$number") },
+          ) {
+            val detail = details[number].orEmpty()
+            if (detail.isEmpty()) {
+              Text(season.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+              SubtitleRow(season.name, detail, Modifier.weight(1f))
+            }
+            // the row toggles, so the checkbox only draws the state.
+            Checkbox(
+              checked = number in chosen,
+              onCheckedChange = null,
+              enabled = !sending,
+              colors = CheckboxDefaults.colors(
+                checkedColor = palette.primary,
+                checkmarkColor = palette.primaryForeground,
+                uncheckedColor = palette.mutedForeground,
+              ),
             )
-            .padding(horizontal = Spacing.xl),
-          horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          // the row toggles, so the checkbox only draws the state.
-          Checkbox(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = CheckboxDefaults.colors(
-              checkedColor = palette.primary,
-              checkmarkColor = palette.primaryForeground,
-              uncheckedColor = palette.mutedForeground,
-              disabledCheckedColor = palette.mutedForeground.copy(alpha = 0.6f),
-              disabledUncheckedColor = palette.mutedForeground.copy(alpha = 0.4f),
-            ),
-          )
-          Text(season.name, Modifier.weight(1f), color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          if (detail.isNotEmpty()) {
-            Text(detail, style = TypeRole.rowDetail.style, color = palette.mutedForeground, maxLines = 1)
           }
         }
       }
-    }
-    error?.let {
-      Text(
-        it,
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = Spacing.xl, vertical = Spacing.s)
-          .semantics { liveRegion = LiveRegionMode.Polite },
-        style = TypeRole.notice.style,
-        color = palette.glassDestructive,
-        textAlign = TextAlign.Center,
-      )
+      if (settled.isNotEmpty()) {
+        groupedSection(key = "settled", header = settledHeader) {
+          settled.forEach { season ->
+            row(key = "season-${season.seasonNumber}", modifier = { Modifier.testTag("seerr-season-${season.seasonNumber}") }) {
+              Text(season.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(details[season.seasonNumber].orEmpty(), style = TypeRole.rowDetail.style, color = palette.mutedForeground, maxLines = 1)
+            }
+          }
+        }
+      }
     }
     val label = if (chosen.size == open.size && open.size > 1) {
       stringResource(R.string.seerr_request_all)

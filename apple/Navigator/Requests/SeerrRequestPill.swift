@@ -6,15 +6,16 @@ import SwiftUI
 /// The Request pill in a title page's action row, in the secondary pill
 /// style. It says how far an earlier request got and is disabled once
 /// there is nothing to send. A movie sends in one tap; a show opens the
-/// season sheet.
+/// season sheet. A library show with seasons left to ask for gets it in
+/// the season header instead, as "Request seasons".
 struct SeerrRequestPill: View {
     let model: SeerrTitleModel
     let type: SeerrMediaType
     /// The title, for the TMDB lookup.
     let title: CatalogTitle
-    /// A round plus beside the chooser, for a library show missing seasons,
-    /// instead of the full pill.
-    var compact = false
+    /// "Request seasons" in the episode rail's season header, for a library
+    /// show missing seasons, instead of the "Request" pill in the action row.
+    var seasonHeader = false
 
     @Environment(SeerrAccount.self) private var account: SeerrAccount?
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
@@ -29,17 +30,30 @@ struct SeerrRequestPill: View {
             let requestable = status.isRequestable(for: type)
             let label = state.pillLabel
             let sending = model.isSending && !picking
-            Group {
-                if compact {
-                    // the same round glass button as like and watched, so a library page keeps its two rows
-                    Button {
-                        haptics.play(.impact)
-                        start(status)
-                    } label: {
-                        LucideIcon(.plus, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+            // a stack, not a group, so the sheet stays attached when the header action goes away
+            ZStack {
+                if seasonHeader {
+                    // beside the season menu, where the seasons are: a plus in the play row read as "add to list".
+                    // plain text like a section header's "See all", so it stays quieter than the season title
+                    if requestable {
+                        Button {
+                            haptics.play(.impact)
+                            start(status)
+                        } label: {
+                            HStack(spacing: Spacing.xs) {
+                                LucideIcon(.plus, size: 16, strokeWidth: 2.25)
+                                Text("Request seasons")
+                                    .lineLimit(1)
+                            }
+                            .navigatorFont(.control)
+                            .foregroundStyle(Palette.mutedForeground)
+                            .frame(minHeight: ControlMetrics.minHeight)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(HeaderActionPressStyle())
+                        .fixedSize()
+                        .accessibilityLabel("Request more seasons of \(title.name) on Seerr")
                     }
-                    .glassIconButton()
-                    .accessibilityLabel("Request more seasons of \(title.name) on Seerr")
                 } else {
                     Button {
                         haptics.play(.impact)
@@ -100,6 +114,14 @@ struct SeerrRequestPill: View {
     }
 }
 
+/// A text action's press: it dims, as the synopsis "More" does, since a
+/// scale on bare text reads as a jitter.
+private struct HeaderActionPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 extension SeerrState {
     /// The pill's words, as on the web app.
     var pillLabel: String {
@@ -124,9 +146,11 @@ extension SeerrState {
     }
 }
 
-/// The seasons of a show, to choose what to request. Open seasons start
-/// selected; a season that is on the server or already asked for shows its
-/// state and cannot be picked.
+/// The seasons of a show, to choose what to request. Seasons nobody asked
+/// for are a checklist and start checked; seasons on the server or already
+/// asked for sit below with their state. Like the Filters sheet: no Cancel
+/// beside the grabber's swipe, only Close, and a Request checkmark at the top trailing
+/// edge.
 struct SeerrSeasonSheet: View {
     let model: SeerrTitleModel
     let name: String
@@ -134,6 +158,7 @@ struct SeerrSeasonSheet: View {
     let send: ([Int]) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(HapticsService.self) private var haptics
     @State private var chosen: Set<Int>
 
     init(model: SeerrTitleModel, name: String, send: @escaping ([Int]) async -> Bool) {
@@ -144,74 +169,129 @@ struct SeerrSeasonSheet: View {
     }
 
     private var seasons: [SeerrSeason] { model.status?.seasons ?? [] }
-    private var openCount: Int { seasons.filter(\.isOpen).count }
+    private var open: [SeerrSeason] { seasons.filter(\.isOpen) }
+    private var settled: [SeerrSeason] { seasons.filter { !$0.isOpen } }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(seasons) { season in
-                        Toggle(isOn: binding(for: season)) {
-                            SubtitleRow(title: season.name, subtitle: season.detail)
-                        }
-                        .disabled(!season.isOpen || model.isSending)
-                        .accessibilityIdentifier("seerr-season-\(season.seasonNumber)")
+                    ForEach(open) { season in
+                        row(season)
                     }
+                } header: {
+                    ListHeader("Seasons to request")
                 } footer: {
                     if let message = model.errorMessage {
                         ListFooter(message, isError: true)
                             .accessibilityIdentifier("seerr-seasons-error")
-                    } else {
-                        ListFooter("Choose the seasons to add to your server")
                     }
                 }
                 .groupedRows()
+                if !settled.isEmpty {
+                    Section {
+                        ForEach(settled) { season in
+                            HStack(spacing: Spacing.m) {
+                                Text(season.name)
+                                    .foregroundStyle(Palette.foreground)
+                                Spacer(minLength: 0)
+                                Text(season.detail)
+                                    .font(TypeRole.rowDetail.font)
+                                    .foregroundStyle(Palette.mutedForeground)
+                            }
+                            .lineLimit(1)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("seerr-season-\(season.seasonNumber)")
+                        }
+                    } header: {
+                        ListHeader("Available or requested")
+                    }
+                    .groupedRows()
+                }
             }
             .groupedList()
-            .navigationTitle("Request \(name)")
+            .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .disabled(model.isSending)
-                        .accessibilityIdentifier("seerr-seasons-cancel")
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    Task {
-                        if await send(chosen.sorted()) { dismiss() }
+                    // the system close, as the Seerr and sign-in sheets have; a swipe down does the same
+                    if #available(iOS 26, *) {
+                        Button("Close", systemImage: "xmark", role: .close) { dismiss() }
+                            .disabled(model.isSending)
+                            .accessibilityIdentifier("seerr-seasons-close")
+                    } else {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                            .disabled(model.isSending)
+                            .accessibilityIdentifier("seerr-seasons-close")
                     }
-                } label: {
-                    HStack(spacing: Spacing.s) {
-                        if model.isSending { ProgressView() }
-                        Text(model.isSending ? "Requesting…" : buttonLabel)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 52)
                 }
-                .pillButton(.action)
-                .disabled(chosen.isEmpty || model.isSending)
-                .padding(.horizontal, 20)
-                .padding(.bottom, Spacing.m)
-                .accessibilityIdentifier("seerr-seasons-submit")
+                ToolbarItem(placement: .confirmationAction) {
+                    submitButton
+                }
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         // a sheet in flight keeps its choices until the request finishes
         .interactiveDismissDisabled(model.isSending)
     }
 
-    private var buttonLabel: String {
-        chosen.count == openCount && openCount > 1 ? "Request all" : "Request \(chosen.count) season\(chosen.count == 1 ? "" : "s")"
+    /// One open season: a checklist row, checked while it will be sent.
+    private func row(_ season: SeerrSeason) -> some View {
+        let isOn = chosen.contains(season.seasonNumber)
+        return Button {
+            haptics.play(.selection)
+            if isOn { chosen.remove(season.seasonNumber) } else { chosen.insert(season.seasonNumber) }
+        } label: {
+            HStack(spacing: Spacing.m) {
+                if season.detail.isEmpty {
+                    Text(season.name).foregroundStyle(Palette.foreground)
+                } else {
+                    SubtitleRow(title: season.name, subtitle: season.detail)
+                }
+                Spacer(minLength: 0)
+                LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                    .foregroundStyle(Palette.primary)
+                    .opacity(isOn ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isSending)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("seerr-season-\(season.seasonNumber)")
     }
 
-    private func binding(for season: SeerrSeason) -> Binding<Bool> {
-        Binding {
-            // a season that is not open reads as on: it is on the server or already requested
-            season.isOpen ? chosen.contains(season.seasonNumber) : true
-        } set: { isOn in
-            if isOn { chosen.insert(season.seasonNumber) } else { chosen.remove(season.seasonNumber) }
+    @ViewBuilder private var submitButton: some View {
+        let action = {
+            Task {
+                if await send(chosen.sorted()) { dismiss() }
+            }
         }
+        Group {
+            if model.isSending {
+                ProgressView()
+                    .accessibilityLabel("Requesting")
+            } else if #available(iOS 26, *) {
+                // the system's round check, the same size as the close X, so the name sits in the optical
+                // center; a wide text pill against the small X pushed it visibly right
+                Button("Request", systemImage: "checkmark", role: .confirm) { _ = action() }
+            } else {
+                Button("Request") { _ = action() }
+                    .fontWeight(.semibold)
+            }
+        }
+        // one short word, so the show's name keeps the title bar; the checkmarks show what goes
+        .accessibilityLabel(buttonLabel)
+        .disabled(chosen.isEmpty)
+        .accessibilityIdentifier("seerr-seasons-submit")
+    }
+
+    /// What the confirm button sends, for VoiceOver: "Request all" when
+    /// every open season is checked, else the count.
+    private var buttonLabel: String {
+        if chosen.count == open.count && open.count > 1 { return "Request all seasons" }
+        return chosen.count == 1 ? "Request 1 season" : "Request \(chosen.count) seasons"
     }
 }
 

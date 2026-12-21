@@ -135,6 +135,8 @@ internal fun EpisodeRail(
   modifier: Modifier = Modifier,
   onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
   access: CatalogAccess? = null,
+  /** A control at the trailing end of the season header, such as Seerr's "Request seasons". */
+  seasonAction: (@Composable () -> Unit)? = null,
 ) {
   val density = LocalDensity.current
   val layout = remember(metrics.width, density.fontScale) {
@@ -150,13 +152,25 @@ internal fun EpisodeRail(
       .testTag("episode-carousel")
       .semantics { isTraversalGroup = true },
   ) {
-    SeasonMenu(
-      seasons = state.seasons,
-      selected = season,
-      selectedName = state.seasonName() ?: defaultName,
-      onChoose = onSelectSeason,
-      modifier = Modifier.padding(horizontal = metrics.gutter),
-    )
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = metrics.gutter),
+      horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      SeasonMenu(
+        seasons = state.seasons,
+        selected = season,
+        selectedName = state.seasonName() ?: defaultName,
+        onChoose = onSelectSeason,
+        modifier = Modifier.weight(1f, fill = false),
+      )
+      if (seasonAction != null) {
+        Spacer(Modifier.weight(1f))
+        seasonAction()
+      }
+    }
     when {
       state.isLoadingEpisodes -> Box(
         Modifier

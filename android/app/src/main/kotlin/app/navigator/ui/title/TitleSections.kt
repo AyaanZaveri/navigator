@@ -89,6 +89,9 @@ import app.navigator.ui.theme.TypeRole
  * With a [secondary] action (the Download pill), Play and the chevron
  * take the first row and the secondary action leads a second row with
  * Shuffle, Watched and Like, so the primary action stands apart.
+ *
+ * [request] is Seerr's Request pill. It shows only for a title missing from
+ * the library, in place of "Not in your Jellyfin library".
  */
 @Composable
 internal fun TitleActions(
@@ -111,8 +114,6 @@ internal fun TitleActions(
       Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
         PlayButton(action, onPlay, Modifier.weight(1f))
         ChooserButton(action, onChooseStream, isChoosing)
-        // the seerr plus rides with play, which has room to give; the download row is already full.
-        request?.invoke(Modifier)
       }
       Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
         secondary(Modifier.weight(1f))
@@ -132,7 +133,6 @@ internal fun TitleActions(
     } else {
       PlayButton(action, onPlay, Modifier.weight(1f))
       ChooserButton(action, onChooseStream, isChoosing)
-      request?.invoke(Modifier)
     }
     MarkButtons(action, liked, onShuffle, onLike, onToggleWatched)
   }

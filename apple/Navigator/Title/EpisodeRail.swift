@@ -26,6 +26,9 @@ struct EpisodeRail: View {
     var chooseVersion: ((SeriesEpisode) -> Void)?
     /// Download controls for the season and its episodes; nil hides them.
     var downloadState: TitleDownloadState?
+    /// A control at the trailing end of the season header, such as Seerr's
+    /// "Request seasons". Nil leaves the header to the season menu.
+    var seasonAction: AnyView?
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
@@ -41,6 +44,9 @@ struct EpisodeRail: View {
             HStack(spacing: Spacing.s) {
                 SeasonMenu(seasons: model.seasons, selected: model.season, choose: selectSeason)
                 Spacer(minLength: 0)
+                #if os(iOS)
+                if let seasonAction { seasonAction }
+                #endif
             }
             .padding(.horizontal, metrics.gutter)
             if model.isLoadingEpisodes {

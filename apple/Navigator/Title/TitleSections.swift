@@ -35,8 +35,8 @@ struct TitleActions: View {
     /// Shuffle, Watched and Like, so the primary action stands apart.
     var secondary: AnyView?
     /// Seerr's slot: the Request pill in place of "Not in your Jellyfin
-    /// library" for a missing title, or a round plus beside the chooser for
-    /// a library show with seasons left to ask for. Nil leaves the row alone.
+    /// library" for a missing title. A library show asks for more seasons
+    /// from the episode rail's season header instead. Nil leaves the row alone.
     var request: AnyView?
 
     @Environment(HapticsService.self) private var haptics
@@ -52,8 +52,6 @@ struct TitleActions: View {
                     HStack(spacing: Spacing.s) {
                         playButton
                         chooserButton
-                        // the seerr plus rides with play, which has room to give; the download row is already full
-                        if let request { request }
                     }
                     HStack(spacing: Spacing.s) {
                         secondary
@@ -69,7 +67,6 @@ struct TitleActions: View {
                     } else {
                         playButton
                         chooserButton
-                        if let request { request }
                     }
                     shuffleButton
                     markButtons

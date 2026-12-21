@@ -867,6 +867,10 @@ private fun TitleDetailsSection(
   val roomy = page.roomy
   val palette = NavigatorTheme.palette
   val horizontal = if (roomy) Alignment.Start else Alignment.CenterHorizontally
+  val action = PlayAction.of(state, access)
+  // seerr (title/SeerrRequest.kt): the Request pill in place of "Not in your Jellyfin library", or for a
+  // library show missing seasons, "Request seasons" in the season header. one call, so both share its state.
+  val seerrRequest = titleSeerrRequest(state, missing = action.missing)
   Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (roomy) 32.dp else 20.dp)) {
     Column(
       Modifier
@@ -890,7 +894,6 @@ private fun TitleDetailsSection(
         )
         TitleFacts(badges = TitleBadges.of(state), centered = !roomy)
       }
-      val action = PlayAction.of(state, access)
       TitleActions(
         action = action,
         liked = state.liked,
@@ -902,8 +905,7 @@ private fun TitleDetailsSection(
         isChoosing = isChoosing,
         // downloads: the Download pill leads the row under Play on a library title (ui/downloads/TitleDownloads.kt).
         secondary = titleDownloadAction(state, access),
-        // seerr: the Request pill in place of "Not in your Jellyfin library", or a plus for more seasons (title/SeerrRequest.kt).
-        request = titleSeerrRequest(state, missing = action.missing),
+        request = if (action.missing) seerrRequest else null,
         modifier = Modifier
           .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
           .fillMaxWidth(),
@@ -949,6 +951,7 @@ private fun TitleDetailsSection(
         onSelectSeason = onSelectSeason,
         onChooseVersion = onChooseVersion,
         access = access,
+        seasonAction = if (action.missing) null else seerrRequest?.let { request -> { request(Modifier) } },
       )
     }
     val cast = state.details?.cast.orEmpty()

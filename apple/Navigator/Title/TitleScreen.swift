@@ -502,7 +502,8 @@ struct TitleScreen: View {
             chooseStream: access == nil ? { request(model.playTarget, from: StreamZoom.play, intent: .choose) } : nil,
             isChoosing: resolving && resolvingSource == StreamZoom.play,
             secondary: downloadAction,
-            request: requestAction
+            // a missing title's pill; a library show asks for more seasons from the season header
+            request: access == .missing ? requestAction : nil
         )
     }
 
@@ -536,7 +537,7 @@ struct TitleScreen: View {
         let missing = access == .missing
         // in the library, only a show with seasons left to ask for needs seerr; play already covers the rest
         guard missing || (type == .tv && status.isRequestable(for: .tv)) else { return nil }
-        return AnyView(SeerrRequestPill(model: seerrTitle, type: type, title: seerrLookup, compact: !missing))
+        return AnyView(SeerrRequestPill(model: seerrTitle, type: type, title: seerrLookup, seasonHeader: !missing))
     }
     #else
     private var requestAction: AnyView? { nil }
@@ -576,6 +577,7 @@ struct TitleScreen: View {
         // Downloads on the episode cards and season row: library titles
         // only, while signed in.
         rail.downloadState = access == nil && app.service != nil ? downloadState : nil
+        rail.seasonAction = access == .missing ? nil : requestAction
         #endif
         return rail
     }
