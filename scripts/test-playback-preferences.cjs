@@ -407,7 +407,24 @@ const renderSkips = () => {
 const skipOrder = () => find(renderSkips(), node => node.type === 'Sortable')[0];
 assert.deepEqual(plain(skipOrder().props.value), ['skipdb', 'theintrodb', 'introdb']);
 assert.deepEqual(find(renderSkips(), node => node.type === 'SortableItem').map(node => node.props.value), ['skipdb', 'theintrodb', 'introdb']);
-skipOrder().props.onValueChange(['introdb', 'skipdb', 'theintrodb']);
+// KeyboardSensor consumes the activation key to prevent scrolling. A drop
+// must still reach settings, while Escape must clear the drag without saving.
+const dragHost = hooks();
+const { Sortable } = load('components/ui/sortable.tsx', {
+    react: { ...dragHost.react, useId: () => 'skip-order', forwardRef: render => render },
+    'react/jsx-runtime': dragHost.jsx,
+    '@dnd-kit/core': { ...require('@dnd-kit/core'), useSensor: () => ({}), useSensors: () => [] },
+});
+const sortable = () => dragHost.render(Sortable, skipOrder().props).props;
+const keyboardDrag = { activatorEvent: { defaultPrevented: true }, active: { id: 'introdb' }, over: { id: 'skipdb' } };
+sortable().children.props.onDragStart(keyboardDrag);
+assert.equal(sortable().value.activeId, 'introdb');
+sortable().children.props.onDragCancel(keyboardDrag);
+assert.equal(sortable().value.activeId, null);
+assert.deepEqual(plain(skipOrder().props.value), ['skipdb', 'theintrodb', 'introdb']);
+sortable().children.props.onDragStart(keyboardDrag);
+sortable().children.props.onDragEnd(keyboardDrag);
+assert.equal(sortable().value.activeId, null);
 assert.deepEqual(plain(patches.at(-1)), { skipTimingOrder: ['introdb', 'skipdb', 'theintrodb'] }, 'Dragging a provider saves the new order');
 assert.deepEqual(find(renderSkips(), node => node.type === 'SortableItem').map(node => node.props.value), ['introdb', 'skipdb', 'theintrodb']);
 const skipSwitch = id => find(renderSkips(), node => node.type === 'Switch' && node.props.id === id)[0];

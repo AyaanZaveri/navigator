@@ -155,11 +155,11 @@ function SortableRoot<T>(props: SortableRootProps<T>) {
     return value.map((item) => getItemValue(item));
   }, [value, getItemValue]);
 
+  // The keyboard sensor prevents the activation key's browser default.
+  // Only the drag lifecycle tells us whether the user dropped or cancelled.
   const onDragStart = React.useCallback(
     (event: DragStartEvent) => {
       sortableProps.onDragStart?.(event);
-
-      if (event.activatorEvent.defaultPrevented) return;
 
       setActiveId(event.active.id);
     },
@@ -169,8 +169,6 @@ function SortableRoot<T>(props: SortableRootProps<T>) {
   const onDragEnd = React.useCallback(
     (event: DragEndEvent) => {
       sortableProps.onDragEnd?.(event);
-
-      if (event.activatorEvent.defaultPrevented) return;
 
       const { active, over } = event;
       if (over && active.id !== over?.id) {
@@ -195,8 +193,6 @@ function SortableRoot<T>(props: SortableRootProps<T>) {
   const onDragCancel = React.useCallback(
     (event: DragEndEvent) => {
       sortableProps.onDragCancel?.(event);
-
-      if (event.activatorEvent.defaultPrevented) return;
 
       setActiveId(null);
     },
