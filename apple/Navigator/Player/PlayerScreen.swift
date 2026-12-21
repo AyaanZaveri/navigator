@@ -409,38 +409,42 @@ private struct PlayerContent: View {
         let seekIcon = (layout.seekButtonSize * 0.5).rounded()
         let playIcon = (layout.playButtonSize * 0.42).rounded()
         let step = Int(PlayerTimelineMath.seekStep)
-        return PlayerGlassGroup(spacing: 24) {
-            HStack(spacing: layout.transportGap) {
-                PlayerChromeButton(accessibilityLabel: "Back \(step) seconds", identifier: "player-back-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
-                    model.seek(by: -PlayerTimelineMath.seekStep)
-                } label: {
-                    PlayerIconView(icon: .seekBack, size: seekIcon)
-                }
-
-                PlayerChromeButton(
-                    accessibilityLabel: model.isPlaying ? "Pause" : model.ended ? "Replay" : "Play",
-                    identifier: "player-play-pause",
-                    size: layout.playButtonSize,
-                    visible: visible,
-                    prominent: true,
-                    haptic: .impact
-                ) {
-                    model.togglePlay()
-                } label: {
-                    if model.isPlaying {
-                        PlayerIconView(icon: .pause, size: playIcon)
-                    } else if model.ended {
-                        PlayerIconView(icon: .replay, size: playIcon - 2)
-                    } else {
-                        // The triangle's optical center sits right of its box.
-                        PlayerIconView(icon: .play, size: playIcon).padding(.leading, 3)
+        // unmounted once hidden: the play button's hidden glass left a faint
+        // pill in the middle of the picture on ipad.
+        return PlayerGlassMount(visible: visible) { shown in
+            PlayerGlassGroup(spacing: 24) {
+                HStack(spacing: layout.transportGap) {
+                    PlayerChromeButton(accessibilityLabel: "Back \(step) seconds", identifier: "player-back-10", size: layout.seekButtonSize, visible: shown, disabled: !canSeek) {
+                        model.seek(by: -PlayerTimelineMath.seekStep)
+                    } label: {
+                        PlayerIconView(icon: .seekBack, size: seekIcon)
                     }
-                }
 
-                PlayerChromeButton(accessibilityLabel: "Forward \(step) seconds", identifier: "player-forward-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
-                    model.seek(by: PlayerTimelineMath.seekStep)
-                } label: {
-                    PlayerIconView(icon: .seekForward, size: seekIcon)
+                    PlayerChromeButton(
+                        accessibilityLabel: model.isPlaying ? "Pause" : model.ended ? "Replay" : "Play",
+                        identifier: "player-play-pause",
+                        size: layout.playButtonSize,
+                        visible: shown,
+                        prominent: true,
+                        haptic: .impact
+                    ) {
+                        model.togglePlay()
+                    } label: {
+                        if model.isPlaying {
+                            PlayerIconView(icon: .pause, size: playIcon)
+                        } else if model.ended {
+                            PlayerIconView(icon: .replay, size: playIcon - 2)
+                        } else {
+                            // The triangle's optical center sits right of its box.
+                            PlayerIconView(icon: .play, size: playIcon).padding(.leading, 3)
+                        }
+                    }
+
+                    PlayerChromeButton(accessibilityLabel: "Forward \(step) seconds", identifier: "player-forward-10", size: layout.seekButtonSize, visible: shown, disabled: !canSeek) {
+                        model.seek(by: PlayerTimelineMath.seekStep)
+                    } label: {
+                        PlayerIconView(icon: .seekForward, size: seekIcon)
+                    }
                 }
             }
         }
