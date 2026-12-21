@@ -2,7 +2,7 @@
 
 Navigator can connect a [Seerr](https://github.com/seerr-team/seerr) server, the successor to Jellyseerr and Overseerr. People can then request movies and shows that their Jellyfin server doesn't have. This matters most in Jellyfin-only mode, where Home, Search and Libraries show only the server's titles, but cast, collection and "More like this" still lead to titles that aren't on it.
 
-The web app and the desktop app have it. The iOS and Android apps don't yet ([parity row](../parity/FEATURES.md) `settings.seerr-requests`).
+Seerr requests are available on web, desktop, [iOS and Android](#ios-and-android).
 
 ## How it works
 
@@ -57,7 +57,7 @@ To test against a real server, run `seerr/seerr` in Docker with any Jellyfin ser
 The native apps talk to Seerr directly, with no Navigator server in between. Both follow the web app's rules and copy:
 
 - **Core**: `Seerr` and `SeerrClient` in NavigatorKit and `android/core`, ported file for file with the same tests. They hold the status mapping above, address cleanup, sign-in (Jellyfin first, then a local account for an email), API keys, title status and requests. The `connect.sid` cookie is sent by hand, and a call that carries a credential never follows a redirect. Checking the address follows redirects, but refuses one that leads to a different host.
-- **Storage**: the session, meaning the server, the cookie or key, and the Seerr user, lives in the Keychain on iOS and in the secure store on Android. Signing out of Jellyfin keeps it.
+- **Storage**: the session, meaning the server, the cookie or key, and the Seerr user, lives in the Keychain on iOS and in the secure store on Android. Signing out of Jellyfin also disconnects Seerr.
 - **Settings → Requests**: **Connect Seerr** opens a sheet built like the app's own sign-in. It offers sign-in or API key, and the username starts as the Jellyfin user name. Once connected, the row shows the Seerr user and host, with Disconnect below.
 - **Title pages** (movies and shows, never episodes): on a title missing from the library, the Request pill takes the place of "Not in your Jellyfin library". A library show with seasons left to ask for gets a round plus next to the stream chooser, and other library titles show nothing. Shows open a season sheet. The TMDB ID comes from `ProviderIds.Tmdb` or the catalog title; a Cinemeta title needs a TMDB key for the lookup. The status refreshes when the page appears and when the app comes back to the foreground.
 - **Test on a device** against the mock: run `node scripts/seerr-mock.mjs`, then connect to `localhost:5055` from the iOS Simulator, or to `10.0.2.2:5055` from the Android emulator.

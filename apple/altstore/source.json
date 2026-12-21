@@ -21,6 +21,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.3.0",
+          "buildVersion": "3",
+          "date": "2026-12-21T00:45:52Z",
+          "localizedDescription": "Choose a second subtitle track, drag skip timing sources into priority order and request missing movies or seasons through Seerr. Posters and episode images now load ahead as you scroll.",
+          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.0/Navigator-iOS-0.3.0-unsigned.ipa",
+          "size": 34712231,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "0.2.0",
           "buildVersion": "2",
           "date": "2026-12-19T22:14:16Z",
@@ -39,11 +48,11 @@
           "minOSVersion": "18.0"
         }
       ],
-      "version": "0.2.0",
-      "versionDate": "2026-12-19T22:14:16Z",
-      "versionDescription": "Adds a Library tab with sort, filters and an A to Z index, box set collections, a new iPad layout, and an account button for Settings and Ask Navigator.",
-      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.2.0/Navigator-iOS-0.2.0-unsigned.ipa",
-      "size": 34338408,
+      "version": "0.3.0",
+      "versionDate": "2026-12-21T00:45:52Z",
+      "versionDescription": "Choose a second subtitle track, drag skip timing sources into priority order and request missing movies or seasons through Seerr. Posters and episode images now load ahead as you scroll.",
+      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.0/Navigator-iOS-0.3.0-unsigned.ipa",
+      "size": 34712231,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -53,6 +62,17 @@
     }
   ],
   "news": [
+    {
+      "title": "Navigator 0.3.0",
+      "identifier": "navigator-0.3.0",
+      "caption": "Watch with two subtitle tracks, reorder skip timing sources and request titles through Seerr.",
+      "date": "2026-12-21T00:45:52Z",
+      "tintColor": "#0E8F84",
+      "imageURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/header.png",
+      "notify": false,
+      "url": "https://github.com/AyaanZaveri/navigator/releases/tag/mobile-v0.3.0",
+      "appID": "app.navigator.apple.prototype"
+    },
     {
       "title": "Navigator 0.2.0",
       "identifier": "navigator-0.2.0",

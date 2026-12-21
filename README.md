@@ -131,8 +131,8 @@ The native Jellyfin app for iPhone and iPad is in beta. The Android app is in de
 <p>
   <a href="https://altstore.io/source/raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json?app=app.navigator.apple.prototype"><img src="docs/media/badges/altstore.svg" height="48" alt="Add to AltStore"></a>&nbsp;
   <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><img src="docs/media/badges/sidestore.svg" height="48" alt="Add to SideStore"></a>&nbsp;
-  <a href="https://intradeus.github.io/http-protocol-redirector?r=livecontainer://install?url=https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.2.0/Navigator-iOS-0.2.0-unsigned.ipa"><img src="docs/media/badges/livecontainer.svg" height="48" alt="Install in LiveContainer"></a>&nbsp;
-  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.2.0/Navigator-iOS-0.2.0-unsigned.ipa"><img src="docs/media/badges/ipa.svg" height="48" alt="Download .ipa"></a>
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=livecontainer://install?url=https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.0/Navigator-iOS-0.3.0-unsigned.ipa"><img src="docs/media/badges/livecontainer.svg" height="48" alt="Install in LiveContainer"></a>&nbsp;
+  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.0/Navigator-iOS-0.3.0-unsigned.ipa"><img src="docs/media/badges/ipa.svg" height="48" alt="Download .ipa"></a>
 </p>
 
 The beta needs iOS or iPadOS 18 or later. Add the source to AltStore or SideStore to get updates. You can also install the IPA in LiveContainer or with Sideloadly, but these do not update the app. The app is not on the App Store or TestFlight yet.
@@ -143,7 +143,7 @@ On iOS and iPadOS 26 or later, Ask Navigator runs on your device when Apple Inte
 
 ### Android
 
-On your phone, download [`Navigator-Android-0.2.0.apk`](https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.2.0/Navigator-Android-0.2.0.apk) and open it. The beta needs Android 10 or later. Android asks you to allow installs from your browser or file app the first time.
+On your phone, download [`Navigator-Android-0.3.0.apk`](https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.0/Navigator-Android-0.3.0.apk) and open it. The beta needs Android 10 or later. Android asks you to allow installs from your browser or file app the first time.
 
 The [native Android app](android/README.md) has the same features as the iPhone and iPad app. It does not update itself yet. New builds appear on the [Releases](https://github.com/AyaanZaveri/navigator/releases) page.
 
