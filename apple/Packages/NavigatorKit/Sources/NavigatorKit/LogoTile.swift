@@ -6,8 +6,8 @@ import Foundation
 // neutral tile half of them are hard to read.
 /// How a channel's logo sits on its tile: the tile's color, the logo redrawn
 /// in white where that color comes from the logo, and where its ink is.
-public struct LogoTile: Equatable, Sendable {
-    public struct RGB: Equatable, Hashable, Sendable {
+public struct LogoTile: Codable, Equatable, Sendable {
+    public struct RGB: Codable, Equatable, Hashable, Sendable {
         public var red: UInt8
         public var green: UInt8
         public var blue: UInt8
@@ -18,7 +18,7 @@ public struct LogoTile: Equatable, Sendable {
     }
 
     /// Which rule decided.
-    public enum Route: Sendable {
+    public enum Route: String, Codable, Sendable {
         /// Drawn as it is on the neutral tile.
         case plain
         /// The logo fills its canvas, and the tile continues its edge color.
@@ -85,6 +85,33 @@ public struct LogoTile: Equatable, Sendable {
     private static let engravedShare = 0.03
 
     private enum Kind { static let clear: UInt8 = 0, mark: UInt8 = 1, light: UInt8 = 2 }
+    private enum Ink { static let clear: UInt8 = 0, light: UInt8 = 1, dark: UInt8 = 2, color: UInt8 = 3 }
+
+    /// What the rules need to know about one color.
+    private struct Reading {
+        var kind = Kind.clear, ink = Ink.clear
+        var isDark = false, isFaint = false, isDim = false
+        var hueX = 0.0, hueY = 0.0
+        var hue = 0, chroma = 0
+
+        init() {}
+
+        init(_ rgb: RGB) {
+            let (hue, saturation, lightness) = hsl(rgb)
+            let hasColor = saturation > 0.25 && lightness > 0.12 && lightness < 0.95
+            kind = hasColor || lightness < 0.5 ? Kind.mark : Kind.light
+            isDark = lightness < darkInk
+            isDim = lightness < 0.8
+            ink = hasColor ? Ink.color : isDark ? Ink.dark : Ink.light
+            isFaint = whiteContrast(rgb) > faintAbove
+            guard hasColor else { return }
+            hueX = cos(hue * .pi / 180)
+            hueY = sin(hue * .pi / 180)
+            self.hue = Int(hue / 10) % 36
+            // chroma, not saturation: pale pink and pure red are equally saturated.
+            chroma = Int(max(rgb.red, rgb.green, rgb.blue)) - Int(min(rgb.red, rgb.green, rgb.blue))
+        }
+    }
 
     /// Measures a premultiplied RGBA8 logo. Nil for an empty buffer.
     public static func make(rgba source: [UInt8], width: Int, height: Int) -> LogoTile? {
@@ -93,40 +120,63 @@ public struct LogoTile: Equatable, Sendable {
 
         // premultiplied edges read darker than the file stores them, which moves every lightness test.
         var pixels = source
-        for index in 0..<count {
-            let alpha = Int(source[index * 4 + 3])
-            guard alpha > 0, alpha < 255 else { continue }
-            for channel in 0..<3 {
-                pixels[index * 4 + channel] = UInt8(min(255, (Int(source[index * 4 + channel]) * 255 + alpha / 2) / alpha))
+        pixels.withUnsafeMutableBufferPointer { pixels in
+            var at = 0
+            while at < count * 4 {
+                let alpha = Int(pixels[at + 3])
+                if alpha > 0, alpha < 255 {
+                    pixels[at] = UInt8(min(255, (Int(pixels[at]) * 255 + alpha / 2) / alpha))
+                    pixels[at + 1] = UInt8(min(255, (Int(pixels[at + 1]) * 255 + alpha / 2) / alpha))
+                    pixels[at + 2] = UInt8(min(255, (Int(pixels[at + 2]) * 255 + alpha / 2) / alpha))
+                }
+                at += 4
             }
         }
 
-        var kind = [UInt8](repeating: Kind.clear, count: count)
-        var opaque = 0, colored = 0, gray = 0, darkGray = 0, dark = 0, faint = 0
+        var kind = [UInt8](repeating: Kind.clear, count: count), inks = [UInt8](repeating: Ink.clear, count: count)
+        var opaque = 0, colored = 0, gray = 0, darkGray = 0, dark = 0, faint = 0, dim = 0
         // hues are angles and add up as directions: 359 and 1 are both red.
         var hueX = 0.0, hueY = 0.0
         var hues = [Int](repeating: 0, count: 36)
         var bestChroma = 0
         var accent: RGB?
-        for index in 0..<count where pixels[index * 4 + 3] >= 128 {
-            opaque += 1
-            let rgb = RGB(pixels[index * 4], pixels[index * 4 + 1], pixels[index * 4 + 2])
-            let (hue, saturation, lightness) = hsl(rgb)
-            let hasColor = saturation > 0.25 && lightness > 0.12 && lightness < 0.95
-            kind[index] = hasColor || lightness < 0.5 ? Kind.mark : Kind.light
-            if lightness < darkInk { dark += 1 }
-            if whiteContrast(rgb) > faintAbove { faint += 1 }
-            if hasColor {
-                colored += 1
-                hueX += cos(hue * .pi / 180)
-                hueY += sin(hue * .pi / 180)
-                hues[Int(hue / 10) % 36] += 1
-                // chroma, not saturation: pale pink and pure red are equally saturated.
-                let chroma = Int(max(rgb.red, rgb.green, rgb.blue)) - Int(min(rgb.red, rgb.green, rgb.blue))
-                if chroma > bestChroma { (bestChroma, accent) = (chroma, rgb) }
-            } else {
-                gray += 1
-                if lightness < darkInk { darkGray += 1 }
+        pixels.withUnsafeBufferPointer { pixels in
+            kind.withUnsafeMutableBufferPointer { kind in
+                inks.withUnsafeMutableBufferPointer { inks in
+                    // a logo is mostly runs of one color, so a color is read once per run.
+                    var last = -1
+                    var reading = Reading()
+                    var index = 0
+                    while index < count {
+                        let at = index * 4
+                        if pixels[at + 3] >= 128 {
+                            let packed = Int(pixels[at]) << 16 | Int(pixels[at + 1]) << 8 | Int(pixels[at + 2])
+                            if packed != last {
+                                last = packed
+                                reading = Reading(RGB(pixels[at], pixels[at + 1], pixels[at + 2]))
+                                if reading.chroma > bestChroma {
+                                    (bestChroma, accent) = (reading.chroma, RGB(pixels[at], pixels[at + 1], pixels[at + 2]))
+                                }
+                            }
+                            opaque += 1
+                            kind[index] = reading.kind
+                            inks[index] = reading.ink
+                            if reading.isDark { dark += 1 }
+                            if reading.isDim { dim += 1 }
+                            if reading.isFaint { faint += 1 }
+                            if reading.ink == Ink.color {
+                                colored += 1
+                                hueX += reading.hueX
+                                hueY += reading.hueY
+                                hues[reading.hue] += 1
+                            } else {
+                                gray += 1
+                                if reading.isDark { darkGray += 1 }
+                            }
+                        }
+                        index += 1
+                    }
+                }
             }
         }
 
@@ -167,13 +217,13 @@ public struct LogoTile: Equatable, Sendable {
         } else {
             guard opaque > 0, Double(dark) / Double(opaque) >= darkInkShare else {
                 var result = tile(.plain)
-                // no dark parts either: those would sink into a colored tile.
-                result.isWhite = opaque > 0 && Double(dark) / Double(opaque) < 0.05
+                // no dark or gray parts either: those would sink into a colored tile.
+                result.isWhite = opaque > 0 && Double(dark) / Double(opaque) < 0.05 && Double(dim) / Double(opaque) < 0.1
                 return result
             }
             color = base
         }
-        if hasColor, darkGray > 0, Double(engraved(pixels, width: width, height: height)) / Double(opaque) >= engravedShare {
+        if hasColor, darkGray > 0, Double(engraved(inks, width: width, height: height)) / Double(opaque) >= engravedShare {
             // dark lettering on a colored box: in one color, both turn into a blank block.
             return Double(faint) / Double(opaque) >= faintShare ? tile(.paper, paper) : tile(.plain)
         }
@@ -188,16 +238,26 @@ public struct LogoTile: Equatable, Sendable {
             // colored sign beside it is not the channel's color.
             return tile(.plain)
         }
-        for index in 0..<count where kind[index] == Kind.mark {
-            for channel in 0..<3 { pixels[index * 4 + channel] = 255 }
-        }
+        // white ink, and premultiplied again for drawing. where the ink is does not depend on its color.
         var result = tile(hasColor ? .redrawn : .whitened, hasColor ? color : nil)
         // painted holes have the neutral tile's color, so only a logo without them can move.
         result.isWhite = !hasColor && light.painted == 0
-        for index in 0..<count {
-            let alpha = Int(pixels[index * 4 + 3])
-            guard alpha < 255 else { continue }
-            for channel in 0..<3 { pixels[index * 4 + channel] = UInt8((Int(pixels[index * 4 + channel]) * alpha + 127) / 255) }
+        pixels.withUnsafeMutableBufferPointer { pixels in
+            kind.withUnsafeBufferPointer { kind in
+                var index = 0
+                while index < count {
+                    let at = index * 4, alpha = Int(pixels[at + 3])
+                    if kind[index] == Kind.mark {
+                        let white = UInt8(alpha)
+                        (pixels[at], pixels[at + 1], pixels[at + 2]) = (white, white, white)
+                    } else if alpha < 255 {
+                        pixels[at] = UInt8((Int(pixels[at]) * alpha + 127) / 255)
+                        pixels[at + 1] = UInt8((Int(pixels[at + 1]) * alpha + 127) / 255)
+                        pixels[at + 2] = UInt8((Int(pixels[at + 2]) * alpha + 127) / 255)
+                    }
+                    index += 1
+                }
+            }
         }
         result.pixels = pixels
         return result
@@ -216,25 +276,21 @@ public struct LogoTile: Equatable, Sendable {
     // MARK: Rules
 
     /// How many dark gray pixels sit on color: each run of them that has color at both ends.
-    private static func engraved(_ pixels: [UInt8], width: Int, height: Int) -> Int {
-        enum Ink { case clear, light, dark, color }
-        func ink(_ index: Int) -> Ink {
-            guard pixels[index * 4 + 3] >= 128 else { return .clear }
-            let (_, saturation, lightness) = hsl(RGB(pixels[index * 4], pixels[index * 4 + 1], pixels[index * 4 + 2]))
-            if saturation > 0.25, lightness > 0.12, lightness < 0.95 { return .color }
-            return lightness < darkInk ? .dark : .light
-        }
-        var total = 0
-        for y in 0..<height {
-            var last = Ink.clear, run = 0
-            for x in 0..<width {
-                let here = ink(y * width + x)
-                if here == .dark { run += 1; continue }
-                if run > 0, last == .color, here == .color { total += run }
-                (last, run) = (here, 0)
+    private static func engraved(_ inks: [UInt8], width: Int, height: Int) -> Int {
+        inks.withUnsafeBufferPointer { inks in
+            var total = 0, index = 0
+            for _ in 0..<height {
+                var last = Ink.clear, run = 0
+                for _ in 0..<width {
+                    let here = inks[index]
+                    index += 1
+                    if here == Ink.dark { run += 1; continue }
+                    if run > 0, last == Ink.color, here == Ink.color { total += run }
+                    (last, run) = (here, 0)
+                }
             }
+            return total
         }
-        return total
     }
 
     /// Paints the light regions inside the mark with the tile's color, so
@@ -257,9 +313,8 @@ public struct LogoTile: Equatable, Sendable {
                 let x = index % width, y = index / width
                 var edge = false
                 // four neighbors: a diagonal gap would join a hole to the outside.
-                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
-                    guard nx >= 0, nx < width, ny >= 0, ny < height else { onRest += 1; edge = true; continue }
-                    let next = ny * width + nx
+                func visit(_ isInside: Bool, _ next: Int) {
+                    guard isInside else { onRest += 1; edge = true; return }
                     if kind[next] == Kind.light {
                         if !seen[next] { seen[next] = true; region.append(next) }
                     } else {
@@ -267,6 +322,10 @@ public struct LogoTile: Equatable, Sendable {
                         if kind[next] == Kind.mark { onMark += 1 } else { onRest += 1 }
                     }
                 }
+                visit(x > 0, index - 1)
+                visit(x < width - 1, index + 1)
+                visit(y > 0, index - width)
+                visit(y < height - 1, index + width)
                 if !edge { inside.append(min(pixels[index * 4], pixels[index * 4 + 1], pixels[index * 4 + 2])) }
             }
             guard onMark + onRest > 0, Double(onMark) / Double(onMark + onRest) >= enclosedAbove else {
@@ -325,10 +384,13 @@ public struct LogoTile: Equatable, Sendable {
                 let pixel = at(x, y)
                 let across = Double(x) / Double(width)
                 func blend(_ a: UInt8, _ b: UInt8) -> UInt8 { UInt8(Double(a) + (Double(b) - Double(a)) * across) }
-                let here = backgrounds.map { RGB(blend($0.red, $1.red), blend($0.green, $1.green), blend($0.blue, $1.blue)) }
-                guard let nearest = here.min(by: { distance($0, pixel) < distance($1, pixel) }) else { continue }
+                var nearest = color, off = Int.max
+                for (start, end) in backgrounds {
+                    let here = RGB(blend(start.red, end.red), blend(start.green, end.green), blend(start.blue, end.blue))
+                    let away = distance(here, pixel)
+                    if away < off { (nearest, off) = (here, away) }
+                }
                 let index = (y * width + x) * 4
-                let off = distance(pixel, nearest)
                 if off <= 14 {
                     (pixels[index], pixels[index + 1], pixels[index + 2]) = (color.red, color.green, color.blue)
                     continue
@@ -336,11 +398,12 @@ public struct LogoTile: Equatable, Sendable {
                 // the mark is painted over the shine, so the farther a pixel
                 // is from the background, the more of it stays.
                 let share = 1 - min(1, Double(off - 14) / 80)
-                let shift = [Int(nearest.red) - Int(color.red), Int(nearest.green) - Int(color.green), Int(nearest.blue) - Int(color.blue)]
-                for channel in 0..<3 {
-                    let value = Double(pixels[index + channel]) - Double(shift[channel]) * share
-                    pixels[index + channel] = UInt8(min(255, max(0, value.rounded())))
+                func moved(_ value: UInt8, _ from: UInt8, _ to: UInt8) -> UInt8 {
+                    UInt8(min(255, max(0, (Double(value) - Double(Int(from) - Int(to)) * share).rounded())))
                 }
+                pixels[index] = moved(pixel.red, nearest.red, color.red)
+                pixels[index + 1] = moved(pixel.green, nearest.green, color.green)
+                pixels[index + 2] = moved(pixel.blue, nearest.blue, color.blue)
             }
         }
         // the drawn frame around a banner is not part of its mark.
@@ -388,12 +451,24 @@ public struct LogoTile: Equatable, Sendable {
         let margin = filled ? margin(width, height) : 0
         guard width > margin * 2, height > margin * 2 else { return .full }
         var rows = [Int](repeating: 0, count: height), columns = [Int](repeating: 0, count: width)
-        for y in margin..<(height - margin) {
-            let ends = (at(margin, y), at(width - 1 - margin, y))
-            for x in margin..<(width - margin) where pixels[(y * width + x) * 4 + 3] >= 128 {
-                if filled, min(distance(at(x, y), ends.0), distance(at(x, y), ends.1)) < tolerance { continue }
-                rows[y] += 1
-                columns[x] += 1
+        pixels.withUnsafeBufferPointer { pixels in
+            columns.withUnsafeMutableBufferPointer { columns in
+                for y in margin..<(height - margin) {
+                    let ends = (at(margin, y), at(width - 1 - margin, y))
+                    var inked = 0, x = margin, index = (y * width + margin) * 4
+                    while x < width - margin {
+                        if pixels[index + 3] >= 128 {
+                            let here = RGB(pixels[index], pixels[index + 1], pixels[index + 2])
+                            if !filled || min(distance(here, ends.0), distance(here, ends.1)) >= tolerance {
+                                inked += 1
+                                columns[x] += 1
+                            }
+                        }
+                        x += 1
+                        index += 4
+                    }
+                    rows[y] = inked
+                }
             }
         }
         // two pixels, so one speck does not shrink the logo.
@@ -409,12 +484,14 @@ public struct LogoTile: Equatable, Sendable {
         max(abs(Int(a.red) - Int(b.red)), abs(Int(a.green) - Int(b.green)), abs(Int(a.blue) - Int(b.blue)))
     }
 
+    /// How much light each of the 256 channel values gives off.
+    private static let linear: [Double] = (0...255).map {
+        let c = Double($0) / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
     static func whiteContrast(_ color: RGB) -> Double {
-        func linear(_ value: UInt8) -> Double {
-            let c = Double(value) / 255
-            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 1.05 / (0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue) + 0.05)
+        1.05 / (0.2126 * linear[Int(color.red)] + 0.7152 * linear[Int(color.green)] + 0.0722 * linear[Int(color.blue)] + 0.05)
     }
 
     /// The lightest form of a color that white still reads on, at 3:1. By

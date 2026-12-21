@@ -21,6 +21,32 @@ struct LiveRows: Decodable {
         let overview: String?
         let start: Date?
         let end: Date?
+        let current: Airing?
+
+        /// What a channel in the list has on now.
+        struct Airing: Decodable {
+            let id: String?
+            let name: String?
+            let episodeTitle: String?
+            let overview: String?
+            let start: Date?
+            let end: Date?
+
+            enum CodingKeys: String, CodingKey {
+                case id = "Id"
+                case name = "Name"
+                case episodeTitle = "EpisodeTitle"
+                case overview = "Overview"
+                case start = "StartDate"
+                case end = "EndDate"
+            }
+
+            func program(channelID: String) -> LiveProgram? {
+                guard let id, let name = name?.nonBlank, let start, let end, end > start else { return nil }
+                return LiveProgram(id: id, channelID: channelID, name: name, episodeTitle: episodeTitle?.nonBlank,
+                                   overview: overview?.nonBlank, start: start, end: end)
+            }
+        }
 
         enum CodingKeys: String, CodingKey {
             case id = "Id"
@@ -33,13 +59,15 @@ struct LiveRows: Decodable {
             case overview = "Overview"
             case start = "StartDate"
             case end = "EndDate"
+            case current = "CurrentProgram"
         }
 
         var channel: LiveChannel? {
             guard let id, let name = name?.nonBlank else { return nil }
             return LiveChannel(id: id, name: name, number: number?.nonBlank,
                                logo: imageTags?["Primary"].map { ImageRef(itemID: id, kind: .primary, tag: $0) },
-                               isFavorite: userData?.isFavorite ?? false)
+                               isFavorite: userData?.isFavorite ?? false,
+                               current: current?.program(channelID: id))
         }
 
         var program: LiveProgram? {
@@ -102,8 +130,8 @@ extension JellyfinService: LiveTVSource {
             ("startIndex", String(startIndex)),
             ("limit", String(limit)),
             ("enableUserData", "true"),
-            // the guide loads the schedule itself, for the rows on screen.
-            ("addCurrentProgram", "false"),
+            // a row can then say what is on before its schedule arrives.
+            ("addCurrentProgram", "true"),
         ] + group.query)
         let reply = try await client.send(request).value
         let channels = (reply.items ?? []).compactMap(\.channel)

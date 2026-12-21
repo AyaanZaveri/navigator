@@ -66,14 +66,17 @@ private actor FakeLiveTV: LiveTVSource {
     var scheduleRequests: [[String]] = []
     var refusesFavorites = false
 
+    var airing: [String: LiveProgram] = [:]
+
     func refuseFavorites() { refusesFavorites = true }
+    func air(_ program: LiveProgram) { airing[program.channelID] = program }
 
     func hasLiveTV() async throws -> Bool { true }
     func liveGroups() async throws -> [LiveChannelGroup] { [.named("NEWS"), .named("SPORTS")] }
 
     func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
         channelRequests.append(startIndex)
-        let all = (0..<150).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", isFavorite: favorites.contains("c\($0)")) }
+        let all = (0..<150).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", isFavorite: favorites.contains("c\($0)"), current: airing["c\($0)"]) }
         let listed = group == .favorites ? all.filter(\.isFavorite) : all
         return LiveChannelPage(channels: Array(listed.dropFirst(startIndex).prefix(limit)), total: listed.count)
     }
@@ -101,25 +104,55 @@ struct LiveTVStoreTests {
         for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
-    @Test func onlyTheRowsOnScreenLoadTheirSchedules() async {
+    @Test func onlyTheRowsNearTheScreenLoadTheirSchedules() async {
         let server = FakeLiveTV()
-        let store = LiveGuideStore(group: .all, source: server)
+        let store = LiveGuideStore(group: .all, source: server, opening: 10, pageSize: 50)
         await store.start()
         #expect(store.total == 150)
-        #expect(store.channel(at: 59) != nil)
-        #expect(store.channel(at: 60) == nil)
+        #expect(store.channel(at: 9) != nil)
 
         store.show(rows: 100..<110, from: at(0), to: at(1))
         await until { store.channel(at: 105).map { store.program(on: $0.id, at: at(0.5)) != nil } == true }
         #expect(store.channel(at: 105).flatMap { store.program(on: $0.id, at: at(0.5)) }?.name == "Show")
-        // the top of the list was never on screen.
+        // the top of the list was never near the screen.
         #expect(store.program(on: "c0", at: at(0.5)) == nil)
         let asked = await server.scheduleRequests.flatMap { $0 }
         #expect(Set(asked).count == asked.count)
     }
 
+    @Test func aScrollThatNeverRestsStillLoads() async {
+        let store = LiveGuideStore(group: .all, source: FakeLiveTV(), opening: 10, pageSize: 50)
+        await store.start()
+        // a new row every few milliseconds, as under a moving finger.
+        for first in 0..<60 {
+            store.show(rows: first..<first + 10, from: at(0), to: at(1))
+            try? await Task.sleep(for: .milliseconds(4))
+        }
+        #expect((60..<70).allSatisfy { store.channel(at: $0) != nil })
+        #expect(store.program(on: "c60", at: at(0.5)) != nil)
+    }
+
+    @Test func theRestOfTheListFollowsAtRest() async {
+        let server = FakeLiveTV()
+        let store = LiveGuideStore(group: .all, source: server, opening: 10, pageSize: 50)
+        await store.start()
+        store.show(rows: 0..<10, from: at(0), to: at(1))
+        await until { store.channel(at: 149) != nil }
+        #expect(store.channel(at: 149)?.id == "c149")
+        #expect(await server.channelRequests == [0, 0, 50, 100])
+    }
+
+    @Test func aRowHasWhatIsOnBeforeItsSchedule() async {
+        let server = FakeLiveTV()
+        await server.air(program("now", 0, 1, channel: "c2"))
+        let store = LiveGuideStore(group: .all, source: server)
+        await store.start()
+        #expect(store.program(on: "c2", at: at(0.5))?.id == "now")
+        #expect(await server.scheduleRequests.isEmpty)
+    }
+
     @Test func theLineupStopsWhereChannelsAreNotLoaded() async {
-        let store = LiveGuideStore(group: .all, source: FakeLiveTV())
+        let store = LiveGuideStore(group: .all, source: FakeLiveTV(), opening: 60, pageSize: 100)
         await store.start()
         let lineup = store.lineup(around: 58)
         #expect(lineup.first?.id == "c0")

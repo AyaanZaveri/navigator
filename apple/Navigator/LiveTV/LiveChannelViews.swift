@@ -13,16 +13,28 @@ struct LiveChannelLogo: View {
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var logo: LiveLogoTile?
-    @State private var failed = false
+    @State private var loaded: Loaded?
+
+    /// What a load found, and for which channel: the guide hands a view that
+    /// scrolled away to another channel.
+    private struct Loaded {
+        let key: String
+        /// Nil when the channel has no logo, or none that loaded.
+        let logo: LiveLogoTile?
+    }
+
+    private var key: String { "\(channel.id) \(settings.channelLogoSource.rawValue)" }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        // a known logo is there on the first frame, so a row that comes back does not blink.
+        let mine = loaded?.key == key ? loaded : nil
+        let logo = mine?.logo ?? LiveLogoTiles.shared.cached(channel, source: settings.channelLogoSource)
         ZStack {
             Color(logo?.tile.color ?? LogoTile.base)
             if let logo {
                 artwork(logo).transition(.opacity)
-            } else if failed {
+            } else if mine != nil {
                 Text(channel.name)
                     .navigatorFont(.chip)
                     .foregroundStyle(.white)
@@ -36,7 +48,7 @@ struct LiveChannelLogo: View {
         .clipShape(shape)
         // black tiles on the dark page and white ones on the light page need an edge.
         .overlay { shape.strokeBorder(Palette.border, lineWidth: 1) }
-        .task(id: "\(channel.id) \(settings.channelLogoSource.rawValue)") { await load() }
+        .task(id: key) { await load() }
         .accessibilityHidden(true)
     }
 
@@ -56,24 +68,19 @@ struct LiveChannelLogo: View {
     }
 
     private func load() async {
-        failed = false
-        LiveLogoTiles.shared.use(settings.channelLogoSource)
-        if let known = LiveLogoTiles.shared.cached(channel) {
-            logo = known
-            return
-        }
-        logo = nil
+        let source = settings.channelLogoSource, key = key
+        guard LiveLogoTiles.shared.cached(channel, source: source) == nil else { return }
         // a fling passes hundreds of rows; only the ones that stay load.
         guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
         // the name stands in after the first try; a row still on screen gets two more.
         for wait in [Duration.seconds(4), .seconds(15), .zero] {
-            let found = await LiveLogoTiles.shared.tile(for: channel, service: app.service)
+            let found = await LiveLogoTiles.shared.tile(for: channel, source: source, service: app.service)
             guard !Task.isCancelled else { return }
             if let found {
-                withAnimation(reduceMotion ? nil : Motion.easeOut(0.2)) { logo = found }
+                withAnimation(reduceMotion ? nil : Motion.easeOut(0.2)) { loaded = Loaded(key: key, logo: found) }
                 return
             }
-            failed = true
+            loaded = Loaded(key: key, logo: nil)
             guard wait > .zero, (try? await Task.sleep(for: wait)) != nil else { return }
         }
     }
