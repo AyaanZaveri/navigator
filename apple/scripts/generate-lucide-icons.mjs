@@ -46,6 +46,8 @@ const EXTRA_ICONS = [
   'ArrowUp',
   // The Request pill's states on the title page.
   'CircleSlash', 'Clock', 'Plus',
+  // Live TV's channel group list.
+  'List',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own

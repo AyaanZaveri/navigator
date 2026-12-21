@@ -1,0 +1,250 @@
+#if os(iOS)
+import NavigatorKit
+import SwiftUI
+
+// parity: browse.live-tv
+/// The Live TV tab: the server's channels as a guide, one group at a time.
+/// The tab shows only when the server has live TV.
+struct LiveTVScreen: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Group {
+            if let live = app.liveTV {
+                LiveTVBrowser(live: live)
+                    .id(ObjectIdentifier(live))
+            } else {
+                Palette.background.ignoresSafeArea()
+            }
+        }
+        .tabRootTitle("Live TV")
+        .accessibilityIdentifier("live-tv")
+    }
+}
+
+private struct LiveTVBrowser: View {
+    let live: LiveTVModel
+
+    @Environment(PlaybackController.self) private var playback
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var titleLine: CGFloat = 20
+    @ScaledMetric(relativeTo: .caption) private var detailLine: CGFloat = 16
+    @State private var chipPosition = ScrollPosition(idType: String.self)
+    @State private var showsGroups = false
+    @State private var info: LiveProgramInfo?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let metrics = LayoutMetrics(size: proxy.size)
+            // the other tab roots' gutter, so the title and the guide share an edge.
+            let gutter = PosterGridLayout(metrics: metrics, textScale: 1).gutter
+            let layout = LiveGuideLayout(metrics: metrics, gutter: gutter, textLines: titleLine + detailLine + Spacing.xxs)
+            // the title, groups and times stay put, so the hours and the
+            // way to another group are there on any of thousands of rows.
+            VStack(alignment: .leading, spacing: 0) {
+                TabRootLargeTitle(gutter: gutter)
+                groups(gutter: gutter)
+                    .padding(.top, Spacing.m)
+                    .padding(.bottom, Spacing.s)
+                content(layout: layout, size: proxy.size, bottomInset: proxy.safeAreaInsets.bottom)
+            }
+            // rows run under the floating tab bar, as on every tab.
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .background(Palette.background)
+        .task { await live.start() }
+        .toolbar {
+            if sizeClass != .regular {
+                if hasGroupList {
+                    ToolbarItem(placement: .topBarTrailing) { groupListButton }
+                    if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+                }
+                AccountToolbarItem()
+            }
+        }
+        .tabBarRowControls {
+            if hasGroupList { groupListButton.modifier(OwnGlassCircle(enabled: true)) }
+            AccountPill()
+        }
+        .sheet(isPresented: $showsGroups) { LiveGroupSheet(live: live) }
+        .sheet(item: $info) { LiveProgramSheet(info: $0) }
+    }
+
+    // MARK: Groups
+
+    /// A long row of chips is slow to search, so a provider with many
+    /// groups gets a list too.
+    private var hasGroupList: Bool { live.choices.count > 8 }
+
+    private var groupListButton: some View {
+        Button {
+            haptics.play(.selection)
+            showsGroups = true
+        } label: {
+            LucideIcon(.list, size: 20)
+                .foregroundStyle(Palette.foreground)
+        }
+        .accessibilityLabel("Channel groups")
+        .accessibilityValue(live.selected.label)
+        .accessibilityIdentifier("live-open-groups")
+    }
+
+    private func groups(gutter: CGFloat) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: Spacing.s) {
+                ForEach(live.choices) { group in
+                    FilterChip(group.label, selected: group == live.selected, identifier: "live-group-\(group.id)") {
+                        live.select(group)
+                    }
+                    .id(group.id)
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, gutter)
+        }
+        .frame(height: ControlMetrics.minHeight)
+        .scrollPosition($chipPosition)
+        .onChange(of: live.selected) { _, group in reveal(group, animated: true) }
+        // the saved group, once the row has it.
+        .onChange(of: live.groups?.count, initial: true) { reveal(live.selected, animated: false) }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Channel groups")
+        .accessibilityIdentifier("live-groups")
+    }
+
+    private func reveal(_ group: LiveChannelGroup, animated: Bool) {
+        withAnimation(animated && !reduceMotion ? Motion.easeOut(0.25) : nil) { chipPosition.scrollTo(id: group.id, anchor: .center) }
+    }
+
+    // MARK: Guide
+
+    @ViewBuilder private func content(layout: LiveGuideLayout, size: CGSize, bottomInset: CGFloat) -> some View {
+        let guide = live.guide
+        switch guide.phase {
+        case .loading where guide.total == nil:
+            skeletons(layout: layout, size: size)
+        case .failed:
+            message(title: "Could not load channels", hint: "Check your connection and try again.") {
+                Button("Try again") {
+                    haptics.play(.selection)
+                    Task { await live.refresh() }
+                }
+                .navigatorButton(.secondary)
+                .accessibilityIdentifier("live-retry")
+            }
+        default:
+            if guide.total == 0 {
+                if live.selected == .favorites {
+                    message(title: "No favorite channels", hint: "Press and hold a channel, then choose Add to Favorites.") {
+                        Button("Show all channels") {
+                            haptics.play(.selection)
+                            live.select(.all)
+                        }
+                        .navigatorButton(.secondary)
+                        .accessibilityIdentifier("live-show-all")
+                    }
+                } else {
+                    message(title: "No channels", hint: "Add a tuner or a playlist on your Jellyfin server. Then pull down to refresh.") { EmptyView() }
+                }
+            } else {
+                LiveGuide(store: guide, layout: layout, bottomInset: bottomInset + Spacing.xxl,
+                          refresh: { await live.refresh() }, watch: watch, showInfo: { info = $0 })
+                    // another group starts at its top and at now.
+                    .id(ObjectIdentifier(guide))
+            }
+        }
+    }
+
+    private func watch(_ channel: LiveChannel, lineup: [LiveChannel]) {
+        haptics.play(.impact)
+        playback.watch(channel, lineup: lineup)
+    }
+
+    private func message<Actions: View>(title: String, hint: String, @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        ScrollView {
+            LibraryMessage(title: title, hint: hint, icon: .tv, identifier: "live-message", actions: actions)
+        }
+        .refreshable { await live.refresh() }
+    }
+
+    /// The guide's own rows, so the channels land in place.
+    private func skeletons(layout: LiveGuideLayout, size: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: LiveGuideLayout.gap) {
+            Color.clear.frame(height: LiveGuideLayout.headerHeight)
+            ForEach(0..<max(1, Int(size.height / layout.pitch)), id: \.self) { _ in
+                HStack(spacing: Spacing.s) {
+                    LiveGuideSkeleton(width: layout.tileWidth, height: layout.rowHeight)
+                    LiveGuideSkeleton(width: max(0, size.width - layout.tileWidth - layout.gutter - Spacing.s), height: layout.rowHeight)
+                }
+            }
+        }
+        .padding(.leading, layout.gutter)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading channels")
+        .accessibilityIdentifier("live-loading")
+    }
+}
+
+/// Every group in one list with a search field, for a provider with many.
+private struct LiveGroupSheet: View {
+    let live: LiveTVModel
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(HapticsService.self) private var haptics
+    @State private var query = ""
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = term.isEmpty ? live.choices : live.choices.filter { $0.label.localizedStandardContains(term) }
+        NavigationStack {
+            ScrollViewReader { reader in
+                List(found) { group in
+                    Button {
+                        haptics.play(.selection)
+                        live.select(group)
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(group.label)
+                                .font(TypeRole.row.font)
+                                .foregroundStyle(Palette.foreground)
+                            Spacer(minLength: Spacing.m)
+                            if group == live.selected {
+                                LucideIcon(.check, size: 18, strokeWidth: 2.5)
+                                    .foregroundStyle(Palette.primary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(group == live.selected ? .isSelected : [])
+                    .accessibilityIdentifier("live-group-row-\(group.id)")
+                }
+                .onAppear { reader.scrollTo(live.selected.id, anchor: .center) }
+            }
+            .overlay {
+                if found.isEmpty {
+                    LibraryMessage(title: "No groups found", hint: "Try another name.", icon: .search, identifier: "live-groups-empty") { EmptyView() }
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search groups")
+            .autocorrectionDisabled()
+            .navigationTitle("Channel groups")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("live-groups-done")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("live-groups-sheet")
+    }
+}
+#endif

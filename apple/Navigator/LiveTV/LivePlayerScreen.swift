@@ -1,0 +1,420 @@
+#if os(iOS)
+import NavigatorKit
+import NavigatorPlayer
+import SwiftUI
+
+/// The full-screen live player. It looks and moves as the main player does,
+/// with what a channel needs in place of a timeline: the program's own
+/// progress, channel up and down, and the way back to live.
+struct LivePlayerScreen: View {
+    let request: LiveRequest
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var model: LivePlayerModel?
+    @State private var shown = false
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let model { LivePlayerContent(model: model, onClose: close) }
+        }
+        .ignoresSafeArea()
+        .opacity(shown ? 1 : 0)
+        .presentationBackground(.clear)
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .onAppear {
+            PlayerOrientation.enterPlayer()
+            guard model == nil else { return }
+            let model = LivePlayerModel(request: request, service: app.service)
+            self.model = model
+            // the engine starts after the fade, as in the main player: its set-up drops frames.
+            withAnimation(.easeOut(duration: 0.25)) { shown = true } completion: { model.start() }
+        }
+        .onDisappear {
+            model?.close()
+            PlayerOrientation.leavePlayer()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("live-player")
+    }
+
+    private func close() {
+        model?.close()
+        withAnimation(.easeIn(duration: 0.2)) { shown = false } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { dismiss() }
+        }
+    }
+}
+
+private struct LivePlayerContent: View {
+    let model: LivePlayerModel
+    let onClose: () -> Void
+
+    @Environment(AppModel.self) private var app
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var pip = PlayerPictureInPicture()
+    @State private var airPlay = PlayerAirPlayRoutes()
+    @State private var adjustments = PlayerAdjustments()
+
+    var body: some View {
+        GeometryReader { proxy in
+            let layout = metrics(proxy)
+            ZStack { stage(layout: layout, size: proxy.size) }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .ignoresSafeArea()
+        .onChange(of: model.engine?.pictureInPictureSourceID) { syncEngine() }
+        .onChange(of: model.firstFrame) { syncEngine() }
+        .onAppear { adjustments.reapplyChosenBrightness() }
+        .onDisappear {
+            pip.stop()
+            airPlay.stop()
+            adjustments.restoreBrightness()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // brightness is the whole phone's, so it goes back while the app is away.
+            if phase == .active { adjustments.reapplyChosenBrightness() } else { adjustments.restoreBrightness() }
+        }
+    }
+
+    private func syncEngine() {
+        guard let engine = model.engine else { return }
+        pip.sync(engine: engine)
+        airPlay.attach(engine)
+    }
+
+    private func metrics(_ proxy: GeometryProxy) -> PlayerLayoutMetrics {
+        let insets = proxy.safeAreaInsets
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return PlayerLayoutMetrics(
+            width: proxy.size.width, height: proxy.size.height,
+            insets: PlayerInsets(top: insets.top, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing),
+            fontScale: UIFontMetrics.default.scaledValue(for: 1, compatibleWith: traits),
+            iPhone: UIDevice.current.userInterfaceIdiom == .phone
+        )
+    }
+
+    @ViewBuilder private func stage(layout: PlayerLayoutMetrics, size: CGSize) -> some View {
+        let live = model.firstFrame && !model.failed
+        if let engine = model.engine {
+            PlayerVideoSurface(engine: engine)
+                .accessibilityElement()
+                .accessibilityLabel("Video")
+                .accessibilityIdentifier("player-video")
+        }
+
+        if live {
+            PlayerGesturePlane(
+                onTap: { model.surfaceTap() },
+                onDoubleTap: { model.surfaceDoubleTap(x: $0, width: size.width) },
+                // no 2x: a channel has nothing ahead to speed into.
+                onHoldBegan: {},
+                onHoldEnded: {},
+                onSwipeBegan: {
+                    adjustments.begin($0)
+                    haptics.prepare(.endStop)
+                },
+                onSwipe: { if adjustments.update(fraction: $0) { haptics.play(.endStop) } },
+                onSwipeEnded: { adjustments.end() }
+            )
+            .accessibilityHidden(true)
+            PlayerVolumeHost(adjustments: adjustments)
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            LinearGradient(stops: PlayerStyle.scrimStops, startPoint: .top, endPoint: .bottom)
+                .opacity(model.controlsVisible ? 1 : 0)
+                .animation(reduceMotion ? nil : PlayerStyle.ease(model.controlsVisible ? 0.2 : 0.16), value: model.controlsVisible)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            transport(layout: layout)
+            PlayerSeekFeedback(feedback: model.seekFeedback, layout: layout, size: size)
+        }
+
+        if model.failed { errorOverlay(layout: layout) }
+
+        PlayerLoadingView(metadata: loadingMetadata, active: !live && !model.failed)
+            // another channel brings its own logo.
+            .id(model.channel.id)
+            .opacity(!live && !model.failed ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(live || model.failed)
+            .animation(reduceMotion ? nil : PlayerStyle.ease(0.24), value: live)
+
+        topBar(layout: layout, live: live)
+        // stays through a channel change, so a viewer can keep moving through the list.
+        bottomChrome(layout: layout, live: live)
+
+        if live {
+            Color.clear
+                .frame(width: 4, height: 4)
+                .accessibilityElement()
+                .accessibilityIdentifier("player-first-frame")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var loadingMetadata: PlayerMetadata {
+        PlayerMetadata(title: model.channel.name, logo: LiveChannelArt.logoURL(model.channel, service: app.service, pixels: 720))
+    }
+
+    // MARK: Top bar
+
+    private func topBar(layout: PlayerLayoutMetrics, live: Bool) -> some View {
+        let visible = model.controlsVisible
+        return VStack {
+            HStack(spacing: 0) {
+                PlayerChromeButton(accessibilityLabel: "Close player", identifier: "player-close", size: layout.chromeButtonSize, visible: visible) {
+                    onClose()
+                } label: {
+                    PlayerIconView(icon: .close, size: layout.chromeIconSize)
+                }
+                Spacer(minLength: 0)
+                PlayerGlassGroup(spacing: 6) {
+                    HStack(spacing: 0) {
+                        if live, airPlay.available || airPlay.active {
+                            PlayerAirPlayButton(routes: airPlay, size: layout.chromeButtonSize, iconSize: layout.chromeIconSize, visible: visible)
+                        }
+                        if live, pip.isPossible || pip.isActive {
+                            PlayerChromeButton(
+                                accessibilityLabel: pip.isActive ? "Exit Picture in Picture" : "Picture in Picture",
+                                identifier: "player-pip", size: layout.chromeButtonSize, visible: visible, on: pip.isActive
+                            ) {
+                                pip.toggle()
+                            } label: {
+                                PlayerIconView(icon: .pip, size: layout.chromeIconSize, color: PlayerChromeButtonStyle.glyphColor(on: pip.isActive))
+                            }
+                        }
+                    }
+                }
+            }
+            .overlay {
+                ZStack {
+                    if let kind = adjustments.kind {
+                        PlayerStatusPill { PlayerAdjustLevel(kind: kind, level: adjustments.level) }
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
+                    } else if live, model.reconnecting || model.engine?.isBuffering == true {
+                        PlayerStatusPill {
+                            ProgressView().controlSize(.small).tint(.white)
+                            PlayerStatusText(text: model.reconnecting ? "Reconnecting…" : "Buffering…")
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("player-buffering")
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: adjustments.kind)
+                .padding(.horizontal, 104)
+                .allowsHitTesting(false)
+            }
+            .padding(.top, layout.topPadding)
+            .padding(.horizontal, layout.horizontalInset - (48 - layout.chromeButtonSize) / 2)
+            .accessibilityElement(children: .contain)
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: Transport
+
+    private func transport(layout: PlayerLayoutMetrics) -> some View {
+        let visible = model.controlsVisible
+        let seekIcon = (layout.seekButtonSize * 0.5).rounded()
+        let playIcon = (layout.playButtonSize * 0.42).rounded()
+        let step = Int(PlayerTimelineMath.seekStep)
+        return PlayerGlassGroup(spacing: 24) {
+            HStack(spacing: layout.transportGap) {
+                PlayerChromeButton(accessibilityLabel: "Back \(step) seconds", identifier: "player-back-10", size: layout.seekButtonSize,
+                                   visible: visible, disabled: !model.canGoBack) {
+                    model.seek(by: -PlayerTimelineMath.seekStep)
+                } label: {
+                    PlayerIconView(icon: .seekBack, size: seekIcon)
+                }
+                PlayerChromeButton(accessibilityLabel: model.isPlaying ? "Pause" : "Play", identifier: "player-play-pause",
+                                   size: layout.playButtonSize, visible: visible, prominent: true, haptic: .impact) {
+                    model.togglePlay()
+                } label: {
+                    if model.isPlaying {
+                        PlayerIconView(icon: .pause, size: playIcon)
+                    } else {
+                        // the triangle's optical center sits right of its box.
+                        PlayerIconView(icon: .play, size: playIcon).padding(.leading, 3)
+                    }
+                }
+                PlayerChromeButton(accessibilityLabel: "Forward \(step) seconds", identifier: "player-forward-10", size: layout.seekButtonSize,
+                                   visible: visible, disabled: !model.isBehind) {
+                    model.seek(by: PlayerTimelineMath.seekStep)
+                } label: {
+                    PlayerIconView(icon: .seekForward, size: seekIcon)
+                }
+            }
+        }
+    }
+
+    // MARK: Bottom chrome
+
+    private func bottomChrome(layout: PlayerLayoutMetrics, live: Bool) -> some View {
+        let visible = model.controlsVisible && !model.failed
+        let slack = (48 - layout.chromeButtonSize) / 2
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    // the channel over the program, as an episode sits over its show.
+                    if model.program != nil {
+                        Text(model.channel.name)
+                            .playerFont(.metadata)
+                            .foregroundStyle(PlayerStyle.metadataColor)
+                            .accessibilityIdentifier("live-player-channel")
+                    }
+                    Text(model.program?.name ?? model.channel.name)
+                        .playerFont(.title(layout.titleFontSize))
+                        .foregroundStyle(.white)
+                        .lineLimit(layout.titleMaxLines)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("player-title")
+                }
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(visible ? 1 : 0)
+                .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.18 : 0.12), value: visible)
+                .accessibilityHidden(!visible)
+
+                utilities(layout: layout, visible: visible, live: live)
+                    .padding(.trailing, -slack)
+                    .fixedSize()
+            }
+            progress(visible: visible)
+                .frame(height: 44)
+        }
+        .padding(.horizontal, layout.horizontalInset)
+        .padding(.bottom, layout.chromeBottomPadding)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func utilities(layout: PlayerLayoutMetrics, visible: Bool, live: Bool) -> some View {
+        PlayerGlassGroup(spacing: 6) {
+            HStack(spacing: 0) {
+                if live, model.isBehind {
+                    PlayerChromeButton(accessibilityLabel: "Go live", identifier: "live-player-go-live", size: layout.chromeButtonSize,
+                                       visible: visible, pill: true, pillHeight: layout.chromeButtonSize) {
+                        model.goLive()
+                    } label: {
+                        PlayerStatusText(text: "Go live")
+                    }
+                }
+                if model.lineup.count > 1 {
+                    PlayerChromeButton(accessibilityLabel: "Previous channel\(model.previousChannel.map { ": \($0.name)" } ?? "")",
+                                       identifier: "live-player-previous", size: layout.chromeButtonSize, visible: visible,
+                                       disabled: model.previousChannel == nil) {
+                        if let channel = model.previousChannel { model.tune(to: channel) }
+                    } label: {
+                        // lucide draws skip-back as the mirror of skip-forward.
+                        PlayerIconView(icon: .skipForward, size: layout.chromeIconSize).scaleEffect(x: -1)
+                    }
+                    PlayerChromeButton(accessibilityLabel: "Next channel\(model.nextChannel.map { ": \($0.name)" } ?? "")",
+                                       identifier: "live-player-next", size: layout.chromeButtonSize, visible: visible,
+                                       disabled: model.nextChannel == nil) {
+                        if let channel = model.nextChannel { model.tune(to: channel) }
+                    } label: {
+                        PlayerIconView(icon: .skipForward, size: layout.chromeIconSize)
+                    }
+                }
+                if live, let fit = model.engine?.videoFit {
+                    PlayerChromeButton(accessibilityLabel: "Video framing: \(fit.label). Switch to \(fit.next.label)",
+                                       identifier: "player-fit", size: layout.chromeButtonSize, visible: visible) {
+                        model.cycleVideoFit()
+                    } label: {
+                        PlayerIconView(icon: fit.icon, size: layout.chromeIconSize)
+                    }
+                }
+            }
+        }
+    }
+
+    /// How far the program has run, between its start and end times. It is
+    /// a gauge and not a slider: a viewer can go back only over what they
+    /// have watched, which the program's length does not show.
+    @ViewBuilder private func progress(visible: Bool) -> some View {
+        Group {
+            if let program = model.program {
+                HStack(spacing: PlayerTimelineMath.timeGap) {
+                    Text(LiveTime.clock(program.start))
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(.white.opacity(0.28))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(.white).frame(width: proxy.size.width * program.progress(at: model.playheadTime))
+                            }
+                    }
+                    .frame(height: 4)
+                    Text(LiveTime.clock(program.end))
+                }
+                .playerFont(.time)
+                .foregroundStyle(PlayerStyle.timeColor)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .opacity(visible ? 1 : 0)
+        .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.18 : 0.12), value: visible)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Program progress")
+        .accessibilityValue(model.program.map { "\(Int(($0.progress(at: model.playheadTime) * 100).rounded())) percent, ends at \(LiveTime.clock($0.end))" } ?? "")
+        .accessibilityHidden(!visible || model.program == nil)
+    }
+
+    // MARK: Error
+
+    private func errorOverlay(layout: PlayerLayoutMetrics) -> some View {
+        ZStack {
+            Color.black.opacity(0.92)
+            VStack(spacing: 10) {
+                Text("\(model.channel.name) is not available")
+                    .playerFont(.errorTitle)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("player-error")
+                Text("The channel may be off the air. Try again, or choose another channel.")
+                    .playerFont(.errorDetail)
+                    .foregroundStyle(.white.opacity(0.68))
+                    .frame(maxWidth: 320)
+                    .padding(.bottom, 8)
+                HStack(spacing: 8) {
+                    PlayerChromeButton(accessibilityLabel: "Try again", identifier: "player-retry", prominent: true, pill: true, haptic: .impact) {
+                        model.retry()
+                    } label: {
+                        Text("Try again").playerFont(.retry).foregroundStyle(.white)
+                    }
+                    if let next = model.nextChannel {
+                        PlayerChromeButton(accessibilityLabel: "Next channel: \(next.name)", identifier: "live-player-error-next", pill: true) {
+                            model.tune(to: next)
+                        } label: {
+                            Text("Next channel").playerFont(.retry).foregroundStyle(.white)
+                        }
+                    }
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, layout.horizontalInset)
+        }
+        .onAppear {
+            PlayerHaptics.play(.failure)
+            AccessibilityNotification.Announcement("\(model.channel.name) is not available").post()
+        }
+    }
+}
+#endif

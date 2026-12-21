@@ -18,6 +18,9 @@ struct SearchView: View {
     @State private var discoveryFailed = false
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @FocusState private var editing: Bool
+    #if os(iOS)
+    @State private var channels: [LiveChannel] = []
+    #endif
 
     var body: some View {
         let discovery = DiscoveryRequest(revision: model.metadataSettings.titleRevision, attempt: discoveryAttempt)
@@ -38,6 +41,9 @@ struct SearchView: View {
                                 .accessibilityAddTraits(.isHeader)
                                 .accessibilityIdentifier("search-discovery-heading")
                         }
+                        #if os(iOS)
+                        channelResults(layout: layout)
+                        #endif
                         results(layout: layout, phase: phase(for: request), discoveryReady: finishedDiscovery?.revision == discovery.revision)
                         .task(id: cardTitles.map(\.id)) {
                             // card art for the grid as results arrive, so cards draw composed.
@@ -71,6 +77,11 @@ struct SearchView: View {
             await store.search(request.term, metadata: model.metadataSettings.client, library: model.service)
             if !Task.isCancelled { lastSearch = request }
         }
+        #if os(iOS)
+        // its own task: channels must not wait for the catalogs, and a
+        // server without live tv is never asked.
+        .task(id: ChannelRequest(term: term, available: model.liveTV?.isAvailable == true)) { await searchChannels() }
+        #endif
         .onChange(of: term) { scrollPosition.scrollTo(edge: .top) }
         .onChange(of: router.tab) { _, tab in
             if tab != .search { editing = false }
@@ -134,9 +145,9 @@ struct SearchView: View {
             LucideIcon(.search, size: 20)
                 .foregroundStyle(Palette.mutedForeground)
             TextField(
-                "Search movies and TV shows",
+                hasLiveTV ? "Search movies, TV shows and channels" : "Search movies and TV shows",
                 text: Binding(get: { query }, set: { query = String($0.prefix(300)) }),
-                prompt: Text("Search titles").foregroundStyle(Palette.mutedForeground)
+                prompt: Text(hasLiveTV ? "Search titles and channels" : "Search titles").foregroundStyle(Palette.mutedForeground)
             )
             .font(TypeRole.body.size(17).font)
             .focused($editing)
@@ -252,9 +263,59 @@ struct SearchView: View {
         case .loading:
             skeletons(layout: layout, label: "Searching titles", identifier: "search-loading")
         case .failed, .filteredEmpty, .empty:
-            emptyState(phase)
+            // the channels above are an answer; "No titles found" under them reads as a failure.
+            if phase != .empty || !showsChannels { emptyState(phase) }
         }
     }
+
+    private var hasLiveTV: Bool {
+        #if os(iOS)
+        model.liveTV?.isAvailable == true
+        #else
+        false
+        #endif
+    }
+
+    private var showsChannels: Bool {
+        #if os(iOS)
+        !term.isEmpty && !channels.isEmpty && store.filter == .all
+        #else
+        false
+        #endif
+    }
+
+    #if os(iOS)
+    /// Channels in a rail over the titles: one row, however many match, so
+    /// the titles stay on the first screen.
+    @ViewBuilder private func channelResults(layout: SearchLayout) -> some View {
+        if showsChannels {
+            MediaSection(title: "Channels", id: "search-channels", metrics: layout.metrics, items: channels, gutter: layout.gutter) { channel in
+                LiveChannelCard(channel: channel, width: LiveChannelCard.width(layout.metrics), lineup: channels, onOpen: { editing = false })
+            }
+            // the rail runs to the screen edges and brings its own gutter.
+            .padding(.horizontal, -layout.gutter)
+            .padding(.bottom, Spacing.m)
+            if phaseHasTitles {
+                Text("Titles")
+                    .navigatorFont(.sectionTitle)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+
+    private var phaseHasTitles: Bool { store.results.term != term || store.phase == .results || store.phase == .loading }
+
+    private func searchChannels() async {
+        guard !term.isEmpty, hasLiveTV, let service = model.service, let live = model.liveTV else { channels = []; return }
+        guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+        let found = (try? await service.searchLiveChannels(term)) ?? []
+        guard !Task.isCancelled else { return }
+        channels = found
+        // the names show first; what is on fills in under them.
+        let current = await live.withCurrentPrograms(found)
+        if !Task.isCancelled { channels = current }
+    }
+    #endif
 
     private func discoveryRetry(message: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
@@ -360,6 +421,11 @@ private struct SearchRequest: Equatable {
     let discoveryRevision: Int
     let service: ObjectIdentifier?
     let attempt: Int
+}
+
+private struct ChannelRequest: Equatable {
+    let term: String
+    let available: Bool
 }
 
 private struct DiscoveryRequest: Equatable {

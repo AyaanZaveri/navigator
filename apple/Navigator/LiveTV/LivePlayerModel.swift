@@ -1,0 +1,345 @@
+#if os(iOS)
+import NavigatorKit
+import NavigatorPlayer
+import SwiftUI
+
+/// Whether a load has thrown, read while waiting for its first picture.
+@MainActor private final class LoadOutcome { var failed = false }
+
+// a model of its own, not a mode of `PlayerModel`: a channel has no resume
+// point, length, chapters, segments, next episode or progress reports, and
+// those are most of that model.
+/// One live TV session: the channel on screen, the engine that plays it,
+/// and the way back when the channel breaks.
+@MainActor
+@Observable
+final class LivePlayerModel {
+    private(set) var channel: LiveChannel
+    /// What is on, and what follows it.
+    private(set) var program: LiveProgram?
+    private(set) var engine: (any PlayerEngine)?
+    /// This channel has shown a picture. Stays true while it reconnects.
+    private(set) var firstFrame = false
+    private(set) var failed = false
+    private(set) var reconnecting = false
+    private(set) var chromeVisible = true
+    private(set) var seekFeedback: PlayerModel.SeekFeedback?
+    private(set) var now = Date.now
+
+    let lineup: [LiveChannel]
+
+    @ObservationIgnored private let service: JellyfinService?
+    @ObservationIgnored private var schedule: [LiveProgram] = []
+    @ObservationIgnored private var playback: LivePlayback?
+    @ObservationIgnored private var streamIndex = 0
+    @ObservationIgnored private var openTask: Task<Void, Never>?
+    @ObservationIgnored private var scheduleTask: Task<Void, Never>?
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var feedbackTask: Task<Void, Never>?
+    @ObservationIgnored private var lastInteraction = ProcessInfo.processInfo.systemUptime
+    @ObservationIgnored private var recovery = LiveRecovery()
+    @ObservationIgnored private var seenResets = 0
+    @ObservationIgnored private var stalledSince: TimeInterval?
+    @ObservationIgnored private var closed = false
+
+    /// A stream that shows nothing for this long loses its turn to the next one.
+    private static let firstFrameTimeout: TimeInterval = 20
+    /// A channel that buffers this long is broken, not slow.
+    private static let stallTimeout: TimeInterval = 20
+
+    init(request: LiveRequest, service: JellyfinService?) {
+        channel = request.channel
+        lineup = request.lineup
+        self.service = service
+    }
+
+    // MARK: State for the views
+
+    var controlsVisible: Bool { !firstFrame || failed || chromeVisible }
+    var isPlaying: Bool { engine?.isPlaying ?? false }
+    /// Far enough behind the broadcast to offer the way back. The engine
+    /// plays a few seconds behind the newest picture even at the live edge.
+    var isBehind: Bool { (engine?.secondsBehindLive ?? 0) >= 15 }
+    var canGoBack: Bool {
+        guard let engine, let range = engine.liveRange else { return false }
+        return engine.position - range.lowerBound > 3
+    }
+    /// The broadcast time of the picture on screen.
+    var playheadTime: Date { now.addingTimeInterval(-(isBehind ? engine?.secondsBehindLive ?? 0 : 0)) }
+
+    var previousChannel: LiveChannel? { neighbor(-1) }
+    var nextChannel: LiveChannel? { neighbor(1) }
+
+    private func neighbor(_ step: Int) -> LiveChannel? {
+        guard let index = lineup.firstIndex(where: { $0.id == channel.id }), lineup.indices.contains(index + step) else { return nil }
+        return lineup[index + step]
+    }
+
+    // MARK: Opening
+
+    func start() {
+        guard !closed, loop == nil else { return }
+        UIApplication.shared.isIdleTimerDisabled = true
+        tune(to: channel)
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    /// Changes the channel in place.
+    func tune(to next: LiveChannel) {
+        channel = next
+        program = next.current
+        schedule = []
+        firstFrame = false
+        recovery = LiveRecovery()
+        streamIndex = 0
+        // the old channel goes quiet at once, and its provider gets its connection back first:
+        // many plans allow only one.
+        engine?.stop()
+        release()
+        loadSchedule()
+        open()
+    }
+
+    func retry() {
+        recovery = LiveRecovery()
+        streamIndex = 0
+        engine?.stop()
+        release()
+        open()
+    }
+
+    private func open() {
+        openTask?.cancel()
+        failed = false
+        stalledSince = nil
+        openTask = Task { [weak self] in await self?.play() }
+    }
+
+    /// Tries the channel's streams in turn until one shows a picture. Aether
+    /// plays every kind; AVPlayer gets the HLS one last, as in the main player.
+    private func play() async {
+        guard let service else { return fail() }
+        if playback == nil {
+            guard let found = try? await service.livePlayback(channelID: channel.id, client: .aether) else {
+                if !Task.isCancelled { fail() }
+                return
+            }
+            // the viewer moved on while the server opened a tuner; give it back.
+            guard !Task.isCancelled, !closed else {
+                await service.closeLive(found)
+                return
+            }
+            playback = found
+        }
+        let streams = playback?.streams ?? []
+        for index in streamIndex..<max(streamIndex, streams.count) {
+            if await show(streams[index], with: aether()) {
+                streamIndex = index
+                return
+            }
+            guard !Task.isCancelled, !closed else { return }
+        }
+        if let hls = streams.first(where: { $0.url.pathExtension.lowercased() == "m3u8" }), await show(hls, with: AVPlayerEngine()) { return }
+        guard !Task.isCancelled, !closed else { return }
+        fail()
+    }
+
+    private func aether() -> any PlayerEngine {
+        if let engine, engine.client == .aether { return engine }
+        return (try? AetherPlayerEngine()) ?? AVPlayerEngine()
+    }
+
+    /// Loads a stream and waits for its first picture.
+    private func show(_ stream: LiveStream, with engine: any PlayerEngine) async -> Bool {
+        if self.engine !== engine {
+            self.engine?.stop()
+            engine.videoFit = self.engine?.videoFit ?? .fit
+            self.engine = engine
+        }
+        seenResets = engine.liveResets
+        let nowPlaying = PlayerNowPlaying(title: program?.name ?? channel.name, subtitle: program == nil ? nil : channel.name,
+                                          artwork: LiveChannelArt.logoURL(channel, service: service, pixels: 720))
+        let started = ProcessInfo.processInfo.systemUptime
+        // an open that never answers must not hold up the next stream.
+        let load = Task { try await engine.load(PlayerLoadRequest(url: stream.url, headers: stream.headers, nowPlaying: nowPlaying, isLive: true)) }
+        let outcome = LoadOutcome()
+        Task { do { try await load.value } catch { outcome.failed = true } }
+        while !Task.isCancelled, !closed, self.engine === engine {
+            if engine.hasFirstFrame {
+                firstFrame = true
+                reconnecting = false
+                recovery.played(at: ProcessInfo.processInfo.systemUptime)
+                bumpAutoHide()
+                return true
+            }
+            if outcome.failed || engine.failed || ProcessInfo.processInfo.systemUptime - started > Self.firstFrameTimeout { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        load.cancel()
+        if self.engine === engine, !Task.isCancelled { engine.stop() }
+        return false
+    }
+
+    private func fail() {
+        reconnecting = false
+        failed = true
+        engine?.stop()
+        release()
+    }
+
+    /// Gives the server's tuner back.
+    private func release() {
+        guard let playback, let service else { return }
+        self.playback = nil
+        Task { await service.closeLive(playback) }
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        loop?.cancel()
+        openTask?.cancel()
+        scheduleTask?.cancel()
+        feedbackTask?.cancel()
+        engine?.stop()
+        release()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    // MARK: Schedule
+
+    private func loadSchedule() {
+        scheduleTask?.cancel()
+        let id = channel.id
+        scheduleTask = Task { [weak self] in
+            let now = Date.now
+            guard let found = try? await self?.service?.livePrograms(channelIDs: [id], from: now.addingTimeInterval(-1800),
+                                                                     to: now.addingTimeInterval(LiveGuideTimeline.chunk)),
+                  let self, !Task.isCancelled else { return }
+            schedule = found
+            updateProgram()
+        }
+    }
+
+    private func updateProgram() {
+        // the program of the picture on screen, not of the clock: a viewer
+        // ten minutes behind is still watching the last one.
+        let playhead = playheadTime
+        guard program?.isAiring(at: playhead) != true || program?.channelID != channel.id else { return }
+        let next = schedule.first { $0.isAiring(at: playhead) }
+        if next != nil || program?.isAiring(at: playhead) != true { program = next }
+        // the last one known has ended; ask for more.
+        if next == nil, let last = schedule.last, last.end < playhead { loadSchedule(); schedule = [] }
+    }
+
+    // MARK: Clock and recovery
+
+    private func tick() {
+        now = .now
+        updateProgram()
+        guard firstFrame, !failed, !reconnecting, let engine else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+
+        if engine.isBuffering {
+            stalledSince = stalledSince ?? uptime
+        } else {
+            stalledSince = nil
+            if engine.isPlaying { recovery.played(at: uptime) }
+        }
+        let stalled = stalledSince.map { uptime - $0 > Self.stallTimeout } ?? false
+        if engine.failed || engine.ended || engine.liveResets != seenResets || stalled {
+            reconnect(at: uptime)
+            return
+        }
+
+        if chromeVisible, engine.isPlaying, !engine.isBuffering, uptime - lastInteraction >= 5 { setChrome(false) }
+    }
+
+    /// The channel broke: opens it again, a little later each time, and
+    /// says so when it does not come back.
+    private func reconnect(at uptime: TimeInterval) {
+        guard let delay = recovery.next(at: uptime) else { return fail() }
+        reconnecting = true
+        stalledSince = nil
+        openTask?.cancel()
+        openTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
+            // a new look-up: a server can hand out addresses that work once.
+            self?.release()
+            await self?.play()
+        }
+    }
+
+    // MARK: Interaction
+
+    func bumpAutoHide() { lastInteraction = ProcessInfo.processInfo.systemUptime }
+
+    private func setChrome(_ visible: Bool) {
+        withAnimation(PlayerStyle.ease(visible ? 0.2 : 0.16)) { chromeVisible = visible }
+    }
+
+    func surfaceTap() {
+        guard firstFrame, !failed else { return }
+        setChrome(!chromeVisible)
+        bumpAutoHide()
+    }
+
+    func surfaceDoubleTap(x: Double, width: Double) {
+        guard firstFrame, !failed else { return }
+        switch PlayerTimelineMath.doubleTapZone(x: x, width: width) {
+        case .backward: if seek(by: -PlayerTimelineMath.seekStep) { PlayerHaptics.selection() }
+        case .forward: if seek(by: PlayerTimelineMath.seekStep) { PlayerHaptics.selection() }
+        default:
+            PlayerHaptics.play(.impact)
+            togglePlay()
+        }
+    }
+
+    func togglePlay() {
+        guard let engine else { return }
+        if engine.isPlaying { engine.pause() } else { engine.play() }
+        setChrome(true)
+        bumpAutoHide()
+    }
+
+    /// Moves inside what the viewer has watched. False when there is no room.
+    @discardableResult
+    func seek(by delta: Double) -> Bool {
+        guard let engine, let range = engine.liveRange, delta < 0 ? canGoBack : isBehind else { return false }
+        bumpAutoHide()
+        let target = engine.position + delta
+        Task {
+            if target >= range.upperBound - 1 { await engine.seekToLive() } else { await engine.seek(to: max(range.lowerBound, target)) }
+        }
+        flashSeekFeedback(forward: delta > 0)
+        return true
+    }
+
+    func goLive() {
+        guard let engine else { return }
+        bumpAutoHide()
+        Task { await engine.seekToLive() }
+    }
+
+    func cycleVideoFit() {
+        guard let engine else { return }
+        engine.videoFit = engine.videoFit.next
+        bumpAutoHide()
+    }
+
+    private func flashSeekFeedback(forward: Bool) {
+        let step = Int(PlayerTimelineMath.seekStep)
+        seekFeedback = PlayerModel.SeekFeedback(forward: forward, amount: seekFeedback.map { $0.forward == forward ? $0.amount + step : step } ?? step)
+        feedbackTask?.cancel()
+        feedbackTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(750))) != nil else { return }
+            self?.seekFeedback = nil
+        }
+    }
+}
+#endif

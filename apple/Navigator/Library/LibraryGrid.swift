@@ -401,14 +401,17 @@ private struct LetterIndexOverlay: View {
 }
 
 /// An empty or error state under the header: a title, a hint and actions.
-private struct LibraryMessage<Actions: View>: View {
+/// Library and Live TV share it.
+struct LibraryMessage<Actions: View>: View {
     let title: String
     let hint: String
+    var icon: Lucide = .clapperboard
+    var identifier = "library-message"
     @ViewBuilder let actions: Actions
 
     var body: some View {
         VStack(spacing: Spacing.m) {
-            LucideIcon(.clapperboard, size: 24)
+            LucideIcon(icon, size: 24)
                 .foregroundStyle(Palette.mutedForeground)
                 .frame(width: 48, height: 48)
                 .background(Palette.muted, in: RoundedRectangle(cornerRadius: Radius.largeButton))
@@ -430,7 +433,7 @@ private struct LibraryMessage<Actions: View>: View {
         .padding(.vertical, Spacing.xxxl)
         .frame(maxWidth: .infinity, minHeight: 260)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("library-message")
+        .accessibilityIdentifier(identifier)
     }
 }
 #endif

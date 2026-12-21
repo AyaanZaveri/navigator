@@ -6,6 +6,7 @@
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/JellyfinService+LiveTV.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveGuideStore.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveRecovery.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveTV.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveTVModel.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo

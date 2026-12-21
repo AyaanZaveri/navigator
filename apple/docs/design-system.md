@@ -416,6 +416,13 @@ The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in
 Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it
 as a plain tab. The tab bar has no badges.
+
+Live TV is a fourth tab after Home, shown only when the server has a live TV
+library (`LiveTVModel.isAvailable`). It is not a chip in Library: a viewer
+finds a title by name and a channel by the clock. A server without live TV
+keeps the three tabs. The answer is saved per account, so the bar does not
+change shape at launch. The Home hero never features a program. Home shows
+the viewer's favorite channels in one rail after Continue Watching.
 Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
 the mark and the inset avatar in one glass capsule of two 44-point slots, at
 the top trailing edge of Home, Library and Downloads) and from the round
@@ -423,7 +430,7 @@ button across from Back on title pages (`AskTitleControl`). Both call the
 `openAskNavigator` environment action, which is nil when Ask is off or not
 supported, so the buttons hide.
 
-The tab items set `tab-home`, `tab-library`, `tab-downloads`, `tab-search`
+The tab items set `tab-home`, `tab-live-tv`, `tab-library`, `tab-downloads`, `tab-search`
 and, on Apple TV, `tab-settings`.
 
 ### Routes and the router

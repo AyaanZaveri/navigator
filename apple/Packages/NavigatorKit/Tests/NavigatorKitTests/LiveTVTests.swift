@@ -269,3 +269,25 @@ private final class LiveTVStubProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
 }
+
+struct LiveRecoveryTests {
+    @Test func aDeadChannelRunsOutOfTries() {
+        var recovery = LiveRecovery()
+        #expect((0..<4).map { recovery.next(at: Double($0)) } == [0.5, 2, 5, nil])
+    }
+
+    @Test func onlyAMinuteOfPlaybackGivesTheTriesBack() {
+        var recovery = LiveRecovery()
+        _ = recovery.next(at: 0)
+        recovery.played(at: 1)
+        recovery.played(at: 30)
+        #expect(recovery.next(at: 31) == 2)
+        // the minute counts from the last break, not from the first picture.
+        recovery.played(at: 40)
+        recovery.played(at: 95)
+        #expect(recovery.next(at: 96) == 5)
+        recovery.played(at: 100)
+        recovery.played(at: 160)
+        #expect(recovery.next(at: 161) == 0.5)
+    }
+}

@@ -89,6 +89,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case landmark = "landmark"
     /// Lucide `face-grinning` (`Laugh` in the Apple app only).
     case laugh = "laugh"
+    /// Lucide `list` (`List` in the Apple app only).
+    case list = "list"
     /// Lucide `list-video` (`ListVideo` in mobile).
     case listVideo = "list-video"
     /// Lucide `lock` (`Lock` in mobile).
@@ -422,6 +424,15 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M7.084 14.302a5.12 5.12 0 009.833 0 .24.24 0 00-.235-.302H7.32a.24.24 0 00-.235.302"),
                 .path("M9 10V9"),
                 .circle(cx: 12, cy: 12, r: 10),
+            ]
+        case .list:
+            [
+                .path("M3 5h.01"),
+                .path("M3 12h.01"),
+                .path("M3 19h.01"),
+                .path("M8 5h13"),
+                .path("M8 12h13"),
+                .path("M8 19h13"),
             ]
         case .listVideo:
             [
