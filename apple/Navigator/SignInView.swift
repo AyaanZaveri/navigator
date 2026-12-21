@@ -79,15 +79,12 @@ struct SignInView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Group {
                         if usingQuickConnect {
-                            Button("Back", systemImage: "chevron.backward") {
+                            SheetBackButton {
                                 withAnimation(Motion.easeOut(0.3)) { usingQuickConnect = false }
                             }
                             .accessibilityIdentifier("quick-connect-back")
-                        } else if #available(iOS 26, *) {
-                            Button("Close", systemImage: "xmark", role: .close) { dismiss() }
-                                .accessibilityIdentifier("sign-in-close")
                         } else {
-                            Button("Close", systemImage: "xmark") { dismiss() }
+                            SheetCloseButton { dismiss() }
                                 .accessibilityIdentifier("sign-in-close")
                         }
                     }

@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -41,6 +39,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -377,7 +377,7 @@ internal fun SeerrRequestPill(
 
 /**
  * The seasons of a show on the app's floating sheet, as grouped lists. Seasons
- * nobody asked for are checkbox rows and start checked; seasons on the server
+ * nobody asked for are checklist rows and start checked; seasons on the server
  * or already asked for sit in their own group with their state, since a
  * dimmed, checked box read as a choice the person could not make.
  */
@@ -449,7 +449,12 @@ private fun SeerrSeasonSheet(
             onClick = if (sending) null else ({ if (number in chosen) chosen.remove(number) else chosen.add(number) }),
             role = Role.Checkbox,
             haptic = HapticFeedback.selection,
-            modifier = { Modifier.testTag("seerr-season-$number") },
+            modifier = {
+              val on = number in chosen
+              Modifier
+                .testTag("seerr-season-$number")
+                .semantics { toggleableState = ToggleableState(on) }
+            },
           ) {
             val detail = details[number].orEmpty()
             if (detail.isEmpty()) {
@@ -457,16 +462,13 @@ private fun SeerrSeasonSheet(
             } else {
               SubtitleRow(season.name, detail, Modifier.weight(1f))
             }
-            // the row toggles, so the checkbox only draws the state.
-            Checkbox(
-              checked = number in chosen,
-              onCheckedChange = null,
-              enabled = !sending,
-              colors = CheckboxDefaults.colors(
-                checkedColor = palette.primary,
-                checkmarkColor = palette.primaryForeground,
-                uncheckedColor = palette.mutedForeground,
-              ),
+            // lucide's check, as on ios and elsewhere in the app, kept in place while hidden so rows never shift
+            LucideIcon(
+              Lucide.check,
+              size = ControlMetrics.iconSize,
+              strokeWidth = 2.5f,
+              tint = palette.primary,
+              modifier = Modifier.alpha(if (number in chosen) 1f else 0f),
             )
           }
         }

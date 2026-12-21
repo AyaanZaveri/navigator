@@ -341,6 +341,61 @@ extension View {
     }
 }
 
+// MARK: Sheet toolbar buttons
+
+/// A sheet toolbar's Close: Lucide's x in the system's round close glass on
+/// iOS 26, so it matches the app's other icons instead of the SF xmark.
+struct SheetCloseButton: View {
+    var label = "Close"
+    let action: () -> Void
+
+    var body: some View {
+        Group {
+            if #available(iOS 26, tvOS 26, *) {
+                Button(role: .close, action: action) { icon }
+            } else {
+                Button(action: action) { icon }
+            }
+        }
+        .accessibilityLabel(label)
+    }
+
+    private var icon: some View { LucideIcon(.x, size: 20) }
+}
+
+/// A sheet toolbar's Back, for a step inside a sheet: Lucide's chevron.
+struct SheetBackButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { LucideIcon(.chevronLeft, size: 21) }
+            .accessibilityLabel("Back")
+    }
+}
+
+/// A sheet toolbar's confirm action: Lucide's check in the system's
+/// prominent round glass on iOS 26, the same size as Close so a centered
+/// title stays in the optical middle. Older systems show the word.
+struct SheetConfirmButton: View {
+    /// The word older systems show, such as "Request".
+    let title: String
+    /// What VoiceOver reads, when it says more than the title.
+    var spoken: String?
+    let action: () -> Void
+
+    var body: some View {
+        Group {
+            if #available(iOS 26, tvOS 26, *) {
+                Button(role: .confirm, action: action) { LucideIcon(.check, size: 20) }
+            } else {
+                Button(title, action: action)
+                    .fontWeight(.semibold)
+            }
+        }
+        .accessibilityLabel(spoken ?? title)
+    }
+}
+
 // MARK: Glass icon buttons
 
 /// Round glass buttons for secondary actions (Shuffle, Like: 48 points) and

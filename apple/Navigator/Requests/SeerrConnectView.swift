@@ -57,13 +57,8 @@ struct SeerrConnectView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if #available(iOS 26, *) {
-                        Button("Close", systemImage: "xmark", role: .close) { dismiss() }
-                            .accessibilityIdentifier("seerr-connect-close")
-                    } else {
-                        Button("Close", systemImage: "xmark") { dismiss() }
-                            .accessibilityIdentifier("seerr-connect-close")
-                    }
+                    SheetCloseButton { dismiss() }
+                        .accessibilityIdentifier("seerr-connect-close")
                 }
             }
             .navigationBarTitleDisplayMode(.inline)

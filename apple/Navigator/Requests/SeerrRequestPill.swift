@@ -215,15 +215,9 @@ struct SeerrSeasonSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     // the system close, as the Seerr and sign-in sheets have; a swipe down does the same
-                    if #available(iOS 26, *) {
-                        Button("Close", systemImage: "xmark", role: .close) { dismiss() }
-                            .disabled(model.isSending)
-                            .accessibilityIdentifier("seerr-seasons-close")
-                    } else {
-                        Button("Close", systemImage: "xmark") { dismiss() }
-                            .disabled(model.isSending)
-                            .accessibilityIdentifier("seerr-seasons-close")
-                    }
+                    SheetCloseButton { dismiss() }
+                        .disabled(model.isSending)
+                        .accessibilityIdentifier("seerr-seasons-close")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     submitButton
@@ -272,17 +266,11 @@ struct SeerrSeasonSheet: View {
             if model.isSending {
                 ProgressView()
                     .accessibilityLabel("Requesting")
-            } else if #available(iOS 26, *) {
-                // the system's round check, the same size as the close X, so the name sits in the optical
-                // center; a wide text pill against the small X pushed it visibly right
-                Button("Request", systemImage: "checkmark", role: .confirm) { _ = action() }
             } else {
-                Button("Request") { _ = action() }
-                    .fontWeight(.semibold)
+                // a round check the size of the close x, so the name sits in the optical center
+                SheetConfirmButton(title: "Request", spoken: buttonLabel) { _ = action() }
             }
         }
-        // one short word, so the show's name keeps the title bar; the checkmarks show what goes
-        .accessibilityLabel(buttonLabel)
         .disabled(chosen.isEmpty)
         .accessibilityIdentifier("seerr-seasons-submit")
     }
