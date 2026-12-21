@@ -1,0 +1,193 @@
+import Foundation
+import Get
+import JellyfinAPI
+
+/// Live TV replies, read loosely: one odd field on one of thousands of
+/// channels must not fail the page.
+struct LiveRows: Decodable {
+    struct Row: Decodable {
+        struct UserState: Decodable {
+            let isFavorite: Bool?
+            enum CodingKeys: String, CodingKey { case isFavorite = "IsFavorite" }
+        }
+
+        let id: String?
+        let name: String?
+        let number: String?
+        let imageTags: [String: String]?
+        let userData: UserState?
+        let channelID: String?
+        let episodeTitle: String?
+        let overview: String?
+        let start: Date?
+        let end: Date?
+
+        enum CodingKeys: String, CodingKey {
+            case id = "Id"
+            case name = "Name"
+            case number = "ChannelNumber"
+            case imageTags = "ImageTags"
+            case userData = "UserData"
+            case channelID = "ChannelId"
+            case episodeTitle = "EpisodeTitle"
+            case overview = "Overview"
+            case start = "StartDate"
+            case end = "EndDate"
+        }
+
+        var channel: LiveChannel? {
+            guard let id, let name = name?.nonBlank else { return nil }
+            return LiveChannel(id: id, name: name, number: number?.nonBlank,
+                               logo: imageTags?["Primary"].map { ImageRef(itemID: id, kind: .primary, tag: $0) },
+                               isFavorite: userData?.isFavorite ?? false)
+        }
+
+        var program: LiveProgram? {
+            guard let id, let channelID, let name = name?.nonBlank, let start, let end, end > start else { return nil }
+            return LiveProgram(id: id, channelID: channelID, name: name, episodeTitle: episodeTitle?.nonBlank,
+                               overview: overview?.nonBlank, start: start, end: end)
+        }
+    }
+
+    let items: [Row]?
+    let total: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case items = "Items"
+        case total = "TotalRecordCount"
+    }
+}
+
+extension JellyfinService: LiveTVSource {
+    /// Whether the server shows this user a Live TV library.
+    // the library list, not the user policy: aiostreams serves live tv while
+    // its policy says the user may not use it.
+    public func hasLiveTV() async throws -> Bool {
+        let request = Request<LibraryViewRows>(path: "/UserViews", query: [("userId", session.userID)])
+        return try await client.send(request).value.items?.contains { $0.collectionType?.lowercased() == "livetv" } ?? false
+    }
+
+    /// The groups the guide can filter by, checked against the server.
+    ///
+    /// A server that serves a playlist keeps the provider's groups as the
+    /// channels' genres. One with a tuner has no groups, but can filter by
+    /// what is on. A server ignores a filter it does not know and returns
+    /// every channel, so a filter counts only when it shortens the list.
+    public func liveGroups() async throws -> [LiveChannelGroup] {
+        async let everyChannel = liveCount(in: .all)
+        let genres = Request<LiveRows>(path: "/Genres", query: [("userId", session.userID), ("includeItemTypes", "TvChannel")])
+        let names = ((try? await client.send(genres).value.items) ?? []).compactMap { $0.name?.nonBlank }
+        let total = try await everyChannel
+        if let first = names.first, let count = try? await liveCount(in: .named(first)), count > 0, count < total || names.count == 1 {
+            var seen = Set<String>()
+            return names.filter { seen.insert($0).inserted }.map { .named($0) }
+        }
+        return await withTaskGroup(of: (LiveChannelGroup.Category, Int).self) { group in
+            for category in LiveChannelGroup.Category.allCases {
+                group.addTask { (category, (try? await self.liveCount(in: .category(category))) ?? 0) }
+            }
+            var counts: [LiveChannelGroup.Category: Int] = [:]
+            for await (category, count) in group { counts[category] = count }
+            return LiveChannelGroup.Category.allCases.filter { (1..<max(1, total)).contains(counts[$0] ?? 0) }.map { .category($0) }
+        }
+    }
+
+    private func liveCount(in group: LiveChannelGroup) async throws -> Int {
+        try await liveChannels(in: group, startIndex: 0, limit: 1).total
+    }
+
+    public func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
+        let request = Request<LiveRows>(path: "/LiveTv/Channels", query: [
+            ("userId", session.userID),
+            ("startIndex", String(startIndex)),
+            ("limit", String(limit)),
+            ("enableUserData", "true"),
+            // the guide loads the schedule itself, for the rows on screen.
+            ("addCurrentProgram", "false"),
+        ] + group.query)
+        let reply = try await client.send(request).value
+        let channels = (reply.items ?? []).compactMap(\.channel)
+        return LiveChannelPage(channels: channels, total: reply.total ?? startIndex + channels.count)
+    }
+
+    public func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram] {
+        guard !channelIDs.isEmpty else { return [] }
+        // everything that airs at some point between the two times.
+        let request = Request<LiveRows>(path: "/LiveTv/Programs", query: [
+            ("userId", session.userID),
+            ("channelIds", channelIDs.joined(separator: ",")),
+            ("minEndDate", from.formatted(.iso8601)),
+            ("maxStartDate", to.formatted(.iso8601)),
+            ("sortBy", "StartDate"),
+            ("fields", "Overview"),
+            ("enableImages", "false"),
+            ("enableUserData", "false"),
+            ("enableTotalRecordCount", "false"),
+        ])
+        return (try await client.send(request).value.items ?? []).compactMap(\.program)
+    }
+
+    public func setLiveFavorite(_ favorite: Bool, channelID: String) async throws {
+        _ = try await setFavorite(favorite, itemID: channelID)
+    }
+
+    /// Channels whose name matches, with what is on now.
+    // the channel list has no search of its own; the item search covers channels.
+    public func searchLiveChannels(_ term: String, limit: Int = 20) async throws -> [LiveChannel] {
+        let request = Request<LiveRows>(path: "/Items", query: [
+            ("userId", session.userID),
+            ("searchTerm", term),
+            ("includeItemTypes", "TvChannel"),
+            ("recursive", "true"),
+            ("limit", String(limit)),
+        ])
+        return (try await client.send(request).value.items ?? []).compactMap(\.channel)
+    }
+
+    // MARK: Playback
+
+    /// Asks the server how to open a channel. It may open a tuner, which
+    /// `closeLive(_:)` gives back.
+    public func livePlayback(channelID: String, client playerClient: PlaybackClient) async throws -> LivePlayback {
+        var body = Self.playbackInfoRequest(client: playerClient, userID: session.userID, streamingQuality: .original)
+        body.isAutoOpenLiveStream = true
+        let info = try await client.send(Paths.getPostedPlaybackInfo(itemID: channelID, body)) {
+            $0.timeoutInterval = Self.playbackInfoTimeout
+        }.value
+        let sources = info.mediaSources ?? []
+        let streams = Self.liveStreams(sources, server: session.server, channelID: channelID, authorization: authorizationHeader)
+        guard !streams.isEmpty else { throw ServiceError.noPlayableSource }
+        return LivePlayback(streams: streams, liveStreamID: sources.lazy.compactMap(\.liveStreamID).first)
+    }
+
+    /// Gives the server's tuner back.
+    public func closeLive(_ playback: LivePlayback) async {
+        guard let id = playback.liveStreamID else { return }
+        _ = try? await client.send(Paths.closeLiveStream(liveStreamID: id))
+    }
+
+    /// The addresses to try for a channel, best first: each source's own
+    /// stream, then the server's copies of them.
+    static func liveStreams(_ sources: [MediaSourceInfo], server: URL, channelID: String, authorization: String) -> [LiveStream] {
+        var direct: [LiveStream] = []
+        var fallback: [LiveStream] = []
+        for source in sources {
+            if source.isSupportsDirectPlay != false, let path = source.path, let url = URL(string: path),
+               let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
+                if let range = path.range(of: "/LiveTv/LiveStreamFiles/", options: .caseInsensitive) {
+                    // the server shares its tuner's stream at an address only it can reach, such as 127.0.0.1.
+                    if let shared = URL(string: server.absoluteString + path[range.lowerBound...]) {
+                        direct.append(LiveStream(url: shared, headers: ["Authorization": authorization]))
+                    }
+                } else if source.isRemote != false {
+                    direct.append(LiveStream(url: url, headers: source.requiredHTTPHeaders ?? [:]))
+                }
+            }
+            if let path = source.transcodingURL, let url = URL(string: server.absoluteString + path) {
+                fallback.append(LiveStream(url: url))
+            }
+        }
+        var seen = Set<URL>()
+        return (direct + fallback).filter { seen.insert($0.url).inserted }
+    }
+}

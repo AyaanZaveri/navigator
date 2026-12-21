@@ -47,6 +47,9 @@ public final class AppModel {
     public static let homeLibraryOnlyKey = "navigator.home.libraryOnly"
     public private(set) var homeStore = HomeStore()
 
+    /// Live TV on the signed-in server. Nil when signed out.
+    public private(set) var liveTV: LiveTVModel?
+
     private let keychain: KeychainStore
     private let clientInfo: JellyfinService.ClientInfo
     private let defaults: UserDefaults
@@ -77,6 +80,7 @@ public final class AppModel {
             homeStore = makeHomeStore(library: service)
             phase = .signedIn
             loadAccount()
+            loadLiveTV()
         } else {
             homeStore = makeHomeStore(library: nil)
             phase = .signedOut
@@ -140,6 +144,7 @@ public final class AppModel {
         homeState = .idle
         phase = .signedIn
         loadAccount()
+        loadLiveTV()
     }
 
     /// Reads the user's picture tag once for this session. A failure keeps
@@ -151,6 +156,15 @@ public final class AppModel {
             guard let profile = try? await service.loadAccountProfile(), self.service === service else { return }
             account = profile
         }
+    }
+
+    /// Finds out whether this server has live TV, which decides its tab.
+    private func loadLiveTV() {
+        guard let service else { return }
+        let session = service.session
+        let model = LiveTVModel(source: service, accountKey: "\(session.server.absoluteString)|\(session.userID)", defaults: defaults)
+        liveTV = model
+        Task { await model.checkAvailability() }
     }
 
     public func signOut() async {
@@ -165,6 +179,7 @@ public final class AppModel {
         let previousHome = homeStore
         service = nil
         account = nil
+        liveTV = nil
         homeStore = makeHomeStore(library: nil)
         homeState = .idle
         phase = .signedOut

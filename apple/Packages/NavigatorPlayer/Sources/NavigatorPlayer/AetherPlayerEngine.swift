@@ -2,6 +2,7 @@
 import AetherEngine
 import AVFoundation
 import AVKit
+import Combine
 import MediaPlayer
 import NavigatorKit
 import Observation
@@ -35,6 +36,9 @@ public final class AetherPlayerEngine: PlayerEngine {
     public private(set) var codedVideoSize = CGSize.zero
     public private(set) var subtitleDelay = 0.0
     public private(set) var audioDelay = 0.0
+    public private(set) var secondsBehindLive = 0.0
+    public private(set) var liveRange: ClosedRange<Double>?
+    public private(set) var liveResets = 0
     public let supportsAudioDelay = true
 
     /// Every route draws its subtitles in the host except the remote HLS
@@ -57,6 +61,11 @@ public final class AetherPlayerEngine: PlayerEngine {
     @ObservationIgnored private var failure: String?
     @ObservationIgnored private var pipSource: ObjectIdentifier?
     @ObservationIgnored private var bitmapIDs: [String] = []
+    @ObservationIgnored private var liveReset: AnyCancellable?
+
+    /// How far back a channel can go: what the viewer has watched, up to
+    /// this long. The engine keeps it on disk and drops it on stop.
+    static let liveRewindSeconds = 1800.0
 
     /// The app keeps one engine for its lifetime, as AetherEngine asks.
     @ObservationIgnored private static var sharedEngine: AetherEngine?
@@ -81,6 +90,14 @@ public final class AetherPlayerEngine: PlayerEngine {
         engine.ownsSoftwareNowPlaying = true
         engine.remoteSkipInterval = PlayerTimelineMath.seekStep
         engine.videoGravity = .resizeAspect
+        // the engine has given up on a channel and only a new load helps. the
+        // engine outlives this object, so only the one with a request answers.
+        liveReset = engine.liveSourceReset.receive(on: DispatchQueue.main).sink { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.request?.isLive == true else { return }
+                self.liveResets += 1
+            }
+        }
     }
 
     // MARK: Loading
@@ -115,6 +132,13 @@ public final class AetherPlayerEngine: PlayerEngine {
         // AVFoundation's direct HLS route sends custom headers to every host
         // in the playlist. Keep signed HLS on Aether's origin-scoped path.
         options.nativeRemoteHLS = request.headers.isEmpty && !request.url.isFileURL && request.url.pathExtension.lowercased() == "m3u8"
+        if request.isLive {
+            // aether reads a channel itself: avplayer's own route keeps no
+            // history, so it could pause but not go back.
+            options.nativeRemoteHLS = false
+            options.isLive = true
+            options.dvrWindowSeconds = Self.liveRewindSeconds
+        }
 
         let engine = engine
         let start = request.startSeconds > 1 ? request.startSeconds : nil
@@ -176,6 +200,12 @@ public final class AetherPlayerEngine: PlayerEngine {
         position = max(0, seconds)
         await engine.seek(to: max(0, seconds), exact: true)
         tick()
+    }
+
+    public func seekToLive() async {
+        guard request?.isLive == true else { return }
+        await engine.seekToLiveEdge()
+        play()
     }
 
     public func setRate(_ rate: Double) {
@@ -378,6 +408,11 @@ public final class AetherPlayerEngine: PlayerEngine {
         update(\.buffered, bufferedPosition.isFinite ? (max(0, bufferedPosition) * 2).rounded(.down) / 2 : 0)
         if engine.hasFirstFrameReadyForDisplay { update(\.hasFirstFrame, true) }
         update(\.isBuffering, engine.isBuffering)
+        let live = request?.isLive == true
+        let window = live ? engine.seekableLiveRange : nil
+        // whole seconds, so a growing window does not publish every tick.
+        update(\.liveRange, window.map { $0.lowerBound.rounded(.up)...max($0.lowerBound.rounded(.up), $0.upperBound.rounded(.down)) })
+        update(\.secondsBehindLive, live ? max(0, engine.behindLiveSeconds.rounded()) : 0)
         update(\.canSeek, engine.canSeek)
         update(\.maxRate, Double(engine.maxSupportedRate))
         update(\.audioTracks, engine.audioTracks.map(Self.track))

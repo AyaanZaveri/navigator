@@ -95,14 +95,18 @@ public struct PlayerLoadRequest: Sendable {
     public var externalSubtitles: [ExternalSubtitle]
     public var nowPlaying: PlayerNowPlaying
     public var autoplay: Bool
+    /// A TV channel: it has no length, and the player can go back only as
+    /// far as it has watched.
+    public var isLive: Bool
 
-    public init(url: URL, headers: [String: String] = [:], startSeconds: Double = 0, externalSubtitles: [ExternalSubtitle] = [], nowPlaying: PlayerNowPlaying, autoplay: Bool = true) {
+    public init(url: URL, headers: [String: String] = [:], startSeconds: Double = 0, externalSubtitles: [ExternalSubtitle] = [], nowPlaying: PlayerNowPlaying, autoplay: Bool = true, isLive: Bool = false) {
         self.url = url
         self.headers = headers
         self.startSeconds = startSeconds
         self.externalSubtitles = externalSubtitles
         self.nowPlaying = nowPlaying
         self.autoplay = autoplay
+        self.isLive = isLive
     }
 
     public init(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Bool = true) {
@@ -177,6 +181,16 @@ public protocol PlayerEngine: AnyObject, Observable {
     func prewarmThumbnails()
     func stop()
 
+    /// How far behind the broadcast playback is, in whole seconds. 0 at the
+    /// live edge and for everything that is not live.
+    var secondsBehindLive: Double { get }
+    /// The times a live stream can seek to, or nil when it cannot go back.
+    var liveRange: ClosedRange<Double>? { get }
+    /// Goes up each time a live stream broke and only a new load can bring it back.
+    var liveResets: Int { get }
+    /// Back to what is on air now.
+    func seekToLive() async
+
     #if canImport(UIKit)
     /// The view that shows the picture. Created once per engine.
     func makeVideoView() -> UIView
@@ -202,6 +216,12 @@ public extension PlayerEngine {
     var failed: Bool { status.isFailed }
     /// Speeds this session can play, from the shared list.
     var supportedSpeeds: [Double] { PlayerTimelineMath.speeds.filter { $0 <= maxRate + 0.001 } }
+
+    // avplayer, the fallback, plays a live stream at its edge only.
+    var secondsBehindLive: Double { 0 }
+    var liveRange: ClosedRange<Double>? { nil }
+    var liveResets: Int { 0 }
+    func seekToLive() async {}
 
     #if canImport(UIKit)
     // avplayer hands the receiver the stream itself, so only aether needs to know
