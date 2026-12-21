@@ -380,6 +380,8 @@ function mountPlaybackSettings(desktop) {
     '@/components/ui/tooltip': { Tooltip: 'Tooltip', TooltipTrigger: 'TooltipTrigger', TooltipContent: 'TooltipContent' },
     './playback-language-settings': { PlaybackLanguageSettings: 'PlaybackLanguageSettings' },
     './settings/mediaflow-settings': { MediaFlowSettings: 'MediaFlowSettings' },
+    '@/components/ui/context-menu': { ContextMenu: 'ContextMenu', ContextMenuTrigger: 'ContextMenuTrigger',
+      ContextMenuContent: 'ContextMenuContent', ContextMenuItem: 'ContextMenuItem' },
     '@/components/ui/sortable': { Sortable: 'Sortable', SortableContent: 'SortableContent', SortableItem: 'SortableItem', SortableItemHandle: 'SortableItemHandle' },
     'next/image': { __esModule: true, default: 'Image' },
   });
@@ -400,10 +402,16 @@ assert.equal(hdrSwitch.props.disabled, true);
 assert.equal(hdrSwitch.props.checked, true, 'Disabling WebGPU keeps the saved HDR selection');
 assert.deepEqual(plain(patches), [{ hdrOutput: true }, { webGpuPlayback: false }]);
 
-const renderSkips = () => {
-    const section = find(renderWebSettings(), node => node.type?.name === 'SkipTimingSettings')[0];
+const renderSkips = (render = renderWebSettings) => {
+    const section = find(render(), node => node.type?.name === 'SkipTimingSettings')[0];
     return section.type(section.props);
 };
+function checkSkipControls(render) {
+    const section = renderSkips(render);
+    assert.equal(find(section, node => node.type === 'Select').length, 0, 'No numbered priority dropdowns');
+    assert.equal(find(section, node => node.type === 'SortableItemHandle').length, 3);
+}
+checkSkipControls(renderWebSettings);
 const skipOrder = () => find(renderSkips(), node => node.type === 'Sortable')[0];
 assert.deepEqual(plain(skipOrder().props.value), ['skipdb', 'theintrodb', 'introdb']);
 assert.deepEqual(find(renderSkips(), node => node.type === 'SortableItem').map(node => node.props.value), ['skipdb', 'theintrodb', 'introdb']);
@@ -443,9 +451,18 @@ skipSwitch('online-skip-timings').props.onCheckedChange(true);
 assert.equal(skipSwitch('skip-introdb').props.checked, true);
 assert.equal(skipSwitch('skip-skipdb').props.checked, false);
 assert.deepEqual(plain(skipOrder().props.value), ['introdb', 'skipdb', 'theintrodb']);
-const priority = find(renderSkips(), node => node.type === 'Select' && node.props.label === 'TheIntroDB priority')[0];
-priority.props.onValueChange('1');
-assert.deepEqual(plain(skipOrder().props.value), ['theintrodb', 'introdb', 'skipdb'], 'Priority can change without dragging');
+const moves = provider => {
+    const row = find(renderSkips(), node => node.type === 'SortableItem' && node.props.value === provider)[0];
+    return find(row, node => node.type === 'ContextMenuItem').map(node => node.props);
+};
+assert.equal(moves('introdb')[0].disabled, true);
+assert.equal(moves('theintrodb')[1].disabled, true);
+moves('theintrodb')[0].onSelect();
+assert.deepEqual(plain(skipOrder().props.value), ['introdb', 'theintrodb', 'skipdb']);
+const handles = find(renderSkips(), node => node.type === 'SortableItemHandle');
+assert.equal(handles[1].props.children.props['aria-label'], 'Reorder TheIntroDB, priority 2 of 3');
+moves('introdb')[1].onSelect();
+assert.deepEqual(plain(skipOrder().props.value), ['theintrodb', 'introdb', 'skipdb']);
 assert.deepEqual(plain(gpuSettings.disabledSkipTimingProviders), ['skipdb', 'theintrodb'], 'Disabled sources follow their names, not their position');
 gpuSettings = { ...gpuSettings, disabledSkipTimingProviders: [], skipTimingOrder: ['skipdb', 'theintrodb', 'introdb'] };
 
@@ -500,6 +517,7 @@ assert.equal(gpuSettings.hdrPeakNits, 600);
 
 for (const desktop of [{ platform: 'macos' }, { platform: 'windows' }, { platform: 'ios' }]) {
   const render = mountPlaybackSettings(desktop);
+  checkSkipControls(render);
   assert.equal(find(render(), node => /webgpu|automatic-web-stream|hdr-peak-nits/.test(node.props?.id || '')).length, 0,
     'Native players do not display browser-only controls or options unsupported by their runtime');
 }

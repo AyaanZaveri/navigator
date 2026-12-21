@@ -64,10 +64,13 @@ overlap any Jellyfin range by more than two seconds.
 In Playback settings, turn off **Online skip timings** to use Jellyfin alone.
 This keeps the individual switches and priority order. A disabled source gets
 no requests and cannot corroborate another source. On web and desktop, drag
-a source or select a priority number. The default order is SkipDB, TheIntroDB,
-then IntroDB. Within each kind, the order breaks ties between equally trusted
-timings. Matched or corroborated timings take priority over weak TheIntroDB
-consensus (confidence below 0.5), followed by unverified intros.
+a handle to reorder the sources, or right-click a source name and choose
+**Move up** or **Move down**. With a handle focused, press Space, use the
+arrow keys to move the source, then press Space to drop it or Escape to cancel.
+The default order is SkipDB, TheIntroDB, then IntroDB. Within each kind, the
+order breaks ties between equally trusted timings. Matched or corroborated
+timings take priority over weak TheIntroDB consensus (confidence below 0.5),
+followed by unverified intros.
 
 Zero/invalid confidence, invalid bounds, credits starting at zero, and credits
 covering more than half the video are discarded. The half-runtime rule is a

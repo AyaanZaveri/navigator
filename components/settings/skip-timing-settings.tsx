@@ -2,9 +2,9 @@
 
 import { GripVertical } from "lucide-react";
 import Image from "next/image";
-import { Select } from "@/components/arc/select/select";
 import { Switch } from "@/components/arc/switch/switch";
 import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Field, FieldLabel, FieldContent, FieldDescription } from "@/components/ui/field";
 import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
 import { useSettings } from "@/contexts/settings-context";
@@ -20,7 +20,6 @@ const skipTimingProviders: Record<SkipTimingProvider, { name: string; logo: stri
 export function SkipTimingSettings() {
     const { playbackPreferences, updatePlaybackPreferences } = useSettings();
     const { onlineSkipTimingsEnabled, disabledSkipTimingProviders, skipTimingOrder } = playbackPreferences;
-    const priorities = skipTimingOrder.map((_, index) => ({ value: String(index + 1), label: String(index + 1) }));
 
     function move(provider: SkipTimingProvider, index: number) {
         const order = skipTimingOrder.filter(item => item !== provider);
@@ -50,7 +49,7 @@ export function SkipTimingSettings() {
         </Field>
         {onlineSkipTimingsEnabled && <>
             <p id="playback-skip-timings-description" className={styles.description}>
-                Drag a source or choose a number. Priority 1 comes first.
+                Drag the handles to put your preferred sources first.
                 Enabled sources may receive the title ID, season, episode and runtime.
             </p>
             <Sortable value={skipTimingOrder} onValueChange={skipTimingOrder => updatePlaybackPreferences({ skipTimingOrder })}>
@@ -65,14 +64,18 @@ export function SkipTimingSettings() {
                                             <GripVertical aria-hidden="true" />
                                         </Button>
                                     </SortableItemHandle>
-                                    <label htmlFor={`skip-${provider}`} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm font-medium">
-                                        <Image src={logo} width={20} height={20} className={`${styles.skipSourceLogo} size-5 shrink-0 rounded-sm object-contain`} alt="" unoptimized />
-                                        <span className="min-w-0 wrap-anywhere">{name}</span>
-                                    </label>
-                                    <div className="w-18 shrink-0">
-                                        <Select label={`${name} priority`} hideLabel className="tabular-nums" options={priorities}
-                                            value={String(index + 1)} onValueChange={value => move(provider, Number(value) - 1)} />
-                                    </div>
+                                    <ContextMenu>
+                                        <ContextMenuTrigger asChild>
+                                            <label htmlFor={`skip-${provider}`} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm font-medium">
+                                                <Image src={logo} width={20} height={20} className={`${styles.skipSourceLogo} size-5 shrink-0 rounded-sm object-contain`} alt="" unoptimized />
+                                                <span className="min-w-0 wrap-anywhere">{name}</span>
+                                            </label>
+                                        </ContextMenuTrigger>
+                                        <ContextMenuContent className="overscroll-contain">
+                                            <ContextMenuItem disabled={index === 0} onSelect={() => move(provider, index - 1)}>Move up</ContextMenuItem>
+                                            <ContextMenuItem disabled={index === skipTimingOrder.length - 1} onSelect={() => move(provider, index + 1)}>Move down</ContextMenuItem>
+                                        </ContextMenuContent>
+                                    </ContextMenu>
                                     <Switch id={`skip-${provider}`} checked={!disabledSkipTimingProviders.includes(provider)}
                                         onCheckedChange={enabled => setEnabled(provider, enabled)} />
                                 </li>
