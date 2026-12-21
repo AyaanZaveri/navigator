@@ -184,6 +184,14 @@ extension BaseItemDto {
         default: nil
         }
     }
+
+    /// Some servers, such as AIOStreams, also list each live channel as a
+    /// movie. It has nothing a movie has, not even a length, and its picture
+    /// is a square or wide logo in place of a tall poster.
+    var looksLikeLiveChannel: Bool {
+        type == .movie && (providerIDs ?? [:]).isEmpty && productionYear == nil && premiereDate == nil && runTimeTicks == nil
+            && (primaryImageAspectRatio ?? 0) >= 1
+    }
 }
 
 extension JellyfinService {
