@@ -21,6 +21,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.3.1",
+          "buildVersion": "4",
+          "date": "2026-12-21T03:24:39Z",
+          "localizedDescription": "Request seasons now sits next to the season menu, and the season sheet lists the seasons you can request as a checklist. Sheet buttons, the speed button and the Downloads page use Navigator's own icons.",
+          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.1/Navigator-iOS-0.3.1-unsigned.ipa",
+          "size": 34698729,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "0.3.0",
           "buildVersion": "3",
           "date": "2026-12-21T00:45:52Z",
@@ -48,11 +57,11 @@
           "minOSVersion": "18.0"
         }
       ],
-      "version": "0.3.0",
-      "versionDate": "2026-12-21T00:45:52Z",
-      "versionDescription": "Choose a second subtitle track, drag skip timing sources into priority order and request missing movies or seasons through Seerr. Posters and episode images now load ahead as you scroll.",
-      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.0/Navigator-iOS-0.3.0-unsigned.ipa",
-      "size": 34712231,
+      "version": "0.3.1",
+      "versionDate": "2026-12-21T03:24:39Z",
+      "versionDescription": "Request seasons now sits next to the season menu, and the season sheet lists the seasons you can request as a checklist. Sheet buttons, the speed button and the Downloads page use Navigator's own icons.",
+      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.1/Navigator-iOS-0.3.1-unsigned.ipa",
+      "size": 34698729,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -62,6 +71,17 @@
     }
   ],
   "news": [
+    {
+      "title": "Navigator 0.3.1",
+      "identifier": "navigator-0.3.1",
+      "caption": "Request seasons from the season header and choose them in a clearer checklist.",
+      "date": "2026-12-21T03:24:39Z",
+      "tintColor": "#0E8F84",
+      "imageURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/header.png",
+      "notify": false,
+      "url": "https://github.com/AyaanZaveri/navigator/releases/tag/mobile-v0.3.1",
+      "appID": "app.navigator.apple.prototype"
+    },
     {
       "title": "Navigator 0.3.0",
       "identifier": "navigator-0.3.0",
