@@ -4,7 +4,7 @@
     <title>Navigator for Windows</title>
     <language>en</language>
     <item>
-      <title>Navigator 0.10.0</title>
+      <title>Navigator 0.11.0</title>
       <description>&lt;!doctype html&gt;
 &lt;html lang=&quot;en&quot;&gt;
 &lt;head&gt;
@@ -22,9 +22,9 @@ p { margin: 0; }
 &lt;/head&gt;
 &lt;body&gt;&lt;p&gt;Update Navigator, then reopen it with your existing sign-in and settings.&lt;/p&gt;&lt;/body&gt;
 &lt;/html&gt;</description>
-      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.10.0/Navigator-0.10.0-windows-x64-setup.exe" sparkle:version="0.10.0" sparkle:shortVersionString="0.10.0"
-        sparkle:os="windows" sparkle:installerArguments="/S /UPDATE" sparkle:edSignature="KAm2E4d2otiMKZ+Q/7+cm/+MLO4xpjI9L6Wb44toe7kjc0phUlRL4s6AoKzlwBheCUGdoOXL0fIcBocN30uUDA=="
-        length="79464712" type="application/octet-stream" />
+      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.11.0/Navigator-0.11.0-windows-x64-setup.exe" sparkle:version="0.11.0" sparkle:shortVersionString="0.11.0"
+        sparkle:os="windows" sparkle:installerArguments="/S /UPDATE" sparkle:edSignature="JEdWunrowmSnC0Vn1TsKV+kPcKA4rJjeonGIpHJVh+Na6Lohslnu5+wgNSXOETa4aVA6s/FYlf5hh+D6uA9aDg=="
+        length="79714511" type="application/octet-stream" />
     </item>
   </channel>
 </rss>

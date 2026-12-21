@@ -4,7 +4,7 @@
     <title>Navigator for macOS</title>
     <language>en</language>
     <item>
-      <title>Navigator 0.10.0</title>
+      <title>Navigator 0.11.0</title>
       <description>&lt;!doctype html&gt;
 &lt;html lang=&quot;en&quot;&gt;
 &lt;head&gt;
@@ -23,11 +23,11 @@ p { margin: 0; }
 &lt;body&gt;&lt;p&gt;Update Navigator, then reopen it with your existing sign-in and settings.&lt;/p&gt;&lt;/body&gt;
 &lt;/html&gt;</description>
       <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.10.0/Navigator-0.10.0-macos-arm64.zip"
-        sparkle:version="0.10.0" sparkle:shortVersionString="0.10.0"
-        sparkle:edSignature="aqJawlJsFJiU6eWjXji37NHhMOu7j8ajLQqaF4ktM8cNd4Y1IMWZ/t/Qz7KiLa3wX9jzJDH9wNw9OiUpOYoaAA==" length="110256820" type="application/octet-stream" />
+      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.11.0/Navigator-0.11.0-macos-arm64.zip"
+        sparkle:version="0.11.0" sparkle:shortVersionString="0.11.0"
+        sparkle:edSignature="6AJ4Jh2lk0iEGZLI7WfJZoKPrV651U0W9MEmmKc31b6x2dLiClT+DapAgpj6eDLzfmMy5PaYAVt/CSpcnV4vAQ==" length="110588137" type="application/octet-stream" />
       <sparkle:deltas>
-        <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.10.0/Navigator-0.10.0-macos-arm64-from-0.9.1.delta" sparkle:version="0.10.0" sparkle:deltaFrom="0.9.1" sparkle:edSignature="UfOYj/qg1XDv4pt7ptBaFQOlRCxZGZ0ajEoGAkjAUeckfJMd8mGYZaK5sMMJVUdLuliPO6j9AS4PF4cJSxzzDw==" length="3713290" type="application/octet-stream" />
+        <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.11.0/Navigator-0.11.0-macos-arm64-from-0.10.0.delta" sparkle:version="0.11.0" sparkle:deltaFrom="0.10.0" sparkle:edSignature="mcQsQUa3WDmCrUSVHIkJ/UZNJ2AcKNP7q/IOcXgDfuNgZfI0YD1mPH1KO3+/FGKHoQEoQ1bnnAq6jvYuYqd7BA==" length="1524870" type="application/octet-stream" />
       </sparkle:deltas>
     </item>
   </channel>
