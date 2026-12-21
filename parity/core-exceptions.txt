@@ -3,6 +3,7 @@
 # scripts/parity.py check fails on a gap that is not listed here, and on a listed line
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
+android/core/src/test/kotlin/app/navigator/core/player/AutoChaptersTests.kt::ranks whole and rare phrases above small talk  # skip: ranking helps Gemini Nano; the Apple model scored no better with it
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo

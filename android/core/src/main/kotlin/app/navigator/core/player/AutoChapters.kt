@@ -1,6 +1,7 @@
 package app.navigator.core.player
 
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.ln1p
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
@@ -18,6 +19,9 @@ class AutoChapters(
 
   private val resumes = mutableListOf<Mark>()
   private val fixed = mutableListOf<Mark>()
+  // how many subtitle lines use each word, so a word this title rarely says can stand out.
+  private val uses = cues.flatMap { words(it.text).toSet() }.groupingBy { it }.eachCount()
+  private val lineCount = cues.size.coerceAtLeast(2).toDouble()
   val openings: List<Opening>
 
   init {
@@ -85,9 +89,41 @@ class AutoChapters(
         }
       } else if (fixed.any { it.time == time }) return@mapIndexedNotNull null
       val dialogue = lines.asSequence().filter { it.start >= time && it.start < minOf(limit, time + 60) }
-        .take(10).joinToString(" ") { it.text }.trim().replace(Regex("""\s+"""), " ").take(320)
+        .take(10).joinToString(" ") { it.text }.trim().replace(Regex("""\s+"""), " ")
+        // half a word at the cut would end up in a name.
+        .let { if (it.length > 320) it.take(320).substringBeforeLast(' ') else it }
       if (dialogue.isEmpty()) null else Opening(time, if (ocr) misread.replace(dialogue, "l") else dialogue)
     }
+  }
+
+  /**
+   * Only here: nano gained from it in blind scoring, the apple model did not.
+   * The suggestions worth offering for an opening, best first, at most four.
+   * Small models list phrases in the order they hear them, so small talk comes
+   * first. The rarest words in this title's own subtitles decide instead.
+   */
+  fun ranked(suggestions: List<String>, scene: Opening): List<String> {
+    val choices = suggestions.flatMap { it.trim().split(sentence) }.map(::clean)
+      .filter { supported(it, scene.dialogue) }.distinctBy { it.lowercase() }
+      .map { title ->
+        val words = words(title)
+        val rare = words.filter { it.length >= 3 && it !in common }.distinct()
+          .map { ln(lineCount / (uses[it] ?: 1)) / ln(lineCount) }.sortedDescending()
+        var score = rare[0] + .35 * (rare.getOrNull(1) ?: 0.0)
+        if (words.first() in openers) score -= .35
+        val phrase = title.trimEnd('?', '!', '.', ',')
+        val at = scene.dialogue.indexOf(phrase, ignoreCase = true)
+        val spoken = if (at < 0) "" else scene.dialogue.substring(at, at + phrase.length)
+        // a capital inside the spoken phrase is usually a name.
+        if (spoken.split(' ').drop(1).any { it.first().isUpperCase() && it != "I" && !it.startsWith("I'") }) score += .15
+        // a lowercase word or "I" right after it means the phrase stops mid-sentence.
+        val next = if (at < 0) null else following.find(scene.dialogue.substring(at + phrase.length))?.groupValues?.get(1)
+        val whole = at >= 0 && (next == null || next in joiners)
+        Triple(title, score, whole)
+      }.sortedWith(compareByDescending<Triple<String, Double, Boolean>> { it.third }.thenByDescending { it.second })
+    // the model happily takes a weak phrase when offered one, so only close rivals stay.
+    return choices.takeWhile { it.third == choices[0].third && it.second >= choices[0].second - .6 }
+      .take(if (choices.firstOrNull()?.third == true) 4 else 1).map { it.first }
   }
 
   /**
@@ -153,7 +189,11 @@ class AutoChapters(
       language?.lowercase()?.substringBefore('-')?.substringBefore('_') in setOf("en", "eng", "english")
 
     private val common = setOf("the", "and", "you", "with", "this", "that", "for", "from", "his", "her", "are", "have", "what", "they", "your", "there", "just", "hey", "hello", "sorry", "amazing", "how", "look", "really", "yeah", "back", "welcome", "nothing", "shut", "hell", "god", "think", "trying", "doing", "happened", "good", "morning", "havent", "dont", "didnt", "doesnt", "cant", "wont", "isnt", "wasnt", "arent", "couldnt", "wouldnt", "thats", "its", "youre", "theyre", "were", "whats", "ive", "ill", "youll", "lets", "not", "was", "did", "has", "had", "know")
-    private val spoilers = setOf("dead", "death", "dies", "killed", "killer", "murder", "betrayal", "revealed", "diagnosis", "cancer", "suicide", "funeral", "escape", "victory", "credits", "crush", "betrays", "confession", "reveals", "murdered", "shit", "fuck", "fucking", "bitch")
+    private val spoilers = setOf("dead", "death", "died", "dies", "killed", "killer", "murder", "betrayal", "revealed", "diagnosis", "cancer", "suicide", "funeral", "escape", "victory", "credits", "crush", "betrays", "confession", "reveals", "murdered", "shit", "fuck", "fucking", "bitch", "kill", "kills", "goddamn", "damn", "jesus", "christ", "hitler")
+    private val openers = setOf("i", "im", "ive", "ill", "you", "youre", "youve", "he", "hes", "she", "shes", "it", "its", "we", "were", "weve", "they", "theyre", "how", "what", "whats", "who", "did", "do", "does", "dont", "that", "thats", "this", "just", "to", "have", "can", "could", "was", "is", "are", "would", "should", "but", "and", "so", "if", "because", "my", "me", "not", "no", "oh", "well", "hey", "okay", "ok", "yes", "yeah", "nothing", "go", "get", "of", "or", "with", "only", "even", "also", "still", "now", "then")
+    private val joiners = setOf("once", "when", "if", "because", "but", "and", "or", "while", "until", "before", "after", "with", "in", "at", "on", "for", "from", "as", "than", "here", "there", "now", "today", "again")
+    private val sentence = Regex("""(?<=[.?!])(?<!\b(?:Mr|Mrs|Ms|Dr|St|[A-Z])\.)\s+""")
+    private val following = Regex("""^\s(I\b|\p{Ll}[\p{L}']*)""")
     private val separator = Regex("""[^\p{L}\p{N}]+""")
 
     /** Keeps "haven't" whole, so half of it cannot pass as a detail. */
@@ -167,8 +207,8 @@ class AutoChapters(
 
     private fun supported(title: String, dialogue: String): Boolean {
       val words = words(title)
-      if (words.size !in 2..7 || title.length > 60 || generic(title) || '\n' in title ||
-        words.last() in setOf("the", "of", "and", "into", "on", "to", "at", "having") || words.any { it in spoilers }) return false
+      if (words.size !in 2..7 || title.length > 60 || title.count { it == '"' } == 1 || generic(title) || '\n' in title || '[' in title ||
+        words.last() in setOf("the", "of", "and", "into", "on", "to", "at", "having", "a", "an", "my", "your", "his", "their", "our", "is", "gonna", "with", "for", "from", "than", "because", "if", "when", "as", "or", "but", "letting") || words.any { it in spoilers }) return false
       val evidence = words(dialogue).toSet()
       val details = words.filter { it.length >= 3 && it !in common }
       return details.isNotEmpty() && evidence.containsAll(details)

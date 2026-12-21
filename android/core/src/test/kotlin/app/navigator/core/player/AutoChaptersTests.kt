@@ -55,4 +55,27 @@ class AutoChaptersTests {
     assertTrue(menu.any { it.title.startsWith("Scene ") })
     assertTrue(menu.zipWithNext().all { (a, b) -> b.time - a.time <= 720 })
   }
+
+  @Test fun `ranks whole and rare phrases above small talk`() {
+    val lines = listOf("Sit down.", "The room is ready.", "Good evening, Mr. Smith.", "Bring my green umbrella tomorrow.", "Only human.", "Dodge this", "Did he leave?")
+    val cues = lines.mapIndexed { i, text -> PlayerTextCue(i * 5.0, i * 5.0 + 4, text) } +
+      (0 until 60).map { PlayerTextCue(100.0 + it * 5, 104.0 + it * 5, "Sit down in the room. Only human.") }
+    val plan = AutoChapters(emptyList(), cues, emptyList(), 400.0, true)
+    val scene = plan.openings.first()
+    // "green umbrella" stops mid-sentence, and "umbrella human" was never said.
+    assertEquals(listOf("Good Evening, Mr. Smith", "Dodge This"),
+      plan.ranked(listOf("Sit down", "The room is", "Good evening, Mr. Smith", "Green umbrella", "Umbrella human", "Only human. Dodge this.", "dodge this"), scene).take(2))
+    // a flawed phrase still beats no name.
+    assertEquals(listOf("Green Umbrella"), plan.ranked(listOf("Green umbrella", "Umbrella human"), scene))
+    assertTrue(plan.ranked(listOf("Bring my", "Kill Mr. Smith", "Invented place"), scene).isEmpty())
+  }
+
+  @Test fun `rejects half phrases and spoilers`() {
+    val cues = (0 until 20).map { PlayerTextCue(it * 10.0, it * 10.0 + 4, "Gunpowder and gasoline for $it men who died") }
+    val plan = AutoChapters(listOf(Mark(0.0, "1")), cues, emptyList(), 200.0, true)
+    // the excerpt ends on a whole word.
+    assertTrue(cues[0].text.split(' ').any { plan.openings[0].dialogue.endsWith(" $it") })
+    assertEquals(listOf(Mark(0.0, "Gunpowder And Gasoline")),
+      plan.resolve(mapOf(0.0 to listOf("Gunpowder and gasoline for", "Men Who Died", "Gunpowder \"And Gasoline", "Gunpowder And Gasoline"))))
+  }
 }

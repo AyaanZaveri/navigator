@@ -22,7 +22,7 @@ enum PlayerAutoChapters {
         let times = original.map { "\($0.time):\(AutoChapters.generic($0.title))" }.joined(separator: ",")
         let edges = skips.map { "\($0.text) \($0.start)-\($0.end)" }.joined(separator: ",")
         let identity = [account, session.itemID, session.mediaSourceID, String(duration), times, edges].joined(separator: "|")
-        let key = "navigator.chapters.v1." + SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = "navigator.chapters.v2." + SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
         if let data = UserDefaults.standard.data(forKey: key),
            let marks = try? JSONDecoder().decode([Mark].self, from: data) { return marks }
         guard AskAvailability.current == .available else { return [] }

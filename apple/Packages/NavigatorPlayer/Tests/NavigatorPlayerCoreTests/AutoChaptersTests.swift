@@ -50,4 +50,12 @@ struct AutoChaptersTests {
         #expect(menu.contains { $0.title.hasPrefix("Scene ") })
         #expect(zip(menu, menu.dropFirst()).allSatisfy { $1.time - $0.time <= 720 })
     }
+
+    @Test func rejectsHalfPhrasesAndSpoilers() throws {
+        let cues = (0..<20).map { PlayerTextCue(start: Double($0 * 10), end: Double($0 * 10 + 4), text: "Gunpowder and gasoline for \($0) men who died") }
+        let plan = AutoChapters(original: [.init(0, "1")], cues: cues, skips: [], duration: 200, episode: true)
+        // the excerpt ends on a whole word.
+        #expect(cues[0].text.split(separator: " ").contains { plan.openings[0].dialogue.hasSuffix(" " + $0) })
+        #expect(plan.resolve([0: ["Gunpowder and gasoline for", "Men Who Died", "Gunpowder \"And Gasoline", "Gunpowder And Gasoline"]]) == [.init(0, "Gunpowder And Gasoline")])
+    }
 }

@@ -119,7 +119,9 @@ public struct AutoChapters: Sendable {
             } else if labels.contains(where: { $0.time == time }) { continue }
             let excerpt = lines.lazy.filter { $0.start >= time && $0.start < min(limit, time + 60) }
                 .prefix(10).map(\.text).joined(separator: " ")
-            var dialogue = String(excerpt.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(320))
+            var dialogue = excerpt.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            // half a word at the cut would end up in a name.
+            if dialogue.count > 320 { dialogue = dialogue.prefix(320).split(separator: " ").dropLast().joined(separator: " ") }
             if ocr { dialogue = Self.repaired(dialogue) }
             if !dialogue.isEmpty { choices.append(Opening(time: time, dialogue: dialogue)) }
         }
@@ -155,6 +157,9 @@ public struct AutoChapters: Sendable {
         return result.sorted { $0.time < $1.time }
     }
 
+    private static let common: Set<String> = ["the", "and", "you", "with", "this", "that", "for", "from", "his", "her", "are", "have", "what", "they", "your", "there", "just", "hey", "hello", "sorry", "amazing", "how", "look", "really", "yeah", "back", "welcome", "nothing", "shut", "hell", "god", "think", "trying", "doing", "happened", "good", "morning", "havent", "dont", "didnt", "doesnt", "cant", "wont", "isnt", "wasnt", "arent", "couldnt", "wouldnt", "thats", "its", "youre", "theyre", "were", "whats", "ive", "ill", "youll", "lets", "not", "was", "did", "has", "had", "know"]
+    private static let spoilers: Set<String> = ["dead", "death", "died", "dies", "killed", "killer", "murder", "betrayal", "revealed", "diagnosis", "cancer", "suicide", "funeral", "escape", "victory", "credits", "crush", "betrays", "confession", "reveals", "murdered", "shit", "fuck", "fucking", "bitch", "kill", "kills", "goddamn", "damn", "jesus", "christ", "hitler"]
+
     /// Undoes capital I for lowercase L, as in "aII" and "Iike". Leaves "Ian" and "Iowa" alone.
     private static func repaired(_ text: String) -> String {
         text.replacingOccurrences(of: #"(?<=[a-z]|[a-z]I)I|\bI(?=[eiu]|a(?!n\b)|o(?!wa))"#, with: "l", options: .regularExpression)
@@ -175,11 +180,10 @@ public struct AutoChapters: Sendable {
 
     private static func supported(_ title: String, by dialogue: String) -> Bool {
         let words = Self.words(title)
-        guard (2...7).contains(words.count), title.count <= 60, !generic(title), !title.contains("\n"),
-              !["the", "of", "and", "into", "on", "to", "at", "having"].contains(words.last ?? ""),
-              Set(words).isDisjoint(with: ["dead", "death", "dies", "killed", "killer", "murder", "betrayal", "revealed", "diagnosis", "cancer", "suicide", "funeral", "escape", "victory", "credits", "crush", "betrays", "confession", "reveals", "murdered", "shit", "fuck", "fucking", "bitch"]) else { return false }
+        guard (2...7).contains(words.count), title.count <= 60, title.count(where: { $0 == "\"" }) != 1, !generic(title), !title.contains("\n"), !title.contains("["),
+              !["the", "of", "and", "into", "on", "to", "at", "having", "a", "an", "my", "your", "his", "their", "our", "is", "gonna", "with", "for", "from", "than", "because", "if", "when", "as", "or", "but", "letting"].contains(words.last ?? ""),
+              Set(words).isDisjoint(with: spoilers) else { return false }
         let evidence = Set(Self.words(dialogue))
-        let common = ["the", "and", "you", "with", "this", "that", "for", "from", "his", "her", "are", "have", "what", "they", "your", "there", "just", "hey", "hello", "sorry", "amazing", "how", "look", "really", "yeah", "back", "welcome", "nothing", "shut", "hell", "god", "think", "trying", "doing", "happened", "good", "morning", "havent", "dont", "didnt", "doesnt", "cant", "wont", "isnt", "wasnt", "arent", "couldnt", "wouldnt", "thats", "its", "youre", "theyre", "were", "whats", "ive", "ill", "youll", "lets", "not", "was", "did", "has", "had", "know"]
         let details = words.filter { $0.count >= 3 && !common.contains($0) }
         return !details.isEmpty && details.allSatisfy(evidence.contains)
     }
