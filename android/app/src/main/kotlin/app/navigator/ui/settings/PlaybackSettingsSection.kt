@@ -217,9 +217,7 @@ private fun LazyListScope.skipActionsSection(
 private val SkipKinds = listOf(SkipSegment.Kind.intro, SkipSegment.Kind.recap, SkipSegment.Kind.credits, SkipSegment.Kind.preview)
 
 /**
- * The switch for online skip timings, then one row per provider with its
- * logo. Names and logos come from the licenses list, so both screens show
- * the same credit.
+ * Each source has a drag grip and the same provider logo as the licenses screen.
  */
 // parity: settings.skip-timing-order
 private fun LazyListScope.onlineSkipTimingsSection(

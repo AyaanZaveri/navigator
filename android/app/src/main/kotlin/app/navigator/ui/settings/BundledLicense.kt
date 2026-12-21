@@ -155,13 +155,13 @@ data class BundledLicense(
         logo = CreditLogo.Monogram("R"), note = R.string.licenses_note_rotten_tomatoes),
       service("theintrodb", "TheIntroDB", use = R.string.licenses_use_skip_timings, url = "https://theintrodb.org",
         dataLicense = "Non-commercial use", licenseURL = "https://theintrodb.org/docs/terms",
-        logo = CreditLogo.Monogram("T"), note = R.string.licenses_note_theintrodb),
+        logo = CreditLogo.Color(R.drawable.credit_theintrodb), note = R.string.licenses_note_theintrodb),
       service("skipdb", "SkipDB", use = R.string.licenses_use_skip_timings, url = "https://skipdb.tv",
         dataLicense = "ODbL 1.0", licenseURL = "https://skipdb.tv/license",
-        logo = CreditLogo.Monogram("S"), note = R.string.licenses_note_skipdb),
+        logo = CreditLogo.AppIcon(R.drawable.credit_skipdb), note = R.string.licenses_note_skipdb),
       service("introdb", "IntroDB", use = R.string.licenses_use_skip_timings, url = "https://introdb.app",
         dataLicense = "ODbL", licenseURL = "https://introdb.app/docs/terms",
-        logo = CreditLogo.Monogram("I"), note = R.string.licenses_note_introdb),
+        logo = CreditLogo.Color(R.drawable.credit_introdb), note = R.string.licenses_note_introdb),
     )
 
     /**
