@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MediaToPlay } from "@/lib/atoms";
 import type { MediaItem } from "@/types/stremio";
 import type { SubtitleQueries } from "@/lib/media/subtitle-queries";
 import type { SkipSegment } from "@/lib/media/skip-segments";
 import type { Chapter } from "@/lib/media/chapters";
+import { chapterNameBatchSize, genericChapterTitle } from "@/lib/media/generated-chapters";
 import { getPlaybackTitles } from "@/lib/media/playback-titles";
 import { cachedChapters, readCachedChapters } from "@/lib/media/chapter-cache";
 import { useSettings } from "@/contexts/settings-context";
@@ -31,22 +32,42 @@ export type ChapterContext = {
     segments?: SkipSegment[]; scope?: string; ready: boolean; transcriptReady: boolean;
 };
 
-export function useGeneratedChapters(source: string | null, duration: number, context: ChapterContext) {
+function embeddedMenu(chapters: Chapter[], segments?: SkipSegment[]) {
+    const labels = { intro: "Intro", credits: "Credits", recap: "Recap" };
+    const menu = chapters.map(chapter => {
+        if (!genericChapterTitle(chapter.text)) return chapter;
+        // A short intro inside a long story chapter doesn't name that chapter.
+        const skip = segments?.find(s => Math.abs(s.start - chapter.startTime) <= 3
+            && Math.abs(s.end - chapter.endTime) <= 8 && s.start < chapter.endTime && s.end > chapter.startTime);
+        return skip ? { ...chapter, text: labels[skip.kind] } : chapter;
+    });
+    const ranges = menu.filter(c => genericChapterTitle(c.text))
+        .map(({ startTime: start, endTime: end }) => ({ start, end }));
+    return { menu, ranges };
+}
+
+export function useGeneratedChapters(source: string | null, duration: number, context: ChapterContext, embedded: Chapter[]) {
     const { media, details, subtitles, segments, scope, transcriptReady } = context;
     const settings = useSettings();
-    const ready = context.ready && settings.playbackPreferences.aiChapters;
+    const enabled = context.ready && settings.playbackPreferences.aiChapters;
+    const plan = useMemo(() => embedded.length ? embeddedMenu(embedded, segments) : undefined, [embedded, segments]);
+    const nameRanges = plan?.ranges;
+    const ready = enabled && (!nameRanges || (nameRanges.length > 0 && nameRanges.length <= 512));
     const [result, setResult] = useState<{ key: string; chapters: Chapter[] }>();
     const titles = media && getPlaybackTitles(media, details);
-    const key = media && titles && scope && scope !== "anonymous" && (media.type === "movie"
+    const identity = media && titles && scope && scope !== "anonymous" && (media.type === "movie"
         || (media.type === "series" && titles.season !== undefined && titles.episodeNumber !== undefined))
         ? JSON.stringify([scope.split(":")[0], media.type, media.seriesId || media.id, titles.season, titles.episodeNumber, duration]) : null;
+    // Equal runtimes can have different cuts. Keep generated timelines and
+    // sparse names separate, and never cache the file's original labels.
+    const key = identity && nameRanges ? identity + ":names:" + JSON.stringify(nameRanges) : identity;
 
     useEffect(() => {
         if (!ready || !source || !key || !media || !(duration > 0) || !Number.isFinite(duration)) return;
         const platform = window.navigatorDesktop?.platform;
         if (platform === "ios" || platform === "android") return;
         let active = true;
-        const saved = readCachedChapters(key, duration);
+        const saved = readCachedChapters(key, duration, nameRanges);
         if (saved) {
             queueMicrotask(() => { if (active) setResult({ key, chapters: saved }); });
             return () => { active = false; };
@@ -59,22 +80,50 @@ export function useGeneratedChapters(source: string | null, duration: number, co
             const transcript = snapshot.cues.map(c => [Math.max(0, c.timestamp + snapshot.delay),
                 c.text.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 300),
                 Math.max(0, (c.endTimestamp ?? c.timestamp + 2) + snapshot.delay)] as const)
-                .filter(([time, text]) => time < duration && text);
-            if (transcript.length < 8) throw Error("Insufficient transcript");
+                .filter(([time, text]) => time < duration && text && (!nameRanges
+                    || nameRanges.some(r => time >= r.start && time < r.end && time < r.start + 60)));
+            if (!transcript.length || (!nameRanges && transcript.length < 8)) throw Error("Insufficient transcript");
             const stride = Math.ceil(transcript.length / 4000);
             const cues = transcript.filter(([, text], i) => i % stride === 0 || /credits/i.test(text)).slice(0, 4000);
             const chapterRequest = {
                 title: primaryTitle, show: showTitle, season, episode: episodeNumber, year: details?.year,
                 genres: details?.genres?.slice(0, 20), description: (episode?.overview || details?.description)?.slice(0, 1500),
-                duration, cues, segments: segments.map(({ kind, start, end }) => ({ kind, start, end: Math.min(end, duration) })),
+                duration, segments: segments.map(({ kind, start, end }) => ({ kind, start, end: Math.min(end, duration) })),
             };
-            const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ...providerOptions(settings), messages: [], chapterRequest }) });
-            if (!response.ok) throw Error("Chapter generation failed");
-            return response.json();
-        }).then(chapters => { if (active) setResult({ key, chapters }); })
+            const request = async (batch: typeof nameRanges, lines: typeof cues) => {
+                const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ ...providerOptions(settings), messages: [],
+                        chapterRequest: { ...chapterRequest, cues: lines, nameRanges: batch } }) });
+                if (!response.ok) throw Error("Chapter generation failed");
+                return response.json();
+            };
+            if (!nameRanges || nameRanges.length <= chapterNameBatchSize) return request(nameRanges, cues);
+            // Long discs can exceed one structured response. Keep the same
+            // per-title lock and cache entry, and bound each provider request.
+            const chapters = [];
+            for (let i = 0; i < nameRanges.length && active; i += chapterNameBatchSize) {
+                const batch = nameRanges.slice(i, i + chapterNameBatchSize);
+                const lines = cues.filter(([time]) => time >= batch[0].start && time < batch.at(-1)!.end);
+                if (lines.length) chapters.push(...(await request(batch, lines)).chapters);
+            }
+            if (!active) throw Error("Playback changed");
+            return { chapters };
+        }, nameRanges).then(chapters => { if (active) setResult({ key, chapters }); })
             .catch(() => { /* Optional navigation must never interrupt playback. */ });
         return () => { active = false; };
-    }, [source, key, media, details, duration, subtitles, segments, ready, transcriptReady, settings]);
-    return ready && result?.key === key ? result.chapters : [];
+    }, [source, key, media, details, duration, subtitles, segments, ready, transcriptReady, settings, nameRanges]);
+    return useMemo(() => {
+        if (!enabled) return embedded;
+        const generated = ready && result?.key === key ? result.chapters : undefined;
+        if (!plan) return generated ?? embedded;
+        if (!generated?.length) return plan.menu;
+        const names = new Map(generated.map(c => [c.startTime, c.text]));
+        const used = new Set(plan.menu.map(c => c.text.toLowerCase()));
+        return plan.menu.map(chapter => {
+            const text = names.get(chapter.startTime);
+            if (!text || !genericChapterTitle(chapter.text) || used.has(text.toLowerCase())) return chapter;
+            used.add(text.toLowerCase());
+            return { ...chapter, text };
+        });
+    }, [enabled, embedded, ready, result, key, plan]);
 }

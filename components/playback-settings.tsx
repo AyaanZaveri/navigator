@@ -73,7 +73,7 @@ export function PlaybackSettings() {
       <Field orientation="horizontal">
         <FieldContent>
           <FieldLabel htmlFor="ai-chapters">Auto chapters</FieldLabel>
-          <FieldDescription id="ai-chapters-description">Adds chapters to titles that have none. Navigator sends the title's English subtitles and details to your AI provider.</FieldDescription>
+          <FieldDescription id="ai-chapters-description">Adds missing chapters and names blank or numbered chapters. Navigator sends English subtitle excerpts and title details to your AI provider.</FieldDescription>
         </FieldContent>
         <Switch id="ai-chapters" aria-describedby="ai-chapters-description" checked={playbackPreferences.aiChapters}
           onCheckedChange={aiChapters => updatePlaybackPreferences({ aiChapters })} />

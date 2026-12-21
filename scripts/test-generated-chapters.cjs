@@ -164,3 +164,125 @@ async function playback(native) {
 }
 Promise.all([playback(true), playback(false)]).then(() => console.log('PASS: native precedence, browser fallback, episode isolation and minimal payload'))
     .catch(error => { console.error(error); process.exitCode = 1; });
+
+async function fixedNames() {
+    const { genericChapterTitle, chapterInput } = load('lib/media/generated-chapters.ts');
+    for (const label of ['', '  ', 'Chapter 1', 'CHAPTER 02', 'Chapter03', 'Ch. 4', 'Scene #5', '06', '#7'])
+        assert.ok(genericChapterTitle(label), label);
+    for (const label of ['Intro', 'Recap', 'Credits', 'After Credits', 'Chapter 1: The Visit', 'The First Chapter', '1984'])
+        assert.ok(!genericChapterTitle(label), label);
+
+    const nameRanges = [{ start: 124.5, end: 168 }, { start: 191, end: 309 }, { start: 490, end: 700 }];
+    const fixed = { ...input, nameRanges, cues: [[140, 'At the Lake'], [168, 'Private'], [260, 'Another scene'], [500, 'Birthday cake']] };
+    for (const ranges of [[], [...nameRanges].reverse(), [{ start: 9, end: 8 }], [{ start: 100, end: 1201 }],
+        [{ start: 0, end: 10 }, { start: 9, end: 11 }]]) {
+        assert.equal(chapterInput.safeParse({ ...fixed, nameRanges: ranges }).success, false);
+    }
+    let passes = 0;
+    const { generateChapters } = load('lib/server/generate-chapters.ts', {
+        '@/lib/navigator-structured-output': { generateNavigatorObject: async ({ prompt, schema }) => {
+            const { groups } = JSON.parse(prompt);
+            assert.doesNotMatch(prompt, /Another scene|Private/);
+            assert.deepEqual(groups.map(([c]) => c.time), ++passes === 1 ? [124.5, 490] : [490]);
+            return { output: schema.parse({ scenes: [
+                { cue: 1, title: 'At the Lake' }, { cue: 2, title: 'The Lake' },
+                { cue: 3, title: passes === 1 ? 'Birthday Betrayal' : 'Birthday Cake' },
+            ] }) };
+        } },
+    });
+    const named = await generateChapters({}, fixed, new AbortController().signal);
+    assert.deepEqual(JSON.parse(JSON.stringify(named.chapters)), [
+        story(124.5, 168, 'At the Lake'), story(490, 700, 'Birthday Cake'),
+    ]);
+    const silent = await generateChapters({}, { ...fixed, nameRanges: [nameRanges[1]] }, new AbortController().signal);
+    assert.equal(silent.chapters.length, 0);
+    assert.equal(passes, 2, 'Silent openings need no model call');
+    const { cachedChapters } = load('lib/media/chapter-cache.ts', {}, { navigator: {} });
+    await assert.rejects(cachedChapters('mismatch', 1200, async () => ({ chapters: [story(124.5, 169, 'At the Lake')] }), nameRanges));
+    await assert.rejects(cachedChapters('partial-full', 1200, async () => named));
+}
+
+async function mixedMenu(native) {
+    const { hooks } = require('./test-support/react-hooks.cjs');
+    const host = hooks();
+    const settings = { playbackPreferences: { aiChapters: true }, aiProvider: 'gemini' };
+    const markers = [{ time: 0, title: 'Recap' }, { time: 60, title: 'Chapter 02' }, { time: 120, title: 'The Bus Stop' },
+        { time: 240.25, end: 350.5, title: 'Chapter 4' }, { time: 490, title: 'Chapter 5: The Journey' },
+        { time: 1100, title: 'Credits' }, { time: 1180, title: 'After Credits' }];
+    const node = new EventTarget();
+    if (native) node.controller = { chapters: markers };
+    const ref = { current: node };
+    const storage = new Map(), requests = [];
+    let fail = false;
+    const { usePlayerChapters } = load('components/use-player-chapters.ts', {
+        react: host.react, '@/contexts/settings-context': { useSettings: () => settings },
+        '@/lib/media/chapters': { ...load('lib/media/chapters.ts'), readEmbeddedChapters: async () => markers },
+    }, {
+        window: native ? { navigatorDesktop: { capabilities: { chapters: true } } } : {},
+        navigator: {}, localStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v) },
+        fetch: async (_, options) => {
+            requests.push(JSON.parse(options.body).chapterRequest);
+            const ranges = requests.at(-1).nameRanges;
+            return { ok: !fail, json: async () => ({ chapters: ranges.map(({ start, end }) =>
+                story(start, end, start === 240.25 ? 'The Picnic' : 'Opening ' + start)) }) };
+        },
+    });
+    const context = { ready: true, transcriptReady: true, scope: 'account:session', segments: input.segments,
+        media: { id: 'movie', type: 'movie', name: 'Film' }, subtitles: { snapshot: async () => ({ delay: 0,
+            cues: [10, 61, 125, 242, 302, 345, 490, 1190].map(timestamp => ({ timestamp, text: 'The Picnic' })) }) } };
+    const render = () => {
+        const chapters = host.render(() => usePlayerChapters(ref, 'source', 1200, context));
+        host.flush();
+        return chapters;
+    };
+    const tick = () => new Promise(setImmediate);
+    render();
+    await tick();
+    const pending = render();
+    assert.equal(pending[3].text, 'Chapter 4');
+    await tick();
+    const named = render();
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].nameRanges, [{ start: 240.25, end: 350.5 }]);
+    assert.deepEqual(requests[0].cues.map(c => c[0]), [242]);
+    assert.deepEqual(Array.from(named, c => c.text), ['Recap', 'Intro', 'The Bus Stop', 'The Picnic', 'Chapter 5: The Journey', 'Credits', 'After Credits']);
+    assert.deepEqual(Array.from(named, c => [c.startTime, c.endTime]), Array.from(pending, c => [c.startTime, c.endTime]));
+    assert.doesNotMatch(JSON.stringify([...storage]), /Journey|Bus Stop/);
+    settings.playbackPreferences.aiChapters = false;
+    const original = render();
+    assert.equal(original[1].text, 'Chapter 02');
+    assert.equal(original[3].text, 'Chapter 4');
+    settings.playbackPreferences.aiChapters = true;
+    fail = true;
+    markers[3] = { time: 241, end: 350.5 };
+    node.dispatchEvent(new Event('chapterschange'));
+    assert.equal(render()[3].text, 'Chapter 4', 'Never reuse the old name for a different cut');
+    await tick();
+    assert.equal(render()[3].text, 'Chapter 4', 'Provider failure leaves original navigation available');
+    assert.equal(requests.length, 2);
+    markers[3] = { time: 240.25, end: 350.5 };
+    node.dispatchEvent(new Event('chapterschange'));
+    render();
+    await tick();
+    assert.equal(render()[3].text, 'The Picnic');
+    assert.equal(requests.length, 2, 'Reopening the same chapter layout reuses saved names');
+    markers[3] = { time: 240.25, end: 350.5, title: 'Handwritten' };
+    node.dispatchEvent(new Event('chapterschange'));
+    assert.equal(render()[3].text, 'Handwritten');
+    await tick();
+    assert.equal(requests.length, 2, 'Local skip labels and authored titles require no model call');
+    fail = false;
+    markers.splice(0, markers.length, ...Array.from({ length: 65 }, (_, i) => ({ time: i * 15 })));
+    context.segments = [];
+    context.subtitles = { snapshot: async () => ({ delay: 0, cues: markers.map(({ time }) => ({ timestamp: time, text: 'Opening' })) }) };
+    node.dispatchEvent(new Event('chapterschange'));
+    render();
+    await tick();
+    assert.equal(render()[64].text, 'Opening 960');
+    assert.deepEqual(requests.slice(2).map(r => [r.nameRanges.length, r.cues.length]), [[64, 64], [1, 1]]);
+    host.unmount();
+}
+
+Promise.all([fixedNames(), mixedMenu(true), mixedMenu(false)])
+    .then(() => console.log('PASS: sparse chapter naming, mixed menus, fixed boundaries, limited excerpts, opt-out and cut-specific caching'))
+    .catch(error => { console.error(error); process.exitCode = 1; });

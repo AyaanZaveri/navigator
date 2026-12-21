@@ -46,8 +46,7 @@ export function usePlayerChapters(mediaRef: RefObject<HTMLVideoElement | null>, 
         };
     }, [mediaRef, source, duration]);
     const chapters = useMemo(() => chapterCues(result?.source === source ? result.markers : [], duration), [result, source, duration]);
-    const generated = useGeneratedChapters(source, duration, {
-        ...context, ready: context.ready && result?.source === source && !chapters.length,
-    });
-    return chapters.length ? chapters : generated;
+    return useGeneratedChapters(source, duration, {
+        ...context, ready: context.ready && result?.source === source,
+    }, chapters);
 }
