@@ -47,7 +47,7 @@ const EXTRA_ICONS = [
   // The Request pill's states on the title page.
   'CircleSlash', 'Clock', 'Plus',
   // Live TV's channel groups (NavigatorKit `LiveGroupIcon`).
-  'Church', 'Globe', 'LayoutGrid', 'List', 'RadioTower', 'Repeat', 'Ticket', 'TreePine',
+  'Church', 'Crown', 'Globe', 'LayoutGrid', 'List', 'RadioTower', 'Repeat', 'Ticket', 'TreePine',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own
@@ -64,9 +64,23 @@ const LAB_ICONS = {
   },
 };
 
-// Navigator's own glyphs on the Lucide grid, from the Expo app's
-// mobile/components/playback/player-icons.tsx (Back 10 and Forward 10).
+// Navigator's own glyphs on the Lucide grid: Back 10 and Forward 10 from the
+// Expo app's mobile/components/playback/player-icons.tsx, and 4K.
 const CUSTOM_ICONS = {
+  // Lucide has `hd` but no 4K. The same frame and letters: the 4 is its H
+  // without the lower left leg, and the K has Lucide's 45 degree strokes.
+  UltraHd: {
+    source: 'apple/scripts/generate-lucide-icons.mjs',
+    strokeWidth: 2,
+    node: [
+      ['rect', { x: 2, y: 5, width: 20, height: 14, rx: 2 }],
+      ['path', { d: 'M10 12H6V9' }],
+      ['path', { d: 'M10 15V9' }],
+      ['path', { d: 'M14 15V9' }],
+      ['path', { d: 'm18 9-4 4' }],
+      ['path', { d: 'm15 12 3 3' }],
+    ],
+  },
   Seek10Backward: {
     source: 'mobile/components/playback/player-icons.tsx',
     strokeWidth: 1.75,

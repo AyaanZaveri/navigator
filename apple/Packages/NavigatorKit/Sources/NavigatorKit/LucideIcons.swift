@@ -53,6 +53,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case compass = "compass"
     /// Lucide `crop` (`Crop` in mobile).
     case crop = "crop"
+    /// Lucide `crown` (`Crown` in the Apple app only).
+    case crown = "crown"
     /// Lucide `dices` (`Dices` in the Apple app only).
     case dices = "dices"
     /// Lucide `download` (`Download` in the Apple app only).
@@ -181,6 +183,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case zap = "zap"
     /// Lucide Lab `cactus`.
     case cactus = "lab-cactus"
+    /// Navigator glyph from `apple/scripts/generate-lucide-icons.mjs`.
+    case ultraHd = "navigator-ultra-hd"
     /// Navigator glyph from `mobile/components/playback/player-icons.tsx`.
     case seek10Backward = "navigator-seek-10-backward"
     /// Navigator glyph from `mobile/components/playback/player-icons.tsx`.
@@ -316,6 +320,11 @@ public enum Lucide: String, CaseIterable, Sendable {
             [
                 .path("M6 2v14a2 2 0 0 0 2 2h14"),
                 .path("M18 22V8a2 2 0 0 0-2-2H2"),
+            ]
+        case .crown:
+            [
+                .path("M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"),
+                .path("M5 21h14"),
             ]
         case .dices:
             [
@@ -752,6 +761,15 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M15 14h2a2 2 0 0 0 2-2V6"),
                 .path("M9 22V5a3 3 0 1 1 6 0v17"),
                 .path("M7 22h10"),
+            ]
+        case .ultraHd:
+            [
+                .rect(x: 2, y: 5, width: 20, height: 14, rx: 2, ry: 2),
+                .path("M10 12H6V9"),
+                .path("M10 15V9"),
+                .path("M14 15V9"),
+                .path("m18 9-4 4"),
+                .path("m15 12 3 3"),
             ]
         case .seek10Backward:
             [

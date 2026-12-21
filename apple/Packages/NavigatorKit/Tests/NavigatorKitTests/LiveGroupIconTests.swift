@@ -16,7 +16,7 @@ struct LiveGroupIconTests {
     @Test(arguments: [
         ("NETWORK TV", Lucide.tv), ("SPORTSNET+", .trophy), ("SEC+ / ACC extra", .trophy), ("NCAAF", .trophy), ("LAT DEPORTES", .trophy),
         ("PREMIUM MOVIE CHANNELS", .clapperboard), ("24/7 KIDS", .toyBrick), ("24/7 | A-D", .repeat), ("24/7 CHRISTMAS", .treePine),
-        ("LAT NOTICIAS", .newspaper), ("LOCALS", .radioTower), ("PPV - EVENTS", .ticket), ("UHD/4K", .sparkles), ("LATINO", .globe),
+        ("LAT NOTICIAS", .newspaper), ("LOCALS", .radioTower), ("PPV - EVENTS", .ticket), ("UHD/4K", .ultraHd), ("4K CHANNELS", .ultraHd), ("VIP", .crown), ("LATINO", .globe),
         ("FOR ADULTS", .lock), ("RELIGION", .church), ("IT CROWD", .tv), ("NO LIMITS", .tv), ("", .tv),
     ])
     func anyOtherGroupHasAnIconForItsSubject(name: String, icon: Lucide) {

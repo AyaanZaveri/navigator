@@ -71,7 +71,8 @@ public enum LiveGroupIcon: Hashable, Sendable {
         (.clapperboard, ["movie*", "cinema", "film*", "pelicula*", "vod"]),
         (.ticket, ["ppv", "event*"]),
         (.radioTower, ["local*"]),
-        (.sparkles, ["4k", "8k", "uhd", "vip", "premium"]),
+        (.ultraHd, ["4k", "8k", "uhd"]),
+        (.crown, ["vip", "premium"]),
         (.drama, ["entertainment", "entretenimiento", "general", "lifestyle", "reality"]),
         // "24/7" is one show around the clock.
         (.`repeat`, ["24"]),

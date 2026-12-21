@@ -240,7 +240,8 @@ struct LiveProgramSheet: View {
                         LiveChannelLogo(channel: info.channel, size: CGSize(width: 80, height: 48))
                         Text(info.channel.name)
                             .navigatorFont(.bodyMedium)
-                            .foregroundStyle(Palette.mutedForeground)
+                            // the sheet is glass over bright tiles, where gray is lost.
+                            .foregroundStyle(Palette.foreground)
                     }
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(program.name)
@@ -252,7 +253,7 @@ struct LiveProgramSheet: View {
                         Text("\(LiveTime.day(program.start)), \(LiveTime.range(program))")
                             .navigatorFont(.caption)
                             .monospacedDigit()
-                            .foregroundStyle(Palette.mutedForeground)
+                            .foregroundStyle(Palette.foreground)
                     }
                     Button {
                         haptics.play(.impact)
