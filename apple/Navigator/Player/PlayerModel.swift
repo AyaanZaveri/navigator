@@ -110,6 +110,8 @@ final class PlayerModel {
     @ObservationIgnored private var reportChain: Task<Void, Never>?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var seekTask: Task<Void, Never>?
+    @ObservationIgnored private var seekGeneration: UInt64 = 0
     @ObservationIgnored private var feedbackTask: Task<Void, Never>?
     @ObservationIgnored private var lastInteraction = ProcessInfo.processInfo.systemUptime
     @ObservationIgnored private var lastCanAutoHide = false
@@ -310,8 +312,12 @@ final class PlayerModel {
     func retry() {
         startTask?.cancel()
         startTask = nil
+        seekGeneration &+= 1
         if downloadID == nil { enqueueStop(position: qualityResume?.position) }
         engine?.stop()
+        seekTask?.cancel()
+        seekTask = nil
+        pendingSeek = nil
         engine = nil
         session = nil
         chromeVisible = true
@@ -343,7 +349,10 @@ final class PlayerModel {
         enqueueStop(position: resume.position)
         scrubPreviews.reset()
         chapterPreviews.close()
+        seekGeneration &+= 1
         engine.stop()
+        seekTask?.cancel()
+        seekTask = nil
         self.engine = nil
         self.session = nil
         pendingSeek = nil
@@ -538,7 +547,10 @@ final class PlayerModel {
         }
         let final = downloadID != nil ? schedule.close() : nil
         let engine = engine
+        seekGeneration &+= 1
         engine?.stop()
+        seekTask?.cancel()
+        seekTask = nil
         setIdleTimer(disabled: false)
         #if os(iOS)
         if let downloadID {
@@ -741,7 +753,17 @@ final class PlayerModel {
     private func engineSeek(to time: Double) -> Double? {
         guard let engine, let target = PlayerTimelineMath.clampSeekTime(time, duration: engine.duration) else { return nil }
         pendingSeek = (target, ProcessInfo.processInfo.systemUptime)
-        Task { await engine.seek(to: target) }
+        seekGeneration &+= 1
+        let generation = seekGeneration
+        // Let the engine supersede an in-flight seek via its own generation
+        // instead of cancelling the prior task before the new seek begins
+        // (AetherEngine treats a cancelled task with a live generation as
+        // stalled). Checking generation here still skips queued seeks that
+        // were replaced before they ran.
+        seekTask = Task { [weak self] in
+            guard self?.seekGeneration == generation else { return }
+            await engine.seek(to: target)
+        }
         return target
     }
 

@@ -51,6 +51,7 @@ public final class AetherPlayerEngine: PlayerEngine {
     @ObservationIgnored private var surface: AetherPlayerView?
     @ObservationIgnored private var request: PlayerLoadRequest?
     @ObservationIgnored private var loadTask: Task<Void, Error>?
+    @ObservationIgnored private var seekGeneration: UInt64 = 0
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var extractor: FrameExtractor?
     @ObservationIgnored private var wantsPlayback = true
@@ -87,6 +88,7 @@ public final class AetherPlayerEngine: PlayerEngine {
 
     public func load(_ request: PlayerLoadRequest) async throws {
         loadTask?.cancel()
+        seekGeneration &+= 1
         if self.request?.url != request.url { dropExtractor() }
         self.request = request
         // timing belongs to one file. the shared engine keeps both values
@@ -173,8 +175,12 @@ public final class AetherPlayerEngine: PlayerEngine {
 
     public func seek(to seconds: Double) async {
         guard engine.canSeek, seconds.isFinite else { return }
-        position = max(0, seconds)
-        await engine.seek(to: max(0, seconds), exact: true)
+        let target = max(0, seconds)
+        seekGeneration &+= 1
+        let generation = seekGeneration
+        position = target
+        await engine.seek(to: target, exact: true)
+        guard seekGeneration == generation else { return }
         tick()
     }
 
@@ -230,6 +236,7 @@ public final class AetherPlayerEngine: PlayerEngine {
         timer = nil
         loadTask?.cancel()
         loadTask = nil
+        seekGeneration &+= 1
         engine.stop()
         dropExtractor()
         request = nil
