@@ -381,15 +381,8 @@ struct SeerrSeasonSheet: View {
                 if await send(chosen.sorted()) { dismiss() }
             }
         }
-        Group {
-            if model.isSending {
-                ProgressView()
-                    .accessibilityLabel("Requesting")
-            } else {
-                // a round check the size of the close x, so the name sits in the optical center
-                SheetConfirmButton(title: "Request", spoken: buttonLabel) { _ = action() }
-            }
-        }
+        // a round check the size of the close x, so the name sits in the optical center
+        SheetConfirmButton(title: "Request", spoken: buttonLabel, isBusy: model.isSending) { _ = action() }
         .disabled(chosen.isEmpty)
         .accessibilityIdentifier("seerr-seasons-submit")
     }
