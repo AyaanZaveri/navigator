@@ -39,6 +39,9 @@ final class PlayerModel {
     private(set) var loadFailed = false
 
     private(set) var streamingQuality: StreamingQuality = .original
+    /// Only for a stream the server can convert. Downloads play their file.
+    // kept while a quality change reopens the stream, so its button stays put.
+    private(set) var canChangeStreamingQuality = false
 
     private struct QualityResume {
         let position: Double
@@ -262,7 +265,6 @@ final class PlayerModel {
     }
 
     var hasTracks: Bool { !(engine?.audioTracks.isEmpty ?? true) || !(engine?.subtitleTracks.isEmpty ?? true) }
-    var canChangeStreamingQuality: Bool { downloadID == nil }
     var canChangeSpeed: Bool { (engine?.maxRate ?? 1) >= 2 }
 
     private var canAutoHide: Bool {
@@ -422,6 +424,7 @@ final class PlayerModel {
             trackSelection.reset(account: service.session, seriesID: item.seriesID, fresh: freshTracks,
                                  carry: qualityResume?.tracks)
             self.session = session
+            canChangeStreamingQuality = session.canConvert
             schedule = PlaybackReportSchedule(resumePosition: session.startSeconds)
             loadSegments(service: service, session: session)
             self.engine = engine

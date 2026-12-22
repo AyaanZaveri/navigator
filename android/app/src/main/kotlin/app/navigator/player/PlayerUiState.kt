@@ -182,8 +182,8 @@ data class PlayerUiState(
 
   // Quality
   val streamingQuality: StreamingQuality = StreamingQuality.original,
-  /** Downloads play their file, so they cannot change quality. */
-  val canChangeStreamingQuality: Boolean = true,
+  /** Only for a stream the server can convert. Downloads play their file. */
+  val canChangeStreamingQuality: Boolean = false,
 
   /** Keep the screen on. */
   val keepScreenOn: Boolean = false,

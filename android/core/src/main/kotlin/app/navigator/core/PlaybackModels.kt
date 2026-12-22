@@ -152,6 +152,8 @@ public data class PlaybackSession(
   val trackDefaults: ServerTrackDefaults? = null,
   /** The bitrate preference used to negotiate this session. */
   val streamingQuality: StreamingQuality = StreamingQuality.original,
+  /** The server can convert this source, so a lower quality is possible. */
+  val canConvert: Boolean = false,
   /** Server trickplay tile metadata for this media source, when available. */
   val trickplay: TrickplayInfo? = null,
 ) {

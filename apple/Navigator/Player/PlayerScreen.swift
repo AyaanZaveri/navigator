@@ -810,7 +810,8 @@ private struct PlayerContent: View {
                     .equatable()
                 }
 
-                if model.hasTracks || model.canChangeStreamingQuality {
+                // shown while loading, so the row does not shift when the tracks arrive.
+                if model.hasTracks || model.canChangeStreamingQuality || (!model.firstFrame && !model.failed) {
                     // White while subtitles are on: the glyph is the same in
                     // both states, so a faint tint over a bright picture
                     // could not show it.

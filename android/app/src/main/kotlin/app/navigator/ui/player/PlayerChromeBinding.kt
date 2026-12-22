@@ -79,7 +79,8 @@ internal fun PlayerUiState.chromeState(metadata: PlayerMetadata, upNextCoversTra
     framing = videoFit.toFraming(),
     speed = if (canChangeSpeed) PlayerSpeedState(rate, supportedSpeeds) else null,
     // as swift: the drawer also holds the quality picker, so it opens without tracks.
-    hasTracks = hasTracks || canChangeStreamingQuality,
+    // shown while loading, so the row does not shift when the tracks arrive.
+    hasTracks = hasTracks || canChangeStreamingQuality || (!firstFrame && !failed),
     subtitlesOn = selectedSubtitleTrackID != null,
     openDrawer = drawer?.toPanel(),
     upNextCoversTransport = upNextCoversTransport,
