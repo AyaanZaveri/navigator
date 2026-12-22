@@ -509,8 +509,8 @@ export async function fetchSimilarItems(
   limit: number = 12
 ): Promise<MediaItem[]> {
   if (type !== "movie" && type !== "series") return [];
-  const { hasTMDBDiscovery } = await import("@/lib/discovery");
-  if (await hasTMDBDiscovery()) {
+  const { hasTMDBTitles } = await import("@/lib/discovery");
+  if (await hasTMDBTitles()) {
     const { getTMDBRecommendations } = await import("@/lib/tmdb-discovery");
     const recommendations = await getTMDBRecommendations(itemId, type).catch(() => []);
     if (recommendations.length) return recommendations.slice(0, limit);

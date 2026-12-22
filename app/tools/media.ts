@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { getTMDBTitle, resolveTMDBPlaybackId } from "@/lib/tmdb-discovery";
-import { hasTMDBDiscovery, searchDiscoveryTitles } from "@/lib/discovery";
+import { hasTMDBTitles, searchDiscoveryTitles } from "@/lib/discovery";
 import { fetchEpisodeDetails, fetchEpisodes } from "@/app/actions/tv-shows";
 
 import {
@@ -1129,7 +1129,7 @@ export const getMediaDetails = tool({
                 return { success: true, details: { ...episode, name: episode.title, type: "episode" } };
             }
             const types = mediaType === "Movie" ? ["movie" as const] : mediaType === "Series" ? ["series" as const] : ["movie" as const, "series" as const];
-            const useTMDB = await hasTMDBDiscovery();
+            const useTMDB = await hasTMDBTitles();
             for (const type of types) {
                 try {
                     const details = useTMDB ? await getTMDBTitle(mediaId, type, abortSignal)

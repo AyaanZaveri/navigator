@@ -24,7 +24,7 @@ import type { SceneProgress } from "@/lib/navigator-scene-progress";
 import type { EpisodeProgress } from "@/lib/episode-discovery";
 import { createOpenCodeGoModel } from "@/lib/opencode-go";
 import { getTMDBPageContext } from "@/lib/tmdb-discovery";
-import { hasTMDBDiscovery } from "@/lib/discovery";
+import { hasTMDBTitles } from "@/lib/discovery";
 import { fetchMediaDetails } from "@/app/actions/media";
 import { fetchEpisodeDetails } from "@/app/actions/tv-shows";
 import { createAllTools, createSystemPrompt } from "@/app/tools";
@@ -352,7 +352,7 @@ export async function POST(req: Request) {
         let pageContext = null;
         if (pageTarget) {
             try {
-                if (pageTarget.type === "person" || await hasTMDBDiscovery()) {
+                if (pageTarget.type === "person" || await hasTMDBTitles()) {
                     pageContext = await getTMDBPageContext(pageTarget, req.signal);
                 } else {
                     const { id, type, season, episode } = pageTarget;
