@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -54,7 +54,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -97,8 +96,6 @@ import app.navigator.ui.player.components.PlayerLoadingView
 import app.navigator.ui.player.components.PlayerMotion
 import app.navigator.ui.player.components.PlayerScrim
 import app.navigator.ui.player.components.PlayerSeekFeedback
-import app.navigator.ui.player.components.PlayerStatusPill
-import app.navigator.ui.player.components.PlayerStatusPillCompactPadding
 import app.navigator.ui.player.components.PlayerStatusText
 import app.navigator.ui.player.components.PlayerTimelineMetrics
 import app.navigator.ui.player.components.PlayerTopBar
@@ -355,11 +352,11 @@ private fun LiveBottomBar(state: LivePlayerState, model: LivePlayerModel, layout
   )
   Column(modifier.fillMaxWidth().padding(horizontal = layout.horizontalInset.dp).padding(bottom = layout.chromeBottomPadding.dp)) {
     if (layout.stackTitleAndTools) {
-      LiveIdentity(state, layout, visible, { shown }, Modifier.fillMaxWidth())
+      LiveIdentity(state, layout, { shown }, Modifier.fillMaxWidth())
       Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { LiveUtilities(state, model, layout, visible) }
     } else {
       Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LiveIdentity(state, layout, visible, { shown }, Modifier.weight(1f).padding(bottom = 6.dp))
+        LiveIdentity(state, layout, { shown }, Modifier.weight(1f).padding(bottom = 6.dp))
         LiveUtilities(state, model, layout, visible)
       }
     }
@@ -367,49 +364,21 @@ private fun LiveBottomBar(state: LivePlayerState, model: LivePlayerModel, layout
   }
 }
 
-/** The channel over the program, as an episode sits over its show. */
+/** The name first, then the facts about it, as on the channel cards. */
 @Composable
-private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, visible: Boolean, alpha: () -> Float, modifier: Modifier = Modifier) {
+private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, alpha: () -> Float, modifier: Modifier = Modifier) {
   val fade = Modifier.graphicsLayer { this.alpha = alpha() }
   val titleStyle = PlayerType.title(layout.titleFontSize.toFloat(), layout.titleLineHeight.toFloat())
   val text = rememberLiveIdentityMetrics(titleStyle)
+  val program = state.program
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
     // the guide's tile, so the channel looks the same in both places.
     LiveChannelLogo(state.channel, text.tile, fade.alignBy { it.measuredHeight / 2 }, hasEdge = false)
-    // centered on the letters and not on the title's line box, so both edges line up. a second title line moves the center down.
+    // centered on the letters, from the top of the title's capitals to the last baseline: the line boxes have uneven air.
     Column(
-      Modifier.alignBy { (it[LastBaseline] + text.descent) / 2 },
+      Modifier.alignBy { (it[FirstBaseline] - text.capHeight + it[LastBaseline]) / 2 },
       verticalArrangement = Arrangement.spacedBy(IDENTITY_GAP),
     ) {
-      val program = state.program
-      // as tall as the quality pill from the start, or the text would move when the pill comes.
-      Row(
-        Modifier.heightIn(min = text.nameRow),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        if (program != null) {
-          Text(
-            state.channel.name,
-            fade.weight(1f, fill = false).testTag("live-player-channel"),
-            style = PlayerType.metadata,
-            color = PlayerColors.metadata,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-        val facts = state.videoFacts
-        if (state.live && facts != null) {
-          val spoken = stringResource(R.string.live_player_quality, facts.label.replace(" ·", ","))
-          PlayerStatusPill(
-            Modifier.clearAndSetSemantics { contentDescription = spoken }.testTag("live-player-quality"),
-            visible = visible,
-            compact = true,
-          ) {
-            Text(facts.label, style = PlayerType.speedBadge, color = Color.White, maxLines = 1)
-          }
-        }
-      }
       Text(
         program?.name ?: state.channel.name,
         fade.semantics { heading() }.testTag("player-title"),
@@ -418,22 +387,65 @@ private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, vi
         maxLines = layout.titleMaxLines,
         overflow = TextOverflow.Ellipsis,
       )
+      Row(fade) {
+        if (program != null) {
+          Text(
+            state.channel.name,
+            Modifier.weight(1f, fill = false).testTag("live-player-channel"),
+            style = PlayerType.metadata,
+            color = PlayerColors.metadata,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        LiveQualityText(state.videoFacts.takeIf { state.live }?.label, joins = program != null)
+      }
     }
   }
+}
+
+/**
+ * The picture's size and frame rate, at the end of the line under the title.
+ * They come a moment after the picture. Until then a space holds the line's
+ * height, so the title does not move. [joins] is true after a channel's name.
+ */
+@Composable
+private fun LiveQualityText(facts: String?, joins: Boolean) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val shown by animateFloatAsState(
+    if (facts != null) 1f else 0f,
+    if (reduceMotion) snap() else PlayerMotion.ease(PlayerMotion.secondaryIn),
+    label = "live quality",
+  )
+  val spoken = facts?.let { stringResource(R.string.live_player_quality, it.replace(" ·", ",")) }
+  Text(
+    when {
+      facts == null -> " "
+      joins -> " · $facts"
+      else -> facts
+    },
+    Modifier
+      .graphicsLayer { alpha = shown }
+      .clearAndSetSemantics { if (spoken != null) contentDescription = spoken }
+      .testTag("live-player-quality"),
+    style = PlayerType.metadata,
+    color = PlayerColors.metadata,
+    // a long channel name gets shorter, the facts never do.
+    maxLines = 1,
+    softWrap = false,
+  )
 }
 
 private val IDENTITY_GAP = 3.dp
 
 /**
- * The size of the logo tile, from the text beside it: as tall as the space
- * from the top of the quality pill to the bottom of the title's letters.
+ * The size of the logo tile, from the text beside it: as tall as a title of
+ * one line and the line under it.
  */
 private class LiveIdentityMetrics(
   val tile: DpSize,
-  /** The row of the channel name and the quality pill. */
-  val nameRow: Dp,
-  /** From the title's baseline to the bottom of its letters, in pixels. */
-  val descent: Int,
+  /** The height of the title's capitals, in pixels. */
+  val capHeight: Int,
 )
 
 @Composable
@@ -442,14 +454,10 @@ private fun rememberLiveIdentityMetrics(title: TextStyle): LiveIdentityMetrics {
   val density = LocalDensity.current
   return remember(measurer, density, title) {
     with(density) {
-      val name = measurer.measure("H", PlayerType.metadata, maxLines = 1)
-      val pill = measurer.measure("H", PlayerType.speedBadge, maxLines = 1).size.height + PlayerStatusPillCompactPadding.toPx() * 2
-      val row = maxOf(name.size.height.toFloat(), pill)
-      val descent = title.fontSize.toPx() * NavigatorFace.descent
-      val height = row + IDENTITY_GAP.toPx() + measurer.measure("H", title, maxLines = 1).firstBaseline + descent
+      val lines = measurer.measure("H", title, maxLines = 1).size.height + measurer.measure("H", PlayerType.metadata, maxLines = 1).size.height
       // at the largest text sizes the title needs the width more than the logo does.
-      val tile = height.toDp().coerceAtMost(64.dp)
-      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), row.toDp(), descent.roundToInt())
+      val tile = (lines.toDp() + IDENTITY_GAP).coerceAtMost(64.dp)
+      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), (title.fontSize.toPx() * NavigatorFace.capHeight).roundToInt())
     }
   }
 }

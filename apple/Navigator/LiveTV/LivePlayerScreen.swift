@@ -318,20 +318,7 @@ private struct LivePlayerContent: View {
                     LiveChannelLogo(channel: model.channel, size: text.tile, cornerRadius: 10, hasEdge: false)
                         .modifier(fade)
                     VStack(alignment: .leading, spacing: LiveIdentityMetrics.gap) {
-                        // the channel over the program, as an episode sits over its show.
-                        HStack(spacing: Spacing.s) {
-                            if model.program != nil {
-                                Text(model.channel.name)
-                                    .playerFont(.metadata)
-                                    .foregroundStyle(PlayerStyle.metadataColor)
-                                    .lineLimit(1)
-                                    .accessibilityIdentifier("live-player-channel")
-                                    .modifier(fade)
-                            }
-                            if live, let facts = model.engine?.videoFacts { LiveQualityBadge(facts: facts, visible: visible) }
-                        }
-                        // as tall as the quality pill from the start, or the text would move when the pill comes.
-                        .frame(minHeight: text.nameRow)
+                        // the name first, then the facts about it, as on the channel cards.
                         Text(model.program?.name ?? model.channel.name)
                             .playerFont(.title(layout.titleFontSize))
                             .foregroundStyle(.white)
@@ -339,9 +326,20 @@ private struct LivePlayerContent: View {
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("player-title")
                             .modifier(fade)
+                        HStack(spacing: 0) {
+                            if model.program != nil {
+                                Text(model.channel.name)
+                                    .accessibilityIdentifier("live-player-channel")
+                            }
+                            LiveQualityText(facts: live ? model.engine?.videoFacts : nil, joins: model.program != nil, reduceMotion: reduceMotion)
+                        }
+                        .playerFont(.metadata)
+                        .foregroundStyle(PlayerStyle.metadataColor)
+                        .lineLimit(1)
+                        .modifier(fade)
                     }
-                    // centered on the letters and not on the title's line box, so both edges line up. a second title line moves the center down.
-                    .alignmentGuide(VerticalAlignment.center) { ($0[.lastTextBaseline] + text.descent) / 2 }
+                    // centered on the letters, from the top of the title's capitals to the last baseline: the line boxes have uneven air.
+                    .alignmentGuide(VerticalAlignment.center) { ($0[.firstTextBaseline] - text.capHeight + $0[.lastTextBaseline]) / 2 }
                 }
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -511,16 +509,14 @@ private struct LiveChromeFade: ViewModifier {
     }
 }
 
-/// The size of the logo tile, from the text beside it: as tall as the space
-/// from the top of the quality pill to the bottom of the title's letters.
+/// The size of the logo tile, from the text beside it: as tall as a title of
+/// one line and the line under it.
 private struct LiveIdentityMetrics {
     static let gap: CGFloat = 3
 
     let tile: CGSize
-    /// The row of the channel name and the quality pill.
-    let nameRow: CGFloat
-    /// From the title's baseline to the bottom of its letters.
-    let descent: CGFloat
+    /// The height of the title's capitals.
+    let capHeight: CGFloat
 
     init(titleSize: CGFloat, dynamicTypeSize: DynamicTypeSize) {
         func font(_ style: PlayerFont) -> UIFont {
@@ -528,30 +524,31 @@ private struct LiveIdentityMetrics {
             return UIFont(name: style.face.rawValue, size: size) ?? .systemFont(ofSize: size)
         }
         let title = font(.title(titleSize))
-        nameRow = max(font(.metadata).lineHeight, font(.speedBadge).lineHeight + PlayerStatusPill<EmptyView>.compactPadding * 2)
-        descent = -title.descender
+        capHeight = title.capHeight
         // at the largest text sizes the title needs the width more than the logo does.
-        let height = min(64, (nameRow + Self.gap + title.ascender + descent).rounded())
+        let height = min(64, (title.lineHeight + Self.gap + font(.metadata).lineHeight).rounded())
         tile = CGSize(width: height * 1.5, height: height)
     }
 }
 
-/// The picture's size and frame rate.
-private struct LiveQualityBadge: View {
-    let facts: PlayerVideoFacts
-    let visible: Bool
+/// The picture's size and frame rate, at the end of the line under the title.
+/// They come a moment after the picture. Until then a space holds the line's
+/// height, so the title does not move.
+private struct LiveQualityText: View {
+    let facts: PlayerVideoFacts?
+    /// The channel's name comes before it on the line.
+    let joins: Bool
+    let reduceMotion: Bool
 
     var body: some View {
-        PlayerStatusPill(visible: visible, compact: true) {
-            Text(facts.label)
-                .playerFont(.speedBadge)
-                .foregroundStyle(.white)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Picture quality: \(facts.label.replacing(" ·", with: ","))")
-        .accessibilityIdentifier("live-player-quality")
-        .accessibilityHidden(!visible)
+        Text(facts.map { joins ? " · \($0.label)" : $0.label } ?? " ")
+            // a long channel name gets shorter, the facts never do.
+            .fixedSize()
+            .opacity(facts == nil ? 0 : 1)
+            .animation(reduceMotion ? nil : PlayerStyle.ease(0.18), value: facts == nil)
+            .accessibilityLabel(facts.map { "Picture quality: \($0.label.replacing(" ·", with: ","))" } ?? "")
+            .accessibilityIdentifier("live-player-quality")
+            .accessibilityHidden(facts == nil)
     }
 }
 #endif
