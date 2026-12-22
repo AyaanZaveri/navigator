@@ -126,10 +126,10 @@ public class MetadataClient(
 
   public suspend fun movieCollection(title: CatalogTitle): MovieCollection? = (tmdb ?: seerrTMDB)?.movieCollection(title)
 
-  public suspend fun seriesCast(tmdbID: Int): List<TitlePerson> = selectedTMDB?.seriesCast(tmdbID = tmdbID) ?: emptyList()
+  public suspend fun seriesCast(tmdbID: Int): List<TitlePerson> = titleTMDB?.seriesCast(tmdbID = tmdbID) ?: emptyList()
 
   public suspend fun seasonFacts(tmdbID: Int, season: Int): Map<Int, EpisodeMetadata> =
-    selectedTMDB?.seasonFacts(tmdbID = tmdbID, season = season) ?: emptyMap()
+    titleTMDB?.seasonFacts(tmdbID = tmdbID, season = season) ?: emptyMap()
 
   public suspend fun validateTMDBToken() {
     tmdb?.validateToken()
