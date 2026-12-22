@@ -1,3 +1,9 @@
+/* as tall as its seasons on a phone. the streams drawer it shares a shell with stays full height, since
+   its list arrives late; here that left a gap between two rows of posters and the buttons. */
+.drawer.drawer[data-slot="drawer-popup"][data-swipe-direction="down"] {
+  --drawer-content-height: auto;
+}
+
 .list {
   display: grid;
   flex: 1;

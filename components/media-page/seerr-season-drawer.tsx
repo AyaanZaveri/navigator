@@ -77,16 +77,23 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
     return <Drawer modal open={open} swipeDirection={phone ? "down" : "right"} showSwipeHandle={phone}
         onOpenChange={value => { if (!sending) onOpenChange(value); }}>
         <DrawerContent initialFocus={close} overlayClassName={`${titleDrawerStyles.titleOverlay} bg-black/25`}
-            className={`${drawerStyles.popup} ${floatingSurface.surface} ${accountDrawerStyles.popup} ${titleDrawerStyles.titleDrawer} rounded-2xl border border-border shadow-xl [--drawer-inset:1rem] after:hidden`}>
-            <div className="flex shrink-0 items-start justify-between gap-2 px-4 pt-3 pb-2">
-                <div className="min-w-0">
-                    <DrawerTitle className="text-lg font-semibold">Request {name}</DrawerTitle>
-                    {/* a step above the muted color, which loses contrast where bright art shows through */}
-                    <DrawerDescription className="text-foreground/75">Choose the seasons to add to your server</DrawerDescription>
+            className={`${drawerStyles.popup} ${floatingSurface.surface} ${accountDrawerStyles.popup} ${titleDrawerStyles.titleDrawer} ${styles.drawer} rounded-2xl border border-border shadow-xl [--drawer-inset:1rem] after:hidden`}>
+            <div className="shrink-0 px-4 pt-3 pb-1">
+                {/* both buttons are pulled out by their own padding, so the x and the label end on the posters' edge */}
+                <div className="flex items-start justify-between gap-2">
+                    <DrawerTitle className="min-w-0 text-lg font-semibold">Request {name}</DrawerTitle>
+                    <DrawerClose ref={close} render={<Button type="button" variant="ghost" size="icon-sm" className="-me-2" aria-label="Close" />}>
+                        <X aria-hidden="true" />
+                    </DrawerClose>
                 </div>
-                <DrawerClose ref={close} render={<Button type="button" variant="ghost" size="icon-sm" aria-label="Close" />}>
-                    <X aria-hidden="true" />
-                </DrawerClose>
+                <div className="-mt-1.5 flex min-h-9 items-center justify-between gap-3">
+                    {/* a step above the muted color, which loses contrast where bright art shows through */}
+                    <DrawerDescription className="min-w-0 text-foreground/75">Choose the seasons to add</DrawerDescription>
+                    {/* over the posters it changes: beside Request it read as Cancel */}
+                    {choosable.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={sending}
+                        className="-me-3 after:absolute after:-inset-y-1 after:inset-x-0"
+                        onClick={() => setChosen(all ? [] : choosable)}>{all ? "Clear all" : "Select all"}</Button>}
+                </div>
             </div>
             <ul aria-label="Seasons" className={styles.list}>
                 {seasons.map(season => {
@@ -112,10 +119,9 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
                 })}
             </ul>
             {error && <p role="alert" className="px-4 pt-3 text-sm text-destructive">{error}</p>}
-            <div className="flex shrink-0 items-center gap-2 p-4 pt-3">
-                {choosable.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={sending}
-                    onClick={() => setChosen(all ? [] : choosable)}>{all ? "Clear all" : "Select all"}</Button>}
-                <Button type="button" size="sm" className="ms-auto min-w-36" disabled={sending || !chosen.length} aria-busy={sending || undefined}
+            {/* thumb-sized and full width on a phone, like the other bottom drawers; the standard 36px beside a pointer */}
+            <div className="flex shrink-0 justify-end p-4 pt-3">
+                <Button type="button" size={phone ? "md" : "sm"} className={phone ? "w-full" : "min-w-36"} disabled={sending || !chosen.length} aria-busy={sending || undefined}
                     onClick={() => onRequest([...chosen].sort((a, b) => a - b))}>
                     {sending ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
                         : !chosen.length ? "Request seasons"
