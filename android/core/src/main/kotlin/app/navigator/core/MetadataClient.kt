@@ -96,7 +96,7 @@ public class MetadataClient(
 
   public suspend fun related(title: CatalogTitle, limit: Int = 12): List<CatalogTitle> {
     if (limit <= 0) return emptyList()
-    val selected = selectedTMDB
+    val selected = titleTMDB
     if (selected != null) {
       val results = runCatchingCancellable { selected.recommendations(title, limit = limit) }.getOrNull()
       currentCoroutineContext().ensureActive()
