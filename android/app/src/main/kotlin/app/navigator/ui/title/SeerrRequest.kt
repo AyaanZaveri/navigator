@@ -296,8 +296,10 @@ internal fun titleSeerrRequest(state: TitleState, missing: Boolean): (@Composabl
     if (picking && pill != null) {
       SeerrSeasonSheet(
         name = name,
-        seasons = pill.seasons,
-        open = pill.openSeasons.map { it.seasonNumber },
+        // the list as it was when the sheet opened. the new state arrives as the sheet closes, and rows
+        // that change groups then jump.
+        seasons = remember { pill.seasons },
+        open = remember { pill.openSeasons.map { it.seasonNumber } },
         sending = sending,
         error = error,
         sent = sent,
