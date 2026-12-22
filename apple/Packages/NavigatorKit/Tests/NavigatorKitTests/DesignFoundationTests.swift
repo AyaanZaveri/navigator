@@ -43,6 +43,7 @@ struct AppSettingsTests {
         #expect(settings.subtitleSize == .standard)
         #expect(settings.subtitleColor == .white)
         #expect(settings.subtitleOutline == .thin)
+        #expect(settings.subtitleBackground == .none)
         #expect(settings.subtitleAppearanceIsDefault)
 
         settings.subtitleSize = .extraLarge
@@ -56,6 +57,13 @@ struct AppSettingsTests {
 
         reloaded.resetSubtitleAppearance()
         #expect(AppSettings(defaults: defaults).subtitleAppearanceIsDefault)
+
+        settings.subtitleBackground = .translucent
+        let boxed = AppSettings(defaults: defaults)
+        #expect(boxed.subtitleBackground == .translucent)
+        #expect(!boxed.subtitleAppearanceIsDefault)
+        boxed.resetSubtitleAppearance()
+        #expect(AppSettings(defaults: defaults).subtitleBackground == .none)
     }
 
     @Test func secondarySubtitleSettingsDefaultPersistAndReset() {
@@ -113,6 +121,8 @@ struct AppSettingsTests {
         #expect(SubtitleSize.allCases.map(\.scale) == [0.8, 1, 1.2, 1.5])
         #expect(SubtitleColor.allCases.map(\.rgb) == [0xFFFFFF, 0xFFF4DC, 0xFFE45C, 0xBDE7FF])
         #expect(SubtitleOutline.allCases.map(\.strokeWidth) == [1.5, 3, 0])
+        #expect(SubtitleBackground.allCases.map(\.rawValue) == ["none", "translucent", "solid"])
+        #expect(SubtitleBackground.allCases.map(\.opacity) == [0, 0.6, 1])
         defaults.set("huge", forKey: AppSettings.Key.subtitleSize)
         #expect(AppSettings(defaults: defaults).subtitleSize == .standard)
     }

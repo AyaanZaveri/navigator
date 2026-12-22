@@ -2,9 +2,8 @@ import NavigatorKit
 import SwiftUI
 
 // parity: settings.subtitle-appearance
-/// Text size, color and outline for text subtitles, with a live preview.
-/// The same choices as the web player's subtitle appearance settings
-/// (`components/subtitle-settings.tsx`), saved on this device.
+/// Text size, color, outline and background for text subtitles, with a live preview.
+/// Saved on this device.
 struct SubtitleAppearanceSection: View {
     @Environment(AppSettings.self) private var settings
     @Environment(HapticsService.self) private var haptics
@@ -13,7 +12,7 @@ struct SubtitleAppearanceSection: View {
         @Bindable var settings = settings
         Section {
             SubtitlePreview(
-                size: settings.subtitleSize, color: settings.subtitleColor, outline: settings.subtitleOutline,
+                size: settings.subtitleSize, color: settings.subtitleColor, outline: settings.subtitleOutline, background: settings.subtitleBackground,
                 secondaryPlacement: settings.secondarySubtitlePlacement, secondarySize: settings.secondarySubtitleSize,
                 secondaryOpacity: settings.secondarySubtitleOpacity
             )
@@ -42,6 +41,11 @@ struct SubtitleAppearanceSection: View {
             .pickerStyle(.menu)
             .accessibilityIdentifier("settings-subtitle-outline")
 
+            Picker("Background", selection: $settings.subtitleBackground) {
+                ForEach(SubtitleBackground.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings-subtitle-background")
         } header: {
             ListHeader("Subtitle appearance")
         } footer: {
@@ -51,6 +55,7 @@ struct SubtitleAppearanceSection: View {
         .onChange(of: settings.subtitleSize) { haptics.play(.selection) }
         .onChange(of: settings.subtitleColor) { haptics.play(.selection) }
         .onChange(of: settings.subtitleOutline) { haptics.play(.selection) }
+        .onChange(of: settings.subtitleBackground) { haptics.play(.selection) }
 
         // parity: player.subtitle-secondary
         Section {
@@ -95,7 +100,7 @@ struct SubtitleAppearanceSection: View {
         } header: {
             ListHeader("Second subtitles")
         } footer: {
-            ListFooter("Pick a second subtitle track in the player. It uses the color and outline above.")
+            ListFooter("Pick a second subtitle track in the player. It uses the color, outline and background above.")
         }
         .groupedRows()
         .onChange(of: settings.secondarySubtitlePlacement) { haptics.play(.selection) }
@@ -109,6 +114,7 @@ private struct SubtitlePreview: View {
     let size: SubtitleSize
     let color: SubtitleColor
     let outline: SubtitleOutline
+    let background: SubtitleBackground
     let secondaryPlacement: SecondarySubtitlePlacement
     let secondarySize: SubtitleSize
     let secondaryOpacity: Int
@@ -126,7 +132,7 @@ private struct SubtitlePreview: View {
                 GeometryReader { proxy in
                     VStack(spacing: 4) {
                         if secondaryPlacement == .above { secondary }
-                        PlayerSubtitleText(text: "Every story\nstarts somewhere.", fontSize: 20, size: size, color: color, outline: outline)
+                        PlayerSubtitleText(text: "Every story\nstarts somewhere.", fontSize: 20, size: size, color: color, outline: outline, background: background)
                     }
                         .padding(.horizontal, 16)
                         .frame(width: proxy.size.width)
@@ -148,13 +154,13 @@ private struct SubtitlePreview: View {
             }
             .clipped()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Subtitle preview: \(size.title), \(color.title), \(outline.title.lowercased()) outline")
+            .accessibilityLabel("Subtitle preview: \(size.title), \(color.title), \(outline.title.lowercased()) outline, \(background.title.lowercased()) background")
             .accessibilityIdentifier("settings-subtitle-preview")
     }
 
     /// A sample line in another language, drawn as the player draws it.
     private var secondary: some View {
-        PlayerSubtitleText(text: "Cada historia empieza\nen algún lugar.", fontSize: 20, size: secondarySize, color: color, outline: outline)
+        PlayerSubtitleText(text: "Cada historia empieza\nen algún lugar.", fontSize: 20, size: secondarySize, color: color, outline: outline, background: background)
             .opacity(Double(secondaryOpacity) / 100)
     }
 }

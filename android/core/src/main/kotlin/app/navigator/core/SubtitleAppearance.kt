@@ -94,6 +94,33 @@ public enum class SubtitleOutline(public val rawValue: String) {
   }
 }
 
+/** The black box behind text subtitles. */
+public enum class SubtitleBackground(public val rawValue: String) {
+  none("none"),
+  translucent("translucent"),
+  solid("solid"),
+  ;
+
+  public val title: String
+    get() = when (this) {
+      none -> "None"
+      translucent -> "Translucent"
+      solid -> "Solid"
+    }
+
+  /** Translucent is dark enough to read white text on a white picture. */
+  public val opacity: Double
+    get() = when (this) {
+      none -> 0.0
+      translucent -> 0.6
+      solid -> 1.0
+    }
+
+  public companion object {
+    public fun fromRawValue(raw: String): SubtitleBackground? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
 /**
  * Where the second subtitle track sits. Top is the top of the picture;
  * above stacks it right over the main subtitles.

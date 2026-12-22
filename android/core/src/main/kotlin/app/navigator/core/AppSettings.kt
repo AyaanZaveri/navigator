@@ -158,6 +158,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     public const val subtitleSize: String = "navigator.subtitles.size"
     public const val subtitleColor: String = "navigator.subtitles.color"
     public const val subtitleOutline: String = "navigator.subtitles.outline"
+    public const val subtitleBackground: String = "navigator.subtitles.background"
     public const val secondarySubtitlePlacement: String = "navigator.subtitles.secondaryPlacement"
     public const val secondarySubtitleSize: String = "navigator.subtitles.secondarySize"
     public const val secondarySubtitleOpacity: String = "navigator.subtitles.secondaryOpacity"
@@ -267,6 +268,18 @@ public class AppSettings(private val defaults: SettingsStore) {
     defaults.setString(Key.subtitleOutline, value.rawValue)
   }
 
+  private val _subtitleBackground = MutableStateFlow(
+    defaults.getString(Key.subtitleBackground)?.let { SubtitleBackground.fromRawValue(it) } ?: SubtitleBackground.none,
+  )
+
+  /** The box behind text subtitles. None by default. */
+  public val subtitleBackground: StateFlow<SubtitleBackground> = _subtitleBackground.asStateFlow()
+
+  public fun setSubtitleBackground(value: SubtitleBackground) {
+    _subtitleBackground.value = value
+    defaults.setString(Key.subtitleBackground, value.rawValue)
+  }
+
   private val _secondarySubtitlePlacement = MutableStateFlow(
     defaults.getString(Key.secondarySubtitlePlacement)?.let { SecondarySubtitlePlacement.fromRawValue(it) }
       ?: SecondarySubtitlePlacement.top,
@@ -313,6 +326,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     get() = _subtitleSize.value == SubtitleSize.standard &&
       _subtitleColor.value == SubtitleColor.white &&
       _subtitleOutline.value == SubtitleOutline.thin &&
+      _subtitleBackground.value == SubtitleBackground.none &&
       _secondarySubtitlePlacement.value == SecondarySubtitlePlacement.top &&
       _secondarySubtitleSize.value == SubtitleSize.small &&
       _secondarySubtitleOpacity.value == SecondarySubtitleOpacity.default
@@ -321,6 +335,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     setSubtitleSize(SubtitleSize.standard)
     setSubtitleColor(SubtitleColor.white)
     setSubtitleOutline(SubtitleOutline.thin)
+    setSubtitleBackground(SubtitleBackground.none)
     setSecondarySubtitlePlacement(SecondarySubtitlePlacement.top)
     setSecondarySubtitleSize(SubtitleSize.small)
     setSecondarySubtitleOpacity(SecondarySubtitleOpacity.default)

@@ -340,7 +340,8 @@ private struct PlayerContent: View {
                     fontSize: layout.subtitleFontSize,
                     size: settings.subtitleSize,
                     color: settings.subtitleColor,
-                    outline: settings.subtitleOutline
+                    outline: settings.subtitleOutline,
+                    background: settings.subtitleBackground
                 )
                     .frame(maxWidth: maxWidth)
             }
@@ -363,7 +364,8 @@ private struct PlayerContent: View {
             fontSize: layout.subtitleFontSize,
             size: settings.secondarySubtitleSize,
             color: settings.subtitleColor,
-            outline: settings.subtitleOutline
+            outline: settings.subtitleOutline,
+            background: settings.subtitleBackground
         )
         .opacity(Double(settings.secondarySubtitleOpacity) / 100)
         .accessibilityIdentifier("player-subtitle-secondary")

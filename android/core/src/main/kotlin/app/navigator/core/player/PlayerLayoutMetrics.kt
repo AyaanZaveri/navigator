@@ -217,6 +217,11 @@ public object PlayerSubtitleStyle {
   public const val outlineWidth: Double = 1.5
   public const val maxWidthFraction: Double = 0.9
 
+  /** The optional box behind the text: its padding and corner radius, as shares of the text size. */
+  public const val boxPaddingX: Double = 0.4
+  public const val boxPaddingY: Double = 0.15
+  public const val boxRadius: Double = 0.25
+
   public fun fontSize(width: Double): Double = max(18.0, min(30.0, width * 0.021))
 
   /**

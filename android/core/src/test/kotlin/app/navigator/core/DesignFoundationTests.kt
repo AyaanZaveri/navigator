@@ -53,6 +53,7 @@ class AppSettingsTests {
     assertEquals(SubtitleSize.standard, settings.subtitleSize.value)
     assertEquals(SubtitleColor.white, settings.subtitleColor.value)
     assertEquals(SubtitleOutline.thin, settings.subtitleOutline.value)
+    assertEquals(SubtitleBackground.none, settings.subtitleBackground.value)
     assertTrue(settings.subtitleAppearanceIsDefault)
 
     settings.setSubtitleSize(SubtitleSize.extraLarge)
@@ -66,6 +67,13 @@ class AppSettingsTests {
 
     reloaded.resetSubtitleAppearance()
     assertTrue(AppSettings(defaults = defaults).subtitleAppearanceIsDefault)
+
+    settings.setSubtitleBackground(SubtitleBackground.translucent)
+    val boxed = AppSettings(defaults = defaults)
+    assertEquals(SubtitleBackground.translucent, boxed.subtitleBackground.value)
+    assertFalse(boxed.subtitleAppearanceIsDefault)
+    boxed.resetSubtitleAppearance()
+    assertEquals(SubtitleBackground.none, AppSettings(defaults = defaults).subtitleBackground.value)
   }
 
   @Test fun `subtitle appearance matches the web values`() {
@@ -74,6 +82,8 @@ class AppSettingsTests {
     assertEquals(listOf(0.8, 1.0, 1.2, 1.5), SubtitleSize.entries.map { it.scale })
     assertEquals(listOf(0xFFFFFF, 0xFFF4DC, 0xFFE45C, 0xBDE7FF), SubtitleColor.entries.map { it.rgb })
     assertEquals(listOf(1.5, 3.0, 0.0), SubtitleOutline.entries.map { it.strokeWidth })
+    assertEquals(listOf("none", "translucent", "solid"), SubtitleBackground.entries.map { it.rawValue })
+    assertEquals(listOf(0.0, 0.6, 1.0), SubtitleBackground.entries.map { it.opacity })
     defaults.setString(AppSettings.Key.subtitleSize, "huge")
     assertEquals(SubtitleSize.standard, AppSettings(defaults = defaults).subtitleSize.value)
   }

@@ -186,7 +186,7 @@ private struct LivePlayerContent: View {
 
     // MARK: Subtitles
 
-    /// The viewer's own size, color and outline, above the controls while they show.
+    /// The viewer's own subtitle appearance, above the controls while they show.
     private func subtitles(_ text: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
         let raised = model.controlsVisible
             ? PlayerSubtitleStyle.raisedBottom(visibleChromeTops: [chromeTop].compactMap { $0 }, estimate: layout.subtitleRaisedBottom)
@@ -195,7 +195,7 @@ private struct LivePlayerContent: View {
         return VStack {
             Spacer(minLength: 0)
             PlayerSubtitleText(text: text, fontSize: layout.subtitleFontSize, size: settings.subtitleSize,
-                               color: settings.subtitleColor, outline: settings.subtitleOutline)
+                               color: settings.subtitleColor, outline: settings.subtitleOutline, background: settings.subtitleBackground)
                 .frame(maxWidth: size.width * PlayerSubtitleStyle.maxWidthFraction)
         }
         .frame(maxWidth: .infinity)

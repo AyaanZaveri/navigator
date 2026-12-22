@@ -173,9 +173,9 @@ distance, so do not pass TV sizes yourself.
 
 ### Playback subtitles
 
-Keep text subtitles in Sunghyun Sans Medium with a black outline and no
-background box. Use the outline as the main contrast edge. Combine the
-outline and text fill into one compositing group before applying a single
+Keep text subtitles in Sunghyun Sans Medium with a black outline. There is no
+background box by default; the viewer can choose a translucent or solid one.
+Use the outline as the main contrast edge. Combine the outline and text fill into one compositing group before applying a single
 centered black shadow at 30% opacity with a 1-point radius. Do not apply a
 shadow to each outline copy. Keep the Thin, Strong and None outline choices.
 None disables both the outline and shadow. Use the same renderer in playback

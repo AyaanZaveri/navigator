@@ -153,6 +153,7 @@ private fun SettingsContent(
   val subtitleSize by appSettings.subtitleSize.collectAsStateWithLifecycle()
   val subtitleColor by appSettings.subtitleColor.collectAsStateWithLifecycle()
   val subtitleOutline by appSettings.subtitleOutline.collectAsStateWithLifecycle()
+  val subtitleBackground by appSettings.subtitleBackground.collectAsStateWithLifecycle()
   val secondaryPlacement by appSettings.secondarySubtitlePlacement.collectAsStateWithLifecycle()
   val secondarySize by appSettings.secondarySubtitleSize.collectAsStateWithLifecycle()
   val secondaryOpacity by appSettings.secondarySubtitleOpacity.collectAsStateWithLifecycle()
@@ -310,11 +311,12 @@ private fun SettingsContent(
         autoplay = autoplay,
         tracks = tracks,
         server = server,
-        subtitles = SubtitleAppearanceValues(subtitleSize, subtitleColor, subtitleOutline, secondaryPlacement, secondarySize, secondaryOpacity),
+        subtitles = SubtitleAppearanceValues(subtitleSize, subtitleColor, subtitleOutline, subtitleBackground, secondaryPlacement, secondarySize, secondaryOpacity),
         onSubtitleAppearance = SubtitleAppearanceActions(
           setSize = appSettings::setSubtitleSize,
           setColor = appSettings::setSubtitleColor,
           setOutline = appSettings::setSubtitleOutline,
+          setBackground = appSettings::setSubtitleBackground,
           setSecondaryPlacement = appSettings::setSecondarySubtitlePlacement,
           setSecondarySize = appSettings::setSecondarySubtitleSize,
           setSecondaryOpacity = appSettings::setSecondarySubtitleOpacity,

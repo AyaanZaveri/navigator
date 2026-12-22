@@ -218,13 +218,20 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
         fit = state.videoFit,
         layout = layout,
         raiseSubtitles = state.live && state.controlsVisible && !pictureInPicture.active,
-        secondaryText = "",
         // the last picture stays while a broken channel reconnects.
         keepsPicture = true,
         showsSubtitles = state.selectedSubtitleTrackID != null,
-        isLive = true,
       )
-      if (!pictureInPicture.active) LiveOverlay(state, model, layout, pictureInPicture, adjustments, ::close)
+      val subtitles: @Composable () -> Unit = {
+        PlayerSubtitleLayer(
+          player,
+          layout,
+          raised = state.live && state.controlsVisible && !pictureInPicture.active,
+          showsSubtitles = state.selectedSubtitleTrackID != null,
+          isLive = true,
+        )
+      }
+      if (pictureInPicture.active) subtitles() else LiveOverlay(state, model, layout, pictureInPicture, adjustments, subtitles, ::close)
     }
   }
 }
@@ -236,6 +243,7 @@ private fun BoxScope.LiveOverlay(
   layout: PlayerLayoutMetrics,
   pictureInPicture: PlayerPictureInPictureState,
   adjustments: PlayerAdjustments,
+  subtitles: @Composable () -> Unit,
   onClose: () -> Unit,
 ) {
   val haptics = LocalHaptics.current
@@ -257,6 +265,7 @@ private fun BoxScope.LiveOverlay(
       label = "live scrim",
     )
     PlayerScrim { scrim }
+    subtitles()
     PlayerTransport(
       isPlaying = state.isPlaying,
       ended = false,

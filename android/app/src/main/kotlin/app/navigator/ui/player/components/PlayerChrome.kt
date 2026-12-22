@@ -132,6 +132,8 @@ fun PlayerChrome(
   scrubPreview: (@Composable BoxScope.(time: Double) -> Unit)? = null,
   topTrailing: (@Composable RowScope.() -> Unit)? = null,
   adjustLevel: () -> PlayerAdjustLevel? = { null },
+  /** Drawn over the scrim and under the controls. */
+  subtitles: @Composable () -> Unit = {},
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
   var scrubbing by remember { mutableStateOf(false) }
@@ -151,6 +153,7 @@ fun PlayerChrome(
   ) {
     if (state.live) {
       PlayerScrim { if (reduceMotion) (if (controls) 1f else 0f) else scrimAlpha }
+      subtitles()
       PlayerTransport(
         isPlaying = state.isPlaying,
         ended = state.ended,

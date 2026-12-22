@@ -7,6 +7,7 @@ import app.navigator.core.StillWatchingPreset
 import app.navigator.core.StreamingQuality
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleMode
+import app.navigator.core.SubtitleBackground
 import app.navigator.core.SubtitleOutline
 import app.navigator.core.SubtitleSize
 import java.util.Locale
@@ -30,6 +31,7 @@ class SettingsLabelsTest {
     assertDistinct(SubtitleSize.entries) { it.labelRes() }
     assertDistinct(SubtitleColor.entries) { it.labelRes() }
     assertDistinct(SubtitleOutline.entries) { it.labelRes() }
+    assertDistinct(SubtitleBackground.entries) { it.labelRes() }
   }
 
   @Test
