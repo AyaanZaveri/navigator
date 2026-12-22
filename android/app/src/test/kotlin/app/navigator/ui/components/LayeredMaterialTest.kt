@@ -1,0 +1,51 @@
+package app.navigator.ui.components
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import app.navigator.ui.theme.Palette
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class LayeredMaterialTest {
+  @Test
+  fun `sheet text keeps its contrast over any page color`() {
+    for (palette in listOf(Palette.light, Palette.dark)) {
+      val inks = mapOf(
+        "foreground" to palette.foreground,
+        "muted" to palette.glassMutedForeground,
+        "destructive" to palette.glassDestructive,
+      )
+      for (page in pages) {
+        val glass = glass(palette, page)
+        for ((name, ink) in inks) {
+          val ratio = contrast(ink, glass)
+          assertTrue(ratio >= 4.5f, "$name over $page, dark ${palette.isDark}: $ratio")
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `a gray page looks as it did under the plain tint`() {
+    val glass = glass(Palette.dark, Color.White)
+    val tint = Palette.dark.materialTint
+    assertEquals(tint.red * tint.alpha + (1f - tint.alpha), glass.red, 0.01f)
+    assertEquals(glass.red, glass.green, 0.01f)
+    assertEquals(glass.red, glass.blue, 0.01f)
+  }
+
+  private val pages = (0..6).flatMap { r -> (0..6).flatMap { g -> (0..6).map { b -> Color(r / 6f, g / 6f, b / 6f) } } }
+
+  private fun glass(palette: Palette, page: Color): Color {
+    val m = layeredMatrix(palette.materialTint).values
+    fun channel(row: Int) =
+      (m[row * 5] * page.red + m[row * 5 + 1] * page.green + m[row * 5 + 2] * page.blue + m[row * 5 + 4] / 255f).coerceIn(0f, 1f)
+    return Color(channel(0), channel(1), channel(2))
+  }
+
+  private fun contrast(a: Color, b: Color): Float {
+    val (low, high) = listOf(a.luminance(), b.luminance()).sorted()
+    return (high + 0.05f) / (low + 0.05f)
+  }
+}

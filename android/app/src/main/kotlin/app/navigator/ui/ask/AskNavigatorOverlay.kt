@@ -535,7 +535,7 @@ private fun AskComposer(
       decorator = { field ->
         Box(contentAlignment = Alignment.CenterStart) {
           if (draft.text.isEmpty()) {
-            Text(placeholder, style = textStyle, color = palette.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(placeholder, style = textStyle, color = palette.glassMutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
           field()
         }
