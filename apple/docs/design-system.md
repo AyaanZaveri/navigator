@@ -459,6 +459,12 @@ time header points at now. The loading state is the guide itself with empty
 tiles and bars for words, never a separate skeleton page, because the times
 are known before the channels are.
 
+The live player has the film player's drawers. Channels takes the place of
+Chapters: the same button icon, a picture row (`DrawerRow` with
+`.channel`) and a list that opens at the current row and closes on a choice.
+Unlike Audio & subtitles, it opens while a channel loads or after one breaks,
+since that is when a viewer wants another channel.
+
 Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
 the mark and the inset avatar in one glass capsule of two 44-point slots, at
 the top trailing edge of every tab) and from the round

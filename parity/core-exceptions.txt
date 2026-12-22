@@ -3,8 +3,8 @@
 # scripts/parity.py check fails on a gap that is not listed here, and on a listed line
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
-android/core/src/test/kotlin/app/navigator/core/player/AutoChaptersTests.kt::ranks whole and rare phrases above small talk  # skip: ranking helps Gemini Nano; the Apple model scored no better with it
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveLineup.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
@@ -40,6 +40,11 @@ android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::si
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourcePassesAServerThatSortsAndCountsNames  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresNameBounds  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aChannelWithoutAScheduleIsNotAskedEachMinute  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aFailedLookIsTriedAgain  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aProgramThatEndedIsReplaced  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theChannelListAsksForTheProgramsNearTheViewerFirst  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theNeighborsEndWithTheList  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo
@@ -62,6 +67,7 @@ android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # 
 android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
 android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/AutoChaptersTests.kt::ranks whole and rare phrases above small talk  # skip: ranking helps Gemini Nano; the Apple model scored no better with it
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsLowAboveTheChrome  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::smallWindowsLandInBetween  # todo
