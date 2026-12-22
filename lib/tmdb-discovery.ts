@@ -5,6 +5,7 @@ import { getTMDBToken } from "@/lib/tmdb-credentials";
 import { parseSeriesRouteId } from "@/lib/series-route";
 import { getTMDBArtwork } from "@/lib/tmdb-artwork";
 import type { SeerrSession } from "@/lib/server/seerr/session";
+import { cinemetaTitleArtwork } from "@/lib/artwork";
 import type { MediaItem } from "@/types/stremio";
 import type { HomeCatalogSection } from "@/lib/home-catalogs";
 import { tmdbContentRating, type TMDBCertificationData } from "@/lib/media/content-rating";
@@ -573,7 +574,9 @@ export async function tmdbMediaItem(id: string, type: TMDBMediaType, signal?: Ab
     return {
         id: title.id, imdbId: title.imdbId, type, name: title.name, description: title.overview, year: title.year,
         releaseInfo: title.releaseInfo, poster: title.poster, background: title.background,
-        logo: await getTMDBArtwork(id, type, "logo"),
+        // seerr has no logos, so the title's IMDb ID finds one
+        logo: await getTMDBArtwork(id, type, "logo")
+            ?? (title.imdbId && !await getTMDBToken() ? cinemetaTitleArtwork(title.imdbId, "logo") : undefined),
         genres: title.genres, cast: title.cast, director: title.director, writer: title.writer,
         communityRating: title.communityRating, ratingSource: title.ratingSource, voteCount: title.voteCount,
         contentRating: title.contentRating,
