@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { Check, CircleSlash, Clock, Download, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { getSeerrTitleStatus, requestSeerrTitle } from "@/app/actions/seerr";
+import { requestSeerrTitle } from "@/app/actions/seerr";
 import { Button } from "@/components/ui/button";
 import { SeerrSeasonDrawer } from "@/components/media-page/seerr-season-drawer";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
-import { SEERR_STATUS_EVENT, seerrDisplayState, seerrOpenSeasons, seerrStateRequestable, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
+import { SEERR_STATUS_EVENT, seerrDisplayState, seerrOpenSeasons, seerrStateRequestable, seerrTimeLeft, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
+import { knownSeerrStatus, readSeerrStatus, rememberSeerrStatus } from "@/lib/seerr-client";
 
 const LABELS: Record<SeerrState, string> = {
     available: "Available", partial: "Request more", downloading: "Downloading", processing: "Requested", pending: "Requested",
@@ -26,7 +27,7 @@ function StateIcon({ state }: { state: SeerrState }) {
 /** Requests a title through the connected Seerr server, and shows how far an earlier request got.
  * Renders nothing without a Seerr connection or when the whole title is already on the server. */
 export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" | "series"; id: string; tmdbId?: number; name: string }) {
-    const [status, setStatus] = useState<SeerrTitleStatus | null>(null);
+    const [status, setStatus] = useState<SeerrTitleStatus | null>(() => knownSeerrStatus({ type, id }));
     const [picking, setPicking] = useState(false);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -35,7 +36,7 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
         let active = true;
         let retry: ReturnType<typeof setTimeout> | undefined;
         // seerr asks tmdb for every title, and one dropped answer hid the button for the whole visit, so ask twice
-        const read = (last: boolean) => void getSeerrTitleStatus({ type, id, tmdbId }).catch(() => null).then(next => {
+        const read = (last: boolean) => void readSeerrStatus({ type, id, tmdbId }).then(next => {
             if (!active) return;
             const failed = !next || (next.connected && next.error !== undefined);
             if (failed && !last) retry = setTimeout(() => read(true), 3000);
@@ -66,6 +67,7 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
                 return;
             }
             setStatus(result.status);
+            rememberSeerrStatus({ type, id }, result.status);
             setPicking(false);
             toast.success(`Requested ${name}`);
         } catch {
