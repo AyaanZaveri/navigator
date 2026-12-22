@@ -16,12 +16,15 @@ public class MetadataClient(
   session: OkHttpClient = NavigatorHttp.default,
   private val cache: StartupCache? = null,
   public val titleRevision: Int = 0,
+  seerr: SeerrSession? = null,
+  seerrClient: SeerrClient? = null,
 ) {
   private val preferences: MetadataPreferences =
     MetadataPreferences(provider = preferences.provider, tmdbToken = preferences.tmdbToken, mdbListKey = preferences.mdbListKey)
   private val session: OkHttpClient = session
   public val cinemeta: CinemetaClient = CinemetaClient(session = session)
   private val http: CatalogHTTP = CatalogHTTP(session)
+  private val seerrTMDB: TMDBClient? = seerr?.let { TMDBClient(SeerrMetadata(it, seerrClient ?: SeerrClient(session))) }
 
   /**
    * Library titles read the server's details and artwork (see
@@ -31,6 +34,12 @@ public class MetadataClient(
 
   private val tmdb: TMDBClient? get() = preferences.tmdbToken?.let { TMDBClient(token = it, session = session) }
   private val selectedTMDB: TMDBClient? get() = if (preferences.provider == MetadataProvider.tmdb) tmdb else null
+
+  /**
+   * Where a title outside the library gets TMDB's data: TMDB itself, or the
+   * connected Seerr. Null when only Cinemeta is left, or was chosen.
+   */
+  private val titleTMDB: TMDBClient? get() = selectedTMDB ?: if (usesLibraryMetadata) seerrTMDB else null
 
   public suspend fun cachedTitle(kind: CatalogKind, imdbID: String): CatalogTitle? {
     if (!imdbID.isIMDbID) return null
@@ -57,7 +66,7 @@ public class MetadataClient(
   }
 
   private suspend fun fetchTitle(kind: CatalogKind, imdbID: String): CatalogTitle {
-    val selected = selectedTMDB ?: return cinemeta.title(kind = kind, imdbID = imdbID)
+    val selected = titleTMDB ?: return cinemeta.title(kind = kind, imdbID = imdbID)
     val (base, detail) = coroutineScope {
       val publicTitle = async { runCatchingCancellable { cinemeta.title(kind = kind, imdbID = imdbID) }.getOrNull() }
       val tmdbTitle = async { runCatchingCancellable { selected.title(kind = kind, imdbID = imdbID) }.getOrNull() }
