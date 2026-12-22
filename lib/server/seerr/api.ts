@@ -38,6 +38,8 @@ function authHeaders(auth: Auth | undefined): Record<string, string> {
 export async function seerrRequest<T>(server: string, path: string, request: Request = {}): Promise<{ data: T; session?: string }> {
     const url = new URL(`${server}/api/v1${path}`);
     for (const [key, value] of Object.entries(request.query ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));
+    // seerr answers 400 to a "+" or "*" in a query, and URLSearchParams writes both
+    url.search = url.search.replace(/\+/g, "%20").replace(/\*/g, "%2A");
     const response = await outboundFetch(url, {
         method: request.method ?? "GET",
         headers: {
