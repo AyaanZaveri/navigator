@@ -11,7 +11,8 @@ async function main() {
         assert.equal(artwork.publicArtworkUrl(invalid), undefined);
     }
     const calls = [];
-    let token, fail = false, provider = 'auto';
+    let token, fail = false, provider = 'auto', seerr = false;
+    let found = async () => ({ results: [], totalPages: 5 });
     const cinemeta = load('lib/cinemeta.ts', { 'server-only': {}, '@/lib/artwork': artwork }, {
         fetch: async (input, init) => {
             const url = String(input);
@@ -33,8 +34,9 @@ async function main() {
     const service = load('lib/discovery.ts', {
         'server-only': {}, '@/lib/cinemeta': cinemeta,
         '@/lib/tmdb-credentials': { getTMDBToken: async () => token },
+        '@/lib/server/tmdb-source': { hasTMDBSource: async () => Boolean(token || seerr) },
         '@/lib/server/metadata-provider': { getMetadataProvider: async () => provider, getPreferAddonMetadata: async () => false },
-        '@/lib/tmdb-discovery': { searchTMDBCatalog: async () => ({ results: [], totalPages: 5 }) },
+        '@/lib/tmdb-discovery': { searchTMDBCatalog: () => found() },
     });
     assert.equal(await service.hasTMDBDiscovery(), false);
     const rows = await Promise.all(service.cinemetaHomeRows().map(row => row.result));
@@ -63,6 +65,18 @@ async function main() {
     assert.equal((await service.searchDiscovery('Alien')).provider, 'TMDB');
     token = undefined;
     assert.equal((await service.searchDiscovery('Alien')).provider, 'Cinemeta', 'Removing the TMDB token keeps discovery usable');
+    seerr = true;
+    found = async () => ({ results: [{ id: 'tmdb:348', name: 'Alien' }], totalPages: 1 });
+    assert.equal(await service.hasTMDBTitles(), true);
+    assert.equal(await service.hasTMDBDiscovery(), false, 'Home stays on Cinemeta, because Seerr has no such charts');
+    assert.equal((await service.searchDiscovery('Alien')).provider, 'TMDB', 'A connected Seerr searches in TMDB’s place');
+    found = async () => { throw new Error('Seerr is off'); };
+    assert.equal((await service.searchDiscovery('Alien')).provider, 'Cinemeta', 'Search still answers while Seerr is off');
+    found = async () => ({ results: [], totalPages: 0 });
+    assert.equal((await service.searchDiscovery('Alien')).provider, 'Cinemeta');
+    provider = 'cinemeta';
+    assert.equal(await service.hasTMDBTitles(), false, 'Explicit Cinemeta overrides a connected Seerr');
+    provider = 'tmdb'; seerr = false;
     fail = true;
     assert.equal((await (await service.discoveryHomeFeed('cinemeta-movie')).result).status, 'error');
     console.log('PASS: no-token provider selection, fixed Cinemeta URLs, guest artwork, metadata identity, and retry failures.');
@@ -78,6 +92,7 @@ async function main() {
         '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture' }) },
         '@/lib/server/catalog-cache': {}, '@/lib/server/media-artwork': { resolveMediaArtwork: async item => item },
         '@/lib/tmdb-credentials': { getTMDBToken: async () => token },
+        '@/lib/server/tmdb-source': { hasTMDBSource: async () => Boolean(token || seerr) },
         '@/lib/server/outbound-fetch': { outboundFetch: async () => {
             if (!addonAvailable) throw new Error('Unexpected add-on request');
             return { ok: true, json: async () => ({ meta: {
