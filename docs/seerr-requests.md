@@ -29,10 +29,15 @@ Movie and show pages get a button next to Play once Seerr is connected. Episode 
 | No media row, `UNKNOWN` (1) or `DELETED` (7) | **Request** |
 | Media `PARTIALLY_AVAILABLE` (4), with seasons still open | **Request more** |
 | Newest request `PENDING` (1) | **Requested**, disabled |
-| Request `APPROVED` (2), or media `PROCESSING` (3) | **Downloading**, disabled |
+| Request `APPROVED` (2), or media `PROCESSING` (3) | **Requested** with a clock, disabled |
+| An entry in `mediaInfo.downloadStatus` with status `downloading` or `completed` | **Downloading**, disabled |
 | Newest request `DECLINED` (3) or `FAILED` (4) | **Request** (asking again is allowed) |
 | Media `BLOCKLISTED` (6) | **Blocked**, disabled |
 | Seerr user lacks `REQUEST`, `REQUEST_MOVIE`/`REQUEST_TV` or `ADMIN` | Shown, disabled |
+
+`PROCESSING` only means that Radarr or Sonarr has the title. A season that airs next year is `PROCESSING` too, so it never reads as Downloading. Only `downloadStatus`, Seerr's live copy of the download queue, does. The list also holds paused, queued and failed downloads, and those stay on Requested. For a show, the button follows its seasons: with a season left to ask for it reads **Request more**, even when another season is on its way.
+
+Seerr's Jellyfin scan sets a monitored season back to `UNKNOWN` until its next Sonarr scan. During that time the season reads as open, and the button can say **Request more** again.
 
 4K requests are a separate queue. They never mark the regular copy as requested.
 
