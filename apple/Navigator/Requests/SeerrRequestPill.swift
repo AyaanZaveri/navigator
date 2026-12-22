@@ -277,15 +277,21 @@ struct SeerrSeasonSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(HapticsService.self) private var haptics
     @State private var chosen: Set<Int>
+    /// The list as it was when the sheet opened. The new state arrives as the
+    /// sheet closes, and rows that change groups then cross each other.
+    @State private var seasons: [SeerrSeason]
+    /// On from the tap until a failure, so the button keeps waiting while the
+    /// sheet leaves instead of offering the request again.
+    @State private var isBusy = false
 
     init(model: SeerrTitleModel, name: String, send: @escaping ([Int]) async -> Bool) {
         self.model = model
         self.name = name
         self.send = send
+        _seasons = State(initialValue: model.status?.seasons ?? [])
         _chosen = State(initialValue: Set(model.status?.openSeasons.map(\.seasonNumber) ?? []))
     }
 
-    private var seasons: [SeerrSeason] { model.status?.seasons ?? [] }
     private var open: [SeerrSeason] { seasons.filter(\.isOpen) }
     private var settled: [SeerrSeason] { seasons.filter { !$0.isOpen } }
 
@@ -378,12 +384,13 @@ struct SeerrSeasonSheet: View {
 
     @ViewBuilder private var submitButton: some View {
         let action = {
+            isBusy = true
             Task {
-                if await send(chosen.sorted()) { dismiss() }
+                if await send(chosen.sorted()) { dismiss() } else { isBusy = false }
             }
         }
         // a round check the size of the close x, so the name sits in the optical center
-        SheetConfirmButton(title: "Request", spoken: buttonLabel, isBusy: model.isSending) { _ = action() }
+        SheetConfirmButton(title: "Request", spoken: buttonLabel, isBusy: isBusy) { action() }
         .disabled(chosen.isEmpty)
         .accessibilityIdentifier("seerr-seasons-submit")
     }
