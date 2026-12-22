@@ -443,3 +443,41 @@ struct PageDots: View {
         return direction == .rightToLeft ? Double(count - 1) - position : position
     }
 }
+
+/// A button label that dissolves into its next one while the button settles
+/// around the new width, instead of blinking. Labels start at the same edge,
+/// so the letters "Requesting…" and "Requested" share stay in place. `id`
+/// names the label; content that changes under one id, such as a percent,
+/// changes in place. Set the pace with `.animation(_:value:)` on the button.
+struct DissolvingLabel<Content: View>: View {
+    let id: String
+    @ViewBuilder let content: Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            content
+                .id(id)
+                // the old words leave faster than the new ones arrive, so the two barely overlap
+                .transition(.asymmetric(
+                    insertion: .modifier(active: Dissolve(hidden: true, blurs: !reduceMotion), identity: Dissolve(hidden: false, blurs: false))
+                        .animation(Motion.easeOut(0.24)),
+                    removal: .modifier(active: Dissolve(hidden: true, blurs: !reduceMotion), identity: Dissolve(hidden: false, blurs: false))
+                        .animation(Motion.easeOut(0.16))
+                ))
+        }
+        // new words travel with the label as it moves over. on their own they appear at the end
+        // of that move, beside the old ones
+        .geometryGroup()
+    }
+}
+
+private struct Dissolve: ViewModifier {
+    let hidden: Bool
+    let blurs: Bool
+
+    func body(content: Content) -> some View {
+        content.opacity(hidden ? 0 : 1).blur(radius: hidden && blurs ? 2 : 0)
+    }
+}
