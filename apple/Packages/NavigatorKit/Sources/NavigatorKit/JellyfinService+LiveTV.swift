@@ -167,9 +167,12 @@ extension JellyfinService: LiveTVSource {
             ("searchTerm", term),
             ("includeItemTypes", "TvChannel"),
             ("recursive", "true"),
-            ("limit", String(limit)),
+            // the server's own order is not by match, so the best ones can be far down.
+            ("limit", String(max(limit, 300))),
+            ("enableTotalRecordCount", "false"),
         ])
-        return (try await client.send(request).value.items ?? []).compactMap(\.channel)
+        let found = (try await client.send(request).value.items ?? []).compactMap(\.channel)
+        return Array(found.bestMatches(for: term).prefix(limit))
     }
 
     // MARK: Playback

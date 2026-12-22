@@ -513,6 +513,14 @@ struct EPGLogoDirectoryTests {
 }
 
 struct LiveChannelInSearchTests {
+    @Test func aNameThatStartsWithTheSearchComesFirst() {
+        let names = ["SPORTSNET ONE", "CA | TSN 2", "TSN 1", "Spectrum Sportsnet", "TSN+", "CA: Tsn 4K"]
+        let channels = names.map { LiveChannel(id: $0, name: $0) }
+        #expect(channels.bestMatches(for: "tsn ").map(\.name) == ["TSN 1", "TSN+", "CA | TSN 2", "CA: Tsn 4K", "SPORTSNET ONE", "Spectrum Sportsnet"])
+        // punctuation alone has nothing to rank by.
+        #expect(channels.bestMatches(for: "+").map(\.name) == names)
+    }
+
     @Test func aChannelListedAsAMovieIsNotATitle() {
         // aiostreams answers a movie search with live channels too.
         let channel = BaseItemDto(genres: ["SPORTS NETWORKS"], id: "1", name: "SPORTSNET", primaryImageAspectRatio: 1, type: .movie)

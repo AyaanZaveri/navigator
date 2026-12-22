@@ -20,6 +20,27 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     }
 }
 
+extension [LiveChannel] {
+    /// Names that start with the search, then names with a word that does,
+    /// then the rest. Each part keeps its order.
+    // "tsn" is also inside "Sportsnet", which must not come before TSN.
+    func bestMatches(for term: String) -> [LiveChannel] {
+        func words(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+                .split { !$0.isLetter && !$0.isNumber }
+                .joined(separator: " ")
+        }
+        let wanted = words(term)
+        guard !wanted.isEmpty else { return self }
+        var parts: [[LiveChannel]] = [[], [], []]
+        for channel in self {
+            let name = words(channel.name)
+            parts[name.hasPrefix(wanted) ? 0 : name.contains(" " + wanted) ? 1 : 2].append(channel)
+        }
+        return parts.flatMap { $0 }
+    }
+}
+
 /// One program in a channel's schedule.
 public struct LiveProgram: Identifiable, Hashable, Sendable {
     public let id: String
