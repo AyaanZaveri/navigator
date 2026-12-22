@@ -65,6 +65,7 @@ import app.navigator.core.MetadataClient
 import app.navigator.core.Route
 import app.navigator.core.Wordmark
 import app.navigator.core.runCatchingCancellable
+import app.navigator.core.SeerrTitle
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.FixedPalette
@@ -203,6 +204,19 @@ fun MediaCard(
     ArtworkURL.candidates(listOf(catalogPoster ?: catalog?.title?.poster), ArtworkURL.Usage.poster, pixelWidth = (width.value * density).toDouble()) +
       listOfNotNull(container?.appModel?.artworkURL(item.poster, width.value, density))
   }
+  // cinemeta has no poster for some titles. seerr sends tmdb's, without a tmdb token, so a card with nothing to
+  // draw asks it before it gives up.
+  val seerrSession = container?.seerr?.session?.collectAsStateWithLifecycle()?.value
+  val seerrPoster: (suspend () -> String?)? = remember(catalog, seerrSession, container, titleRevision, width, density) {
+    if (container == null || catalog == null || seerrSession == null) {
+      null
+    } else {
+      suspend {
+        val poster = container.seerr.poster(SeerrTitle(catalog.title), container.metadataSettings.client)
+        ArtworkURL.candidates(listOf(poster), ArtworkURL.Usage.poster, pixelWidth = (width.value * density).toDouble()).firstOrNull()
+      }
+    }
+  }
   val pageArtwork = remember(catalog) { catalog?.let { catalogTitleArtwork(it.title) } }
   val pressBegan = rememberTitlePrefetch(catalog?.title, item = if (catalog == null) item else null, artwork = pageArtwork)
 
@@ -284,6 +298,7 @@ fun MediaCard(
           composedAlpha = { composedAlpha.value },
           genre = genre,
           posterSources = posterSources,
+          morePosters = seerrPoster,
         )
       }
       Column(
@@ -411,6 +426,7 @@ private fun PosterFace(
   composedAlpha: () -> Float,
   genre: String?,
   posterSources: List<String>,
+  morePosters: (suspend () -> String?)?,
 ) {
   val shape = RoundedCornerShape(Radius.large)
   val height = (width.value * 1.5f).roundToInt().dp
@@ -426,7 +442,7 @@ private fun PosterFace(
       .clearAndSetSemantics {},
   ) {
     if (composed == null && !pending) {
-      ArtworkImage(sources = posterSources, identity = item.id, shape = shape, modifier = Modifier.matchParentSize())
+      ArtworkImage(sources = posterSources, identity = item.id, shape = shape, fallback = morePosters, modifier = Modifier.matchParentSize())
     } else if (composed == null || composedAlpha() < 1f) {
       // the card's plain surface while its final art is on the way, and under it as it dissolves in:
       // never the ordinary poster first.
