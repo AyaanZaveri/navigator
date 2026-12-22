@@ -83,6 +83,8 @@ final class LiveLogoTiles {
         let guide = source == .iptvEPG ? await EPGLogoDirectory.shared.logo(for: channel.name) : nil
         let match = source == .server ? nil : await Self.match(channel.name)
         let file = Task { await Self.image(server) }
+        // who picks IPTV-EPG wants public logos. many a server's sharp logo is one "4K UHD" banner for a hundred channels.
+        let prefersPublic = source == .iptvEPG
 
         // most servers' logos are too small, and slow: many only point to the
         // provider's own host. so a sharp logo of the same channel does not
@@ -91,7 +93,7 @@ final class LiveLogoTiles {
         var sharp = if let image = await Self.image(first) { await Self.make(image) } else { LiveLogoTile?.none }
         sharp?.url = first
         if let sharp, !sharp.tile.isWhite {
-            if guide == nil {
+            if !prefersPublic {
                 cache.setObject(Box(sharp), forKey: key, cost: sharp.cost)
                 Task { await settle(sharp, server: server, file: file, key: key) }
             } else {
@@ -102,7 +104,9 @@ final class LiveLogoTiles {
         }
 
         let better = [guide, match?.url].compactMap(\.self)
-        let finished = Task { await finish(better: better, guide: guide, match: match, sharp: sharp, server: server, file: file, key: key) }
+        let finished = Task {
+            await finish(better: better, guide: guide, match: match, prefersPublic: prefersPublic, sharp: sharp, server: server, file: file, key: key)
+        }
         guard let sharp else { return await finished.value }
         // a host can take ten seconds or more, and an empty tile says nothing.
         // the tile with its color is for the next look.
@@ -122,15 +126,16 @@ final class LiveLogoTiles {
     private static let colorWait: Duration = .milliseconds(1500)
 
     /// The best tile once the server's own logo is here.
-    private func finish(better: [URL], guide: URL?, match: ChannelLogoCatalog.Match?, sharp: LiveLogoTile?, server: URL?,
-                        file: Task<UIImage?, Never>, key: NSString) async -> LiveLogoTile? {
+    private func finish(better: [URL], guide: URL?, match: ChannelLogoCatalog.Match?, prefersPublic: Bool, sharp: LiveLogoTile?,
+                        server: URL?, file: Task<UIImage?, Never>, key: NSString) async -> LiveLogoTile? {
         let own = await file.value
         var made = if let own { await Self.make(own) } else { LiveLogoTile?.none }
         made?.url = server
         // these hosts refuse a request now and then during a fast scroll, so try the next one.
         var missed = own == nil && server != nil
+        let soft = (own?.cgImage?.width ?? 0) < ChannelLogoCatalog.sharpWidth
         for url in better {
-            if url != guide, let match, (own?.cgImage?.width ?? 0) >= ChannelLogoCatalog.sharpWidth || (made != nil && match.isSeries) { continue }
+            if url != guide, let match, !(soft || prefersPublic) || (made != nil && match.isSeries) { continue }
             var ready = sharp?.url == url ? sharp : nil
             if ready == nil, let image = await Self.image(url) { ready = await Self.make(image) }
             guard var found = ready else {

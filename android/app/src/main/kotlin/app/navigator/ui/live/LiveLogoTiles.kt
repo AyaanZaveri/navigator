@@ -136,6 +136,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
     val guide = if (source == ChannelLogoSource.iptvEPG) EPGLogoDirectory.shared.logo(channel.name) else null
     val match = if (source == ChannelLogoSource.server) null else withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel.name) }
     val file = scope.async { load(server) }
+    // who picks IPTV-EPG wants public logos. many a server's sharp logo is one "4K UHD" banner for a hundred channels.
+    val prefersPublic = source == ChannelLogoSource.iptvEPG
 
     // most servers' logos are too small, and slow: many only point to the
     // provider's own host. so a sharp logo of the same channel does not
@@ -143,7 +145,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
     val first = guide ?: match?.takeUnless { it.isSeries }?.url
     val sharp = first?.let { load(it) }?.let { make(it) }?.from(first)
     if (sharp != null && !sharp.tile.isWhite) {
-      if (guide == null) {
+      if (!prefersPublic) {
         cache.put(key, sharp)
         scope.launch { settle(sharp, server, file, key) }
       } else {
@@ -153,7 +155,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
       return sharp
     }
 
-    val finished = scope.async { finish(guide, match, sharp, server, file, key) }
+    val finished = scope.async { finish(guide, match, prefersPublic, sharp, server, file, key) }
     if (sharp == null) return finished.await()
     // a host can take ten seconds or more, and an empty tile says nothing.
     // the tile with its color is for the next look.
@@ -166,6 +168,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
   private suspend fun finish(
     guide: String?,
     match: ChannelLogoCatalog.Match?,
+    prefersPublic: Boolean,
     sharp: LiveLogoTile?,
     server: String?,
     file: Deferred<Found?>,
@@ -175,7 +178,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
     var made = own?.let { make(it) }?.from(server)
     val better = ArrayList<String>()
     if (guide != null) better.add(guide)
-    if (match != null && (own?.width ?: 0) < ChannelLogoCatalog.sharpWidth && (made == null || !match.isSeries)) better.add(match.url)
+    val soft = (own?.width ?: 0) < ChannelLogoCatalog.sharpWidth
+    if (match != null && (soft || prefersPublic) && (made == null || !match.isSeries)) better.add(match.url)
     // these hosts refuse a request now and then during a fast scroll, so try the next one.
     var missed = own == null && server != null
     for (url in better) {
@@ -337,7 +341,7 @@ private class LiveLogoFiles(private val caches: File) {
 
   private companion object {
     /** Change the number when a rule in `LogoTile` or [LiveLogoTiles] changes. */
-    const val NAME = "channel-tiles-2"
+    const val NAME = "channel-tiles-3"
 
     /** A channel can change its logo, so a tile is made again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000
