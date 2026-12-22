@@ -91,6 +91,8 @@ public data class SeerrSeason(
   val name: String,
   val episodeCount: Int,
   val state: SeerrState,
+  /** The season's poster, or the show's when the season has none. */
+  val poster: String? = null,
 )
 
 /** What one title looks like on the connected Seerr server. */

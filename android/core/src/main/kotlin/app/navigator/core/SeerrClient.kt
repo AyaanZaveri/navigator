@@ -270,6 +270,7 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
           name = season.name?.trim()?.takeIf { it.isNotEmpty() }?.take(120) ?: "Season $number",
           episodeCount = season.episodeCount ?: 0,
           state = if (seasonState == SeerrState.blocked) SeerrState.requestable else seasonState,
+          poster = poster(season.posterPath) ?: poster(details.posterPath),
         )
       }
     }
@@ -333,9 +334,19 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
   private data class InfoSeason(val seasonNumber: Int? = null, val status: Int? = null)
 
   @Serializable
-  private data class DetailSeason(val seasonNumber: Int? = null, val name: String? = null, val episodeCount: Int? = null)
+  private data class DetailSeason(
+    val seasonNumber: Int? = null,
+    val name: String? = null,
+    val episodeCount: Int? = null,
+    val posterPath: String? = null,
+  )
+
+  /** Seerr sends TMDB's bare file path. Anything else is dropped, so a server can't point the app at another host. */
+  private fun poster(path: String?): String? =
+    path?.takeIf { posterPath.matches(it) }?.let { "https://image.tmdb.org/t/p/w342$it" }
 
   private companion object {
+    val posterPath = Regex("^/[\\w.-]+\\.(jpg|jpeg|png|webp)$", RegexOption.IGNORE_CASE)
     const val sessionCookieName = "connect.sid"
     const val MAX_REDIRECTS = 5
     val jsonType = "application/json".toMediaType()

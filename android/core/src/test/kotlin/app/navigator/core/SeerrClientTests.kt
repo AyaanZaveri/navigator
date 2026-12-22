@@ -114,8 +114,8 @@ class SeerrClientTests {
     val details = """
       {"mediaInfo":{"status":4,"requests":[{"id":4,"status":1,"is4k":false,"seasons":[{"seasonNumber":3}]}],
         "seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5},{"seasonNumber":3,"status":2}]},
-       "seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":3},
-         {"seasonNumber":1,"name":"Season 1","episodeCount":10},{"seasonNumber":2,"name":"Season 2","episodeCount":10},
+       "posterPath":"/show.jpg","seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":3},
+         {"seasonNumber":1,"name":"Season 1","episodeCount":10,"posterPath":"/one.jpg"},{"seasonNumber":2,"name":"Season 2","episodeCount":10,"posterPath":"//evil.test/a.jpg"},
          {"seasonNumber":3,"name":"Season 3","episodeCount":10},{"seasonNumber":4,"name":"","episodeCount":8}]}
     """.trimIndent()
     val http = StubHttp { request -> if (request.path == "/api/v1/tv/1399") StubResponse(200, details) else null }
@@ -132,5 +132,7 @@ class SeerrClientTests {
     )
     assertEquals("Season 4", seasons.last().name)
     assertEquals(10, seasons.first().episodeCount)
+    // a season without a usable poster shows the show's
+    assertEquals(listOf("one", "show"), seasons.take(2).map { it.poster?.removePrefix("https://image.tmdb.org/t/p/w342/")?.removeSuffix(".jpg") })
   }
 }
