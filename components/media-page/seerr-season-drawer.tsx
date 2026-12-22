@@ -123,10 +123,10 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
             <div className="flex shrink-0 justify-end p-4 pt-3">
                 <Button type="button" size={phone ? "md" : "sm"} className={phone ? "w-full" : "min-w-36"} disabled={sending || !chosen.length} aria-busy={sending || undefined}
                     onClick={() => onRequest([...chosen].sort((a, b) => a - b))}>
+                    {/* always the count: "all" would be wrong once a season is already requested */}
                     {sending ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
                         : !chosen.length ? "Request seasons"
-                            : all && choosable.length > 1 ? "Request all"
-                                : `Request ${chosen.length} ${chosen.length === 1 ? "season" : "seasons"}`}
+                            : `Request ${chosen.length} ${chosen.length === 1 ? "season" : "seasons"}`}
                 </Button>
             </div>
         </DrawerContent>
