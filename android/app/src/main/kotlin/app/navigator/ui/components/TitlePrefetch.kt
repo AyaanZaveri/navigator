@@ -20,6 +20,9 @@ import app.navigator.core.MediaKind
 import app.navigator.core.MetadataClient
 import app.navigator.core.TitleDetails
 import app.navigator.core.libraryAvailability
+import app.navigator.core.SeerrTitle
+import app.navigator.core.SeerrSession
+import app.navigator.core.SeerrAccount
 import app.navigator.core.runCatchingCancellable
 import app.navigator.ui.navigation.TitleArtwork
 import app.navigator.ui.theme.NavigatorTheme
@@ -77,6 +80,8 @@ interface TitlePageWarmer {
  * - A catalog title (TMDB, Cinemeta): its details, unless already saved on
  *   the device, and whether the signed-in library has it. A title the
  *   library has opens straight as the library page ([libraryItem]).
+ *   A title it lacks opens with its Request pill in place, because a
+ *   connected Seerr server was asked about it too.
  * - A library title: the page's first load through [page]
  *   (`TitlePageWarmer.warm`).
  * - The logo the page will draw, decoded and measured, and its backdrop on
@@ -109,11 +114,14 @@ class TitlePrefetch {
     val density: Float,
     /** The window, for the page size before any title page has drawn. */
     val window: DpSize,
+    val seerr: SeerrAccount? = null,
+    /** The Seerr connection, or null without one. A new one has something to say about titles already seen. */
+    val seerrSession: SeerrSession? = null,
   ) {
     val key: String
       get() {
         val id = item?.let { "item:${it.id}" } ?: catalog?.let { "${it.kind.rawValue}:${it.id}" } ?: ""
-        return "$revision:$light:${service?.let { System.identityHashCode(it).toString() } ?: "-"}:$id"
+        return "$revision:${seerrSession?.let { System.identityHashCode(it) } ?: "-"}:$light:${service?.let { System.identityHashCode(it).toString() } ?: "-"}:$id"
       }
   }
 
@@ -127,6 +135,9 @@ class TitlePrefetch {
 
   /** Library items found for catalog titles, per server. */
   private val libraryItems = HashMap<String, MediaItem>()
+
+  /** Catalog titles the library did not have when their card was on screen. */
+  private val missing = HashSet<String>()
 
   /** The backdrop each warmed page draws, blurred only when its card is pressed. */
   private val backdrops = HashMap<String, Pair<String, DpSize>>()
@@ -156,6 +167,12 @@ class TitlePrefetch {
     service ?: return null
     return libraryItems[libraryKey(title, service)]
   }
+
+  /**
+   * The library lacked this title a moment ago, so its page can open that way
+   * instead of drawing Play first. The page still checks again.
+   */
+  fun isMissing(title: CatalogTitle, service: JellyfinService?): Boolean = service != null && libraryKey(title, service) in missing
 
   private fun pump() {
     while (running < width && queue.isNotEmpty()) {
@@ -199,6 +216,14 @@ class TitlePrefetch {
       warmArt(request.artwork, details = null, catalog = title, item = title.mediaSummary, request = request)
     }
 
+    // what seerr can do about a missing title. only for a signed-in library: without one the page
+    // offers sign in, not a request.
+    val requests = async {
+      val seerr = request.seerr ?: return@async
+      if (catalog == null || request.service == null || request.seerrSession == null || found.await() != null) return@async
+      seerr.warm(SeerrTitle(catalog), request.metadata)
+    }
+
     // a library title: its page's first load, then the art that page draws.
     val item = found.await()
     val service = request.service
@@ -212,6 +237,7 @@ class TitlePrefetch {
       }
     }
     catalogArt.await()
+    requests.await()
     plain.await()
   }
 
@@ -219,6 +245,8 @@ class TitlePrefetch {
     val key = libraryKey(catalog, service)
     libraryItems[key]?.let { return it }
     val availability = runCatchingCancellable { service.libraryAvailability(catalog) }.getOrNull()
+    if (missing.size > 500) missing.clear()
+    if (availability == LibraryAvailability.Missing) missing.add(key) else missing.remove(key)
     val id = (availability as? LibraryAvailability.Available)?.itemID ?: return null
     val item = runCatchingCancellable { service.loadItem(id) }.getOrNull() ?: return null
     if (libraryItems.size > 200) libraryItems.clear()
@@ -289,7 +317,8 @@ fun rememberTitlePrefetch(catalog: CatalogTitle?, item: MediaItem? = null, artwo
   val light = !NavigatorTheme.palette.isDark
   val density = LocalDensity.current.density
   val window = rememberLayoutMetrics().size
-  val request = remember(catalog, item, artwork, service, preferences, revision, light, density, window) {
+  val seerrSession by container.seerr.session.collectAsStateWithLifecycle()
+  val request = remember(catalog, item, artwork, service, preferences, revision, light, density, window, seerrSession) {
     TitlePrefetch.Request(
       catalog = catalog,
       item = item,
@@ -301,6 +330,8 @@ fun rememberTitlePrefetch(catalog: CatalogTitle?, item: MediaItem? = null, artwo
       light = light,
       density = density,
       window = window,
+      seerr = container.seerr,
+      seerrSession = seerrSession,
     )
   }
   val prefetch = TitlePrefetch.shared

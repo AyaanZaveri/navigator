@@ -49,6 +49,9 @@ internal fun CatalogTitleView(entry: CatalogEntry, artwork: TitleArtwork?) {
 
   // a title prefetching already found in the library opens as the library page from the first frame.
   val libraryItem = resolution.libraryItem ?: TitlePrefetch.shared.libraryItem(entry.title, service)
+  // the card already found out, so the page does not start with a play button it then takes away.
+  val availability = resolution.availability
+    ?: LibraryAvailability.Missing.takeIf { TitlePrefetch.shared.isMissing(entry.title, service) }
   if (libraryItem != null) {
     // the library page keeps the logo on screen instead of starting over from the server's, which would blink.
     val handoff = shownLogo?.let { logo -> (artwork ?: TitleArtwork(backdrop = null, logo = null)).copy(logo = logo) } ?: artwork
@@ -59,7 +62,7 @@ internal fun CatalogTitleView(entry: CatalogEntry, artwork: TitleArtwork?) {
     }
     TitlePage(
       model = model,
-      access = CatalogAccess.of(signedIn = service != null, failed = resolution.failed, availability = resolution.availability),
+      access = CatalogAccess.of(signedIn = service != null, failed = resolution.failed, availability = availability),
       artwork = artwork,
       onLogo = { shownLogo = it },
       retry = { resolver.retry(service) },
