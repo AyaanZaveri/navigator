@@ -23,11 +23,11 @@ import kotlinx.coroutines.flow.update
 /** The top-level tabs, as in `Navigation.swift` and `mobile/app/(tabs)/_layout.tsx`. */
 enum class AppTab(@StringRes val title: Int, val icon: Lucide) {
   home(R.string.tab_home, Lucide.house),
+  library(R.string.tab_library, Lucide.library),
 
   // parity: browse.live-tv
   /** Shows only when the server has live TV. */
   liveTV(R.string.tab_live_tv, Lucide.tv),
-  library(R.string.tab_library, Lucide.library),
   downloads(R.string.tab_downloads, Lucide.download),
   search(R.string.tab_search, Lucide.search),
   ;

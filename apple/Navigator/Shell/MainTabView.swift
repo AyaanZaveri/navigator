@@ -42,9 +42,16 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.home.accessibilityIdentifier)
 
             #if os(iOS)
+            Tab(value: AppTab.library) {
+                TabStack(tab: .library) { LibraryScreen() }
+            } label: {
+                TabLabel(tab: .library, selected: router.tab == .library)
+            }
+            .accessibilityIdentifier(AppTab.library.accessibilityIdentifier)
+
             // a place of its own, not a library chip: channels go by the clock
             // and by the provider's groups, not by title. a server without live
-            // tv keeps the four tabs it had.
+            // tv keeps the four tabs it had, and library keeps its place either way.
             if showsLiveTV {
                 Tab(value: AppTab.liveTV) {
                     TabStack(tab: .liveTV) { LiveTVScreen() }
@@ -53,13 +60,6 @@ struct MainTabView: View {
                 }
                 .accessibilityIdentifier(AppTab.liveTV.accessibilityIdentifier)
             }
-
-            Tab(value: AppTab.library) {
-                TabStack(tab: .library) { LibraryScreen() }
-            } label: {
-                TabLabel(tab: .library, selected: router.tab == .library)
-            }
-            .accessibilityIdentifier(AppTab.library.accessibilityIdentifier)
 
             Tab(value: AppTab.downloads) {
                 TabStack(tab: .downloads) { DownloadsScreen() }

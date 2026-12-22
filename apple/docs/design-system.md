@@ -417,7 +417,7 @@ on iOS 26 it sits in its own circle at the trailing end of the bar, as in
 Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it
 as a plain tab. The tab bar has no badges.
 
-Live TV is a fourth tab after Home, shown only when the server has a live TV
+Live TV is a fourth tab after Library, shown only when the server has a live TV
 library (`LiveTVModel.isAvailable`). It is not a chip in Library: a viewer
 finds a title by name and a channel by the clock. A server without live TV
 keeps the three tabs. The answer is saved per account, so the bar does not

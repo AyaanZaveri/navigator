@@ -1,14 +1,14 @@
 import NavigatorKit
 import SwiftUI
 
-/// The top-level tabs. On iOS: Home, Live TV when the server has it,
-/// Library, Downloads and Search, with Settings behind the account button. Apple TV has no account button, so
+/// The top-level tabs. On iOS: Home, Library, Live TV when the server
+/// has it, Downloads and Search, with Settings behind the account button. Apple TV has no account button, so
 /// Settings stays a tab there, and the library and downloads are iOS only.
 enum AppTab: String, Hashable, CaseIterable {
     case home
     #if os(iOS)
-    case liveTV = "live-tv"
     case library
+    case liveTV = "live-tv"
     case downloads
     #endif
     case search
