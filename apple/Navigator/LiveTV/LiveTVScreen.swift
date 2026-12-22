@@ -224,23 +224,21 @@ private struct LiveGroupSheet: View {
         NavigationStack {
             ScrollViewReader { reader in
                 List {
-                    if editing, !found.isEmpty {
-                        Section {
-                            hideAll(found)
-                        } footer: {
-                            Text("Hidden groups do not show in the guide or in Search. Your favorites always show.")
-                                .foregroundStyle(Palette.foreground)
-                        }
-                    }
                     Section {
                         ForEach(found) { group in
                             if editing { hideRow(group) } else { chooseRow(group) }
                         }
+                    } header: {
+                        if editing, !found.isEmpty { note(found) }
                     }
                 }
-                // the list's own margin is a section's; the field above is part of this one.
-                .contentMargins(.top, Spacing.s, for: .scrollContent)
-                .onAppear { reader.scrollTo(live.selected.id, anchor: .center) }
+                // the list's own margin is a section's; the field above is part of this one. the note brings its own.
+                .contentMargins(.top, editing ? 0 : Spacing.s, for: .scrollContent)
+                .onAppear {
+                    if !editing { reader.scrollTo(live.selected.id, anchor: .center) }
+                }
+                // a new list for each mode: a kept one holds its place, which hides the note under the search field.
+                .id(editing)
             }
             .overlay {
                 if found.isEmpty {
@@ -253,7 +251,7 @@ private struct LiveGroupSheet: View {
                     .padding(.horizontal, Spacing.l)
                     .padding(.bottom, Spacing.xs)
             })
-            .navigationTitle(editing ? "Hide groups" : "Channel groups")
+            .navigationTitle(editing ? "Edit groups" : "Channel groups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // a tap on a group already chooses it, so there is nothing to confirm.
@@ -321,25 +319,33 @@ private struct LiveGroupSheet: View {
         .accessibilityIdentifier("live-group-hide-\(group.id)")
     }
 
-    /// One tap for every row the search found, such as all the 24/7 groups.
-    private func hideAll(_ groups: [LiveChannelGroup]) -> some View {
+    /// What the eyes below do, with a quiet button for all of them at once.
+    private func note(_ groups: [LiveChannelGroup]) -> some View {
         let hides = groups.contains { !live.isHidden($0) }
         let count = "\(groups.count) \(groups.count == 1 ? "group" : "groups")"
-        return Button {
-            haptics.play(hides ? .toggleOff : .toggleOn)
-            live.setHidden(hides, groups)
-        } label: {
-            HStack(spacing: Spacing.m) {
-                // the icon says what the tap does, and lines up with the groups' own.
-                LiveGroupMark(icon: .symbol(hides ? .eyeOff : .eye))
-                Text(term.isEmpty ? (hides ? "Hide all groups" : "Show all groups") : (hides ? "Hide these \(count)" : "Show these \(count)"))
-                    .font(TypeRole.row.font)
-                    .foregroundStyle(Palette.foreground)
-                Spacer(minLength: 0)
+        return HStack(spacing: Spacing.m) {
+            Text(term.isEmpty ? "Choose the groups to show in the guide and Search. Favorites always show." : "\(count) found")
+                .font(TypeRole.footnote.font)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // a provider can send hundreds of groups: hide all, then show the few to keep.
+            // with a search it acts on every row found, such as all the 24/7 groups.
+            Button {
+                haptics.play(hides ? .toggleOff : .toggleOn)
+                live.setHidden(hides, groups)
+            } label: {
+                Text(hides ? "Hide all" : "Show all")
+                    .font(TypeRole.control.font.weight(.semibold))
+                    .fixedSize()
+                    .frame(minHeight: ControlMetrics.minHeight)
+                    .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.borderless)
+            .accessibilityLabel(term.isEmpty ? (hides ? "Hide all groups" : "Show all groups") : (hides ? "Hide these \(count)" : "Show these \(count)"))
+            .accessibilityIdentifier("live-groups-hide-all")
         }
-        .accessibilityIdentifier("live-groups-hide-all")
+        // the sheet is glass over bright tiles, where gray is lost.
+        .foregroundStyle(Palette.foreground)
+        .textCase(nil)
     }
 
     private func row<Mark: View>(_ group: LiveChannelGroup, dimmed: Bool = false, @ViewBuilder mark: () -> Mark) -> some View {

@@ -5,15 +5,20 @@
 
     <!-- groups -->
     <string name="live_groups">Channel groups</string>
-    <string name="live_groups_hide">Hide groups</string>
     <string name="live_groups_edit">Edit</string>
     <string name="live_groups_edit_label">Edit groups</string>
     <string name="live_groups_done">Done</string>
     <string name="live_groups_search">Search groups</string>
     <string name="live_groups_search_clear">Clear search</string>
-    <string name="live_groups_note">Hidden groups do not show in the guide or in Search. Your favorites always show.</string>
-    <string name="live_groups_hide_all">Hide all groups</string>
-    <string name="live_groups_show_all">Show all groups</string>
+    <string name="live_groups_note">Choose the groups to show in the guide and Search. Favorites always show.</string>
+    <string name="live_groups_hide_all">Hide all</string>
+    <string name="live_groups_show_all">Show all</string>
+    <string name="live_groups_hide_all_label">Hide all groups</string>
+    <string name="live_groups_show_all_label">Show all groups</string>
+    <plurals name="live_groups_found">
+        <item quantity="one">%1$d group found</item>
+        <item quantity="other">%1$d groups found</item>
+    </plurals>
     <plurals name="live_groups_hide_found">
         <item quantity="one">Hide this %1$d group</item>
         <item quantity="other">Hide these %1$d groups</item>

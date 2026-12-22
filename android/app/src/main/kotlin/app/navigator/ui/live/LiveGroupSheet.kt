@@ -70,6 +70,7 @@ import app.navigator.ui.components.cardButton
 import app.navigator.ui.library.LibraryMessage
 import app.navigator.ui.player.components.playerFlagDrawable
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
@@ -109,10 +110,12 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
     haptics.play(HapticFeedback.selection)
     query.clearText()
     editing = on
+    // the note that explains the eyes is at the top.
+    if (on) list.requestScrollToItem(0)
     if (!on) live.applyHidden()
   }
 
-  val title = stringResource(if (editing) R.string.live_groups_hide else R.string.live_groups)
+  val title = stringResource(if (editing) R.string.live_groups_edit_label else R.string.live_groups)
   FloatingSheet(onDismissRequest = onDismiss, paneTitle = title, modifier = Modifier.testTag("live-groups-sheet")) {
     val dismiss = LocalSheetDismiss.current ?: onDismiss
     Row(
@@ -180,24 +183,20 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
       } else if (editing) {
         item(key = "hide-all", contentType = "hide-all") {
           val hides = found.any { !isGroupHidden(it) }
-          // one tap for every row the search found, such as all the 24/7 groups.
-          val label = when {
-            term.isEmpty() -> stringResource(if (hides) R.string.live_groups_hide_all else R.string.live_groups_show_all)
-            else -> pluralStringResource(if (hides) R.plurals.live_groups_hide_found else R.plurals.live_groups_show_found, found.size, found.size)
-          }
-          // the icon says what the tap does, and lines up with the groups' own.
-          GroupRow(
-            icon = LiveGroupIcon.Symbol(if (hides) Lucide.eyeOff else Lucide.eye),
-            label = label,
-            tag = "live-groups-hide-all",
-            // what hiding does, under the words it explains. a search needs the room for its results.
-            note = if (term.isEmpty()) stringResource(R.string.live_groups_note) else null,
+          GroupsNote(
+            // a provider can send hundreds of groups: hide all, then show the few to keep.
+            text = if (term.isEmpty()) stringResource(R.string.live_groups_note) else pluralStringResource(R.plurals.live_groups_found, found.size, found.size),
+            action = stringResource(if (hides) R.string.live_groups_hide_all else R.string.live_groups_show_all),
+            // the button acts on every row the search found, such as all the 24/7 groups, so its spoken name counts them.
+            actionLabel = when {
+              term.isEmpty() -> stringResource(if (hides) R.string.live_groups_hide_all_label else R.string.live_groups_show_all_label)
+              else -> pluralStringResource(if (hides) R.plurals.live_groups_hide_found else R.plurals.live_groups_show_found, found.size, found.size)
+            },
             onClick = {
               haptics.play(if (hides) HapticFeedback.toggleOff else HapticFeedback.toggleOn)
               live.setHidden(hides, found)
             },
           )
-          if (term.isEmpty()) Spacer(Modifier.height(Spacing.m))
         }
       }
       items(found, key = { it.id }, contentType = { "row" }) { group ->
@@ -239,6 +238,32 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
   }
 }
 
+/** What the eyes below do, with a quiet button for all of them at once. */
+@Composable
+private fun GroupsNote(text: String, action: String, actionLabel: String, onClick: () -> Unit) {
+  val palette = NavigatorTheme.palette
+  Row(
+    // the button's own padding makes up the rest of the end margin, so its label ends where the eyes do.
+    Modifier.fillMaxWidth().padding(start = Spacing.xl, end = Spacing.xl - Spacing.m, bottom = Spacing.xs),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(text, Modifier.weight(1f), style = TypeRole.listNote.style, color = palette.glassMutedForeground)
+    Box(
+      Modifier
+        .clip(CircleShape)
+        .clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = ControlMetrics.minHeight)
+        .padding(horizontal = Spacing.m)
+        .semantics { contentDescription = actionLabel }
+        .testTag("live-groups-hide-all"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(action, Modifier.clearAndSetSemantics { }, style = TypeRole.control.face(NavigatorFace.semibold).style, color = palette.foreground, maxLines = 1)
+    }
+  }
+}
+
 @Composable
 private fun GroupRow(
   icon: LiveGroupIcon,
@@ -247,7 +272,6 @@ private fun GroupRow(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   dimmed: Boolean = false,
-  note: String? = null,
   clickLabel: String? = null,
   mark: @Composable () -> Unit = {},
 ) {
@@ -261,20 +285,17 @@ private fun GroupRow(
       .then(modifier)
       .testTag(tag),
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-    // the icon stays with the label's line when a note follows it.
-    verticalAlignment = if (note == null) Alignment.CenterVertically else Alignment.Top,
+    verticalAlignment = Alignment.CenterVertically,
   ) {
     GroupMark(icon, Modifier.alpha(if (dimmed) 0.5f else 1f))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-      Text(
-        label,
-        style = TypeRole.row.style,
-        color = if (dimmed) palette.glassMutedForeground else palette.foreground,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-      note?.let { Text(it, style = TypeRole.listNote.style, color = palette.glassMutedForeground) }
-    }
+    Text(
+      label,
+      Modifier.weight(1f),
+      style = TypeRole.row.style,
+      color = if (dimmed) palette.glassMutedForeground else palette.foreground,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
     mark()
   }
 }
