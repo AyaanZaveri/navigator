@@ -185,11 +185,11 @@ public struct MetadataClient: Sendable {
     }
 
     public func seriesCast(tmdbID: Int) async throws -> [TitlePerson] {
-        try await selectedTMDB?.seriesCast(tmdbID: tmdbID) ?? []
+        try await titleTMDB?.seriesCast(tmdbID: tmdbID) ?? []
     }
 
     public func seasonFacts(tmdbID: Int, season: Int) async throws -> [Int: EpisodeMetadata] {
-        try await selectedTMDB?.seasonFacts(tmdbID: tmdbID, season: season) ?? [:]
+        try await titleTMDB?.seasonFacts(tmdbID: tmdbID, season: season) ?? [:]
     }
 
     public func validateTMDBToken() async throws {
