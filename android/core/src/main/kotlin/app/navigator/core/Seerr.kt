@@ -2,6 +2,9 @@ package app.navigator.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.Duration
+import java.time.Instant
+import kotlin.math.floor
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // Seerr (Jellyseerr, Overseerr) status rules, ported from the web app's lib/seerr.ts so a title
@@ -80,7 +83,22 @@ public enum class SeerrState {
  * One entry of Seerr's live download list, which it reads from Radarr and
  * Sonarr every minute. [season] is null for a movie.
  */
-public data class SeerrDownload(val status: String?, val season: Int? = null)
+public data class SeerrDownload(
+  val status: String?,
+  val season: Int? = null,
+  /** The file's bytes, and how many are still to come. */
+  val size: Double? = null,
+  val sizeLeft: Double? = null,
+  val estimatedCompletion: Instant? = null,
+)
+
+/** How far the downloads of a title or season are. */
+public data class SeerrProgress(
+  /** 0 to 99. The last step is the import, after which the title reads as available. */
+  val percent: Int,
+  /** Whole minutes until the last file is done, when the download client knows. */
+  val minutesLeft: Int? = null,
+)
 
 /**
  * One regular season of a show. It is never [SeerrState.blocked];
@@ -93,6 +111,7 @@ public data class SeerrSeason(
   val state: SeerrState,
   /** The season's poster, or the show's when the season has none. */
   val poster: String? = null,
+  val progress: SeerrProgress? = null,
 )
 
 /** What one title looks like on the connected Seerr server. */
@@ -111,6 +130,7 @@ public sealed interface SeerrTitleStatus {
     val seasons: List<SeerrSeason>? = null,
     /** Opens the title in Seerr's own web app. */
     val url: String,
+    val progress: SeerrProgress? = null,
   ) : SeerrTitleStatus {
     /** Seasons a new request can ask for. */
     public val openSeasons: List<SeerrSeason>
@@ -213,6 +233,30 @@ private fun requestState(requests: List<SeerrRequest>, season: Int?): SeerrState
  */
 public fun seerrDownloading(downloads: List<SeerrDownload>, season: Int? = null): Boolean =
   downloads.any { (it.status == "downloading" || it.status == "completed") && (season == null || it.season == season) }
+
+/**
+ * The share of the queued bytes that arrived, over every file of the title or
+ * season. Null when nothing is on its way or no size is known. Files that wait
+ * their turn count too, so a season does not run from 0 to 100 once per episode.
+ */
+public fun seerrProgress(downloads: List<SeerrDownload>, season: Int? = null, now: Instant = Instant.now()): SeerrProgress? {
+  if (!seerrDownloading(downloads, season)) return null
+  val files = downloads.filter {
+    (season == null || it.season == season) &&
+      it.status in setOf("downloading", "completed", "queued", "paused") &&
+      it.size != null && it.sizeLeft != null && it.size > 0
+  }
+  val size = files.sumOf { it.size ?: 0.0 }
+  if (size <= 0) return null
+  val left = files.sumOf { file -> (file.sizeLeft ?: 0.0).coerceIn(0.0, file.size) }
+  val done = files.mapNotNull { it.estimatedCompletion }.maxOrNull()
+  val minutes = done?.let { kotlin.math.ceil(Duration.between(now, it).toMillis() / 60_000.0) } ?: 0.0
+  return SeerrProgress(
+    percent = minOf(99, floor((size - left) * 100 / size).toInt()),
+    // a stalled client can report an end years away, which is no estimate
+    minutesLeft = minutes.takeIf { it > 0 && it < 1_000_000 }?.toInt(),
+  )
+}
 
 /**
  * Maps Seerr's media status, request list and live downloads onto one state.

@@ -1,6 +1,7 @@
 package app.navigator.core
 
 import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -255,7 +256,15 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
     val requests = details.mediaInfo?.requests.orEmpty()
       .map { SeerrRequest(id = it.id ?: 0, status = it.status, is4k = it.is4k == true, seasons = it.seasons?.mapNotNull { season -> season.seasonNumber }) }
       .sortedByDescending { it.id }
-    val downloads = details.mediaInfo?.downloadStatus.orEmpty().map { SeerrDownload(it.status, it.episode?.seasonNumber) }
+    val downloads = details.mediaInfo?.downloadStatus.orEmpty().map {
+      SeerrDownload(
+        status = it.status,
+        season = it.episode?.seasonNumber,
+        size = it.size,
+        sizeLeft = it.sizeLeft,
+        estimatedCompletion = it.estimatedCompletionTime?.let { text -> runCatching { Instant.parse(text) }.getOrNull() },
+      )
+    }
     val state = seerrState(details.mediaInfo?.status, requests, downloads = downloads)
     val seasons = if (type != SeerrMediaType.tv) {
       null
@@ -272,6 +281,7 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
           episodeCount = season.episodeCount ?: 0,
           state = if (seasonState == SeerrState.blocked) SeerrState.requestable else seasonState,
           poster = poster(season.posterPath) ?: poster(details.posterPath),
+          progress = if (seasonState == SeerrState.downloading) seerrProgress(downloads, number) else null,
         )
       }
     }
@@ -280,6 +290,8 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
       canRequest = seerrCanRequest(session.permissions, type),
       seasons = seasons,
       url = "${session.server}/${type.rawValue}/$tmdbID",
+      // a show with some seasons on the server reads as partial while another one downloads
+      progress = if (state == SeerrState.available) null else seerrProgress(downloads),
     )
   }
 
@@ -342,7 +354,13 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
   )
 
   @Serializable
-  private data class InfoDownload(val status: String? = null, val episode: InfoSeason? = null)
+  private data class InfoDownload(
+    val status: String? = null,
+    val episode: InfoSeason? = null,
+    val size: Double? = null,
+    val sizeLeft: Double? = null,
+    val estimatedCompletionTime: String? = null,
+  )
 
   @Serializable
   private data class SearchPage(val results: List<SearchRow>? = null)

@@ -153,4 +153,20 @@ class SeerrClientTests {
     // a season without a usable poster shows the show's
     assertEquals(listOf("one", "show"), seasons.take(2).map { it.poster?.removePrefix("https://image.tmdb.org/t/p/w342/")?.removeSuffix(".jpg") })
   }
+
+  private val downloadingShow = """
+    {"seasons":[{"seasonNumber":1,"name":"Season 1","episodeCount":7},{"seasonNumber":2,"name":"Season 2","episodeCount":7}],
+     "mediaInfo":{"status":3,"requests":[{"id":3,"status":2,"is4k":false,"seasons":[{"seasonNumber":1},{"seasonNumber":2}]}],
+                  "seasons":[{"seasonNumber":1,"status":3},{"seasonNumber":2,"status":3}],
+                  "downloadStatus":[{"status":"downloading","size":2516582400,"sizeLeft":1509949440,"timeLeft":"00:12:00",
+                                     "estimatedCompletionTime":"2999-01-01T00:00:00.000Z","episode":{"seasonNumber":1}}]}}
+  """
+
+  @Test
+  fun `title status reads the download progress`() = runTest {
+    val http = StubHttp { StubResponse(200, downloadingShow) }
+    val ready = assertNotNull(SeerrClient(http.client).titleStatus(session(), SeerrMediaType.tv, 87739) as? SeerrTitleStatus.Ready)
+    assertEquals(40, ready.progress?.percent)
+    assertEquals(listOf(40, null), ready.seasons?.map { it.progress?.percent })
+  }
 }

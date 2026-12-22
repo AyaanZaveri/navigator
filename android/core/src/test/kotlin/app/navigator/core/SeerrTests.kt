@@ -1,7 +1,9 @@
 package app.navigator.core
 
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -142,5 +144,25 @@ class SeerrTests {
   fun `a bare host gets http`() {
     assertEquals("http://192.168.1.20:5055", normalizeSeerrServer("192.168.1.20:5055"))
     assertEquals("http://requests.local", normalizeSeerrServer("requests.local/"))
+  }
+
+  /** The first case is what Seerr sent for one file at 40% with 12 minutes left. */
+  @Test
+  fun `progress covers every queued file`() {
+    val gb = 1_073_741_824.0
+    val now = Instant.ofEpochSecond(1_798_000_000)
+    fun file(status: String, size: Double, left: Double, season: Int = 1, minutes: Long? = null) =
+      SeerrDownload(status, season, size, left, minutes?.let { now.plusSeconds(it * 60) })
+    fun progress(vararg files: SeerrDownload, season: Int? = null) = seerrProgress(files.toList(), season, now)
+    assertEquals(SeerrProgress(40, 12), progress(file("downloading", 2_516_582_400.0, 1_509_949_440.0, minutes = 12)))
+    // never 100 before the import
+    assertEquals(SeerrProgress(99), progress(file("downloading", gb, 0.0)))
+    // files that wait count too
+    assertEquals(SeerrProgress(25, 20), progress(file("downloading", gb, gb / 2, minutes = 5), file("queued", gb, gb, minutes = 20)))
+    assertEquals(SeerrProgress(50), progress(file("downloading", gb, gb / 2), file("downloading", gb, gb, season = 2), season = 1))
+    // a past estimate and a failed file are left out
+    assertEquals(SeerrProgress(50), progress(file("downloading", gb, gb / 2, minutes = -3), file("failed", gb, gb)))
+    assertNull(progress(file("queued", gb, gb)))
+    assertNull(progress(SeerrDownload("downloading")))
   }
 }
