@@ -3,6 +3,7 @@ package app.navigator.core
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -313,6 +314,21 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
     if (!reply.ok) return null
     val page = runCatching { NavigatorJson.decodeFromString(SearchPage.serializer(), reply.text) }.getOrNull()
     return page?.results?.firstOrNull { it.mediaType == type.rawValue }?.id?.takeIf { it > 0 }
+  }
+
+  /** One of Seerr's title endpoints, as sent, for [SeerrMetadata]. */
+  internal suspend fun read(session: SeerrSession, path: String, query: Map<String, String>, timeout: Double): ProviderJSON {
+    val url = api(session.server, "/$path").newBuilder().apply {
+      // a bare colon, plus or star in a query is a 400 in seerr, so every reserved character is encoded
+      for ((name, value) in query.toSortedMap()) addEncodedQueryParameter(name, percentEncodedForProvider(value, providerQueryAllowed))
+    }.build()
+    val reply = try {
+      call(url, auth = Auth(session.method, session.secret), timeoutSeconds = ceil(timeout).toLong())
+    } catch (_: SeerrError) {
+      throw CatalogError.Unavailable
+    }
+    if (!reply.ok) throw CatalogError.HttpStatus(reply.status)
+    return withContext(Dispatchers.Default) { runCatching { ProviderJSON.decode(reply.text) }.getOrNull() } ?: throw CatalogError.InvalidResponse
   }
 
   /**

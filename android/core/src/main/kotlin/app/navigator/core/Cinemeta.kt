@@ -52,6 +52,12 @@ internal class ProviderJSON private constructor(
     // swift's JSONDecoder is strict, so the lenient app-wide settings do not apply here.
     private val strict = Json
 
+    fun of(fields: Map<String, ProviderJSON>): ProviderJSON = ProviderJSON(fields, null, null, null, null, false)
+
+    fun of(items: List<ProviderJSON>): ProviderJSON = ProviderJSON(null, items, null, null, null, false)
+
+    fun of(text: String): ProviderJSON = ProviderJSON(null, null, text, null, null, false)
+
     fun decode(data: ByteArray): ProviderJSON = decode(data.toString(Charsets.UTF_8))
 
     fun decode(text: String): ProviderJSON = from(strict.parseToJsonElement(text))

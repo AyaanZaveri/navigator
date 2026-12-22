@@ -519,7 +519,7 @@ public class TMDBClient(token: String, session: OkHttpClient = NavigatorHttp.def
   }
 }
 
-private const val providerQueryAllowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+internal const val providerQueryAllowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 
 internal fun providerURL(base: String, path: String, query: Map<String, String>): HttpUrl {
   val builder = base.toHttpUrl().newBuilder().addPathSegments(path)
