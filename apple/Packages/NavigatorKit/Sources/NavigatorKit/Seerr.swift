@@ -95,14 +95,17 @@ public struct SeerrSeason: Sendable, Equatable, Identifiable {
     public var episodeCount: Int
     /// Never `blocked`. `partial` means some episodes are on the server.
     public var state: SeerrState
+    /// The season's poster, or the show's when the season has none.
+    public var poster: URL?
 
     public var id: Int { seasonNumber }
 
-    public init(seasonNumber: Int, name: String, episodeCount: Int, state: SeerrState) {
+    public init(seasonNumber: Int, name: String, episodeCount: Int, state: SeerrState, poster: URL? = nil) {
         self.seasonNumber = seasonNumber
         self.name = name
         self.episodeCount = episodeCount
         self.state = state
+        self.poster = poster
     }
 
     /// Whether a new request can include this season.

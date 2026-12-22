@@ -108,9 +108,10 @@ struct SeerrClientTests {
 
     @Test func titleStatusSkipsSpecials() async throws {
         let details = """
-        {"seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":5},
-                    {"seasonNumber":1,"name":"Season 1","episodeCount":10},
-                    {"seasonNumber":2,"name":"Season 2","episodeCount":10}],
+        {"posterPath":"/show.jpg",
+         "seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":5},
+                    {"seasonNumber":1,"name":"Season 1","episodeCount":10,"posterPath":"/one.jpg"},
+                    {"seasonNumber":2,"name":"Season 2","episodeCount":10,"posterPath":"//evil.test/a.jpg"}],
          "mediaInfo":{"status":4,
                       "requests":[{"id":3,"status":1,"is4k":false,"seasons":[{"seasonNumber":2}]}],
                       "seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":2}]}}
@@ -121,6 +122,8 @@ struct SeerrClientTests {
         let status = try await client.titleStatus(session, type: .tv, tmdbID: 1399)
         #expect(status.seasons?.map(\.seasonNumber) == [1, 2])
         #expect(status.seasons?.map(\.state) == [.available, .pending])
+        // a season without a usable poster shows the show's
+        #expect(status.seasons?.map(\.poster?.absoluteString) == ["https://image.tmdb.org/t/p/w342/one.jpg", "https://image.tmdb.org/t/p/w342/show.jpg"])
         #expect(status.state == .partial)
         // a movie-only requester cannot request a show
         #expect(!status.canRequest)

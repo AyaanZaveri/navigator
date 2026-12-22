@@ -156,6 +156,12 @@ public struct SeerrClient: Sendable {
 
     // MARK: Titles
 
+    /// Seerr sends TMDB's bare file path. Anything else is dropped, so a server can't point the app at another host.
+    private static func poster(_ path: String?) -> URL? {
+        guard let path, path.range(of: #"^/[\w.-]+\.(jpg|jpeg|png|webp)$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w342\(path)")
+    }
+
     /// Availability and request state of one title on the connected server.
     public func titleStatus(_ saved: SeerrSession, type: SeerrMediaType, tmdbID: Int) async throws -> SeerrTitleStatus {
         let details: ProviderJSON?
@@ -183,7 +189,8 @@ public struct SeerrClient: Sendable {
             let seasonState = state == .available ? .available : seerrState(info?["status"]?.integer, requests: requests, season: number, downloads: downloads)
             return SeerrSeason(seasonNumber: number, name: row["name"]?.text.map { String($0.prefix(120)) } ?? "Season \(number)",
                                episodeCount: row["episodeCount"]?.integer ?? 0,
-                               state: seasonState == .blocked ? .requestable : seasonState)
+                               state: seasonState == .blocked ? .requestable : seasonState,
+                               poster: Self.poster(row["posterPath"]?.text) ?? Self.poster(details?["posterPath"]?.text))
         } : nil
         return SeerrTitleStatus(state: state, canRequest: seerrCanRequest(permissions: saved.permissions, type: type),
                                 seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)")
