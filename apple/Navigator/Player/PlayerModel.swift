@@ -51,6 +51,30 @@ final class PlayerModel {
 
     @ObservationIgnored private var qualityResume: QualityResume?
 
+    struct StatsSnapshot: Equatable {
+        var playMethod: String
+        var engineName: String
+        var videoLine: String
+        var audioLine: String
+        var bufferAhead: Double
+        var videoRange: String?
+        var qualityLine: String?
+        var bufferSamples: [Double]
+
+        var diagnosticText: String {
+            var lines = [
+                "Play method: \(playMethod)",
+                "Engine: \(engineName)",
+                "Video: \(videoLine)",
+                "Audio: \(audioLine)",
+                "Buffer ahead: \(String(format: "%.1f", bufferAhead)) s",
+            ]
+            if let videoRange { lines.append("Range: \(videoRange)") }
+            if let qualityLine { lines.append("Quality: \(qualityLine)") }
+            return lines.joined(separator: "\n")
+        }
+    }
+
     // Chrome
     var chromeVisible = true
     var drawer: Drawer?
@@ -62,6 +86,25 @@ final class PlayerModel {
     var showTotalDuration = false
     // parity: player.progress-report
     private(set) var progressed = false
+    private(set) var unlockHintVisible = false
+    private(set) var sleepTimerRemaining: Int?
+    private(set) var statsFrozen = false
+    private(set) var bufferHistory: [Double] = Array(repeating: 0, count: 18)
+    private(set) var openMenuIDs: Set<String> = []
+    private(set) var volumeScrubbing = false
+    /// Set once a sleep timer fires (timed expiry or End of video) so Up Next
+    /// cannot start a countdown or autoplay another episode for this item.
+    @ObservationIgnored private var stopAfterCurrentItem = false
+    /// Tracks whether playback was observed paused/ended after `stopAfterCurrentItem`
+    /// fired, so an external resume (lock screen / AirPods) clears the stop flag.
+    @ObservationIgnored private var observedStopAfterSleep = false
+    @ObservationIgnored private var frozenStatsSnapshot: StatsSnapshot?
+    @ObservationIgnored private var statsTickCounter = 0
+    @ObservationIgnored private var unlockHintTask: Task<Void, Never>?
+
+    var controlsLocked: Bool { run.controlsLocked && firstFrame && !failed }
+    var sleepTimer: PlayerSleepTimerPreset { run.sleepTimer }
+    var showStats: Bool { run.showStats }
 
     let scrubPreviews = ScrubPreviewLoader()
     let chapterPreviews = ChapterPreviewLoader()
@@ -171,7 +214,7 @@ final class PlayerModel {
         return position
     }
 
-    var controlsVisible: Bool { !firstFrame || failed || ended || drawer != nil || scrubbing || chromeVisible }
+    var controlsVisible: Bool { !controlsLocked && (!firstFrame || failed || ended || drawer != nil || scrubbing || chromeVisible) }
     var secondaryVisible: Bool { controlsVisible && !scrubbing }
     var centerVisible: Bool { secondaryVisible && firstFrame && !failed && drawer == nil }
 
@@ -272,8 +315,8 @@ final class PlayerModel {
             ended: ended,
             failed: failed,
             isBuffering: engine?.isBuffering ?? false,
-            isScrubbing: scrubbing,
-            hasOpenPanel: drawer != nil || speedMenuOpen,
+            isScrubbing: scrubbing || volumeScrubbing,
+            hasOpenPanel: drawer != nil || speedMenuOpen || !openMenuIDs.isEmpty,
             isSpeedBoost: speedBoost
         ))
     }
@@ -283,9 +326,12 @@ final class PlayerModel {
     func start() {
         guard startTask == nil, !closed else { return }
         loadFailed = false
+        stopAfterCurrentItem = false
+        observedStopAfterSleep = false
         preferences = appModel.playbackPreferences.values
         streamingQuality = preferences.streamingQuality
         run.stillWatching.preset = preferences.stillWatching
+        refreshSleepTimer(now: .now)
         beginOpen()
         startLoop()
         // A downloaded episode must not request an online next episode.
@@ -308,6 +354,7 @@ final class PlayerModel {
 
     // parity: player.error-retry
     func retry() {
+        unlockControls()
         startTask?.cancel()
         startTask = nil
         if downloadID == nil { enqueueStop(position: qualityResume?.position) }
@@ -436,7 +483,8 @@ final class PlayerModel {
                 engine.videoFit = resume.fit
                 engine.setRate(resume.rate)
             }
-            try await engine.load(PlayerLoadRequest(session: session, nowPlaying: nowPlaying, autoplay: resume?.autoplay ?? true))
+            let shouldAutoplay = !stopAfterCurrentItem && (resume?.autoplay ?? true)
+            try await engine.load(PlayerLoadRequest(session: session, nowPlaying: nowPlaying, autoplay: shouldAutoplay))
             guard !closed, !Task.isCancelled, self.engine === engine else { return }
             qualityResume = nil
             trackSelection.ready = true
@@ -484,7 +532,7 @@ final class PlayerModel {
             self.engine = engine
             scrubPreviews.attach(engine)
             let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
-            try await engine.load(PlayerLoadRequest(session: local, nowPlaying: nowPlaying))
+            try await engine.load(PlayerLoadRequest(session: local, nowPlaying: nowPlaying, autoplay: !stopAfterCurrentItem))
             guard !closed, !Task.isCancelled, self.engine === engine else { return }
             trackSelection.ready = true
             trackSelection.apply(engine: engine, session: local)
@@ -519,6 +567,8 @@ final class PlayerModel {
             SkipSegmentPlan.completesItem(position: $0.ended ? $0.duration : $0.position, duration: $0.duration, creditsStart: creditsStart)
         } == true
         closed = true
+        unlockHintTask?.cancel()
+        unlockHintTask = nil
         resetAutoChapters()
         secondarySubtitle.cancel()
         loop?.cancel()
@@ -610,7 +660,13 @@ final class PlayerModel {
     }
 
     private func tick() {
-        guard let engine, !closed else { return }
+        guard !closed else { return }
+        let wallNow = Date.now
+        refreshSleepTimer(now: wallNow)
+        if failed, run.controlsLocked {
+            unlockControls()
+        }
+        guard let engine else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if let session { trackSelection.apply(engine: engine, session: session) }
 
@@ -639,6 +695,36 @@ final class PlayerModel {
         // index reads do not compete with the player's own start. Chapter
         // images then load in the background, as on mobile.
         if engine.hasFirstFrame {
+            if stopAfterCurrentItem {
+                if !engine.isPlaying {
+                    observedStopAfterSleep = true
+                } else if observedStopAfterSleep, !engine.ended {
+                    // Resumed externally (e.g. Lock Screen or AirPods): re-enable normal autoplay.
+                    stopAfterCurrentItem = false
+                    observedStopAfterSleep = false
+                }
+            }
+            if run.sleepTimer == .endOfTitle, engine.ended {
+                stopAfterCurrentItem = true
+                observedStopAfterSleep = true
+                run.sleepTimer = .off
+                run.sleepTimerDeadline = nil
+                sleepTimerRemaining = nil
+                countdown = nil
+                if upNext == .offered || upNext == .ended { upNext = .dismissed }
+                chromeVisible = true
+            }
+            if showStats, !statsFrozen {
+                statsTickCounter += 1
+                if statsTickCounter >= 4 {
+                    statsTickCounter = 0
+                    let ahead = max(0, engine.buffered - engine.position)
+                    var samples = bufferHistory
+                    samples.removeFirst()
+                    samples.append(min(1, ahead / 30))
+                    bufferHistory = samples
+                }
+            }
             updateSkipPrompt(engine: engine, now: now)
             updateUpNext(engine: engine)
             guard !closed else { return }
@@ -723,7 +809,12 @@ final class PlayerModel {
 
     func togglePlay() {
         guard let engine else { return }
-        if engine.isPlaying { engine.pause() } else { engine.play() }
+        if engine.isPlaying {
+            engine.pause()
+        } else {
+            stopAfterCurrentItem = false
+            engine.play()
+        }
         showChrome()
     }
 
@@ -731,6 +822,7 @@ final class PlayerModel {
     /// are offered again.
     func seek(to time: Double) {
         guard let target = engineSeek(to: time) else { return }
+        stopAfterCurrentItem = false
         skipState.rearm(afterSeekTo: target)
         undoUntil = nil
         bumpAutoHide()
@@ -745,12 +837,14 @@ final class PlayerModel {
         return target
     }
 
-    func seek(by delta: Double) {
+    func seek(by delta: Double, showEdgeFeedback: Bool = true) {
         guard let engine, engine.canSeek,
               let target = PlayerTimelineMath.seekByDelta(effectiveTime, delta: delta, duration: engine.duration)
         else { return }
         seek(to: target)
-        flashSeekFeedback(forward: delta > 0)
+        if showEdgeFeedback {
+            flashSeekFeedback(forward: delta > 0)
+        }
     }
 
     private func flashSeekFeedback(forward: Bool) {
@@ -767,6 +861,10 @@ final class PlayerModel {
 
     func surfaceTap() {
         recordInput()
+        if controlsLocked {
+            toggleUnlockHint()
+            return
+        }
         if drawer != nil {
             closeDrawer()
             return
@@ -778,7 +876,7 @@ final class PlayerModel {
 
     func surfaceDoubleTap(x: Double, width: Double) {
         recordInput()
-        guard firstFrame, !failed else { return }
+        guard !controlsLocked, firstFrame, !failed else { return }
         if drawer != nil {
             closeDrawer()
             return
@@ -786,10 +884,10 @@ final class PlayerModel {
         switch PlayerTimelineMath.doubleTapZone(x: x, width: width) {
         case .backward:
             PlayerHaptics.selection()
-            seek(by: -PlayerTimelineMath.seekStep)
+            seek(by: -PlayerTimelineMath.seekStep, showEdgeFeedback: true)
         case .forward:
             PlayerHaptics.selection()
-            seek(by: PlayerTimelineMath.seekStep)
+            seek(by: PlayerTimelineMath.seekStep, showEdgeFeedback: true)
         case .center:
             // the same press as the play and pause button
             PlayerHaptics.play(.impact)
@@ -798,7 +896,7 @@ final class PlayerModel {
     }
 
     func beginSpeedBoost() {
-        guard let engine, canChangeSpeed, firstFrame, !failed, !ended, drawer == nil, !speedBoost else { return }
+        guard let engine, !controlsLocked, canChangeSpeed, firstFrame, !failed, !ended, drawer == nil, !speedBoost else { return }
         savedRate = engine.rate
         speedBoost = true
         recordInput()
@@ -822,6 +920,20 @@ final class PlayerModel {
         bumpAutoHide()
     }
 
+    func setMenuOpen(_ id: String, open: Bool) {
+        if open {
+            openMenuIDs.insert(id)
+        } else {
+            openMenuIDs.remove(id)
+        }
+        bumpAutoHide()
+    }
+
+    func setVolumeScrubbing(_ scrubbing: Bool) {
+        volumeScrubbing = scrubbing
+        bumpAutoHide()
+    }
+
     func setSpeed(_ rate: Double) {
         engine?.setRate(rate)
         bumpAutoHide()
@@ -832,6 +944,174 @@ final class PlayerModel {
         guard let engine else { return }
         engine.videoFit = engine.videoFit.next
         bumpAutoHide()
+    }
+
+    func setVideoFit(_ fit: PlayerVideoFit) {
+        guard let engine else { return }
+        engine.videoFit = fit
+        bumpAutoHide()
+    }
+
+    func setSleepTimer(_ preset: PlayerSleepTimerPreset) {
+        run.sleepTimer = preset
+        stopAfterCurrentItem = false
+        if let seconds = preset.seconds {
+            run.sleepTimerDeadline = Date.now.addingTimeInterval(Double(seconds))
+            sleepTimerRemaining = seconds
+        } else {
+            run.sleepTimerDeadline = nil
+            sleepTimerRemaining = nil
+        }
+        bumpAutoHide()
+    }
+
+    private func refreshSleepTimer(now: Date) {
+        guard let deadline = run.sleepTimerDeadline else {
+            if sleepTimerRemaining != nil { sleepTimerRemaining = nil }
+            return
+        }
+        let left = Int(ceil(deadline.timeIntervalSince(now)))
+        if left > 0 {
+            if sleepTimerRemaining != left { sleepTimerRemaining = left }
+            return
+        }
+        // Sleep timer expired: pause playback, block any pending autoplay or Up Next countdown.
+        run.sleepTimer = .off
+        run.sleepTimerDeadline = nil
+        sleepTimerRemaining = nil
+        stopAfterCurrentItem = true
+        observedStopAfterSleep = false
+        countdown = nil
+        if upNext == .offered || upNext == .ended { upNext = .dismissed }
+        engine?.pause()
+        if !controlsLocked {
+            chromeVisible = true
+        }
+    }
+
+    var sleepTimerChipText: String {
+        if run.sleepTimer == .endOfTitle { return "End" }
+        guard let remaining = sleepTimerRemaining else { return run.sleepTimer.rawValue }
+        return String(format: "%d:%02d", remaining / 60, remaining % 60)
+    }
+
+    func lockControls() {
+        withAnimation(PlayerStyle.ease(0.2)) {
+            drawer = nil
+            run.controlsLocked = true
+            chromeVisible = false
+        }
+        showUnlockHintBriefly()
+    }
+
+    func unlockControls() {
+        unlockHintTask?.cancel()
+        unlockHintTask = nil
+        withAnimation(PlayerStyle.ease(0.2)) {
+            run.controlsLocked = false
+            unlockHintVisible = false
+            chromeVisible = true
+        }
+        bumpAutoHide()
+    }
+
+    func toggleUnlockHint() {
+        if unlockHintVisible {
+            unlockHintTask?.cancel()
+            unlockHintTask = nil
+            withAnimation(PlayerStyle.ease(0.16)) { unlockHintVisible = false }
+        } else {
+            showUnlockHintBriefly()
+        }
+    }
+
+    private func showUnlockHintBriefly() {
+        withAnimation(PlayerStyle.ease(0.2)) { unlockHintVisible = true }
+        unlockHintTask?.cancel()
+        guard !PlayerAccessibility.voiceOverRunning else { return }
+        unlockHintTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(2500))
+            guard !Task.isCancelled, let self, self.controlsLocked else { return }
+            withAnimation(PlayerStyle.ease(0.16)) { self.unlockHintVisible = false }
+        }
+    }
+
+    func toggleStats() {
+        withAnimation(PlayerStyle.ease(0.16)) {
+            run.showStats.toggle()
+        }
+        if !run.showStats {
+            statsFrozen = false
+            frozenStatsSnapshot = nil
+        }
+        bumpAutoHide()
+    }
+
+    func toggleStatsFrozen(engine: any PlayerEngine) {
+        if statsFrozen {
+            statsFrozen = false
+            frozenStatsSnapshot = nil
+        } else {
+            frozenStatsSnapshot = liveStatsSnapshot(engine: engine)
+            statsFrozen = true
+        }
+        bumpAutoHide()
+    }
+
+    func currentStatsSnapshot(engine: any PlayerEngine) -> StatsSnapshot {
+        if statsFrozen, let frozenStatsSnapshot { return frozenStatsSnapshot }
+        return liveStatsSnapshot(engine: engine)
+    }
+
+    private func liveStatsSnapshot(engine: any PlayerEngine) -> StatsSnapshot {
+        let method: String
+        if downloadID != nil {
+            method = "Offline"
+        } else {
+            switch session?.method {
+            case .directPlay: method = "Direct Play"
+            case .directStream: method = "Direct Stream"
+            case .transcode: method = "Transcode"
+            case nil: method = "Direct Play"
+            }
+        }
+        let engineName = engine.client == .aether ? "AetherEngine" : "AVPlayer"
+        let videoStream = session?.streams.first { $0.kind == .video }
+        let selectedAudio = engine.audioTracks.first { $0.id == engine.selectedAudioTrackID }
+        let audioStream = selectedAudio?.serverStreamIndex.flatMap { idx in
+            session?.streams.first { $0.kind == .audio && $0.index == idx }
+        } ?? session?.streams.first { $0.kind == .audio }
+
+        let coded = engine.codedVideoSize
+        let width = coded.width > 0 ? Int(coded.width.rounded()) : videoStream?.width
+        let height = coded.height > 0 ? Int(coded.height.rounded()) : videoStream?.height
+        let resolution = (width != nil && height != nil) ? "\(width!)×\(height!)" : nil
+        let videoCodec = videoStream?.codec?.uppercased()
+        let videoLine = [videoCodec, resolution].compactMap { $0 }.joined(separator: " · ")
+
+        let audioCodec = (selectedAudio?.codec ?? audioStream?.codec)?.uppercased()
+        let channels: String? = audioStream?.channels.map { ch in
+            switch ch {
+            case 8: "7.1"
+            case 6: "5.1"
+            case 2: "2.0"
+            case 1: "1.0"
+            default: "\(ch)ch"
+            }
+        }
+        let audioLine = [audioCodec, channels].compactMap { $0 }.joined(separator: " · ")
+
+        let qualityLine: String? = canChangeStreamingQuality ? streamingQuality.title : "Downloaded"
+        return StatsSnapshot(
+            playMethod: method,
+            engineName: engineName,
+            videoLine: videoLine.isEmpty ? "—" : videoLine,
+            audioLine: audioLine.isEmpty ? "—" : audioLine,
+            bufferAhead: max(0, engine.buffered - engine.position),
+            videoRange: videoStream?.videoRange,
+            qualityLine: qualityLine,
+            bufferSamples: bufferHistory
+        )
     }
 
     func toggleDrawer(_ panel: Drawer) {
@@ -1093,17 +1373,18 @@ extension PlayerModel {
             preload(next)
         }
 
+        let canAutoAdvance = autoplay && run.sleepTimer != .endOfTitle && !stopAfterCurrentItem
         if engine.ended {
             switch upNext {
-            case .offered where countdown != nil:
+            case .offered where countdown != nil && canAutoAdvance:
                 // The countdown ran into the end of the file.
                 requestAutomaticAdvance()
                 return
             case .hidden, .dismissed, .offered:
-                // At the real end a 5 s countdown runs once more.
+                // At the real end a 5 s countdown runs once more unless sleep timer stops playback.
                 if !endCountdownUsed {
                     endCountdownUsed = true
-                    showCard(.ended, countdown: autoplay ? SkipSegmentPlan.endCountdown : nil)
+                    showCard(.ended, countdown: canAutoAdvance ? SkipSegmentPlan.endCountdown : nil)
                 }
             case .ended, .stillWatching, .advancing:
                 break
@@ -1112,7 +1393,7 @@ extension PlayerModel {
             switch upNext {
             case .hidden:
                 if SkipSegmentPlan.offersUpNext(at: position, segments: segments, duration: duration) {
-                    showCard(.offered, countdown: autoplay ? SkipSegmentPlan.countdownLength(remaining: duration - position) : nil)
+                    showCard(.offered, countdown: canAutoAdvance ? SkipSegmentPlan.countdownLength(remaining: duration - position) : nil)
                 }
             case .offered, .dismissed, .ended:
                 // Seeking back before the card hides it. It can come back.
@@ -1129,7 +1410,7 @@ extension PlayerModel {
         guard let countdown else { return }
         let date = Date.now
         let counting = upNext == .ended || (upNext == .offered && engine.isPlaying)
-        let running = autoplay && counting && drawer == nil && !scrubbing && !PlayerAccessibility.voiceOverRunning
+        let running = canAutoAdvance && counting && drawer == nil && !scrubbing && !PlayerAccessibility.voiceOverRunning
         let current = countdown.running == running ? countdown : countdown.setting(running: running, at: date)
         if current != countdown { self.countdown = current }
         if current.running, current.remaining(at: date) <= 0 {
@@ -1147,14 +1428,16 @@ extension PlayerModel {
     }
 
     /// Moves on without input: asks "Still watching?" first when the check
-    /// is due. Never with autoplay off or while VoiceOver runs.
+    /// is due. Never with autoplay off, an active End-of-video sleep timer, or while VoiceOver runs.
     private func requestAutomaticAdvance() {
-        guard nextEpisode != nil, !closed, autoplay, !PlayerAccessibility.voiceOverRunning else { return }
+        guard nextEpisode != nil, !closed, autoplay, run.sleepTimer != .endOfTitle, !stopAfterCurrentItem, !PlayerAccessibility.voiceOverRunning else { return }
         switch upNext {
         case .advancing, .stillWatching: return
         default: break
         }
         if run.stillWatching.shouldPrompt() {
+            // Unlock controls so the "Still watching?" card is visible and actionable.
+            if run.controlsLocked { unlockControls() }
             upNext = .stillWatching
             countdown = nil
             AccessibilityNotification.Announcement("Still watching?").post()
@@ -1166,6 +1449,7 @@ extension PlayerModel {
 
     /// The Next episode button, the card's play button, and Continue.
     func playNext() {
+        stopAfterCurrentItem = false
         recordInput()
         advance()
     }

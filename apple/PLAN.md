@@ -269,7 +269,7 @@ Accessibility identifiers in place:
 | Sign-in | `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error` |
 | Home | `home`, `home-hero`, `hero-view-<id>`, `hero-play-<id>`, `hero-dots`, `rail-continue`, `rail-movies`, `rail-shows`, `poster-<id>`, `continue-<id>`, `sign-out` |
 | Title | `title-<id>`, `title-play`, `title-overview` |
-| Player | `player`, `player-video`, `player-close`, `player-play-pause`, `player-back-10`, `player-forward-10`, `player-timeline`, `player-elapsed`, `player-remaining`, `player-tracks`, `player-chapters`, `player-speed`, `player-fit`, `player-pip`, `player-title`, `player-metadata`, `player-loading`, `player-first-frame`, `player-progressed`, `player-scrub-preview`, `player-subtitle`, `player-drawer-tracks`, `player-drawer-chapters`; full list in `README.md` |
+| Player | `player`, `player-video`, `player-close`, `player-play-pause`, `player-back-10`, `player-forward-10`, `player-timeline`, `player-elapsed`, `player-remaining`, `player-quality-menu`, `player-speed`, `player-audio`, `player-tracks`, `player-more`, `player-pip`, `player-airplay`, `player-volume`, `player-stats`, `player-unlock`, `player-title`, `player-metadata`, `player-loading`, `player-first-frame`, `player-progressed`, `player-scrub-preview`, `player-subtitle`, `player-drawer-tracks`, `player-drawer-chapters`; full list in `README.md` |
 
 Every new control gets an identifier before its flow is written.
 

@@ -9,13 +9,24 @@ import SwiftUI
 /// One stay in the player, across the episodes it moves through. The
 /// screen keeps it while each `PlayerModel` plays one item.
 @MainActor
+@Observable
 final class PlayerRun {
     // parity: player.still-watching
     /// Counts automatic advances and the time since the last input.
-    var stillWatching: StillWatching
+    @ObservationIgnored var stillWatching: StillWatching
     /// The server's "Play next episode automatically" setting, read once per
     /// stay: Settings cannot change it while the player is open.
-    var autoplay: Bool?
+    @ObservationIgnored var autoplay: Bool?
+    // parity: player.sleep-timer
+    /// Sleep timer preset persisted across episode changes in one stay.
+    var sleepTimer: PlayerSleepTimerPreset = .off
+    /// Wall-clock deadline for timed sleep presets so suspend/resume never stalls the countdown.
+    var sleepTimerDeadline: Date?
+    // parity: player.screen-lock
+    /// Controls lock persisted across episode transitions.
+    var controlsLocked = false
+    /// Stats for nerds HUD visibility persisted across episode transitions.
+    var showStats = false
 
     init(preset: StillWatchingPreset) {
         stillWatching = StillWatching(preset: preset)

@@ -104,6 +104,12 @@ private struct PlayerContent: View {
     /// clear of them.
     @State private var pillWidth: Double = 0
     @State private var upNextSize: CGSize = .zero
+    /// In-place arrow-only 360° spin state for the center transport seek buttons.
+    @State private var backArrowRotation = 0.0
+    @State private var fwdArrowRotation = 0.0
+    @State private var transportSeekDir = 0
+    @State private var transportSeekTotal = 0
+    @State private var transportSeekTask: Task<Void, Never>?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -160,6 +166,7 @@ private struct PlayerContent: View {
             #endif
         }
         .onDisappear {
+            transportSeekTask?.cancel()
             pip.stop()
             #if os(iOS)
             airPlay.stop()
@@ -227,13 +234,20 @@ private struct PlayerContent: View {
                 onHoldBegan: { model.beginSpeedBoost() },
                 onHoldEnded: { model.endSpeedBoost() },
                 onSwipeBegan: {
+                    guard !model.controlsLocked else { return }
                     adjustments.begin($0)
                     haptics.prepare(.endStop)
                 },
                 // one firm tap when the level hits 0 or 100%; none while it moves,
                 // since the pill already tracks the finger.
-                onSwipe: { if adjustments.update(fraction: $0) { haptics.play(.endStop) } },
-                onSwipeEnded: { adjustments.end() }
+                onSwipe: {
+                    guard !model.controlsLocked else { return }
+                    if adjustments.update(fraction: $0) { haptics.play(.endStop) }
+                },
+                onSwipeEnded: {
+                    guard !model.controlsLocked else { return }
+                    adjustments.end()
+                }
             )
             .accessibilityHidden(true)
             PlayerVolumeHost(adjustments: adjustments)
@@ -286,14 +300,39 @@ private struct PlayerContent: View {
             .accessibilityHidden(model.firstFrame || model.failed)
             .animation(reduceMotion ? nil : PlayerStyle.ease(model.firstFrame ? 0.3 : 0.24), value: model.firstFrame)
 
-        topBar(layout: layout)
+        topBar(layout: layout, size: size)
 
         if live, let engine {
             bottomChrome(engine: engine, layout: layout, size: size)
         }
 
-        if live {
+        if live, !model.controlsLocked {
             continuation(layout: layout, size: size)
+        }
+
+        if live, let engine, model.showStats, !model.controlsLocked {
+            VStack {
+                HStack {
+                    PlayerStatsOverlay(model: model, engine: engine, tablet: layout.tablet)
+                        .padding(.leading, layout.horizontalInset)
+                        .padding(.top, layout.topPadding + (layout.tablet ? 56 : 46))
+                    Spacer()
+                }
+                Spacer()
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
+            .zIndex(35)
+        }
+
+        if live, model.controlsLocked {
+            PlayerLockOverlay(
+                hintVisible: model.unlockHintVisible,
+                buttonHeight: layout.chromeButtonSize,
+                bottomPadding: layout.bottomPadding,
+                onSurfaceTap: { model.toggleUnlockHint() },
+                onUnlock: { model.unlockControls() }
+            )
+            .zIndex(50)
         }
 
         if live, let engine, let panel = model.drawer {
@@ -308,8 +347,12 @@ private struct PlayerContent: View {
     // MARK: Subtitles
 
     private func subtitles(_ text: String, above: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
-        // Above the title and utility circles while the chrome shows.
-        let tops = model.controlsVisible ? [identityTop, utilityCircleTop].compactMap { $0 } : []
+        // Above the title and utility circles while the chrome shows, or above
+        // the lock pill while the unlock hint is visible.
+        var tops = model.controlsVisible ? [identityTop, utilityCircleTop].compactMap { $0 } : []
+        if model.controlsLocked && model.unlockHintVisible {
+            tops.append(layout.bottomPadding + layout.chromeButtonSize + 8)
+        }
         var raised = tops.isEmpty && !model.controlsVisible
             ? layout.subtitleBaseBottom
             : PlayerSubtitleStyle.raisedBottom(visibleChromeTops: tops, estimate: layout.subtitleRaisedBottom)
@@ -433,6 +476,7 @@ private struct PlayerContent: View {
     /// The visible pill or card: its top from the stage bottom, and how far
     /// it reaches in from the trailing edge. Nil when neither shows.
     private func continuationFrame(layout: PlayerLayoutMetrics) -> (top: Double, trailingExtent: Double)? {
+        guard !model.controlsLocked else { return nil }
         let anchor = layout.skipAnchor
         let size: CGSize
         if model.upNextVisible, upNextSize != .zero {
@@ -459,9 +503,20 @@ private struct PlayerContent: View {
         return PlayerGlassGroup(spacing: 24) {
             HStack(spacing: layout.transportGap) {
                 PlayerChromeButton(accessibilityLabel: "Back \(step) seconds", identifier: "player-back-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
-                    model.seek(by: -PlayerTimelineMath.seekStep)
+                    triggerTransportSeek(delta: -PlayerTimelineMath.seekStep)
                 } label: {
-                    PlayerIconView(icon: .seekBack, size: seekIcon)
+                    PlayerSeekIcon(isForward: false, size: seekIcon, arrowRotation: reduceMotion ? 0 : backArrowRotation)
+                }
+                .overlay(alignment: .bottom) {
+                    if visible, transportSeekDir == -1, transportSeekTotal > 0 {
+                        Text("-\(transportSeekTotal)s")
+                            .playerFont(.status)
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.75), radius: 3, y: 1)
+                            .offset(y: 22)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
                 }
 
                 PlayerChromeButton(
@@ -485,10 +540,46 @@ private struct PlayerContent: View {
                 }
 
                 PlayerChromeButton(accessibilityLabel: "Forward \(step) seconds", identifier: "player-forward-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
-                    model.seek(by: PlayerTimelineMath.seekStep)
+                    triggerTransportSeek(delta: PlayerTimelineMath.seekStep)
                 } label: {
-                    PlayerIconView(icon: .seekForward, size: seekIcon)
+                    PlayerSeekIcon(isForward: true, size: seekIcon, arrowRotation: reduceMotion ? 0 : fwdArrowRotation)
                 }
+                .overlay(alignment: .bottom) {
+                    if visible, transportSeekDir == 1, transportSeekTotal > 0 {
+                        Text("+\(transportSeekTotal)s")
+                            .playerFont(.status)
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.75), radius: 3, y: 1)
+                            .offset(y: 22)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+                }
+            }
+        }
+    }
+
+    private func triggerTransportSeek(delta: Double) {
+        model.seek(by: delta, showEdgeFeedback: false)
+        let isBack = delta < 0
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.08)) {
+            if isBack {
+                backArrowRotation -= 360
+            } else {
+                fwdArrowRotation += 360
+            }
+        }
+        let dir = isBack ? -1 : 1
+        let step = Int(abs(delta).rounded())
+        transportSeekTotal = transportSeekDir == dir ? transportSeekTotal + step : step
+        transportSeekDir = dir
+        transportSeekTask?.cancel()
+        transportSeekTask = Task {
+            try? await Task.sleep(for: .milliseconds(850))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.16)) {
+                transportSeekDir = 0
+                transportSeekTotal = 0
             }
         }
     }
@@ -549,44 +640,113 @@ private struct PlayerContent: View {
         #endif
     }
 
-    private func topBar(layout: PlayerLayoutMetrics) -> some View {
+    private func topBar(layout: PlayerLayoutMetrics, size stageSize: CGSize) -> some View {
         let live = model.firstFrame && !model.failed
         let buffering = live && (model.engine?.isBuffering ?? false)
+        let size = layout.chromeButtonSize
+        let icon = layout.chromeIconSize
+        let slack = (48 - size) / 2
+        #if os(iOS)
+        let showPiP = live && (pip.isPossible || pip.isActive)
+        let showAirPlay = live && (airPlay.available || airPlay.active)
+        let bothRoutes = showPiP && showAirPlay
+        let showVolumeBar = stageSize.width >= 520
+        let statusHorizontalPadding: CGFloat = showVolumeBar ? 176 : 104
+        #else
+        let statusHorizontalPadding: CGFloat = 104
+        #endif
         return VStack {
             HStack(spacing: 0) {
-                PlayerChromeButton(accessibilityLabel: "Close player", identifier: "player-close", size: layout.chromeButtonSize, visible: model.controlsVisible) {
-                    onClose()
-                } label: {
-                    PlayerIconView(icon: .close, size: layout.chromeIconSize)
+                PlayerGlassGroup(spacing: 10) {
+                    HStack(spacing: 6) {
+                        PlayerChromeButton(accessibilityLabel: "Close player", identifier: "player-close", size: size, visible: model.controlsVisible) {
+                            onClose()
+                        } label: {
+                            PlayerIconView(icon: .close, size: icon)
+                        }
+
+                        #if os(iOS)
+                        if showPiP || showAirPlay {
+                            // Grouped [PiP | AirPlay] pill; collapses into an exact 1:1 circle when only one is present.
+                            HStack(spacing: 0) {
+                                if showPiP {
+                                    Button {
+                                        guard model.secondaryVisible else { return }
+                                        PlayerHaptics.selection()
+                                        model.bumpAutoHide()
+                                        pip.toggle()
+                                    } label: {
+                                        Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
+                                            .font(.system(size: icon - 2, weight: .semibold))
+                                            .foregroundStyle(pip.isActive ? Color.accentColor : Color.white)
+                                            .opacity(model.secondaryVisible ? 1 : 0)
+                                            .animation(PlayerStyle.ease(model.secondaryVisible ? 0.2 : 0.16), value: model.secondaryVisible)
+                                            .frame(width: bothRoutes ? size + 2 : size, height: size)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .frame(minWidth: bothRoutes ? size + 2 : size, minHeight: max(44, size))
+                                    .contentShape(Rectangle())
+                                    .allowsHitTesting(model.secondaryVisible)
+                                    .accessibilityLabel(pip.isActive ? "Exit Picture in Picture" : "Picture in Picture")
+                                    .accessibilityHidden(!model.secondaryVisible)
+                                    .accessibilityIdentifier("player-pip")
+                                }
+
+                                if showAirPlay {
+                                    PlayerAirPlaySlot(
+                                        routes: airPlay,
+                                        width: bothRoutes ? size + 2 : size,
+                                        height: size,
+                                        iconSize: icon,
+                                        visible: model.secondaryVisible
+                                    ) {
+                                        model.bumpAutoHide()
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, bothRoutes ? 4 : 0)
+                            .frame(width: bothRoutes ? nil : size, height: size)
+                            .modifier(PlayerGlassSurface(visible: model.secondaryVisible))
+                            .frame(minWidth: max(44, size), minHeight: max(48, size))
+                        }
+                        #endif
+                    }
                 }
 
                 Spacer(minLength: 0)
 
                 #if os(iOS)
-                PlayerGlassGroup(spacing: 6) {
-                    HStack(spacing: 0) {
-                        if live, airPlay.available || airPlay.active {
-                            PlayerAirPlayButton(
-                                routes: airPlay,
-                                size: layout.chromeButtonSize,
-                                iconSize: layout.chromeIconSize,
-                                visible: model.secondaryVisible
-                            )
-                        }
-                        if live, pip.isPossible || pip.isActive {
-                            PlayerChromeButton(
-                                accessibilityLabel: pip.isActive ? "Exit Picture in Picture" : "Picture in Picture",
-                                identifier: "player-pip",
-                                size: layout.chromeButtonSize,
-                                visible: model.secondaryVisible,
-                                on: pip.isActive
-                            ) {
-                                pip.toggle()
-                            } label: {
-                                PlayerIconView(icon: .pip, size: layout.chromeIconSize, color: PlayerChromeButtonStyle.glyphColor(on: pip.isActive))
+                if live {
+                    PlayerGlassGroup(spacing: 10) {
+                        HStack(spacing: 10) {
+                            if model.sleepTimer != .off {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "moon.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text(model.sleepTimerChipText)
+                                        .playerFont(.status)
+                                }
+                                .foregroundStyle(.white)
+                                .opacity(model.secondaryVisible ? 1 : 0)
+                                .animation(PlayerStyle.ease(model.secondaryVisible ? 0.2 : 0.16), value: model.secondaryVisible)
+                                .padding(.horizontal, 12)
+                                .frame(height: size)
+                                .modifier(PlayerGlassSurface(visible: model.secondaryVisible, interactive: false))
+                                .accessibilityIdentifier("player-sleep-timer-chip")
                             }
-                        } else {
-                            Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
+
+                            if showVolumeBar {
+                                PlayerVolumeBar(
+                                    adjustments: adjustments,
+                                    height: size,
+                                    iconSize: icon,
+                                    visible: model.secondaryVisible,
+                                    onDragChange: { model.setVolumeScrubbing($0) }
+                                ) {
+                                    model.bumpAutoHide()
+                                }
+                            }
                         }
                     }
                 }
@@ -619,13 +779,13 @@ private struct PlayerContent: View {
                 // a short fade: the level comes and goes with every swipe.
                 .animation(.easeOut(duration: 0.15), value: adjustKind)
                 .frame(maxWidth: .infinity)
-                // clears two 48-point controls on either side
-                .padding(.horizontal, 104)
+                .padding(.horizontal, statusHorizontalPadding)
                 .allowsHitTesting(false)
                 .accessibilityHidden(!model.speedBoost && !buffering)
             }
             .padding(.top, layout.topPadding)
-            .padding(.horizontal, layout.horizontalInset - (48 - layout.chromeButtonSize) / 2)
+            .padding(.leading, layout.horizontalInset - slack)
+            .padding(.trailing, layout.horizontalInset)
             // Without a container, the spacer and placeholders around Close
             // join its accessibility frame, and VoiceOver and UI tests
             // activate it in the middle of the bar.
@@ -641,20 +801,27 @@ private struct PlayerContent: View {
     private func bottomChrome(engine: any PlayerEngine, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
         let secondary = model.secondaryVisible
         let controls = model.controlsVisible
-        let slack = (max(48, layout.chromeButtonSize) - layout.chromeButtonSize) / 2
+        #if os(iOS)
+        let trailingSlack: CGFloat = 0
+        let contentWidth = max(1, size.width - layout.horizontalInset * 2)
+        let stackTools = layout.stackTitleAndTools || contentWidth < 460
+        #else
+        let trailingSlack = (max(48, layout.chromeButtonSize) - layout.chromeButtonSize) / 2
+        let stackTools = layout.stackTitleAndTools
+        #endif
         let columns = PlayerClockFormat.columnWidths(duration: model.duration, fontScale: fontScale)
 
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
             VStack(spacing: 0) {
                 Group {
-                    if layout.stackTitleAndTools {
+                    if stackTools {
                         VStack(alignment: .leading, spacing: 4) {
                             identity(layout: layout, stacked: true)
                                 .onGeometryChange(for: Double?.self, of: { Self.distanceToStageBottom($0) }) { identityTop = $0 }
                             utilities(engine: engine, layout: layout)
                                 .onGeometryChange(for: Double?.self, of: { [size = layout.chromeButtonSize] in Self.circleTop($0, circleSize: size) }) { utilityCircleTop = $0 }
-                                .padding(.trailing, -slack)
+                                .padding(.trailing, -trailingSlack)
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     } else {
@@ -664,7 +831,7 @@ private struct PlayerContent: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             utilities(engine: engine, layout: layout)
                                 .onGeometryChange(for: Double?.self, of: { [size = layout.chromeButtonSize] in Self.circleTop($0, circleSize: size) }) { utilityCircleTop = $0 }
-                                .padding(.trailing, -slack)
+                                .padding(.trailing, -trailingSlack)
                                 .fixedSize()
                         }
                     }
@@ -753,6 +920,9 @@ private struct PlayerContent: View {
 
     private func utilities(engine: any PlayerEngine, layout: PlayerLayoutMetrics) -> some View {
         let visible = model.secondaryVisible
+        #if os(iOS)
+        return iosUtilities(engine: engine, layout: layout, visible: visible)
+        #else
         let fit = engine.videoFit
         return PlayerGlassGroup(spacing: 6) {
             HStack(spacing: 0) {
@@ -824,7 +994,431 @@ private struct PlayerContent: View {
                 }
             }
         }
+        #endif
     }
+
+    #if os(iOS)
+    private func iosUtilities(engine: any PlayerEngine, layout: PlayerLayoutMetrics, visible: Bool) -> some View {
+        let h = layout.chromeButtonSize
+        let icon = layout.chromeIconSize
+        let slotW = h + 6
+        let speedNormal = abs(engine.rate - 1.0) < 0.001
+
+        return PlayerGlassGroup(spacing: 10) {
+            HStack(spacing: 10) {
+                if let next = model.nextEpisode {
+                    PlayerChromeButton(
+                        accessibilityLabel: "Play next episode: \(next.name)",
+                        identifier: "player-next-episode",
+                        size: h,
+                        visible: visible
+                    ) {
+                        model.playNext()
+                    } label: {
+                        PlayerIconView(icon: .skipForward, size: icon)
+                    }
+                }
+
+                // Main 4-icon Apple TV–style capsule pill (no dividers): Video & Quality, Speed, Audio, Subtitles.
+                HStack(spacing: 0) {
+                    PlayerNativeMenuTrigger(
+                        menuID: "video",
+                        menuKey: VideoMenuKey(
+                            canChangeQuality: model.canChangeStreamingQuality,
+                            quality: model.streamingQuality,
+                            fit: engine.videoFit
+                        ),
+                        accessibilityLabel: "Video and quality",
+                        accessibilityValue: model.canChangeStreamingQuality
+                            ? "\(model.streamingQuality.title), \(engine.videoFit.label)"
+                            : engine.videoFit.label,
+                        identifier: "player-quality-menu",
+                        width: slotW,
+                        height: h,
+                        visible: visible,
+                        onTap: { model.bumpAutoHide() },
+                        onOpenChange: { model.setMenuOpen($0, open: $1) },
+                        buildMenu: { buildVideoMenu(engine: engine) }
+                    ) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: icon - 1, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+
+                    if model.canChangeSpeed {
+                        PlayerNativeMenuTrigger(
+                            menuID: "speed",
+                            menuKey: SpeedMenuKey(rate: engine.rate, speeds: engine.supportedSpeeds),
+                            accessibilityLabel: "Playback speed",
+                            accessibilityValue: PlayerTimelineMath.speedLabel(engine.rate),
+                            identifier: "player-speed",
+                            width: slotW,
+                            height: h,
+                            visible: visible,
+                            onTap: { model.bumpAutoHide() },
+                            onOpenChange: { model.setMenuOpen($0, open: $1) },
+                            buildMenu: { buildSpeedMenu(engine: engine) }
+                        ) {
+                            if speedNormal {
+                                Image(systemName: "gauge.with.dots.needle.67percent")
+                                    .font(.system(size: icon - 1, weight: .medium))
+                                    .foregroundStyle(.white)
+                            } else {
+                                Text(PlayerTimelineMath.speedLabel(engine.rate))
+                                    .playerFont(.speedBadge)
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
+                        }
+                    }
+
+                    PlayerNativeMenuTrigger(
+                        menuID: "audio",
+                        menuKey: AudioMenuKey(
+                            trackIDs: engine.audioTracks.map(\.id),
+                            selectedID: engine.selectedAudioTrackID,
+                            supportsDelay: engine.supportsAudioDelay,
+                            delay: engine.audioDelay
+                        ),
+                        accessibilityLabel: "Audio track",
+                        accessibilityValue: engine.audioTracks
+                            .first { $0.id == engine.selectedAudioTrackID }
+                            .map { $0.display(index: 0).label } ?? "Default",
+                        identifier: "player-audio",
+                        width: slotW,
+                        height: h,
+                        visible: visible,
+                        onTap: { model.bumpAutoHide() },
+                        onOpenChange: { model.setMenuOpen($0, open: $1) },
+                        buildMenu: { buildAudioMenu(engine: engine) }
+                    ) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: icon - 1, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+
+                    PlayerNativeMenuTrigger(
+                        menuID: "subtitles",
+                        menuKey: SubtitlesMenuKey(
+                            trackIDs: engine.subtitleTracks.map(\.id),
+                            selectedID: engine.selectedSubtitleTrackID,
+                            secondaryIDs: model.secondarySubtitleOptions.map(\.streamIndex),
+                            selectedSecondaryID: model.secondarySubtitle.selectedIndex,
+                            supportsDelay: engine.supportsSubtitleDelay,
+                            delay: engine.subtitleDelay
+                        ),
+                        accessibilityLabel: "Subtitles",
+                        accessibilityValue: engine.selectedSubtitleTrackID != nil ? "Subtitles on" : "Subtitles off",
+                        identifier: "player-tracks",
+                        width: slotW,
+                        height: h,
+                        visible: visible,
+                        onTap: { model.bumpAutoHide() },
+                        onOpenChange: { model.setMenuOpen($0, open: $1) },
+                        buildMenu: { buildSubtitlesMenu(engine: engine) }
+                    ) {
+                        Image(systemName: "captions.bubble")
+                            .font(.system(size: icon - 1, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(height: h)
+                .modifier(PlayerGlassSurface(visible: visible))
+
+                // Separate circular pill for More options (Chapters, Sleep Timer, Lock Controls, Stats for nerds).
+                PlayerNativeMenuTrigger(
+                    menuID: "more",
+                    menuKey: MoreMenuKey(
+                        chapters: model.chapters,
+                        sleepTimer: model.sleepTimer,
+                        showStats: model.showStats
+                    ),
+                    accessibilityLabel: "More options",
+                    identifier: "player-more",
+                    width: h,
+                    height: h,
+                    visible: visible,
+                    onTap: { model.bumpAutoHide() },
+                    onOpenChange: { model.setMenuOpen($0, open: $1) },
+                    buildMenu: buildMoreMenu
+                ) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: icon - 1, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: h, height: h)
+                .modifier(PlayerGlassSurface(visible: visible))
+            }
+            .frame(minHeight: max(48, h))
+        }
+    }
+
+    private func buildVideoMenu(engine: any PlayerEngine) -> UIMenu {
+        var elements: [UIMenuElement] = []
+
+        if model.canChangeStreamingQuality {
+            let qualityActions = StreamingQuality.allCases.map { quality in
+                UIAction(
+                    title: quality.title,
+                    state: model.streamingQuality == quality ? .on : .off
+                ) { _ in
+                    PlayerHaptics.selection()
+                    model.selectStreamingQuality(quality)
+                }
+            }
+            elements.append(UIMenu(title: "Streaming Quality", options: .displayInline, children: qualityActions))
+        }
+
+        let fitActions = PlayerVideoFit.allCases.map { fit in
+            UIAction(
+                title: fit.label,
+                state: engine.videoFit == fit ? .on : .off
+            ) { _ in
+                PlayerHaptics.selection()
+                model.setVideoFit(fit)
+            }
+        }
+        elements.append(UIMenu(
+            title: "Aspect Ratio",
+            subtitle: engine.videoFit.label,
+            image: UIImage(systemName: "aspectratio"),
+            children: fitActions
+        ))
+
+        return UIMenu(title: "", children: elements)
+    }
+
+    private func buildSpeedMenu(engine: any PlayerEngine) -> UIMenu {
+        let actions = engine.supportedSpeeds.map { speed in
+            UIAction(
+                title: PlayerTimelineMath.speedLabel(speed),
+                state: abs(speed - engine.rate) < 0.001 ? .on : .off
+            ) { _ in
+                PlayerHaptics.selection()
+                model.setSpeed(speed)
+            }
+        }
+        return UIMenu(title: "Playback Speed", options: .singleSelection, children: actions)
+    }
+
+    private func buildAudioMenu(engine: any PlayerEngine) -> UIMenu {
+        let sorted = PlayerTrackLanguage.sorted(Array(engine.audioTracks.enumerated())) { $0.element.display(index: $0.offset) }
+        var elements: [UIMenuElement] = []
+
+        let trackActions: [UIAction]
+        if sorted.isEmpty {
+            trackActions = [UIAction(title: "Default", state: .on) { _ in }]
+        } else {
+            trackActions = sorted.map { entry in
+                let display = entry.element.display(index: entry.offset)
+                return UIAction(
+                    title: display.label,
+                    subtitle: display.detail,
+                    state: engine.selectedAudioTrackID == entry.element.id ? .on : .off
+                ) { _ in
+                    PlayerHaptics.selection()
+                    model.selectAudio(entry.element.id)
+                }
+            }
+        }
+        elements.append(UIMenu(title: "Audio Track", options: .displayInline, children: trackActions))
+
+        if engine.supportsAudioDelay, !sorted.isEmpty {
+            let timingSubtitle = engine.audioDelay == 0 ? nil : PlayerSyncMath.label(engine.audioDelay)
+            elements.append(UIAction(
+                title: "Audio Timing…",
+                subtitle: timingSubtitle,
+                image: UIImage(systemName: "clock")
+            ) { _ in
+                model.toggleDrawer(.tracks)
+            })
+        }
+
+        return UIMenu(title: "", children: elements)
+    }
+
+    private func buildSubtitlesMenu(engine: any PlayerEngine) -> UIMenu {
+        let sorted = PlayerTrackLanguage.sorted(Array(engine.subtitleTracks.enumerated())) { $0.element.display(index: $0.offset) }
+        var elements: [UIMenuElement] = []
+
+        var primaryActions: [UIAction] = [
+            UIAction(
+                title: "Off",
+                state: engine.selectedSubtitleTrackID == nil ? .on : .off
+            ) { _ in
+                PlayerHaptics.selection()
+                model.selectSubtitle(nil)
+            }
+        ]
+        primaryActions += sorted.map { entry in
+            let display = entry.element.display(index: entry.offset)
+            return UIAction(
+                title: display.label,
+                subtitle: display.detail,
+                state: engine.selectedSubtitleTrackID == entry.element.id ? .on : .off
+            ) { _ in
+                PlayerHaptics.selection()
+                model.selectSubtitle(entry.element.id)
+            }
+        }
+        elements.append(UIMenu(title: "Subtitles", options: .displayInline, children: primaryActions))
+
+        let secondaryOptions = PlayerTrackLanguage.sorted(Array(model.secondarySubtitleOptions.enumerated())) {
+            PlayerTrackLanguage.display(name: $0.element.title, language: $0.element.language, codec: $0.element.codec, index: $0.offset)
+        }
+        if !secondaryOptions.isEmpty {
+            var secActions: [UIAction] = [
+                UIAction(
+                    title: "Off",
+                    state: model.secondarySubtitle.selectedIndex == nil ? .on : .off
+                ) { _ in
+                    PlayerHaptics.selection()
+                    model.selectSecondarySubtitle(nil)
+                }
+            ]
+            secActions += secondaryOptions.map { entry in
+                let display = PlayerTrackLanguage.display(name: entry.element.title, language: entry.element.language, codec: entry.element.codec, index: entry.offset)
+                return UIAction(
+                    title: display.label,
+                    subtitle: display.detail,
+                    state: model.secondarySubtitle.selectedIndex == entry.element.streamIndex ? .on : .off
+                ) { _ in
+                    PlayerHaptics.selection()
+                    model.selectSecondarySubtitle(entry.element)
+                }
+            }
+            let currentSec = secondaryOptions.first { $0.element.streamIndex == model.secondarySubtitle.selectedIndex }
+                .map { PlayerTrackLanguage.display(name: $0.element.title, language: $0.element.language, codec: $0.element.codec, index: $0.offset).label }
+            elements.append(UIMenu(
+                title: "Second Subtitles",
+                subtitle: currentSec ?? "Off",
+                image: UIImage(systemName: "text.bubble"),
+                children: secActions
+            ))
+        }
+
+        if model.hasTracks {
+            let timingSubtitle = engine.subtitleDelay == 0 ? nil : PlayerSyncMath.label(engine.subtitleDelay)
+            elements.append(UIAction(
+                title: "Timing & Tracks…",
+                subtitle: timingSubtitle,
+                image: UIImage(systemName: "clock")
+            ) { _ in
+                model.toggleDrawer(.tracks)
+            })
+        }
+
+        return UIMenu(title: "", children: elements)
+    }
+
+    private func buildMoreMenu() -> UIMenu {
+        var elements: [UIMenuElement] = []
+
+        if model.chapters.isEmpty {
+            elements.append(UIAction(
+                title: "Chapters",
+                subtitle: "None",
+                image: UIImage(systemName: "list.bullet"),
+                attributes: .disabled
+            ) { _ in })
+        } else {
+            var chapterChildren: [UIMenuElement] = [
+                UIAction(
+                    title: "Browse with Thumbnails…",
+                    image: UIImage(systemName: "photo.on.rectangle")
+                ) { _ in
+                    model.toggleDrawer(.chapters)
+                }
+            ]
+            let listActions = model.chapters.enumerated().map { idx, chapter in
+                UIAction(
+                    title: chapter.title.isEmpty ? "Chapter \(idx + 1)" : chapter.title,
+                    subtitle: PlayerClockFormat.playbackTime(chapter.time)
+                ) { _ in
+                    PlayerHaptics.selection()
+                    model.selectChapter(chapter)
+                }
+            }
+            chapterChildren.append(UIMenu(title: "", options: .displayInline, children: listActions))
+            elements.append(UIMenu(
+                title: "Chapters",
+                subtitle: "\(model.chapters.count)",
+                image: UIImage(systemName: "list.bullet"),
+                children: chapterChildren
+            ))
+        }
+
+        let sleepActions = PlayerSleepTimerPreset.allCases.map { preset in
+            UIAction(
+                title: preset.rawValue,
+                state: model.sleepTimer == preset ? .on : .off
+            ) { _ in
+                PlayerHaptics.selection()
+                model.setSleepTimer(preset)
+            }
+        }
+        elements.append(UIMenu(
+            title: "Sleep Timer",
+            subtitle: model.sleepTimer.rawValue,
+            image: UIImage(systemName: "moon.fill"),
+            children: sleepActions
+        ))
+
+        elements.append(UIAction(
+            title: "Lock Controls",
+            image: UIImage(systemName: "lock.fill")
+        ) { _ in
+            PlayerHaptics.selection()
+            model.lockControls()
+        })
+
+        elements.append(UIAction(
+            title: "Stats for nerds",
+            image: UIImage(systemName: "chart.xyaxis.line"),
+            state: model.showStats ? .on : .off
+        ) { _ in
+            PlayerHaptics.selection()
+            model.toggleStats()
+        })
+
+        return UIMenu(title: "", children: elements)
+    }
+
+    private struct VideoMenuKey: Equatable {
+        let canChangeQuality: Bool
+        let quality: StreamingQuality
+        let fit: PlayerVideoFit
+    }
+
+    private struct SpeedMenuKey: Equatable {
+        let rate: Double
+        let speeds: [Double]
+    }
+
+    private struct AudioMenuKey: Equatable {
+        let trackIDs: [Int]
+        let selectedID: Int?
+        let supportsDelay: Bool
+        let delay: Double
+    }
+
+    private struct SubtitlesMenuKey: Equatable {
+        let trackIDs: [Int]
+        let selectedID: Int?
+        let secondaryIDs: [Int]
+        let selectedSecondaryID: Int?
+        let supportsDelay: Bool
+        let delay: Double
+    }
+
+    private struct MoreMenuKey: Equatable {
+        let chapters: [PlayerChapter]
+        let sleepTimer: PlayerSleepTimerPreset
+        let showStats: Bool
+    }
+    #endif
 
     // MARK: Markers
 
