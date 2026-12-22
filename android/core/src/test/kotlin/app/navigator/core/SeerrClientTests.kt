@@ -105,6 +105,17 @@ class SeerrClientTests {
   }
 
   @Test
+  fun `seerr finds the tmdb id for an imdb id`() = runTest {
+    val http = StubHttp { StubResponse(200, """{"results":[{"id":344851,"mediaType":"tv"},{"id":550,"mediaType":"movie"}]}""") }
+    val client = SeerrClient(http.client)
+    assertEquals(550, client.tmdbID(session(), "tt0137523", SeerrMediaType.movie))
+    // seerr rejects a bare colon
+    assertTrue(http.requests.single().url.toString().endsWith("/api/v1/search?query=imdb%3Att0137523"), http.requests.single().url.toString())
+    assertNull(client.tmdbID(session(), "tmdb:550", SeerrMediaType.movie))
+    assertEquals(1, http.requests.size)
+  }
+
+  @Test
   fun `a server without a version is rejected`() = runTest {
     val http = StubHttp { request -> if (request.path == "/api/v1/status") StubResponse(200, """{"hello":"world"}""") else null }
     assertFailsWith<SeerrError.NotSeerr> { SeerrClient(http.client).confirmServer(server) }

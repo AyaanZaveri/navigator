@@ -284,6 +284,20 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
   }
 
   /**
+   * The TMDB id behind an IMDb id. Seerr looks it up with its own TMDB access,
+   * so it works without a token in Navigator. One IMDb id can match both a
+   * movie and an unrelated show, so the type decides.
+   */
+  public suspend fun tmdbID(session: SeerrSession, imdbID: String, type: SeerrMediaType): Int? {
+    if (!Regex("^tt\\d+$").matches(imdbID)) return null
+    val url = api(session.server, "/search", mapOf("query" to "imdb:$imdbID"))
+    val reply = call(url, auth = Auth(session.method, session.secret), timeoutSeconds = 6)
+    if (!reply.ok) return null
+    val page = runCatching { NavigatorJson.decodeFromString(SearchPage.serializer(), reply.text) }.getOrNull()
+    return page?.results?.firstOrNull { it.mediaType == type.rawValue }?.id?.takeIf { it > 0 }
+  }
+
+  /**
    * Sends a request. A show needs the season numbers to ask for. Throws
    * [SeerrError.Refused] with a plain message when Seerr says no.
    */
@@ -329,6 +343,12 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
 
   @Serializable
   private data class InfoDownload(val status: String? = null, val episode: InfoSeason? = null)
+
+  @Serializable
+  private data class SearchPage(val results: List<SearchRow>? = null)
+
+  @Serializable
+  private data class SearchRow(val id: Int? = null, val mediaType: String? = null)
 
   @Serializable
   private data class InfoRequest(val id: Int? = null, val status: Int? = null, val is4k: Boolean? = null, val seasons: List<InfoSeason>? = null)
@@ -414,6 +434,10 @@ public class SeerrAccount(
     val current = _session.value ?: return SeerrTitleStatus.NotConnected
     return client.titleStatus(current, type, tmdbID)
   }
+
+  /** The TMDB id behind [imdbID], from Seerr's own lookup. Null without a connection or a match. */
+  public suspend fun tmdbID(imdbID: String, type: SeerrMediaType): Int? =
+    _session.value?.let { client.tmdbID(it, imdbID, type) }
 
   /** Sends a request, then reads the title again. Throws [SeerrError.Refused] with the text to show. */
   public suspend fun request(type: SeerrMediaType, tmdbID: Int, seasons: List<Int> = emptyList()): SeerrTitleStatus {
