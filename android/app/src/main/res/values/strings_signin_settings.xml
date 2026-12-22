@@ -195,7 +195,7 @@
     <string name="licenses_use_ratings">Ratings</string>
     <string name="licenses_use_skip_timings">Skip timings</string>
     <string name="licenses_note_jellyfin">Navigator plays your library from the Jellyfin server you sign in to. The Jellyfin logo is licensed under CC BY-SA 4.0 by the Jellyfin contributors.</string>
-    <string name="licenses_note_tmdb">Navigator gets title details, artwork and logos from TMDB when you add a TMDB read access token. This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
+    <string name="licenses_note_tmdb">Navigator gets title details, artwork and logos from TMDB when you add a TMDB read access token or connect Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="licenses_note_cinemeta">Cinemeta is the catalog service from Stremio. Depending on your metadata source, Navigator gets title details and artwork from it.</string>
     <string name="licenses_note_mdblist">Navigator gets Rotten Tomatoes scores from MDBList when you add an MDBList API key.</string>
     <string name="licenses_note_imdb">Navigator shows IMDb ratings from your Jellyfin server or Cinemeta. IMDb, IMDbPro, STARmeter and all related logos are trademarks of IMDb.com, Inc. or its affiliates.</string>
