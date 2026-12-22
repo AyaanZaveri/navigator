@@ -1,6 +1,12 @@
 export type Chapter = { startTime: number; endTime: number; text: string };
 export type ChapterMarker = { time: number; end?: number; title?: string };
 
+/** mpv names untitled Matroska chapters "(unnamed)". Number those like missing titles. */
+function chapterTitle(title: string | undefined, index: number) {
+    const name = title?.trim();
+    return name && name !== "(unnamed)" ? name : `Chapter ${index + 1}`;
+}
+
 /** Treat chapter starts as boundaries; reject corrupt markers and duplicate times. */
 export function chapterCues(markers: ChapterMarker[], duration: number): Chapter[] {
     if (!Number.isFinite(duration) || duration <= 0) return [];
@@ -8,7 +14,7 @@ export function chapterCues(markers: ChapterMarker[], duration: number): Chapter
         .sort((a, b) => a.time - b.time).filter((marker, index, all) => !index || marker.time !== all[index - 1].time);
     return sorted.map((marker, index) => ({ startTime: marker.time,
         endTime: Math.min(sorted[index + 1]?.time ?? duration, Number.isFinite(marker.end) && marker.end! > marker.time ? marker.end! : duration),
-        text: marker.title?.trim() || `Chapter ${index + 1}` }));
+        text: chapterTitle(marker.title, index) }));
 }
 
 type Element = { id: number; start: number; end: number };
