@@ -90,9 +90,9 @@ final class LibraryBrowserModel {
 
     /// The rail shows from the first frame for a title sort on a server
     /// whose name bounds work, before the counts arrive. It leaves for an
-    /// empty result or when the counts fail.
+    /// empty result, a server with no libraries, or when the counts fail.
     var showsLetterIndex: Bool {
-        reservesLetterLane && !lettersFailed && store.total != 0
+        reservesLetterLane && !lettersFailed && store.total != 0 && !(viewsPhase == .loaded && views.isEmpty)
     }
 
     // MARK: Loading
