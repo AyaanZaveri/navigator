@@ -47,6 +47,10 @@ The status comes first, and the time stands at the far end in gray, at the same 
 
 The button is the same button in every state. Its words dissolve into the next ones, and its icon is one ring that changes shape: the plus draws back, an arc turns while it waits, the arc closes into a clock, and the clock opens into the progress. Reduced motion fades the parts instead. The parts are `status-glyph.tsx` and `label-swap.tsx` on the web, `StatusGlyph` and `DissolvingLabel` on iOS, and `StatusGlyph` and `DissolvingContent` on Android.
 
+#### Asking ahead
+
+A page should open with its button in place. On the web, resting the pointer on a card for a moment, or focusing it, asks Seerr ahead ([`lib/seerr-client.ts`](../lib/seerr-client.ts)). The web does not ask for every card in view, because each ask is a server call. The native apps talk to Seerr directly, so they ask for the cards on screen when the library lacks the title, four at a time and at most once a minute per title.
+
 Seerr's Jellyfin scan sets a monitored season back to `UNKNOWN` until its next Sonarr scan. During that time the season reads as open, and the button can say **Request more** again.
 
 4K requests are a separate queue. They never mark the regular copy as requested.
