@@ -88,6 +88,15 @@ assert.equal(desktop(() => api.normalizeSeerrServer('192.168.1.20:5055')), 'http
     assert.equal(calls[1].init.headers['X-Api-Key'], 'k');
     assert.equal(calls[1].init.headers.Cookie, undefined);
 
+    // Seerr rejects a "+" in a query with 400, so spaces go out as %20.
+    const connected = { server: 'https://r.example.com', method: 'key', secret: 'k' };
+    const titles = load('lib/server/seerr/titles.ts', { 'server-only': {}, './api': api }, fixture);
+    calls.length = 0;
+    reply = url => new Response(JSON.stringify(url.includes('/search') ? { results: [
+        { id: 344851, mediaType: 'tv', name: 'Unrelated show' }, { id: 550, mediaType: 'movie', title: 'Fight Club' },
+    ] } : {}));
+    assert.equal(await titles.seerrTMDBId(connected, 'tt0137523', 'movie'), 550, 'the type picks the right match');
+    assert.equal(calls[0].url, 'https://r.example.com/api/v1/search?query=imdb%3Att0137523');
     assert.equal(api.seerrUserName({ displayName: ' ', jellyfinUsername: 'mark' }), 'mark');
     console.log('seerr ok');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -15,6 +15,7 @@ import {
     signInToSeerr, signOutOfSeerr, type SeerrUser,
 } from "@/lib/server/seerr/api";
 import { currentSeerrSession, sealSeerrSession, SEERR_COOKIE, SEERR_COOKIE_SECONDS, type SeerrSession } from "@/lib/server/seerr/session";
+import { seerrImage, seerrTMDBId } from "@/lib/server/seerr/titles";
 
 export type SeerrConnectInput =
     | { server: string; method: "account"; username: string; password: string }
@@ -100,11 +101,16 @@ type Details = {
     seasons?: { seasonNumber?: unknown; name?: unknown; episodeCount?: unknown }[];
 };
 
-async function titleId(type: "movie" | "series", id: string, tmdbId: number | undefined) {
+async function titleId(session: SeerrSession, type: "movie" | "series", id: string, tmdbId: number | undefined) {
     if (typeof tmdbId === "number" && Number.isSafeInteger(tmdbId) && tmdbId > 0) return tmdbId;
     if (typeof id !== "string" || id.length > 128) return undefined;
+    if (/^tmdb:\d+$/.test(id)) return Number(id.slice(5));
     const token = await getTMDBToken();
-    return token ? resolveTMDBId(id, type, token) : /^tmdb:\d+$/.test(id) ? Number(id.slice(5)) : undefined;
+    const known = token ? await resolveTMDBId(id, type, token).catch(() => undefined) : undefined;
+    if (known) return known;
+    // seerr has its own TMDB access, so a title page needs no token to find its ID
+    const imdbId = /^tt\d+/.exec(id)?.[0];
+    return imdbId ? seerrTMDBId(session, imdbId, type, AbortSignal.timeout(6000)) : undefined;
 }
 
 function sessionError(error: unknown): { connected: true; error: string; expired?: boolean } {
@@ -121,10 +127,11 @@ export async function getSeerrTitleStatus(input: { type: "movie" | "series"; id:
     const session = await currentSeerrSession();
     if (!session) return { connected: false };
     const type = input?.type === "series" ? "tv" : "movie";
-    const tmdbId = await titleId(input?.type === "series" ? "series" : "movie", input?.id, input?.tmdbId);
-    if (!tmdbId) return { connected: true, error: "Seerr can’t find this title." };
+    let tmdbId: number | undefined;
     let details: Details;
     try {
+        tmdbId = await titleId(session, input?.type === "series" ? "series" : "movie", input?.id, input?.tmdbId);
+        if (!tmdbId) return { connected: true, error: "Seerr can’t find this title." };
         details = await seerr<Details>(session, `/${type}/${tmdbId}`, { signal: AbortSignal.timeout(6000) });
     } catch (error) {
         if (error instanceof SeerrError && error.status === 404) return { connected: true, error: "Seerr can’t find this title." };
@@ -158,7 +165,7 @@ export async function requestSeerrTitle(input: { type: "movie" | "series"; id: s
     const session = await currentSeerrSession();
     if (!session) return { success: false, error: "Connect Seerr in Settings first" };
     const type = input?.type === "series" ? "tv" : "movie";
-    const tmdbId = await titleId(input?.type === "series" ? "series" : "movie", input?.id, input?.tmdbId);
+    const tmdbId = await titleId(session, input?.type === "series" ? "series" : "movie", input?.id, input?.tmdbId).catch(() => undefined);
     if (!tmdbId) return { success: false, error: "Seerr can’t find this title." };
     const seasons = Array.isArray(input?.seasons)
         ? [...new Set(input.seasons.filter(value => Number.isSafeInteger(value) && value > 0 && value < 1000))] : [];
