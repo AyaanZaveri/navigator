@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -49,6 +51,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.core.ArtworkURL
 import app.navigator.core.CatalogKind
 import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
@@ -61,6 +64,7 @@ import app.navigator.core.SeerrTitleStatus
 import app.navigator.core.runCatchingCancellable
 import app.navigator.core.seerrStateRequestable
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
@@ -391,6 +395,23 @@ private fun RequestingText() {
 }
 
 /**
+ * A season's poster at the start of its row, in the style of an Ask Navigator
+ * result. Small, so a phone still shows five or six seasons at once.
+ */
+@Composable
+private fun SeasonPoster(season: SeerrSeason) {
+  val shape = RoundedCornerShape(Radius.small)
+  val density = LocalDensity.current.density
+  ArtworkImage(
+    sources = remember(season.poster) { ArtworkURL.candidates(listOf(season.poster), ArtworkURL.Usage.poster, pixelWidth = 40.0 * density) },
+    // the row's name says it all, so talkback skips the picture
+    modifier = Modifier.size(width = 40.dp, height = 60.dp).clip(shape).clearAndSetSemantics { },
+    shape = shape,
+    symbol = false,
+  )
+}
+
+/**
  * The seasons of a show on the app's floating sheet, as grouped lists. Seasons
  * nobody asked for are checklist rows and start checked; seasons on the server
  * or already asked for sit in their own group with their state, since a
@@ -472,6 +493,7 @@ private fun SeerrSeasonSheet(
                 .semantics { toggleableState = ToggleableState(on) }
             },
           ) {
+            SeasonPoster(season)
             val detail = details[number].orEmpty()
             if (detail.isEmpty()) {
               Text(season.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -493,6 +515,7 @@ private fun SeerrSeasonSheet(
         groupedSection(key = "settled", header = settledHeader) {
           settled.forEach { season ->
             row(key = "season-${season.seasonNumber}", modifier = { Modifier.testTag("seerr-season-${season.seasonNumber}") }) {
+              SeasonPoster(season)
               Text(season.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
               Text(details[season.seasonNumber].orEmpty(), style = TypeRole.rowDetail.style, color = palette.mutedForeground, maxLines = 1)
             }
