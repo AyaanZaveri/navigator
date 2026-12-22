@@ -156,6 +156,10 @@ private fun SettingsContent(
   val secondaryPlacement by appSettings.secondarySubtitlePlacement.collectAsStateWithLifecycle()
   val secondarySize by appSettings.secondarySubtitleSize.collectAsStateWithLifecycle()
   val secondaryOpacity by appSettings.secondarySubtitleOpacity.collectAsStateWithLifecycle()
+  // the logo choice shows only where there are channels.
+  val live by appModel.liveTV.collectAsStateWithLifecycle()
+  val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
+  val channelLogoSource by appSettings.channelLogoSource.collectAsStateWithLifecycle()
   val playback = collectPlaybackValues(playbackPreferences)
   val providerReorder = remember { ProviderReorder() }
   val metadataStatus by metadataSettings.status.collectAsStateWithLifecycle()
@@ -320,6 +324,13 @@ private fun SettingsContent(
 
       // downloads: storage used and space left, where swift shows it (ui/downloads).
       downloadsSettingsSection(resources, downloadsStorage)
+
+      if (hasLiveTV) {
+        channelLogoSettingsSection(resources, channelLogoSource) { source ->
+          haptics.play(HapticFeedback.selection)
+          appSettings.setChannelLogoSource(source)
+        }
+      }
 
       metadataSettingsSection(
         resources = resources,

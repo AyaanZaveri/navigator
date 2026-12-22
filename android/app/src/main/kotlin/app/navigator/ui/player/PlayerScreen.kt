@@ -609,7 +609,7 @@ private class PlayerModelOwner(
  * orientation, as the Swift `PlayerOrientation` does.
  */
 @Composable
-private fun PlayerWindowEffects(activity: Activity?) {
+internal fun PlayerWindowEffects(activity: Activity?) {
   val view = LocalView.current
   DisposableEffect(activity) {
     val window = activity?.window
@@ -632,7 +632,7 @@ private const val TABLET_SMALLEST_WIDTH_DP = 600
 
 /** The picture's coded size, for the picture in picture window's shape. */
 @Composable
-private fun rememberVideoSize(player: Player?): VideoSize {
+internal fun rememberVideoSize(player: Player?): VideoSize {
   var size by remember(player) { mutableStateOf(player?.videoSize ?: VideoSize.UNKNOWN) }
   DisposableEffect(player) {
     val listener = object : Player.Listener {
@@ -650,13 +650,15 @@ private fun rememberVideoSize(player: Player?): VideoSize {
 /** The video surface keeps Media3's picture subtitles aligned with the video. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun BoxWithConstraintsScope.PlayerVideoSurface(
+internal fun BoxWithConstraintsScope.PlayerVideoSurface(
   player: Player?,
   backdrop: PlayerBackdrop,
   fit: PlayerVideoFit,
   layout: PlayerLayoutMetrics,
   raiseSubtitles: Boolean,
   secondaryText: String,
+  /** Holds the last picture while the player opens a stream again, in place of black. */
+  keepsPicture: Boolean = false,
 ) {
   val settings = LocalAppContainer.current.appSettings
   val size by settings.subtitleSize.collectAsStateWithLifecycle()
@@ -685,7 +687,7 @@ private fun BoxWithConstraintsScope.PlayerVideoSurface(
       PlayerView(context).apply {
         useController = false
         setShutterBackgroundColor(AndroidColor.BLACK)
-        setKeepContentOnPlayerReset(false)
+        setKeepContentOnPlayerReset(keepsPicture)
         subtitleView?.setApplyEmbeddedStyles(false)
         // the chrome owns every touch; the view only draws.
         isClickable = false
@@ -794,7 +796,7 @@ private fun skippedLabels(): Map<SkipSegment.Kind, String> = mapOf(
   SkipSegment.Kind.commercial to stringResource(R.string.player_skipped_ad),
 )
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
   is Activity -> this
   is ContextWrapper -> baseContext.findActivity()
   else -> null

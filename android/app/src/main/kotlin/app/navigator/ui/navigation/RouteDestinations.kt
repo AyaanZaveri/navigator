@@ -12,6 +12,7 @@ import app.navigator.ui.home.HomeScreen
 import app.navigator.ui.library.CollectionScreen
 import app.navigator.ui.library.LibraryScreen
 import app.navigator.ui.search.SearchScreen
+import app.navigator.ui.live.LiveTVScreen
 import app.navigator.ui.settings.AuthorizeDeviceScreen
 import app.navigator.ui.settings.LicenseScreen
 import app.navigator.ui.settings.LicensesScreen
@@ -29,6 +30,7 @@ import app.navigator.ui.title.TitleScreen
 internal fun TabRoot(tab: AppTab) {
   when (tab) {
     AppTab.home -> HomeScreen()
+    AppTab.liveTV -> LiveTVScreen()
     AppTab.library -> LibraryScreen()
     AppTab.downloads -> DownloadsScreen()
     AppTab.search -> SearchScreen()

@@ -104,7 +104,7 @@ class AppRouterTest {
 
   @Test
   fun theTabsAreHomeLibraryDownloadsAndSearch() {
-    assertEquals(listOf(AppTab.home, AppTab.library, AppTab.downloads, AppTab.search), AppTab.entries)
+    assertEquals(listOf(AppTab.home, AppTab.liveTV, AppTab.library, AppTab.downloads, AppTab.search), AppTab.entries)
   }
 
   @Test

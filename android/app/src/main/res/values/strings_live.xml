@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- live tv, as LiveTVScreen.swift, LiveGuide.swift, LiveChannelViews.swift and LivePlayerScreen.swift -->
+    <string name="tab_live_tv">Live TV</string>
+
+    <!-- groups -->
+    <string name="live_groups">Channel groups</string>
+    <string name="live_groups_hide">Hide groups</string>
+    <string name="live_groups_edit">Edit</string>
+    <string name="live_groups_edit_label">Edit groups</string>
+    <string name="live_groups_done">Done</string>
+    <string name="live_groups_search">Search groups</string>
+    <string name="live_groups_search_clear">Clear search</string>
+    <string name="live_groups_note">Hidden groups do not show in the guide or in Search. Your favorites always show.</string>
+    <string name="live_groups_hide_all">Hide all groups</string>
+    <string name="live_groups_show_all">Show all groups</string>
+    <plurals name="live_groups_hide_found">
+        <item quantity="one">Hide this %1$d group</item>
+        <item quantity="other">Hide these %1$d groups</item>
+    </plurals>
+    <plurals name="live_groups_show_found">
+        <item quantity="one">Show this %1$d group</item>
+        <item quantity="other">Show these %1$d groups</item>
+    </plurals>
+    <string name="live_group_hidden">Hidden</string>
+    <string name="live_group_shown">Shown</string>
+    <string name="live_group_hide_hint">Hide this group</string>
+    <string name="live_group_show_hint">Show this group</string>
+    <string name="live_groups_empty_title">No groups found</string>
+    <string name="live_groups_empty_hint">Try another name.</string>
+
+    <!-- guide -->
+    <string name="live_loading">Loading channels</string>
+    <string name="live_today">Today</string>
+    <string name="live_tomorrow">Tomorrow</string>
+    <string name="live_now">Now</string>
+    <string name="live_back_to_now">Back to now</string>
+    <string name="live_no_information">No information</string>
+    <string name="live_no_schedule">No schedule</string>
+    <string name="live_no_schedule_named">%1$s, no schedule</string>
+    <string name="live_on_now">on now</string>
+    <string name="live_channel_number">channel %1$s</string>
+    <string name="live_favorite">favorite</string>
+    <string name="live_failed_title">Could not load channels</string>
+    <string name="live_failed_hint">Check your connection and try again.</string>
+    <string name="live_try_again">Try again</string>
+    <string name="live_no_favorites_title">No favorite channels</string>
+    <string name="live_no_favorites_hint">Press and hold a channel, then choose Add to favorites.</string>
+    <string name="live_show_all">Show all channels</string>
+    <string name="live_all_hidden_title">All groups are hidden</string>
+    <string name="live_all_hidden_hint">Show a group to see its channels.</string>
+    <string name="live_no_channels_title">No channels</string>
+    <string name="live_no_channels_hint">Add a tuner or a playlist on your Jellyfin server. Then pull down to refresh.</string>
+
+    <!-- channels -->
+    <string name="live_watch">Watch channel</string>
+    <string name="live_program_info">Program info</string>
+    <string name="live_add_favorite">Add to favorites</string>
+    <string name="live_remove_favorite">Remove from favorites</string>
+    <string name="live_channel_options">Channel options</string>
+    <string name="live_favorite_failed">Could not change favorites</string>
+    <string name="live_favorite_failed_hint">Check your connection and try again.</string>
+    <string name="live_ok">OK</string>
+    <string name="live_favorite_channels">Favorite channels</string>
+    <string name="live_open">Open Live TV</string>
+
+    <!-- search -->
+    <string name="live_search_channels">Channels</string>
+    <string name="live_search_titles">Titles</string>
+    <string name="live_search_placeholder">Search titles and channels</string>
+
+    <!-- player -->
+    <string name="live_player_go_live">Go live</string>
+    <string name="live_player_reconnecting">Reconnecting…</string>
+    <string name="live_player_previous">Previous channel: %1$s</string>
+    <string name="live_player_next">Next channel: %1$s</string>
+    <string name="live_player_previous_none">Previous channel</string>
+    <string name="live_player_next_none">Next channel</string>
+    <string name="live_player_quality">Picture quality: %1$s</string>
+    <string name="live_player_progress">Program progress</string>
+    <string name="live_player_progress_value">%1$d percent, ends at %2$s</string>
+    <string name="live_player_unavailable">%1$s is not available</string>
+    <string name="live_player_unavailable_hint">The channel may be off the air. Try again, or choose another channel.</string>
+
+    <!-- settings, as ChannelLogoSettingsSection.swift -->
+    <string name="settings_channel_logos">Channel logos</string>
+    <string name="settings_channel_logos_automatic">Automatic</string>
+    <string name="settings_channel_logos_automatic_message">Live TV uses your server\'s logos. Small or missing logos come from public collections.</string>
+    <string name="settings_channel_logos_epg_message">Live TV uses logos from iptv-epg.org first. This downloads a channel list for each country, up to about 1&#160;MB, once a week.</string>
+    <string name="settings_channel_logos_server_message">Live TV uses only the logos from your server.</string>
+
+    <!-- credits, as LicensesView.swift -->
+    <string name="licenses_use_channel_logos">Channel logos</string>
+    <string name="licenses_note_iptv_epg">When you choose IPTV-EPG in Settings, Navigator gets channel logos from iptv-epg.org. Channel logos are trademarks of their owners.</string>
+    <string name="licenses_note_tv_logos">Navigator gets a sharper logo from this collection when your server\'s channel logo is small or missing. Channel logos are trademarks of their owners.</string>
+    <string name="licenses_note_iptv_org">Navigator uses channel names and logo addresses from the iptv-org database for channels that tv-logos does not have. Channel logos are trademarks of their owners.</string>
+</resources>

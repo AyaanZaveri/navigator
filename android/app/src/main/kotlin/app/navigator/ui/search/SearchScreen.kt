@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +85,7 @@ import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.HapticFeedback
+import app.navigator.core.LiveChannel
 import app.navigator.core.Lucide
 import app.navigator.core.MetadataProvider
 import app.navigator.core.SearchFilter
@@ -92,6 +95,7 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MediaCard
+import app.navigator.ui.components.MediaSection
 import app.navigator.ui.components.NavigatorButton
 import app.navigator.ui.components.NavigatorButtonStyle
 import app.navigator.ui.components.NavigatorFieldStyle
@@ -100,6 +104,10 @@ import app.navigator.ui.components.PosterCardSkeleton
 import app.navigator.ui.components.PrefetchCardArtwork
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.mediaSummary
+import app.navigator.ui.live.LiveChannelActionsHost
+import app.navigator.ui.live.LiveChannelCard
+import app.navigator.ui.live.liveChannelCardWidth
+import app.navigator.ui.live.rememberLiveChannelActions
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
@@ -155,6 +163,16 @@ fun SearchScreen() {
   LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
   LaunchedEffect(request) { model.search(request) }
 
+  // parity: browse.live-tv
+  val live by container.appModel.liveTV.collectAsStateWithLifecycle()
+  val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
+  val hiddenGroups = live?.let { it.hiddenGroups.collectAsStateWithLifecycle().value }.orEmpty()
+  val channels by model.channels.collectAsStateWithLifecycle()
+  val channelRequest = ChannelRequest(term = term, live = live.takeIf { hasLiveTV }, hidden = hiddenGroups)
+  LaunchedEffect(channelRequest) { model.searchChannels(channelRequest) }
+  val channelActions = rememberLiveChannelActions()
+  LiveChannelActionsHost(channelActions)
+
   val shownPhase = SearchQuery.phase(request, results.term, lastSearch, storePhase)
   val gridState = rememberLazyGridState()
   val scope = rememberCoroutineScope()
@@ -206,6 +224,11 @@ fun SearchScreen() {
       router.select(AppTab.home)
     },
     onOpen = { focusManager.clearFocus() },
+    hasLiveTV = hasLiveTV,
+    channels = channels,
+    channelCard = { channel, width ->
+      LiveChannelCard(channel, width, lineup = channels, actions = channelActions, onOpen = { focusManager.clearFocus() })
+    },
   )
 }
 
@@ -233,8 +256,12 @@ internal fun SearchContent(
   onRetryDiscovery: () -> Unit,
   onBrowse: () -> Unit,
   onOpen: () -> Unit,
+  hasLiveTV: Boolean = false,
+  channels: List<LiveChannel> = emptyList(),
+  channelCard: @Composable (LiveChannel, Dp) -> Unit = { _, _ -> },
 ) {
   val palette = NavigatorTheme.palette
+  val showsChannels = term.isNotEmpty() && channels.isNotEmpty() && filter == SearchFilter.all
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
   val focusManager = LocalFocusManager.current
@@ -268,6 +295,7 @@ internal fun SearchContent(
   ) {
     SearchToolbar(
       layout = layout,
+      placeholder = stringResource(if (hasLiveTV) R.string.live_search_placeholder else R.string.search_field_placeholder),
       query = query,
       slot = slot,
       results = results,
@@ -307,6 +335,31 @@ internal fun SearchContent(
           )
         }
       }
+      if (showsChannels) {
+        // one row, however many match, so the titles stay on the first screen.
+        fullRow("channels") {
+          MediaSection(
+            title = stringResource(R.string.live_search_channels),
+            id = "search-channels",
+            metrics = metrics,
+            items = channels,
+            key = { it.id },
+            contentType = { "channel" },
+            gutter = layout.gutter,
+            modifier = Modifier.bleed(layout.gutter).padding(bottom = Spacing.xxl),
+          ) { channel -> channelCard(channel, liveChannelCardWidth(metrics)) }
+        }
+        if (shownPhase == SearchStore.Phase.results || shownPhase == SearchStore.Phase.loading) {
+          fullRow("titles-heading") {
+            Text(
+              stringResource(R.string.live_search_titles),
+              modifier = Modifier.padding(bottom = Spacing.m).semantics { heading() },
+              style = TypeRole.sectionTitle.style,
+              color = palette.foreground,
+            )
+          }
+        }
+      }
       when (shownPhase) {
         SearchStore.Phase.idle -> {
           val items = discovery?.items.orEmpty()
@@ -337,7 +390,9 @@ internal fun SearchContent(
           }
         }
         SearchStore.Phase.loading -> skeletons(layout, R.string.search_loading, "search-loading")
-        SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty -> fullRow("empty-state") {
+        SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty ->
+          // the channels above are an answer; "No titles found" under them reads as a failure.
+          if (shownPhase != SearchStore.Phase.empty || !showsChannels) fullRow("empty-state") {
           SearchEmptyStateView(
             state = SearchEmptyState.of(shownPhase),
             onRetry = onRetry,
@@ -355,6 +410,7 @@ internal fun SearchContent(
 @Composable
 private fun SearchToolbar(
   layout: SearchLayout,
+  placeholder: String,
   query: TextFieldState,
   slot: FilterSlot,
   results: SearchResults,
@@ -374,7 +430,7 @@ private fun SearchToolbar(
       maxLines = 1,
     )
     val field = @Composable {
-      SearchField(query, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
+      SearchField(query, placeholder, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
     }
     val filters = @Composable {
       when (slot) {
@@ -418,6 +474,7 @@ private val searchLimit = InputTransformation {
 @Composable
 private fun SearchField(
   query: TextFieldState,
+  placeholder: String,
   onSubmit: () -> Unit,
   onFocusChanged: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
@@ -430,7 +487,7 @@ private fun SearchField(
     modifier = modifier
       .onFocusChanged { onFocusChanged(it.isFocused) }
       .testTag("search-input"),
-    placeholder = stringResource(R.string.search_field_placeholder),
+    placeholder = placeholder,
     style = NavigatorFieldStyle.capsule,
     fill = palette.muted,
     // 2dp above and below a 48dp clear button keeps the 52dp capsule.
@@ -464,6 +521,14 @@ private fun SearchField(
 }
 
 // MARK: Grid
+
+/** Widens a row past the grid's side padding, so a rail runs to the screen edges and brings its own gutter. */
+private fun Modifier.bleed(gutter: Dp): Modifier = layout { measurable, constraints ->
+  val extra = gutter.roundToPx()
+  val width = constraints.maxWidth + 2 * extra
+  val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+  layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+}
 
 private fun LazyGridScope.fullRow(key: String, content: @Composable () -> Unit) {
   item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }

@@ -1,8 +1,16 @@
 package app.navigator.ui.search
 
+import app.navigator.core.InMemorySettingsStore
+import app.navigator.core.LiveChannel
+import app.navigator.core.LiveChannelGroup
+import app.navigator.core.LiveChannelPage
+import app.navigator.core.LiveProgram
+import app.navigator.core.LiveTVModel
+import app.navigator.core.LiveTVSource
 import app.navigator.core.MetadataClient
 import app.navigator.core.SearchStore
 import java.io.IOException
+import java.time.Instant
 import java.util.Collections
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -120,4 +128,37 @@ class SearchModelTest {
     assertFalse(model.discoveryFailed.value)
     assertEquals(DiscoveryRequest(0, 1), model.finishedDiscovery.value)
   }
+
+  @Test
+  fun `channels search once for the last term, and not without live TV`() = runTest {
+    val live = LiveTVModel(source = EmptyLiveTV(), accountKey = "test", defaults = InMemorySettingsStore(), scope = backgroundScope)
+    val asked = mutableListOf<String>()
+    val model = SearchModel(
+      scope = backgroundScope,
+      search = {},
+      discover = {},
+      findChannels = { request, publish ->
+        asked += request.term
+        publish(listOf(LiveChannel(id = request.term, name = request.term)))
+      },
+    )
+    model.searchChannels(ChannelRequest("t", live))
+    advanceTimeBy(100)
+    model.searchChannels(ChannelRequest("tsn", live))
+    advanceTimeBy(400)
+    assertEquals(listOf("tsn"), asked)
+    assertEquals(listOf("tsn"), model.channels.value.map { it.id })
+    model.searchChannels(ChannelRequest("tsn", live = null))
+    runCurrent()
+    assertTrue(model.channels.value.isEmpty())
+    assertEquals(listOf("tsn"), asked)
+  }
+}
+
+private class EmptyLiveTV : LiveTVSource {
+  override suspend fun hasLiveTV(): Boolean = true
+  override suspend fun liveGroups(): List<LiveChannelGroup> = emptyList()
+  override suspend fun liveChannels(group: LiveChannelGroup, startIndex: Int, limit: Int): LiveChannelPage = LiveChannelPage(emptyList(), 0)
+  override suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> = emptyList()
+  override suspend fun setLiveFavorite(favorite: Boolean, channelID: String) = Unit
 }

@@ -199,6 +199,8 @@ fun PlayerChromePill(
 fun PlayerStatusPill(
   modifier: Modifier = Modifier,
   visible: Boolean = true,
+  /** For a fact beside text, such as the picture quality: less air around it. */
+  compact: Boolean = false,
   content: @Composable RowScope.() -> Unit,
 ) {
   val alpha by animateFloatAsState(
@@ -211,7 +213,7 @@ fun PlayerStatusPill(
       .graphicsLayer { this.alpha = alpha }
       .clip(CircleShape)
       .videoGlass(veil = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
-      .padding(horizontal = 12.dp, vertical = 6.dp),
+      .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 3.dp else 6.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,
     content = content,

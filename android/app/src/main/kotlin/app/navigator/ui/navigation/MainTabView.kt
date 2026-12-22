@@ -328,7 +328,17 @@ private fun TabsHost(router: AppRouter) {
   val clearance = FloatingTabBarMetrics.clearance(navInset)
   // the bar would ride up on the keyboard; search needs that room for results.
   val keyboardVisible = WindowInsets.isImeVisible
-  val tabs = AppTab.entries
+  // parity: browse.live-tv
+  val liveTV by LocalAppContainer.current.appModel.liveTV.collectAsStateWithLifecycle()
+  val hasLiveTV = liveTV?.isAvailable?.collectAsStateWithLifecycle()?.value == true
+  val tabs = remember(hasLiveTV) { AppTab.entries.filter { it != AppTab.liveTV || hasLiveTV } }
+  LaunchedEffect(hasLiveTV) {
+    // signing out, or a server whose tuner is gone, takes the tab away.
+    if (!hasLiveTV && router.tab.value == AppTab.liveTV) {
+      router.popToRoot(AppTab.liveTV)
+      router.select(AppTab.home)
+    }
+  }
   // the pill holds the places; search is its own circle beside it, as on iOS 26.
   // no ask button beside the bar: ask is an action, not a place, so it lives
   // in the account pill and on title pages.
@@ -341,7 +351,7 @@ private fun TabsHost(router: AppRouter) {
   // keep visited tabs composed so switching back to Home never remounts the hero or cards.
   var visited by remember { mutableStateOf(setOf(tab)) }
   if (tab !in visited) visited = visited + tab
-  val mounted = remember(visited) { tabs.filter { it in visited } }
+  val mounted = remember(visited, tabs) { tabs.filter { it in visited } }
   LaunchedEffect(tab) { focusManager.clearFocus() }
 
   Box(Modifier.fillMaxSize().background(palette.background)) {
