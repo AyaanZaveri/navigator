@@ -228,68 +228,103 @@ struct LiveProgramSheet: View {
     let info: LiveProgramInfo
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.usesLiquidGlass) private var usesLiquidGlass
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
+    /// The bar and the content under it.
+    @State private var fittedHeight: CGFloat = 0
+    /// The room the home indicator takes below the content.
+    @State private var bottomInset: CGFloat = 0
 
     var body: some View {
-        let program = info.program
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.xl) {
-                    HStack(spacing: Spacing.m) {
-                        LiveChannelLogo(channel: info.channel, size: CGSize(width: 80, height: 48))
-                        Text(info.channel.name)
-                            .navigatorFont(.bodyMedium)
-                            // the sheet is glass over bright tiles, where gray is lost.
-                            .foregroundStyle(Palette.foreground)
-                    }
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(program.name)
-                            .navigatorFont(.sheetHeading)
-                            .accessibilityAddTraits(.isHeader)
-                        if let episode = program.episodeTitle {
-                            Text(episode).navigatorFont(.bodyMedium)
-                        }
-                        Text("\(LiveTime.day(program.start)), \(LiveTime.range(program))")
-                            .navigatorFont(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(Palette.foreground)
-                    }
-                    Button {
-                        haptics.play(.impact)
-                        dismiss()
-                        playback.watch(info.channel, lineup: info.lineup)
-                    } label: {
-                        // the channel, not the program: a later program is not on yet.
-                        Label {
-                            Text("Watch channel")
-                        } icon: {
-                            LucideIcon(.play, size: 18, filled: true)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .navigatorButton(.primary)
-                    .accessibilityIdentifier("live-info-watch")
-                    if let overview = program.overview {
-                        Text(overview)
-                            .navigatorFont(.synopsis)
-                            .foregroundStyle(Palette.foreground)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Spacing.xl)
-                .padding(.bottom, Spacing.xxl)
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.xl)
+                    .padding(.top, Spacing.s)
+                    // the home indicator's room is part of the gap, not on top of it.
+                    .padding(.bottom, max(Spacing.xs, Spacing.xl - bottomInset))
             }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { bottomInset = $1 }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top } action: { fittedHeight = $1 }
+            .scrollBounceBehavior(.basedOnSize)
+            .background {
+                // the sheet is glass over bright tiles, so it needs a tint to read on.
+                if usesLiquidGlass { Palette.card.opacity(0.4).ignoresSafeArea() }
+            }
+            .navigationTitle(info.channel.name)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("live-info-done")
+                // nothing here to finish or save, so it closes and is not "Done".
+                ToolbarItem(placement: .cancellationAction) {
+                    SheetCloseButton { dismiss() }
+                        .accessibilityIdentifier("live-info-close")
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: fittedHeight > 0 ? fittedHeight : nil)
+        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        // most programs have a line or two of text, so half the screen would be empty.
+        .presentationDetents(fittedHeight > 0 ? [.height(fittedHeight)] : [.medium])
+        .presentationDragIndicator(.hidden)
+        .presentationBackground {
+            if !usesLiquidGlass { Palette.card }
+        }
         .accessibilityIdentifier("live-info")
+    }
+
+    private var content: some View {
+        // beside the logo, very large text would break in the middle of words.
+        let header = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.m))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.m))
+        return VStack(alignment: .leading, spacing: Spacing.xl) {
+            header {
+                LiveChannelLogo(channel: info.channel, size: CGSize(width: 88, height: 54))
+                    // the bar already says the channel's name.
+                    .accessibilityHidden(true)
+                about
+            }
+            Button {
+                haptics.play(.impact)
+                dismiss()
+                playback.watch(info.channel, lineup: info.lineup)
+            } label: {
+                // the channel, not the program: a later program is not on yet.
+                Label {
+                    Text("Watch channel")
+                } icon: {
+                    LucideIcon(.play, size: 18, filled: true)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .navigatorButton(.primary)
+            .accessibilityIdentifier("live-info-watch")
+            if let overview = info.program.overview {
+                Text(overview)
+                    .navigatorFont(.synopsis)
+                    .foregroundStyle(Palette.foreground)
+            }
+        }
+    }
+
+    private var about: some View {
+        let program = info.program
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(program.name)
+                .navigatorFont(.sheetHeading)
+                .accessibilityAddTraits(.isHeader)
+            if let episode = program.episodeTitle {
+                Text(episode).navigatorFont(.bodyMedium)
+            }
+            Text("\(LiveTime.day(program.start)), \(LiveTime.range(program))")
+                .navigatorFont(.caption)
+                .monospacedDigit()
+        }
+        .foregroundStyle(Palette.foreground)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 #endif

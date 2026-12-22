@@ -245,9 +245,10 @@ private struct LiveGroupSheet: View {
             .navigationTitle("Channel groups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("live-groups-done")
+                // a tap on a group already chooses it, so there is nothing to confirm.
+                ToolbarItem(placement: .cancellationAction) {
+                    SheetCloseButton { dismiss() }
+                        .accessibilityIdentifier("live-groups-close")
                 }
             }
         }
