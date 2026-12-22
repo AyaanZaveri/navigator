@@ -20,6 +20,15 @@ struct ProviderJSON: Decodable, Sendable {
         isNull = container.decodeNil()
     }
 
+    init(object: [String: ProviderJSON]?, array: [ProviderJSON]?, string: String?, number: Double?, boolean: Bool?, isNull: Bool) {
+        self.object = object
+        self.array = array
+        self.string = string
+        self.number = number
+        self.boolean = boolean
+        self.isNull = isNull
+    }
+
     subscript(_ key: String) -> ProviderJSON? { object?[key] }
     var text: String? { string?.nonBlank }
     var integer: Int? { number.flatMap(Int.init(exactly:)) }

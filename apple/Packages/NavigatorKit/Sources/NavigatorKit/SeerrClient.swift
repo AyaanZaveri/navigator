@@ -217,6 +217,20 @@ public struct SeerrClient: Sendable {
         return body?["results"]?.rows.first { $0["mediaType"]?.text == type.rawValue }?["id"]?.positiveInteger
     }
 
+    /// One of Seerr's title endpoints, as sent, for `SeerrMetadata`.
+    func read(_ saved: SeerrSession, path: String, query: [String: String], timeout: TimeInterval) async throws -> ProviderJSON {
+        // a bare colon or plus in a query is a 400 in seerr, so every reserved character is encoded
+        let search = query.isEmpty ? "" : "?\(encodedQuery(query))"
+        do {
+            guard let body = try await send(server: saved.server, path: "/\(path)\(search)", session: saved, timeout: timeout).body else {
+                throw CatalogError.invalidResponse
+            }
+            return body
+        } catch let error as SeerrError {
+            throw error.status == 0 ? CatalogError.unavailable : CatalogError.httpStatus(error.status)
+        }
+    }
+
     /// Sends a request. Shows need the season numbers to ask for.
     public func request(_ saved: SeerrSession, type: SeerrMediaType, tmdbID: Int, seasons: [Int] = []) async throws {
         let wanted = Array(Set(seasons.filter { $0 > 0 && $0 < 1000 })).sorted()
