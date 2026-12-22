@@ -152,6 +152,7 @@ class SeerrClientTests {
     assertEquals(10, seasons.first().episodeCount)
     // a season without a usable poster shows the show's
     assertEquals(listOf("one", "show"), seasons.take(2).map { it.poster?.removePrefix("https://image.tmdb.org/t/p/w342/")?.removeSuffix(".jpg") })
+    assertEquals("https://image.tmdb.org/t/p/w342/show.jpg", ready.poster)
   }
 
   private val downloadingShow = """

@@ -131,6 +131,8 @@ public sealed interface SeerrTitleStatus {
     /** Opens the title in Seerr's own web app. */
     val url: String,
     val progress: SeerrProgress? = null,
+    /** TMDB's poster, for a title whose own source has none. */
+    val poster: String? = null,
   ) : SeerrTitleStatus {
     /** Seasons a new request can ask for. */
     public val openSeasons: List<SeerrSeason>

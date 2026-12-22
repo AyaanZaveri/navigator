@@ -292,6 +292,7 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
       url = "${session.server}/${type.rawValue}/$tmdbID",
       // a show with some seasons on the server reads as partial while another one downloads
       progress = if (state == SeerrState.available) null else seerrProgress(downloads),
+      poster = poster(details.posterPath),
     )
   }
 
