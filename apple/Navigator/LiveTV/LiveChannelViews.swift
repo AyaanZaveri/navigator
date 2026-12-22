@@ -320,6 +320,8 @@ struct LiveProgramSheet: View {
             Text(LiveTime.range(info.program))
                 .navigatorFont(.caption)
                 .monospacedDigit()
+                // quieter than the day, as the second line on a channel card.
+                .foregroundStyle(Palette.glassMutedForeground)
         }
         .foregroundStyle(Palette.foreground)
         .fixedSize(horizontal: false, vertical: true)

@@ -62,7 +62,8 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
             Text(
               "${time.day(program.start)}, ${time.range(program)}",
               style = TypeRole.caption.style.copy(fontFeatureSettings = "tnum"),
-              color = palette.foreground,
+              // quieter than the name, as on a channel card. in one color the two lines looked like one style gone wrong.
+              color = palette.glassMutedForeground,
             )
           }
         }
