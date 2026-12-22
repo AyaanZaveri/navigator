@@ -293,14 +293,11 @@ struct LiveProgramSheet: View {
                 playback.watch(info.channel, lineup: info.lineup)
             } label: {
                 // the channel, not the program: a later program is not on yet.
-                Label {
-                    Text("Watch channel")
-                } icon: {
-                    LucideIcon(.play, size: 18, filled: true)
-                }
-                .frame(maxWidth: .infinity)
+                PlayActionLabel(verb: "Watch channel")
+                    .frame(maxWidth: .infinity)
             }
-            .navigatorButton(.primary)
+            // it starts playback, so it is the title page's Play pill.
+            .pillButton(.action)
             .accessibilityIdentifier("live-info-watch")
             if let overview = info.program.overview {
                 Text(overview)
