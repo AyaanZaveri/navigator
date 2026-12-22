@@ -59,7 +59,7 @@ node scripts/seerr-mock.mjs        # http://localhost:5055
 
 Connect `localhost:5055` in Settings (in `next dev` or the desktop app) with user `demo` and password `demo` (requests need approval) or API key `mock-api-key` (admin, approved at once). It has seeded titles: Fight Club (`tmdb:550`) is available, The Matrix (`tmdb:603`) was declined, and Game of Thrones (`tmdb:1399`) has seasons 1 and 2 available and season 3 requested. `node scripts/test-seerr.cjs` covers the state rules and the API client and runs in `npm run test:security`.
 
-To test against a real server, run `seerr/seerr` in Docker with any Jellyfin server and finish Seerr's setup. The test address and credentials stay out of the repository.
+To test against a real server, run `seerr/seerr` in Docker with any Jellyfin server and finish Seerr's setup. Add a Sonarr server to test shows: a monitored season with no files gives Requested. For Downloading, give Sonarr a download client that reports a running job, such as a small stand-in for the SABnzbd API, then run Seerr's `sonarr-scan` and `download-sync` jobs. The test address and credentials stay out of the repository.
 
 ## iOS and Android
 
