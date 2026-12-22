@@ -28,6 +28,7 @@ public final class AppSettings {
         public static let liquidGlassEnabled = "navigator.liquidGlass.enabled"
         public static let askNavigatorEnabled = "navigator.askNavigator.enabled"
         public static let channelLogoSource = "navigator.liveTV.channelLogos"
+        public static let liveSubtitlesEnabled = "navigator.liveTV.subtitles"
         public static let subtitleSize = "navigator.subtitles.size"
         public static let subtitleColor = "navigator.subtitles.color"
         public static let subtitleOutline = "navigator.subtitles.outline"
@@ -62,6 +63,11 @@ public final class AppSettings {
     /// Where channel logos come from. Automatic by default: it needs no download.
     public var channelLogoSource: ChannelLogoSource {
         didSet { defaults.set(channelLogoSource.rawValue, forKey: Key.channelLogoSource) }
+    }
+
+    /// Subtitles on TV channels. The last choice in the player holds for every channel.
+    public var liveSubtitlesEnabled: Bool {
+        didSet { defaults.set(liveSubtitlesEnabled, forKey: Key.liveSubtitlesEnabled) }
     }
 
     /// Text subtitle size. Standard by default.
@@ -128,6 +134,7 @@ public final class AppSettings {
         liquidGlassEnabled = defaults.object(forKey: Key.liquidGlassEnabled) as? Bool ?? true
         askNavigatorEnabled = defaults.object(forKey: Key.askNavigatorEnabled) as? Bool ?? true
         channelLogoSource = defaults.string(forKey: Key.channelLogoSource).flatMap(ChannelLogoSource.init(rawValue:)) ?? .automatic
+        liveSubtitlesEnabled = defaults.object(forKey: Key.liveSubtitlesEnabled) as? Bool ?? false
         subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard
         subtitleColor = defaults.string(forKey: Key.subtitleColor).flatMap(SubtitleColor.init(rawValue:)) ?? .white
         subtitleOutline = defaults.string(forKey: Key.subtitleOutline).flatMap(SubtitleOutline.init(rawValue:)) ?? .thin

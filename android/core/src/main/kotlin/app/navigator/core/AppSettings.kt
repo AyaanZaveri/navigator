@@ -154,6 +154,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     public const val liquidGlassEnabled: String = "navigator.liquidGlass.enabled"
     public const val askNavigatorEnabled: String = "navigator.askNavigator.enabled"
     public const val channelLogoSource: String = "navigator.liveTV.channelLogos"
+    public const val liveSubtitlesEnabled: String = "navigator.liveTV.subtitles"
     public const val subtitleSize: String = "navigator.subtitles.size"
     public const val subtitleColor: String = "navigator.subtitles.color"
     public const val subtitleOutline: String = "navigator.subtitles.outline"
@@ -218,6 +219,16 @@ public class AppSettings(private val defaults: SettingsStore) {
   public fun setChannelLogoSource(value: ChannelLogoSource) {
     _channelLogoSource.value = value
     defaults.setString(Key.channelLogoSource, value.rawValue)
+  }
+
+  private val _liveSubtitlesEnabled = MutableStateFlow(defaults.getBoolean(Key.liveSubtitlesEnabled) ?: false)
+
+  /** Subtitles on TV channels. The last choice in the player holds for every channel. */
+  public val liveSubtitlesEnabled: StateFlow<Boolean> = _liveSubtitlesEnabled.asStateFlow()
+
+  public fun setLiveSubtitlesEnabled(value: Boolean) {
+    _liveSubtitlesEnabled.value = value
+    defaults.setBoolean(Key.liveSubtitlesEnabled, value)
   }
 
   private val _subtitleSize = MutableStateFlow(

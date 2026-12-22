@@ -47,6 +47,9 @@ public struct PlayerTrack: Identifiable, Hashable, Sendable {
         self.serverStreamIndex = serverStreamIndex
     }
 
+    /// Captions a broadcaster hides in the picture (CEA-608 and CEA-708).
+    public var isCaptions: Bool { codec == "eia_608" || codec == "eia_708" }
+
     public var selectionOption: TrackOption {
         TrackOption(id: id, language: language, codec: codec, title: name,
                     isDefault: isDefault, isForced: isForced, isExternal: isExternal, serverIndex: serverStreamIndex)

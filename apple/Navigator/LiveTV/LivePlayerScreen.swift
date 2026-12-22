@@ -10,6 +10,7 @@ struct LivePlayerScreen: View {
     let request: LiveRequest
 
     @Environment(AppModel.self) private var app
+    @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
     @State private var model: LivePlayerModel?
     @State private var shown = false
@@ -27,7 +28,7 @@ struct LivePlayerScreen: View {
         .onAppear {
             PlayerOrientation.enterPlayer()
             guard model == nil else { return }
-            let model = LivePlayerModel(request: request, service: app.service)
+            let model = LivePlayerModel(request: request, service: app.service, settings: settings)
             self.model = model
             // the engine starts after the fade, as in the main player: its set-up drops frames.
             withAnimation(.easeOut(duration: 0.25)) { shown = true } completion: { model.start() }
@@ -55,6 +56,7 @@ private struct LivePlayerContent: View {
     let onClose: () -> Void
 
     @Environment(AppModel.self) private var app
+    @Environment(AppSettings.self) private var settings
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -62,11 +64,15 @@ private struct LivePlayerContent: View {
     @State private var pip = PlayerPictureInPicture()
     @State private var airPlay = PlayerAirPlayRoutes()
     @State private var adjustments = PlayerAdjustments()
+    /// From the bottom of the screen to the top of the title row. Subtitles lift just above it.
+    @State private var chromeTop: Double?
+    nonisolated private static let stageSpace = "live-player-stage"
 
     var body: some View {
         GeometryReader { proxy in
             let layout = metrics(proxy)
             ZStack { stage(layout: layout, size: proxy.size) }
+                .coordinateSpace(.named(Self.stageSpace))
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .ignoresSafeArea()
@@ -108,6 +114,7 @@ private struct LivePlayerContent: View {
                 .accessibilityElement()
                 .accessibilityLabel("Video")
                 .accessibilityIdentifier("player-video")
+            if live, !engine.subtitleBitmaps.isEmpty { PlayerSubtitleBitmaps(engine: engine) }
         }
 
         if live {
@@ -136,6 +143,8 @@ private struct LivePlayerContent: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
 
+            if let text = model.engine?.subtitleText, !text.isEmpty { subtitles(text, layout: layout, size: size) }
+
             transport(layout: layout)
             PlayerSeekFeedback(feedback: model.seekFeedback, layout: layout, size: size)
         }
@@ -152,7 +161,17 @@ private struct LivePlayerContent: View {
 
         topBar(layout: layout, live: live)
         // stays through a channel change, so a viewer can keep moving through the list.
-        bottomChrome(layout: layout, live: live)
+        bottomChrome(layout: layout, live: live, size: size)
+
+        // parity: player.tracks
+        if live, model.drawerOpen, let engine = model.engine {
+            PlayerDrawerShell(title: "Audio & subtitles", identifier: "player-drawer-tracks", layout: layout, onClose: model.closeDrawer) {
+                // no timing here: a channel's sound and words come together.
+                PlayerTrackSections(engine: engine, noSubtitles: "No subtitles found on this channel yet.",
+                                    onSelectAudio: { model.selectAudio($0) }, onSelectSubtitle: { model.selectSubtitle($0) })
+            }
+            .zIndex(40)
+        }
 
         if live {
             Color.clear
@@ -163,6 +182,28 @@ private struct LivePlayerContent: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+
+    // MARK: Subtitles
+
+    /// The viewer's own size, color and outline, above the controls while they show.
+    private func subtitles(_ text: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
+        let raised = model.controlsVisible
+            ? PlayerSubtitleStyle.raisedBottom(visibleChromeTops: [chromeTop].compactMap { $0 }, estimate: layout.subtitleRaisedBottom)
+            : layout.subtitleBaseBottom
+        let lift = max(0, raised - layout.subtitleBaseBottom)
+        return VStack {
+            Spacer(minLength: 0)
+            PlayerSubtitleText(text: text, fontSize: layout.subtitleFontSize, size: settings.subtitleSize,
+                               color: settings.subtitleColor, outline: settings.subtitleOutline)
+                .frame(maxWidth: size.width * PlayerSubtitleStyle.maxWidthFraction)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, layout.horizontalInset)
+        .padding(.bottom, layout.subtitleBaseBottom)
+        .offset(y: -lift)
+        .animation(reduceMotion ? nil : PlayerStyle.ease(0.2), value: lift)
+        .allowsHitTesting(false)
     }
 
     private var loadingMetadata: PlayerMetadata {
@@ -228,7 +269,7 @@ private struct LivePlayerContent: View {
     // MARK: Transport
 
     private func transport(layout: PlayerLayoutMetrics) -> some View {
-        let visible = model.controlsVisible
+        let visible = model.controlsVisible && !model.drawerOpen
         let seekIcon = (layout.seekButtonSize * 0.5).rounded()
         let playIcon = (layout.playButtonSize * 0.42).rounded()
         let step = Int(PlayerTimelineMath.seekStep)
@@ -263,7 +304,7 @@ private struct LivePlayerContent: View {
 
     // MARK: Bottom chrome
 
-    private func bottomChrome(layout: PlayerLayoutMetrics, live: Bool) -> some View {
+    private func bottomChrome(layout: PlayerLayoutMetrics, live: Bool, size: CGSize) -> some View {
         let visible = model.controlsVisible && !model.failed
         let slack = (48 - layout.chromeButtonSize) / 2
         // each part fades alone: glass inside a fading group turns flat.
@@ -309,7 +350,10 @@ private struct LivePlayerContent: View {
                     .padding(.trailing, -slack)
                     .fixedSize()
             }
-            progress(visible: visible)
+            .onGeometryChange(for: Double.self) { [height = size.height] in
+                Double(height - $0.frame(in: .named(Self.stageSpace)).minY)
+            } action: { chromeTop = $0 }
+            progress(visible: visible, live: live)
                 .frame(height: 44)
         }
         .padding(.horizontal, layout.horizontalInset)
@@ -353,6 +397,17 @@ private struct LivePlayerContent: View {
                         PlayerIconView(icon: fit.icon, size: layout.chromeIconSize)
                     }
                 }
+                if live, let engine = model.engine {
+                    // always here, so the row does not move when a channel's captions turn up.
+                    let on = engine.selectedSubtitleTrackID != nil
+                    PlayerChromeButton(accessibilityLabel: "Audio & subtitles", identifier: "player-tracks", size: layout.chromeButtonSize,
+                                       visible: visible, on: on) {
+                        model.openDrawer()
+                    } label: {
+                        PlayerIconView(icon: .captions, size: layout.chromeIconSize + 1, color: PlayerChromeButtonStyle.glyphColor(on: on))
+                    }
+                    .accessibilityValue("\(on ? "Subtitles on" : "Subtitles off"), \(model.drawerOpen ? "Expanded" : "Collapsed")")
+                }
             }
         }
     }
@@ -360,24 +415,15 @@ private struct LivePlayerContent: View {
     /// How far the program has run, between its start and end times. It is
     /// a gauge and not a slider: a viewer can go back only over what they
     /// have watched, which the program's length does not show.
-    @ViewBuilder private func progress(visible: Bool) -> some View {
+    @ViewBuilder private func progress(visible: Bool, live: Bool) -> some View {
+        let rewind = live && model.program == nil ? model.rewind : nil
         Group {
             if let program = model.program {
-                HStack(spacing: PlayerTimelineMath.timeGap) {
-                    Text(LiveTime.clock(program.start))
-                    GeometryReader { proxy in
-                        Capsule()
-                            .fill(.white.opacity(0.28))
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(.white).frame(width: proxy.size.width * program.progress(at: model.playheadTime))
-                            }
-                    }
-                    .frame(height: 4)
-                    Text(LiveTime.clock(program.end))
-                }
-                .playerFont(.time)
-                .foregroundStyle(PlayerStyle.timeColor)
-                .fixedSize(horizontal: false, vertical: true)
+                gauge(from: LiveTime.clock(program.start), to: LiveTime.clock(program.end),
+                      progress: program.progress(at: model.playheadTime), loaded: program.progress(at: model.now))
+            } else if let rewind {
+                // no guide data: the bar shows how far back the viewer can go.
+                gauge(from: LiveTime.clock(rewind.start), to: "Live", progress: rewind.progress, loaded: 1)
             } else {
                 Color.clear
             }
@@ -387,9 +433,29 @@ private struct LivePlayerContent: View {
         .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.18 : 0.12), value: visible)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Program progress")
-        .accessibilityValue(model.program.map { "\(Int(($0.progress(at: model.playheadTime) * 100).rounded())) percent, ends at \(LiveTime.clock($0.end))" } ?? "")
-        .accessibilityHidden(!visible || model.program == nil)
+        .accessibilityLabel(model.program == nil ? (model.isBehind ? "Behind live" : "Live") : "Program progress")
+        .accessibilityValue(model.program.map { "\(Int(($0.progress(at: model.playheadTime) * 100).rounded())) percent, ends at \(LiveTime.clock($0.end))" }
+            ?? rewind.map { "You can go back to \(LiveTime.clock($0.start))" } ?? "")
+        .accessibilityHidden(!visible || (model.program == nil && rewind == nil))
+    }
+
+    /// The film player's bar at rest, without its touch. `loaded` is what the viewer can jump ahead over.
+    private func gauge(from start: String, to end: String, progress: Double, loaded: Double) -> some View {
+        HStack(spacing: PlayerTimelineMath.timeGap) {
+            Text(start)
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(PlayerStyle.trackColor)
+                    .overlay(alignment: .leading) { Rectangle().fill(PlayerStyle.trackLoadedColor).frame(width: proxy.size.width * loaded) }
+                    .overlay(alignment: .leading) { Rectangle().fill(.white).frame(width: proxy.size.width * progress) }
+                    .clipShape(Capsule())
+            }
+            .frame(height: PlayerTimelineView.restTrack)
+            Text(end)
+        }
+        .playerFont(.time)
+        .foregroundStyle(PlayerStyle.timeColor)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Error

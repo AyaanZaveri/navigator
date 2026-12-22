@@ -45,6 +45,8 @@ fun PlayerSubtitleText(
   modifier: Modifier = Modifier,
   color: SubtitleColor = SubtitleColor.white,
   outline: SubtitleOutline = SubtitleOutline.thin,
+  /** Lines share a left edge, for captions that arrive a word at a time. */
+  leading: Boolean = false,
 ) {
   val density = LocalDensity.current
   val base = with(density) {
@@ -53,13 +55,13 @@ fun PlayerSubtitleText(
       fontWeight = NavigatorFace.medium.weight,
       fontSize = fontSize.toSp(),
       lineHeight = (fontSize * PlayerSubtitleStyle.lineHeight.toFloat()).toSp(),
-      textAlign = TextAlign.Center,
+      textAlign = if (leading) TextAlign.Start else TextAlign.Center,
     )
   }
   val strokePx = with(density) { outline.strokeWidth.toFloat().dp.toPx() }
   Box(
     modifier.semantics { contentDescription = text },
-    contentAlignment = Alignment.Center,
+    contentAlignment = if (leading) Alignment.CenterStart else Alignment.Center,
   ) {
     if (outline != SubtitleOutline.none) {
       // a centered stroke under the fill: the fill covers the inner half, so

@@ -84,6 +84,10 @@
     <string name="live_player_quality">Picture quality: %1$s</string>
     <string name="live_player_progress">Program progress</string>
     <string name="live_player_progress_value">%1$d percent, ends at %2$s</string>
+    <string name="live_player_live">Live</string>
+    <string name="live_player_rewind">Live. You can go back to %1$s</string>
+    <string name="live_player_rewind_behind">Behind live. You can go back to %1$s</string>
+    <string name="live_player_no_subtitles">No subtitles found on this channel yet.</string>
     <string name="live_player_unavailable">%1$s is not available</string>
     <string name="live_player_unavailable_hint">The channel may be off the air. Try again, or choose another channel.</string>
 

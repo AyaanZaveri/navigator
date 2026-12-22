@@ -2,14 +2,16 @@ import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
-// parity: player.tracks
-/// The floating right drawer for audio and subtitle tracks and chapters.
+/// The floating right drawer of the player and the live player: its glass,
+/// its motion and its ways to close.
 /// Ported from `mobile/components/playback/player-drawer.tsx`.
-struct PlayerDrawer: View {
-    let model: PlayerModel
-    let engine: any PlayerEngine
-    let panel: PlayerModel.Drawer
+struct PlayerDrawerShell<Content: View>: View {
+    let title: String
+    let identifier: String
     let layout: PlayerLayoutMetrics
+    /// Called when the drawer has closed.
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
 
     @State private var shown = false
     @State private var drag: CGFloat = 0
@@ -23,8 +25,8 @@ struct PlayerDrawer: View {
     /// no bounce: an overshoot would pull its edge away from the screen edge.
     /// It closes faster than it opens. The glass itself supplies the
     /// liquid feel when a control or row is pressed.
-    static let openSpring = Animation.spring(duration: 0.45, bounce: 0)
-    static let closeSpring = Animation.spring(duration: 0.3, bounce: 0)
+    private var openSpring: Animation { .spring(duration: 0.45, bounce: 0) }
+    private var closeSpring: Animation { .spring(duration: 0.3, bounce: 0) }
 
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -35,7 +37,7 @@ struct PlayerDrawer: View {
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss() }
                 .accessibilityElement()
-                .accessibilityLabel("Dismiss \(panel.title)")
+                .accessibilityLabel("Dismiss \(title)")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { dismiss() }
                 .accessibilityIdentifier("player-drawer-dismiss")
@@ -52,7 +54,7 @@ struct PlayerDrawer: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            withAnimation(reduceMotion ? nil : Self.openSpring) { shown = true }
+            withAnimation(reduceMotion ? nil : openSpring) { shown = true }
         }
         #if os(tvOS)
         .onExitCommand { dismiss() }
@@ -70,8 +72,8 @@ struct PlayerDrawer: View {
     }
 
     @ViewBuilder private var surface: some View {
-        let content = VStack(alignment: .leading, spacing: 0) {
-            Text(panel.title)
+        let panel = VStack(alignment: .leading, spacing: 0) {
+            Text(title)
                 .playerFont(.drawerTitle)
                 .foregroundStyle(.white)
                 .frame(minHeight: 44, alignment: .leading)
@@ -80,10 +82,7 @@ struct PlayerDrawer: View {
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    switch panel {
-                    case .tracks: tracks
-                    case .chapters: chapters
-                    }
+                    content
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 2)
@@ -95,26 +94,67 @@ struct PlayerDrawer: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { dismiss() }
-        .accessibilityIdentifier("player-drawer-\(panel.rawValue)")
+        .accessibilityIdentifier(identifier)
 
         #if os(iOS)
         if #available(iOS 26, *), !reduceTransparency {
-            content.glassEffect(.regular.tint(Color(red: 16 / 255, green: 16 / 255, blue: 20 / 255).opacity(0.34)), in: shape)
+            panel.glassEffect(.regular.tint(Color(red: 16 / 255, green: 16 / 255, blue: 20 / 255).opacity(0.34)), in: shape)
         } else {
-            content.background(shape.fill(PlayerStyle.drawerFallbackFill).shadow(color: .black.opacity(0.45), radius: 20, y: 16))
+            panel.background(shape.fill(PlayerStyle.drawerFallbackFill).shadow(color: .black.opacity(0.45), radius: 20, y: 16))
         }
         #else
-        content.background(shape.fill(PlayerStyle.drawerFallbackFill))
+        panel.background(shape.fill(PlayerStyle.drawerFallbackFill))
         #endif
     }
 
-    // MARK: Tracks
+    // MARK: Dismissal
 
-    @ViewBuilder private var tracks: some View {
+    private func dismiss() {
+        guard shown else { return }
+        guard !reduceMotion else {
+            shown = false
+            onClose()
+            return
+        }
+        withAnimation(closeSpring, completionCriteria: .logicallyComplete) {
+            shown = false
+        } completion: {
+            onClose()
+        }
+    }
+
+    #if os(iOS)
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                drag = max(0, value.translation.width)
+            }
+            .onEnded { value in
+                let velocity = value.predictedEndTranslation.width - value.translation.width
+                if drag > width * 0.28 || velocity > 650 * 0.25 {
+                    dismiss()
+                } else {
+                    withAnimation(closeSpring) { drag = 0 }
+                }
+            }
+    }
+    #endif
+}
+
+/// The Audio and Subtitles sections of the drawer.
+struct PlayerTrackSections: View {
+    let engine: any PlayerEngine
+    /// Says why there are no subtitles. Nil leaves the section out.
+    var noSubtitles: String?
+    let onSelectAudio: (Int) -> Void
+    let onSelectSubtitle: (Int?) -> Void
+
+    var body: some View {
         let audio = PlayerTrackLanguage.sorted(Array(engine.audioTracks.enumerated())) { $0.element.display(index: $0.offset) }
         let subtitles = PlayerTrackLanguage.sorted(Array(engine.subtitleTracks.enumerated())) { $0.element.display(index: $0.offset) }
         if !audio.isEmpty {
-            section("Audio") {
+            PlayerDrawerSection("Audio") {
                 ForEach(Array(audio.enumerated()), id: \.element.element.id) { position, entry in
                     let display = entry.element.display(index: entry.offset)
                     DrawerRow(
@@ -126,42 +166,100 @@ struct PlayerDrawer: View {
                         selected: engine.selectedAudioTrackID == entry.element.id,
                         identifier: position == 0 ? "playback-audio-select-first" : "playback-audio-select-\(position)",
                         selectedIdentifier: "playback-audio-active"
-                    ) { model.selectAudio(entry.element.id) }
+                    ) { onSelectAudio(entry.element.id) }
                 }
             }
         }
         if !subtitles.isEmpty {
-            section("Subtitles") {
+            PlayerDrawerSection("Subtitles") {
                 DrawerRow(
                     label: "Off",
                     leading: .icon(.captionsOff),
                     selected: engine.selectedSubtitleTrackID == nil,
                     identifier: "playback-subtitle-off",
                     selectedIdentifier: "playback-subtitle-active"
-                ) { model.selectSubtitle(nil) }
+                ) { onSelectSubtitle(nil) }
                 ForEach(Array(subtitles.enumerated()), id: \.element.element.id) { position, entry in
                     let display = entry.element.display(index: entry.offset)
                     DrawerRow(
                         label: display.label,
                         detail: display.detail,
-                        leading: .language(display.language, flag: display.flag),
+                        // a broadcaster's captions seldom say their language.
+                        leading: entry.element.isCaptions && display.language == nil ? .icon(.captions) : .language(display.language, flag: display.flag),
                         selected: engine.selectedSubtitleTrackID == entry.element.id,
                         identifier: position == 0 ? "playback-subtitle-select-first" : "playback-subtitle-select-\(position)",
                         selectedIdentifier: "playback-subtitle-active"
-                    ) { model.selectSubtitle(entry.element.id) }
+                    ) { onSelectSubtitle(entry.element.id) }
                 }
             }
         }
-        secondarySubtitles
-        if audio.isEmpty, subtitles.isEmpty {
+        if subtitles.isEmpty, let noSubtitles {
+            PlayerDrawerSection("Subtitles") {
+                Text(noSubtitles)
+                    .playerFont(.drawerEmpty)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .accessibilityIdentifier("playback-subtitle-none")
+            }
+        }
+        if audio.isEmpty, subtitles.isEmpty, noSubtitles == nil {
             Text("No audio or subtitle tracks are available for this stream.")
                 .playerFont(.drawerEmpty)
                 .foregroundStyle(.white.opacity(0.65))
                 .padding(12)
         }
+    }
+}
+
+/// A titled group of rows in the drawer.
+struct PlayerDrawerSection<Rows: View>: View {
+    let title: String
+    @ViewBuilder let rows: Rows
+
+    init(_ title: String, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        self.rows = rows()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .playerFont(.drawerSection)
+                .foregroundStyle(.white.opacity(0.58))
+                .padding(.horizontal, 10)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 2) { rows }
+        }
+    }
+}
+
+// parity: player.tracks
+/// The drawer for audio and subtitle tracks and chapters.
+struct PlayerDrawer: View {
+    let model: PlayerModel
+    let engine: any PlayerEngine
+    let panel: PlayerModel.Drawer
+    let layout: PlayerLayoutMetrics
+
+    var body: some View {
+        PlayerDrawerShell(title: panel.title, identifier: "player-drawer-\(panel.rawValue)", layout: layout, onClose: model.closeDrawer) {
+            switch panel {
+            case .tracks: tracks
+            case .chapters: chapters
+            }
+        }
+    }
+
+    // MARK: Tracks
+
+    @ViewBuilder private var tracks: some View {
+        PlayerTrackSections(engine: engine, onSelectAudio: { model.selectAudio($0) }, onSelectSubtitle: { model.selectSubtitle($0) })
+        secondarySubtitles
         if model.canChangeStreamingQuality {
             // a header keeps the row from reading as one more subtitle track
-            section("Video") {
+            PlayerDrawerSection("Video") {
                 PlayerQualityPicker(quality: model.streamingQuality, onSelect: model.selectStreamingQuality)
             }
         }
@@ -177,7 +275,7 @@ struct PlayerDrawer: View {
             PlayerTrackLanguage.display(name: $0.element.title, language: $0.element.language, codec: $0.element.codec, index: $0.offset)
         }
         if !options.isEmpty {
-            section("Second subtitles") {
+            PlayerDrawerSection("Second subtitles") {
                 DrawerRow(
                     label: "Off",
                     leading: .icon(.captionsOff),
@@ -200,24 +298,13 @@ struct PlayerDrawer: View {
         }
     }
 
-    private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .playerFont(.drawerSection)
-                .foregroundStyle(.white.opacity(0.58))
-                .padding(.horizontal, 10)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 2) { rows() }
-        }
-    }
-
     // MARK: Chapters
 
     // parity: player.chapters
     @ViewBuilder private var chapters: some View {
         let list = model.chapters
         let current = PlayerTimelineMath.activeChapterIndex(list, currentTime: model.effectiveTime)
-        let thumbnailWidth = (min(96, max(56, width * 0.25))).rounded()
+        let thumbnailWidth = (min(96, max(56, layout.drawerWidth * 0.25))).rounded()
         ScrollViewReader { proxy in
             VStack(spacing: 2) {
                 ForEach(Array(list.enumerated()), id: \.offset) { index, chapter in
@@ -239,40 +326,6 @@ struct PlayerDrawer: View {
             }
         }
     }
-
-    // MARK: Dismissal
-
-    private func dismiss() {
-        guard shown else { return }
-        guard !reduceMotion else {
-            shown = false
-            model.closeDrawer()
-            return
-        }
-        withAnimation(Self.closeSpring, completionCriteria: .logicallyComplete) {
-            shown = false
-        } completion: {
-            model.closeDrawer()
-        }
-    }
-
-    #if os(iOS)
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                drag = max(0, value.translation.width)
-            }
-            .onEnded { value in
-                let velocity = value.predictedEndTranslation.width - value.translation.width
-                if drag > width * 0.28 || velocity > 650 * 0.25 {
-                    dismiss()
-                } else {
-                    withAnimation(Self.closeSpring) { drag = 0 }
-                }
-            }
-    }
-    #endif
 }
 
 /// One selectable row: a flag, icon or chapter frame, the label and detail,

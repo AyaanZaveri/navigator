@@ -8,6 +8,7 @@ import app.navigator.core.LiveGuideTimeline
 import app.navigator.core.LivePlayback
 import app.navigator.core.LiveProgram
 import app.navigator.core.LiveRecovery
+import app.navigator.core.LiveRewind
 import app.navigator.core.LiveStream
 import app.navigator.core.PlaybackClient
 import app.navigator.core.closeLive
@@ -64,6 +65,10 @@ data class LivePlayerState(
   val program: LiveProgram? = null,
   /** How much of [program] has run, from 0 to 1, in steps a gauge can show. */
   val progress: Float = 0f,
+  /** How much of [program] has been broadcast. More than [progress] when the viewer went back. */
+  val broadcast: Float = 0f,
+  /** How far back the viewer can go, or null when the channel cannot. */
+  val rewind: LiveRewind? = null,
   /** This channel has shown a picture. Stays true while it reconnects. */
   val firstFrame: Boolean = false,
   val failed: Boolean = false,
@@ -77,6 +82,13 @@ data class LivePlayerState(
   val isBuffering: Boolean = false,
   val videoFit: PlayerVideoFit = PlayerVideoFit.fit,
   val videoFacts: PlayerVideoFacts? = null,
+  /** The channel's tracks, in the drawer's order. */
+  val audioTracks: List<PlayerTrackRow> = emptyList(),
+  val subtitleTracks: List<PlayerTrackRow> = emptyList(),
+  val selectedAudioTrackID: Int? = null,
+  val selectedSubtitleTrackID: Int? = null,
+  /** The Audio & subtitles drawer is open. */
+  val drawerOpen: Boolean = false,
 ) {
   /** The picture is up, so the controls that act on it make sense. */
   val live: Boolean get() = firstFrame && !failed
@@ -105,6 +117,9 @@ class LivePlayerModel(
   /** TalkBack is on, so the controls never hide by themselves. */
   private val screenReaderRunning: () -> Boolean = { false },
   private val artwork: (LiveChannel) -> String? = { null },
+  /** Whether the viewer wants subtitles on TV, and where a new choice is kept. */
+  private var wantsSubtitles: Boolean = false,
+  private val onSubtitlesChange: (Boolean) -> Unit = {},
 ) {
   val lineup: List<LiveChannel> = request.lineup
 
@@ -128,6 +143,12 @@ class LivePlayerModel(
   private var recovery = LiveRecovery()
   private var edge = LiveEdge()
   private var stalledSince: Double? = null
+
+  // a new channel and a reconnect both bring new tracks, so the choice is kept as what it was, not as an ID.
+  private var audioChoice: PlayerTrack? = null
+  private var subtitleChoice: PlayerTrack? = null
+  private var audioSource: List<PlayerTrack> = emptyList()
+  private var subtitleSource: List<PlayerTrack> = emptyList()
 
   /** When the stream on screen showed its first picture. */
   private var shownAt = 0.0
@@ -158,8 +179,12 @@ class LivePlayerModel(
   fun tune(next: LiveChannel) {
     if (closed) return
     _state.update {
-      it.copy(channel = next, program = next.current, firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null)
+      it.copy(
+        channel = next, program = next.current, firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
+        rewind = null, drawerOpen = false,
+      )
     }
+    audioChoice = null
     schedule = emptyList()
     recovery = LiveRecovery()
     streamIndex = 0
@@ -232,7 +257,7 @@ class LivePlayerModel(
     }
     // a new load starts at live.
     edge = LiveEdge()
-    _state.update { it.copy(isBehind = false, canGoBack = false) }
+    _state.update { it.copy(isBehind = false, canGoBack = false, rewind = null) }
     val program = _state.value.program
     val request = PlayerLoadRequest(
       url = stream.url,
@@ -279,7 +304,7 @@ class LivePlayerModel(
 
   private fun fail() {
     if (closed) return
-    _state.update { it.copy(reconnecting = false, failed = true) }
+    _state.update { it.copy(reconnecting = false, failed = true, drawerOpen = false) }
     _engine.value?.unload()
     release()
   }
@@ -342,8 +367,8 @@ class LivePlayerModel(
       }
     }
     // a thousandth is less than a pixel of the gauge.
-    val progress = program?.progress(playhead)?.let { Math.round(it * 1000) / 1000f } ?: 0f
-    _state.update { it.copy(program = program, progress = progress) }
+    fun share(time: Instant): Float = program?.progress(time)?.let { Math.round(it * 1000) / 1000f } ?: 0f
+    _state.update { it.copy(program = program, progress = share(playhead), broadcast = share(clock())) }
   }
 
   // MARK: Clock and recovery
@@ -373,14 +398,21 @@ class LivePlayerModel(
       reconnect(now)
       return
     }
-    if (state.chromeVisible && snapshot.isPlaying && !snapshot.isBuffering && now - lastInteraction >= AUTO_HIDE && !screenReaderRunning()) {
+    if (state.chromeVisible && !state.drawerOpen && snapshot.isPlaying && !snapshot.isBuffering && now - lastInteraction >= AUTO_HIDE && !screenReaderRunning()) {
       setChrome(false)
     }
   }
 
   private fun sync(snapshot: PlayerEngineSnapshot) {
+    applyTracks(snapshot)
     _state.update {
       it.copy(
+        rewind = LiveRewind.of(snapshot.liveRange, snapshot.position, snapshot.secondsBehindLive, edge.isBehind, clock()),
+        // most ticks bring the same tracks; sorting them again would be waste.
+        audioTracks = if (snapshot.audioTracks == audioSource) it.audioTracks else snapshot.audioTracks.rows(),
+        subtitleTracks = if (snapshot.subtitleTracks == subtitleSource) it.subtitleTracks else snapshot.subtitleTracks.rows(),
+        selectedAudioTrackID = snapshot.selectedAudioTrackID,
+        selectedSubtitleTrackID = snapshot.selectedSubtitleTrackID,
         isPlaying = snapshot.isPlaying,
         isBuffering = snapshot.isBuffering,
         isBehind = edge.isBehind,
@@ -389,6 +421,26 @@ class LivePlayerModel(
         videoFacts = snapshot.videoFacts ?: it.videoFacts,
       )
     }
+    audioSource = snapshot.audioTracks
+    subtitleSource = snapshot.subtitleTracks
+  }
+
+  /** Gives new tracks the viewer's choices. Captions appear some seconds into a channel. */
+  private fun applyTracks(snapshot: PlayerEngineSnapshot) {
+    val engine = _engine.value ?: return
+    if (wantsSubtitles && snapshot.selectedSubtitleTrackID == null) {
+      val track = snapshot.subtitleTracks.like(subtitleChoice) ?: snapshot.subtitleTracks.rows().firstOrNull()?.track
+      if (track != null) engine.selectSubtitleTrack(track.id)
+    }
+    if (audioChoice != null && snapshot.audioTracks != audioSource) {
+      val track = snapshot.audioTracks.like(audioChoice)
+      if (track != null && track.id != snapshot.selectedAudioTrackID) engine.selectAudioTrack(track.id)
+    }
+  }
+
+  private fun List<PlayerTrack>.like(choice: PlayerTrack?): PlayerTrack? {
+    if (choice == null) return null
+    return firstOrNull { it.copy(id = choice.id) == choice } ?: choice.language?.let { language -> firstOrNull { it.language == language } }
   }
 
   private fun sync() {
@@ -495,6 +547,36 @@ class LivePlayerModel(
     val fits = PlayerVideoFit.entries
     engine.setVideoFit(fits[(engine.snapshot().videoFit.ordinal + 1) % fits.size])
     bumpAutoHide()
+    sync()
+  }
+
+  // MARK: Tracks
+
+  fun openDrawer() {
+    if (!_state.value.live) return
+    _state.update { it.copy(drawerOpen = true) }
+    bumpAutoHide()
+  }
+
+  fun closeDrawer() {
+    _state.update { it.copy(drawerOpen = false) }
+    bumpAutoHide()
+  }
+
+  fun selectAudio(id: Int) {
+    val engine = _engine.value ?: return
+    audioChoice = engine.snapshot().audioTracks.firstOrNull { it.id == id } ?: return
+    engine.selectAudioTrack(id)
+    sync()
+  }
+
+  /** Null turns subtitles off. The choice holds for the channels after this one. */
+  fun selectSubtitle(id: Int?) {
+    val engine = _engine.value ?: return
+    if (id != null) subtitleChoice = engine.snapshot().subtitleTracks.firstOrNull { it.id == id } ?: return
+    wantsSubtitles = id != null
+    onSubtitlesChange(wantsSubtitles)
+    engine.selectSubtitleTrack(id)
     sync()
   }
 

@@ -45,8 +45,12 @@ private class FakeLiveEngine(private val broken: Set<String>) : PlayerEngine {
   }
   override fun seekToLive() = seek(60.0)
   override fun setRate(rate: Double) = Unit
-  override fun selectAudioTrack(id: Int) = Unit
-  override fun selectSubtitleTrack(id: Int?) = Unit
+  override fun selectAudioTrack(id: Int) {
+    state = state.copy(selectedAudioTrackID = id)
+  }
+  override fun selectSubtitleTrack(id: Int?) {
+    state = state.copy(selectedSubtitleTrackID = id)
+  }
   override fun setVideoFit(fit: PlayerVideoFit) = Unit
   override fun setSubtitleDelay(seconds: Double) = Unit
   override fun setAudioDelay(seconds: Double) = Unit
@@ -78,6 +82,8 @@ class LivePlayerModelTests {
   private val two = LiveChannel(id = "2", name = "Two")
   private val source = FakeLiveSource()
 
+  private var subtitlesWanted = false
+
   private fun TestScope.model(engine: FakeLiveEngine) = LivePlayerModel(
     request = LiveRequest(one, listOf(one, two)),
     source = source,
@@ -86,7 +92,106 @@ class LivePlayerModelTests {
     makeEngine = { engine },
     uptime = { testScheduler.currentTime / 1000.0 },
     clock = { Instant.ofEpochMilli(1_800_000_000_000L + testScheduler.currentTime) },
+    wantsSubtitles = subtitlesWanted,
+    onSubtitlesChange = { subtitlesWanted = it },
   )
+
+  private fun captions(id: Int, language: String? = null) = PlayerTrack(id, "Closed captions", language, PlayerTrack.CEA_608)
+
+  @Test
+  fun `a channel with no guide shows how far back the viewer can go`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    assertNull(model.state.value.program)
+    assertEquals(1f, model.state.value.rewind?.progress)
+    model.seek(-10.0)
+    assertEquals(0.833f, model.state.value.rewind?.progress)
+    model.tune(two)
+    assertNull(model.state.value.rewind)
+  }
+
+  @Test
+  fun `a viewer who went back sees how much more has been broadcast`() = runTest {
+    val start = Instant.ofEpochMilli(1_800_000_000_000L - 40_000)
+    val show = LiveProgram(id = "p", channelID = "1", name = "Show", start = start, end = start.plusSeconds(100))
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = LivePlayerModel(
+      request = LiveRequest(one.copy(current = show), emptyList()),
+      source = source,
+      scope = backgroundScope,
+      backgroundScope = backgroundScope,
+      makeEngine = { engine },
+      uptime = { testScheduler.currentTime / 1000.0 },
+      clock = { Instant.ofEpochMilli(1_800_000_000_000L) },
+    )
+    model.start()
+    advanceTimeBy(1_000)
+    assertEquals(0.4f to 0.4f, model.state.value.run { progress to broadcast })
+    model.seek(-10.0)
+    advanceTimeBy(500)
+    assertEquals(0.3f to 0.4f, model.state.value.run { progress to broadcast })
+  }
+
+  @Test
+  fun `subtitles stay on for the next channel and after a new load`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    engine.state = engine.state.copy(subtitleTracks = listOf(captions(2000)))
+    advanceTimeBy(500)
+    // the viewer has not asked for them.
+    assertNull(model.state.value.selectedSubtitleTrackID)
+    model.selectSubtitle(2000)
+    assertTrue(subtitlesWanted)
+    assertEquals(2000, model.state.value.selectedSubtitleTrackID)
+
+    model.tune(two)
+    advanceTimeBy(1_000)
+    assertNull(model.state.value.selectedSubtitleTrackID)
+    engine.state = engine.state.copy(subtitleTracks = listOf(captions(3000)))
+    advanceTimeBy(600)
+    assertEquals(3000, model.state.value.selectedSubtitleTrackID)
+
+    model.selectSubtitle(null)
+    advanceTimeBy(600)
+    assertFalse(subtitlesWanted)
+    assertNull(model.state.value.selectedSubtitleTrackID)
+  }
+
+  @Test
+  fun `the chosen language comes back when a channel has several`() = runTest {
+    subtitlesWanted = true
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    engine.state = engine.state.copy(subtitleTracks = listOf(captions(1, "en"), captions(2, "es")))
+    advanceTimeBy(500)
+    assertEquals(1, model.state.value.selectedSubtitleTrackID)
+    model.selectSubtitle(2)
+    model.tune(two)
+    advanceTimeBy(1_000)
+    engine.state = engine.state.copy(subtitleTracks = listOf(captions(7, "en"), captions(8, "es")))
+    advanceTimeBy(600)
+    assertEquals(8, model.state.value.selectedSubtitleTrackID)
+  }
+
+  @Test
+  fun `the controls stay while the drawer is open`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    model.openDrawer()
+    advanceTimeBy(10_000)
+    assertTrue(model.state.value.controlsVisible)
+    model.closeDrawer()
+    advanceTimeBy(6_000)
+    assertFalse(model.state.value.controlsVisible)
+  }
 
   @Test
   fun `the plain stream plays before the playlist`() = runTest {

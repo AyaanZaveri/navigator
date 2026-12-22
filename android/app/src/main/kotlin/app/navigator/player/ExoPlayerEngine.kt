@@ -17,6 +17,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
@@ -106,6 +107,12 @@ class ExoPlayerEngine(
   @Volatile private var isLive = false
   private val frameRate = FrameRateMeter()
 
+  /** The subtitle track the viewer chose on a channel, by ID. Films keep the player's own selection. */
+  private var liveSubtitle: Int? = null
+
+  /** The channel's caption track has shown words. An empty one looks the same until then. */
+  private var captionsHeard = false
+
   /** Told when a frame goes to the surface, with the `System.nanoTime` it shows at. Called off the main thread. */
   @Volatile var onFrameReleased: ((Long) -> Unit)? = null
   // the player takes one listener, so the meter and the glass share it.
@@ -126,7 +133,15 @@ class ExoPlayerEngine(
       if (playbackState == Player.STATE_READY) finishLoad(null)
     }
 
+    override fun onCues(cueGroup: CueGroup) {
+      if (!isLive || captionsHeard || !readsCaptions()) return
+      if (cueGroup.cues.none { !it.text.isNullOrBlank() }) return
+      captionsHeard = true
+      Log.i(LOG_TAG, "captions found at ${player.currentPosition}ms")
+    }
+
     override fun onTracksChanged(tracks: Tracks) {
+      if (isLive) selectLiveSubtitle()
       // a video no decoder here can take (dolby vision profile 5 on a phone
       // without a dolby vision decoder) still plays its audio, so the loading
       // art would wait forever for a first frame. failing the load lets the
@@ -180,7 +195,7 @@ class ExoPlayerEngine(
     }
     val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { it / 1000.0 } ?: 0.0
     val (audio, selectedAudio) = tracks(C.TRACK_TYPE_AUDIO)
-    val (subtitles, selectedSubtitle) = tracks(C.TRACK_TYPE_TEXT)
+    val (subtitles, selectedSubtitle) = if (isLive) liveSubtitles() else tracks(C.TRACK_TYPE_TEXT)
     return PlayerEngineSnapshot(
       status = status,
       position = player.currentPosition.coerceAtLeast(0) / 1000.0,
@@ -253,7 +268,7 @@ class ExoPlayerEngine(
         val external = external(format)
         result += PlayerTrack(
           id = id,
-          name = format.label ?: external?.title,
+          name = format.label ?: external?.title ?: codec(format)?.takeIf { it == PlayerTrack.CEA_608 || it == PlayerTrack.CEA_708 }?.let { "Closed captions" },
           language = format.language ?: external?.language,
           codec = codec(format),
           isDefault = format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
@@ -265,6 +280,30 @@ class ExoPlayerEngine(
       }
     }
     return result to selected
+  }
+
+  // media3 lists a caption track for every channel, with words in it or not. so the
+  // track stays selected without being shown, and counts once its first words arrive.
+
+  /** The tracks a channel really has, one for each language, and the viewer's choice. */
+  private fun liveSubtitles(): Pair<List<PlayerTrack>, Int?> {
+    val (all, _) = tracks(C.TRACK_TYPE_TEXT)
+    val (captions, others) = all.partition { it.isCaptions }
+    // the same words often come twice, as cea-608 and cea-708.
+    val found = others + if (captionsHeard) captions.distinctBy { it.language } else emptyList()
+    return found to liveSubtitle?.takeIf { id -> found.any { it.id == id } }
+  }
+
+  /** Plays the viewer's choice, or listens to the captions when there is none. */
+  private fun selectLiveSubtitle() {
+    val id = liveSubtitle ?: tracks(C.TRACK_TYPE_TEXT).first.firstOrNull { it.isCaptions }?.id
+    if (id != null) select(C.TRACK_TYPE_TEXT, id) else disableText()
+  }
+
+  /** The selected text track is a caption track. */
+  private fun readsCaptions(): Boolean {
+    val (all, selected) = tracks(C.TRACK_TYPE_TEXT)
+    return all.any { it.id == selected && it.isCaptions }
   }
 
   /** The sidecar file a text track came from, by the ID the load gave it. */
@@ -291,6 +330,9 @@ class ExoPlayerEngine(
     MimeTypes.APPLICATION_PGS -> "pgs"
     MimeTypes.APPLICATION_VOBSUB -> "dvdsub"
     MimeTypes.APPLICATION_TX3G -> "mov_text"
+    MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608 -> PlayerTrack.CEA_608
+    MimeTypes.APPLICATION_CEA708 -> PlayerTrack.CEA_708
+    MimeTypes.APPLICATION_DVBSUBS -> "dvb_subtitle"
     // sideloaded subtitles are parsed while loading, so they report media3's cue format.
     MimeTypes.APPLICATION_MEDIA3_CUES -> format.codecs?.let { codecFromMime(it) }
     else -> format.codecs ?: format.sampleMimeType?.substringAfter('/')
@@ -361,8 +403,9 @@ class ExoPlayerEngine(
     recording = null
     firstFrame = false
     frameRate.reset()
-    // a channel's captions have no control yet, as on ios.
-    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+    liveSubtitle = null
+    captionsHeard = false
+    disableText()
     val item = MediaItem.Builder().setUri(request.url).setMediaMetadata(metadata(request.nowPlaying))
     if (Uri.parse(request.url).lastPathSegment?.endsWith(".m3u8", ignoreCase = true) == true) return openPlaylist(item, request)
     val folder = File(context.cacheDir, LIVE_FOLDER)
@@ -455,14 +498,18 @@ class ExoPlayerEngine(
 
   override fun selectSubtitleTrack(id: Int?) {
     if (released) return
-    if (id == null) {
-      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-        .build()
-      return
+    if (isLive) {
+      liveSubtitle = id
+      return selectLiveSubtitle()
     }
-    select(C.TRACK_TYPE_TEXT, id)
+    if (id == null) disableText() else select(C.TRACK_TYPE_TEXT, id)
+  }
+
+  private fun disableText() {
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+      .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+      .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+      .build()
   }
 
   private fun select(type: Int, id: Int) {

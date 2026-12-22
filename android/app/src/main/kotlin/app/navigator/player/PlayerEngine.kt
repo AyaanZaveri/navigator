@@ -42,9 +42,17 @@ data class PlayerTrack(
       isDefault = isDefault, isForced = isForced, isExternal = isExternal, serverIndex = serverStreamIndex,
     )
 
+  /** Captions a broadcaster hides in the picture (CEA-608 and CEA-708). */
+  val isCaptions: Boolean get() = codec == CEA_608 || codec == CEA_708
+
   /** The label, detail and flag the drawer shows. */
   fun display(index: Int): PlayerTrackDisplay =
     PlayerTrackLanguage.display(name = name, language = language, codec = codec, index = index)
+
+  companion object {
+    const val CEA_608 = "eia_608"
+    const val CEA_708 = "eia_708"
+  }
 }
 
 /** What the system shows in its media controls and on the lock screen. */

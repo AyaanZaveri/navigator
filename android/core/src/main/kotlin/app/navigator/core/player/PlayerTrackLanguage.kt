@@ -79,6 +79,7 @@ public object PlayerTrackLanguage {
     "alac" to "ALAC", "subrip" to "SRT", "srt" to "SRT", "ass" to "ASS", "ssa" to "SSA", "webvtt" to "WebVTT", "vtt" to "WebVTT",
     "hdmv_pgs_subtitle" to "PGS", "pgs" to "PGS", "pgssub" to "PGS", "dvd_subtitle" to "VobSub", "dvdsub" to "VobSub",
     "mov_text" to "Timed Text", "tx3g" to "Timed Text",
+    "eia_608" to "Closed captions", "eia_708" to "Closed captions", "dvb_subtitle" to "DVB", "dvbsub" to "DVB",
   )
 
   private val atmosPattern = Regex("\\batmos\\b")
@@ -207,6 +208,8 @@ public object PlayerTrackLanguage {
     val info = info(language, flags)
     if (info == null) {
       val plain = plainDisplay(name, language, index)
+      // a channel's captions often carry no language, so their kind is all there is to say.
+      if (codecLabel != null && plain.first.equals(codecLabel, ignoreCase = true)) return PlayerTrackDisplay(label = codecLabel, detail = plain.second)
       val parts = listOfNotNull(plain.second, codecLabel)
       val detail = parts.joinToString(" · ")
       val format = formatKey(codec, name)
@@ -254,7 +257,8 @@ public object PlayerTrackLanguage {
   /** The fallback when the language is unknown: the track's name, or `Track 2`. Returns the label and detail. */
   internal fun plainDisplay(name: String?, language: String?, index: Int): Pair<String, String?> {
     val trimmedName = name?.trim() ?: ""
-    val trimmedLanguage = language?.trim() ?: ""
+    // "und" and the like are codes for "nobody said", not a language to show.
+    val trimmedLanguage = language?.trim()?.takeUnless { it.lowercase() in unknownCodes } ?: ""
     val primary = when {
       trimmedName.isNotEmpty() -> trimmedName
       trimmedLanguage.isNotEmpty() -> trimmedLanguage

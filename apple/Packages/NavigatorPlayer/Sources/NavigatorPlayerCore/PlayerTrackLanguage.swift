@@ -76,6 +76,7 @@ public enum PlayerTrackLanguage {
         "alac": "ALAC", "subrip": "SRT", "srt": "SRT", "ass": "ASS", "ssa": "SSA", "webvtt": "WebVTT", "vtt": "WebVTT",
         "hdmv_pgs_subtitle": "PGS", "pgs": "PGS", "pgssub": "PGS", "dvd_subtitle": "VobSub", "dvdsub": "VobSub",
         "mov_text": "Timed Text", "tx3g": "Timed Text",
+        "eia_608": "Closed captions", "eia_708": "Closed captions", "dvb_subtitle": "DVB", "dvbsub": "DVB",
     ]
 
     /// `en`, `pt-BR` or `zh-Hant-TW` for a raw engine or server language tag.
@@ -179,6 +180,10 @@ public enum PlayerTrackLanguage {
         let codecLabel = codecName(codec)
         guard let info = info(language, flags: flags) else {
             let plain = plainDisplay(name: name, language: language, index: index)
+            // a channel's captions often carry no language, so their kind is all there is to say.
+            if let codecLabel, plain.label.lowercased() == codecLabel.lowercased() {
+                return PlayerTrackDisplay(label: codecLabel, detail: plain.detail)
+            }
             let parts = [plain.detail, codecLabel].compactMap { $0 }
             let detail = parts.joined(separator: " · ")
             let format = formatKey(codec: codec, name: name)
@@ -219,7 +224,9 @@ public enum PlayerTrackLanguage {
     /// The fallback when the language is unknown: the track's name, or `Track 2`.
     static func plainDisplay(name: String?, language: String?, index: Int) -> (label: String, detail: String?) {
         let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let trimmedLanguage = language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let given = language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // "und" and the like are codes for "nobody said", not a language to show.
+        let trimmedLanguage = unknownCodes.contains(given.lowercased()) ? "" : given
         let primary = !trimmedName.isEmpty ? trimmedName : !trimmedLanguage.isEmpty ? trimmedLanguage : "Track \(index + 1)"
         var parts: [String] = []
         if !trimmedLanguage.isEmpty, trimmedLanguage.lowercased() != primary.lowercased() {

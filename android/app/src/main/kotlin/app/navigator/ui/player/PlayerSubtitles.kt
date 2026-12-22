@@ -2,9 +2,14 @@ package app.navigator.ui.player
 
 import android.content.Context
 import android.graphics.Color
+import android.text.Layout
+import android.util.TypedValue
 import android.view.accessibility.CaptioningManager
 import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,12 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.res.ResourcesCompat
 import androidx.media3.common.Player
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.SubtitleView
 import app.navigator.R
 import app.navigator.core.SecondarySubtitleOpacity
 import app.navigator.core.SubtitleColor
@@ -40,33 +47,77 @@ internal fun PlayerTextSubtitles(
   modifier: Modifier = Modifier,
   // the second subtitle stacked above the main line, in one column so it follows the main block's height.
   above: (@Composable () -> Unit)? = null,
+  isLive: Boolean = false,
 ) {
-  var text by remember(player) { mutableStateOf("") }
-  DisposableEffect(player) {
-    val listener = object : Player.Listener {
-      override fun onCues(cueGroup: CueGroup) {
-        text = plainSubtitleText(cueGroup.cues)
-      }
-    }
-    player?.addListener(listener)
-    if (player?.isCommandAvailable(Player.COMMAND_GET_TEXT) == true) {
-      text = plainSubtitleText(player.currentCues.cues)
-    }
-    onDispose { player?.removeListener(listener) }
-  }
+  val cues = rememberCues(player)
+  val text = plainSubtitleText(cues)
+  val typed = isLive && isTyped(cues)
   Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     above?.invoke()
     if (text.isNotEmpty()) {
       PlayerSubtitleText(
         text = text,
         fontSize = fontSize,
-        modifier = Modifier.widthIn(max = maxTextWidth),
+        modifier = if (typed) Modifier.width(typedWidth(fontSize, maxTextWidth)) else Modifier.widthIn(max = maxTextWidth),
         color = color,
         outline = outline,
+        leading = typed,
       )
     }
   }
 }
+
+/**
+ * A channel's captions in the viewer's Android caption style. Media3 would
+ * draw them where the broadcaster put them, which is over the player's
+ * controls and at one side of the picture.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun PlayerSystemCaptions(player: Player?, style: CaptionStyleCompat, fontSize: Dp, bottomFraction: Float, maxTextWidth: Dp, modifier: Modifier = Modifier) {
+  val cues = rememberCues(player)
+  val text = plainSubtitleText(cues)
+  val typed = isTyped(cues)
+  BoxWithConstraints(modifier) {
+    val edge = ((maxWidth - typedWidth(fontSize, maxTextWidth)) / 2 / maxWidth).coerceAtLeast(0f)
+    AndroidView(
+      factory = { SubtitleView(it) },
+      update = { view ->
+        view.setStyle(style)
+        view.setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, fontSize.value)
+        view.setBottomPaddingFraction(bottomFraction)
+        val cue = Cue.Builder().setText(text)
+        if (typed) cue.setPosition(edge).setPositionAnchor(Cue.ANCHOR_TYPE_START).setTextAlignment(Layout.Alignment.ALIGN_NORMAL)
+        view.setCues(if (text.isEmpty()) emptyList() else listOf(cue.build()))
+      },
+      modifier = Modifier.fillMaxSize(),
+    )
+  }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun rememberCues(player: Player?): List<Cue> {
+  var cues by remember(player) { mutableStateOf(emptyList<Cue>()) }
+  DisposableEffect(player) {
+    val listener = object : Player.Listener {
+      override fun onCues(cueGroup: CueGroup) {
+        cues = cueGroup.cues
+      }
+    }
+    player?.addListener(listener)
+    if (player?.isCommandAvailable(Player.COMMAND_GET_TEXT) == true) cues = player.currentCues.cues
+    onDispose { player?.removeListener(listener) }
+  }
+  return cues
+}
+
+/** Live captions grow a word at a time from the left. Centered, each new word would move the line. */
+@OptIn(UnstableApi::class)
+internal fun isTyped(cues: List<Cue>): Boolean = cues.any { it.text != null && it.positionAnchor == Cue.ANCHOR_TYPE_START }
+
+/** About the 32 letters a caption line can hold, so the block sits in the middle of the picture. */
+private fun typedWidth(fontSize: Dp, max: Dp): Dp = minOf(fontSize * 16, max)
 
 // parity: player.subtitle-secondary
 /**

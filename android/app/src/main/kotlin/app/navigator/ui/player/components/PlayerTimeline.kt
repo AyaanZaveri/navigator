@@ -283,8 +283,8 @@ fun PlayerTimeline(
         addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, CornerRadius(h / 2, h / 2)))
       }
       clipPath(pill) {
-        drawRect(Color.White.copy(alpha = 0.26f))
-        drawRect(Color.White.copy(alpha = 0.22f), size = Size(w * buffered.toFloat(), h))
+        drawRect(PlayerColors.track)
+        drawRect(PlayerColors.trackLoaded, size = Size(w * buffered.toFloat(), h))
         // intros, credits and the rest, under the fill.
         for (range in ranges) {
           val x = (range.start * w).toFloat()

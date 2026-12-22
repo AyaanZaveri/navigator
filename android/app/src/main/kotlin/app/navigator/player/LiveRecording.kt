@@ -3,6 +3,8 @@ package app.navigator.player
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
@@ -223,6 +225,8 @@ internal class LiveRecording(
     val extractor = DefaultExtractorsFactory()
       // many channels never send a full keyframe, only frames a decoder can recover from.
       .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+      // most channels hide their captions in the picture and never say so, so the player asks for them.
+      .setTsSubtitleFormats(listOf(Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_CEA608).setAccessibilityChannel(1).build()))
       .createExtractors().first { it.underlyingImplementation is TsExtractor }
     return object : ForwardingExtractor(extractor) {
       override fun init(output: ExtractorOutput) = super.init(object : ForwardingExtractorOutput(output) {

@@ -142,6 +142,9 @@ enum PlayerStyle {
         .init(color: .black.opacity(0.88), location: 1),
     ]
 
+    /// The timeline's empty track, and what is loaded on top of it.
+    static let trackColor = Color.white.opacity(0.26)
+    static let trackLoadedColor = Color.white.opacity(0.22)
     static let timeColor = Color.white.opacity(0.72)
     static let metadataColor = Color.white.opacity(0.78)
     static let fallbackFill = Color(red: 26 / 255, green: 26 / 255, blue: 30 / 255).opacity(0.8)

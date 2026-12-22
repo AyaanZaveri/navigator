@@ -37,6 +37,10 @@ import java.util.concurrent.ConcurrentHashMap
  * appearance, so these are fixed values and not palette tokens.
  */
 object PlayerColors {
+  /** The timeline's empty track, and what is loaded on top of it. */
+  val track = Color.White.copy(alpha = 0.26f)
+  val trackLoaded = Color.White.copy(alpha = 0.22f)
+
   /** The top and bottom legibility gradient behind the chrome. */
   val scrim: Brush by lazy { scrim(0f, Float.POSITIVE_INFINITY) }
 

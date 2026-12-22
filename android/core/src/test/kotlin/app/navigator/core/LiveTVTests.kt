@@ -713,3 +713,22 @@ class EPGLogoDirectoryTests {
       "H4sICPmtKWsAA2d1aWRlLnhtbACN0T0LwjAQgOG/cmRwa6PQSdOI1uogdBFxjmlog/koSWj13ytYkEoL3Y47eJ/hyPapFbTCeWlNilbxEm0pCS0lvGbGCAWyTFGGKCmlbxR7RYZpQa8XiCArCkjOBA8uRHJrwDueojqExq8xFrF1FU4eCFOC++ywf5jqz41zY6br+Wh9t2C62eRzBSamgeM4sM8gZz7A7TPNZTp259PQaRQqrLKV/Rd+hcbZyjGtBfSr70ODDErQQnT+DXSorFgFAgAA"
   }
 }
+
+class LiveRewindTests {
+  private val now = Instant.parse("2026-12-21T18:42:30Z")
+
+  @Test
+  fun `the bar is full until the viewer goes back`() {
+    val live = LiveRewind.of(100.0..700.0, position = 690.0, secondsBehindLive = 10.0, isBehind = false, now = now)
+    assertEquals(LiveRewind(Instant.parse("2026-12-21T18:32:00Z"), 1f), live)
+    val back = LiveRewind.of(100.0..700.0, position = 400.0, secondsBehindLive = 300.0, isBehind = true, now = now)
+    assertEquals(LiveRewind(Instant.parse("2026-12-21T18:32:00Z"), 0.5f), back)
+  }
+
+  @Test
+  fun `a channel that cannot go back has no bar`() {
+    assertEquals(null, LiveRewind.of(null, position = 5.0, secondsBehindLive = 0.0, isBehind = false, now = now))
+    // nothing watched yet is still live.
+    assertEquals(1f, LiveRewind.of(0.0..0.0, position = 0.0, secondsBehindLive = 0.0, isBehind = true, now = now)?.progress)
+  }
+}

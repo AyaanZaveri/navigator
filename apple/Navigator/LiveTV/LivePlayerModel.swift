@@ -28,10 +28,17 @@ final class LivePlayerModel {
     private(set) var chromeVisible = true
     private(set) var seekFeedback: PlayerModel.SeekFeedback?
     private(set) var now = Date.now
+    /// The Audio & subtitles drawer is open.
+    private(set) var drawerOpen = false
 
     let lineup: [LiveChannel]
 
     @ObservationIgnored private let service: JellyfinService?
+    @ObservationIgnored private let settings: AppSettings
+    // a new channel and a reconnect both bring new tracks, so the choice is kept as what it was, not as an id.
+    @ObservationIgnored private var audioChoice: PlayerTrack?
+    @ObservationIgnored private var subtitleChoice: PlayerTrack?
+    @ObservationIgnored private var audioSource: [PlayerTrack] = []
     @ObservationIgnored private var schedule: [LiveProgram] = []
     @ObservationIgnored private var playback: LivePlayback?
     @ObservationIgnored private var streamIndex = 0
@@ -55,10 +62,11 @@ final class LivePlayerModel {
     /// A stream that breaks sooner than this gives its turn to the channel's next one.
     private static let steady: TimeInterval = 120
 
-    init(request: LiveRequest, service: JellyfinService?) {
+    init(request: LiveRequest, service: JellyfinService?, settings: AppSettings) {
         channel = request.channel
         lineup = request.lineup
         self.service = service
+        self.settings = settings
     }
 
     // MARK: State for the views
@@ -73,6 +81,12 @@ final class LivePlayerModel {
     }
     /// The broadcast time of the picture on screen.
     var playheadTime: Date { now.addingTimeInterval(-(isBehind ? engine?.secondsBehindLive ?? 0 : 0)) }
+
+    /// How far back the viewer can go, or nil when the channel cannot.
+    var rewind: LiveRewind? {
+        guard let engine else { return nil }
+        return LiveRewind(range: engine.liveRange, position: engine.position, secondsBehindLive: engine.secondsBehindLive, isBehind: isBehind, now: now)
+    }
 
     var previousChannel: LiveChannel? { neighbor(-1) }
     var nextChannel: LiveChannel? { neighbor(1) }
@@ -102,6 +116,8 @@ final class LivePlayerModel {
         program = next.current
         schedule = []
         firstFrame = false
+        drawerOpen = false
+        audioChoice = nil
         recovery = LiveRecovery()
         streamIndex = 0
         // the old channel goes quiet at once, and its provider gets its connection back first:
@@ -210,6 +226,7 @@ final class LivePlayerModel {
     }
 
     private func fail() {
+        drawerOpen = false
         reconnecting = false
         failed = true
         engine?.stop()
@@ -268,6 +285,7 @@ final class LivePlayerModel {
         updateProgram()
         guard firstFrame, !failed, !reconnecting, let engine else { return }
         let uptime = ProcessInfo.processInfo.systemUptime
+        applyTracks(engine)
 
         if engine.isBuffering {
             stalledSince = stalledSince ?? uptime
@@ -287,7 +305,7 @@ final class LivePlayerModel {
             return
         }
 
-        if chromeVisible, engine.isPlaying, !engine.isBuffering, uptime - lastInteraction >= 5 { setChrome(false) }
+        if chromeVisible, !drawerOpen, engine.isPlaying, !engine.isBuffering, uptime - lastInteraction >= 5 { setChrome(false) }
     }
 
     /// The channel broke: opens it again, a little later each time, and
@@ -374,6 +392,60 @@ final class LivePlayerModel {
         guard let engine else { return }
         engine.videoFit = engine.videoFit.next
         bumpAutoHide()
+    }
+
+    // MARK: Tracks
+
+    func openDrawer() {
+        guard firstFrame, !failed else { return }
+        drawerOpen = true
+        bumpAutoHide()
+    }
+
+    func closeDrawer() {
+        drawerOpen = false
+        bumpAutoHide()
+    }
+
+    func selectAudio(_ id: Int) {
+        guard let engine, let track = engine.audioTracks.first(where: { $0.id == id }) else { return }
+        audioChoice = track
+        engine.selectAudioTrack(id)
+    }
+
+    /// Nil turns subtitles off. The choice holds for the channels after this one.
+    func selectSubtitle(_ id: Int?) {
+        guard let engine else { return }
+        if let id {
+            guard let track = engine.subtitleTracks.first(where: { $0.id == id }) else { return }
+            subtitleChoice = track
+        }
+        settings.liveSubtitlesEnabled = id != nil
+        engine.selectSubtitleTrack(id)
+    }
+
+    /// Gives new tracks the viewer's choices. Captions appear some seconds into a channel.
+    private func applyTracks(_ engine: any PlayerEngine) {
+        if settings.liveSubtitlesEnabled {
+            if engine.selectedSubtitleTrackID == nil, !engine.subtitleTracks.isEmpty {
+                let sorted = PlayerTrackLanguage.sorted(Array(engine.subtitleTracks.enumerated())) { $0.element.display(index: $0.offset) }
+                if let track = Self.track(like: subtitleChoice, in: engine.subtitleTracks) ?? sorted.first?.element { engine.selectSubtitleTrack(track.id) }
+            }
+        } else if engine.selectedSubtitleTrackID != nil {
+            // an engine can turn on a stream's default track by itself.
+            engine.selectSubtitleTrack(nil)
+        }
+        if engine.audioTracks != audioSource {
+            audioSource = engine.audioTracks
+            if let track = Self.track(like: audioChoice, in: audioSource), track.id != engine.selectedAudioTrackID { engine.selectAudioTrack(track.id) }
+        }
+    }
+
+    private static func track(like choice: PlayerTrack?, in tracks: [PlayerTrack]) -> PlayerTrack? {
+        guard let choice else { return nil }
+        return tracks.first { $0.id == choice.id && $0.name == choice.name && $0.language == choice.language }
+            ?? tracks.first { $0.name == choice.name && $0.language == choice.language }
+            ?? tracks.first { $0.language != nil && $0.language == choice.language }
     }
 
     private func flashSeekFeedback(forward: Bool) {

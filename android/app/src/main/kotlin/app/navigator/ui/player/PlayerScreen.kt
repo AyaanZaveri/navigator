@@ -659,6 +659,10 @@ internal fun BoxWithConstraintsScope.PlayerVideoSurface(
   secondaryText: String,
   /** Holds the last picture while the player opens a stream again, in place of black. */
   keepsPicture: Boolean = false,
+  /** Off while the engine only listens for captions the viewer did not ask for. */
+  showsSubtitles: Boolean = true,
+  /** A channel's text goes where Navigator puts subtitles, not where the broadcaster did. */
+  isLive: Boolean = false,
 ) {
   val settings = LocalAppContainer.current.appSettings
   val size by settings.subtitleSize.collectAsStateWithLifecycle()
@@ -705,9 +709,10 @@ internal fun BoxWithConstraintsScope.PlayerVideoSurface(
         PlayerVideoFit.stretch -> AspectRatioFrameLayout.RESIZE_MODE_FILL
       }
       view.subtitleView?.apply {
-        setStyle(systemStyle ?: HiddenNativeText)
+        setStyle(systemStyle.takeUnless { isLive } ?: HiddenNativeText)
         if (systemStyle != null) setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, fontSize.value)
         setBottomPaddingFraction(bottomFraction)
+        visibility = if (showsSubtitles) android.view.View.VISIBLE else android.view.View.GONE
       }
     },
     onRelease = {
@@ -731,7 +736,7 @@ internal fun BoxWithConstraintsScope.PlayerVideoSurface(
     )
   }
   val above = placement == SecondarySubtitlePlacement.above
-  if (systemStyle == null) {
+  if (systemStyle == null && showsSubtitles) {
     PlayerTextSubtitles(
       player = player,
       fontSize = fontSize,
@@ -744,8 +749,11 @@ internal fun BoxWithConstraintsScope.PlayerVideoSurface(
       } else {
         null
       },
+      isLive = isLive,
     )
-  } else if (above) {
+  } else if (systemStyle != null && isLive) {
+    if (showsSubtitles) PlayerSystemCaptions(player, systemStyle, fontSize, bottomFraction, textWidth, Modifier.fillMaxSize())
+  } else if (systemStyle != null && above) {
     // system captions are drawn by media3, which cannot be measured; stand two main lines above its baseline.
     val mainBlock = fontSize * (PlayerSubtitleStyle.lineHeight.toFloat() * 2)
     secondaryLine(

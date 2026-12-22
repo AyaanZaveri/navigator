@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -88,6 +87,8 @@ import app.navigator.ui.player.components.PlayerBackdropCopier
 import app.navigator.ui.player.components.PlayerChromeButton
 import app.navigator.ui.player.components.PlayerChromePill
 import app.navigator.ui.player.components.PlayerColors
+import app.navigator.ui.player.components.PlayerDrawer
+import app.navigator.ui.player.components.PlayerFlag
 import app.navigator.ui.player.components.PlayerFraming
 import app.navigator.ui.player.components.PlayerGestureLayer
 import app.navigator.ui.player.components.PlayerIcon
@@ -99,7 +100,10 @@ import app.navigator.ui.player.components.PlayerSeekFeedback
 import app.navigator.ui.player.components.PlayerStatusPill
 import app.navigator.ui.player.components.PlayerStatusPillCompactPadding
 import app.navigator.ui.player.components.PlayerStatusText
+import app.navigator.ui.player.components.PlayerTimelineMetrics
 import app.navigator.ui.player.components.PlayerTopBar
+import app.navigator.ui.player.components.PlayerTracksPanel
+import app.navigator.ui.player.components.PlayerTracksState
 import app.navigator.ui.player.components.PlayerTransport
 import app.navigator.ui.player.components.PlayerType
 import app.navigator.ui.player.components.framingLabel
@@ -136,6 +140,8 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
       uptime = environment::now,
       screenReaderRunning = { environment.screenReaderRunning },
       artwork = { LiveLogoTiles.shared?.artworkURL(it, service) },
+      wantsSubtitles = container.appSettings.liveSubtitlesEnabled.value,
+      onSubtitlesChange = container.appSettings::setLiveSubtitlesEnabled,
     )
   }
   DisposableEffect(model) { onDispose { model.close() } }
@@ -211,10 +217,12 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
         backdrop = backdrop,
         fit = state.videoFit,
         layout = layout,
-        raiseSubtitles = false,
+        raiseSubtitles = state.live && state.controlsVisible && !pictureInPicture.active,
         secondaryText = "",
         // the last picture stays while a broken channel reconnects.
         keepsPicture = true,
+        showsSubtitles = state.selectedSubtitleTrackID != null,
+        isLive = true,
       )
       if (!pictureInPicture.active) LiveOverlay(state, model, layout, pictureInPicture, adjustments, ::close)
     }
@@ -254,7 +262,7 @@ private fun BoxScope.LiveOverlay(
       ended = false,
       canSeek = state.canGoBack,
       canSeekForward = state.isBehind,
-      visible = state.controlsVisible,
+      visible = state.controlsVisible && !state.drawerOpen,
       layout = layout,
       onTogglePlay = model::togglePlay,
       onSeekBy = { model.seek(it) },
@@ -302,6 +310,29 @@ private fun BoxScope.LiveOverlay(
   )
   // stays through a channel change, so a viewer can keep moving through the list.
   if (!state.failed) LiveBottomBar(state, model, layout, Modifier.align(Alignment.BottomCenter))
+  if (state.drawerOpen) LiveTracksDrawer(state, model, layout)
+}
+
+// parity: player.tracks
+/** The main player's drawer with a channel's tracks. No timing: a channel's sound and words come together. */
+@Composable
+private fun LiveTracksDrawer(state: LivePlayerState, model: LivePlayerModel, layout: PlayerLayoutMetrics) {
+  PlayerDrawer(title = stringResource(R.string.player_tracks), layout = layout, onDismiss = model::closeDrawer) {
+    PlayerTracksPanel(
+      state = PlayerTracksState(
+        audio = state.audioTracks.map { it.toOption(it.id == state.selectedAudioTrackID) },
+        subtitles = state.subtitleTracks.map { it.toOption(it.id == state.selectedSubtitleTrackID) },
+        subtitlesOff = state.selectedSubtitleTrackID == null,
+      ),
+      onSelectAudio = model::selectAudio,
+      onSelectSubtitle = model::selectSubtitle,
+      onSelectSecondarySubtitle = {},
+      onTimingStep = { _, _, _ -> },
+      onTimingReset = {},
+      flagImage = { PlayerFlag(it) },
+      noSubtitles = stringResource(R.string.live_player_no_subtitles),
+    )
+  }
 }
 
 @Composable
@@ -471,6 +502,22 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
       ) {
         PlayerIconView(framing.icon, size = icon)
       }
+      // always here, so the row does not move when a channel's captions turn up.
+      val subtitlesOn = state.selectedSubtitleTrackID != null
+      val subtitles = stringResource(if (subtitlesOn) R.string.player_subtitles_on else R.string.player_subtitles_off)
+      val drawer = stringResource(if (state.drawerOpen) R.string.player_expanded else R.string.player_collapsed)
+      PlayerChromeButton(
+        contentDescription = stringResource(R.string.player_tracks),
+        stateDescription = "$subtitles, $drawer",
+        onClick = model::openDrawer,
+        size = size,
+        visible = visible,
+        on = subtitlesOn || state.drawerOpen,
+        onWake = model::showChrome,
+        modifier = Modifier.testTag("player-tracks"),
+      ) {
+        PlayerIconView(PlayerIcon.captions, size = icon + 1.dp)
+      }
     }
   }
 }
@@ -483,32 +530,48 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
 @Composable
 private fun LiveProgress(state: LivePlayerState, modifier: Modifier = Modifier) {
   val program = state.program
-  if (program == null) {
-    Box(modifier)
-    return
-  }
+  val rewind = state.rewind
   val time = rememberLiveTime()
-  val label = stringResource(R.string.live_player_progress)
-  val value = stringResource(R.string.live_player_progress_value, Math.round(state.progress * 100), time.clock(program.end))
+  if (program != null) {
+    val label = stringResource(R.string.live_player_progress)
+    val value = stringResource(R.string.live_player_progress_value, Math.round(state.progress * 100), time.clock(program.end))
+    LiveGauge(time.clock(program.start), time.clock(program.end), state.progress, state.broadcast, "$label, $value", modifier)
+  } else if (state.live && rewind != null) {
+    // no guide data: the bar shows how far back the viewer can go.
+    val oldest = time.clock(rewind.start)
+    val spoken = stringResource(if (state.isBehind) R.string.live_player_rewind_behind else R.string.live_player_rewind, oldest)
+    LiveGauge(oldest, stringResource(R.string.live_player_live), rewind.progress, 1f, spoken, modifier)
+  } else {
+    Box(modifier)
+  }
+}
+
+/** The film player's bar at rest, without its touch. [loaded] is what the viewer can jump ahead over. */
+@Composable
+private fun LiveGauge(start: String, end: String, progress: Float, loaded: Float, spoken: String, modifier: Modifier) {
   Row(
-    modifier.clearAndSetSemantics { contentDescription = "$label, $value" },
+    modifier.clearAndSetSemantics { contentDescription = spoken },
     horizontalArrangement = Arrangement.spacedBy(PlayerTimelineMath.timeGap.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(time.clock(program.start), style = PlayerType.time, color = PlayerColors.time, maxLines = 1)
+    Text(start, style = PlayerType.time, color = PlayerColors.time, maxLines = 1)
     Box(
       Modifier
         .weight(1f)
-        .height(4.dp)
+        .height(PlayerTimelineMetrics.restTrack)
         .clip(CircleShape)
-        .background(Color.White.copy(alpha = 0.28f))
+        .background(PlayerColors.track)
         .drawBehind {
-          val width = size.width * state.progress
-          val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
-          drawRoundRect(Color.White, Offset(left, 0f), Size(width, size.height), CornerRadius(size.height / 2))
+          fun fill(color: Color, share: Float) {
+            val width = size.width * share
+            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+            drawRect(color, Offset(left, 0f), Size(width, size.height))
+          }
+          fill(PlayerColors.trackLoaded, loaded)
+          fill(Color.White, progress)
         },
     )
-    Text(time.clock(program.end), style = PlayerType.time, color = PlayerColors.time, maxLines = 1)
+    Text(end, style = PlayerType.time, color = PlayerColors.time, maxLines = 1)
   }
 }
 

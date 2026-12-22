@@ -376,6 +376,26 @@ struct LiveRecoveryTests {
     }
 }
 
+struct LiveRewindTests {
+    private let now = Date(timeIntervalSince1970: 1_797_878_550) // 18:42:30 utc
+    private let start = Date(timeIntervalSince1970: 1_797_877_920)
+
+    @Test func theBarIsFullUntilTheViewerGoesBack() {
+        let live = LiveRewind(range: 100...700, position: 690, secondsBehindLive: 10, isBehind: false, now: now)
+        #expect(live?.start == start)
+        #expect(live?.progress == 1)
+        let back = LiveRewind(range: 100...700, position: 400, secondsBehindLive: 300, isBehind: true, now: now)
+        #expect(back?.start == start)
+        #expect(back?.progress == 0.5)
+    }
+
+    @Test func aChannelThatCannotGoBackHasNoBar() {
+        #expect(LiveRewind(range: nil, position: 5, secondsBehindLive: 0, isBehind: false, now: now) == nil)
+        // nothing watched yet is still live.
+        #expect(LiveRewind(range: 0...0, position: 0, secondsBehindLive: 0, isBehind: true, now: now)?.progress == 1)
+    }
+}
+
 struct LiveEdgeTests {
     /// A stream in ten-second segments: the distance climbs and drops all the time.
     private func run(_ edge: inout LiveEdge, from start: Double, seconds: Double, offset: Double = 0, playing: Bool = true) -> Set<Bool> {
