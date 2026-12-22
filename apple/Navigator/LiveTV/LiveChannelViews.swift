@@ -12,6 +12,10 @@ struct LiveChannelLogo: View {
     /// A line around the tile, for a page. Over video it only looks like a dark frame.
     var hasEdge = true
 
+    /// The tile before its logo.
+    static let emptyColor = Color(LogoTile.base)
+    static let edge = Palette.foreground.opacity(0.1)
+
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,7 +37,7 @@ struct LiveChannelLogo: View {
         let mine = loaded?.key == key ? loaded : nil
         let logo = mine?.logo ?? LiveLogoTiles.shared.cached(channel, source: settings.channelLogoSource)
         ZStack {
-            Color(logo?.tile.color ?? LogoTile.base)
+            logo?.tile.color.map { Color($0) } ?? Self.emptyColor
             if let logo {
                 artwork(logo).transition(.opacity)
             } else if mine != nil {
@@ -48,8 +52,9 @@ struct LiveChannelLogo: View {
         }
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
-        // black tiles on the dark page and white ones on the light page need an edge.
-        .overlay { if hasEdge { shape.strokeBorder(Palette.border, lineWidth: 1) } }
+        // black tiles on the dark page and white ones on the light page need an
+        // edge, also over the guide's gray cells.
+        .overlay { if hasEdge { shape.strokeBorder(Self.edge, lineWidth: 1) } }
         .task(id: key) { await load() }
         .accessibilityHidden(true)
     }

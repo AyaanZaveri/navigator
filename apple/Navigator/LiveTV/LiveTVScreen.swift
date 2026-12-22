@@ -48,7 +48,7 @@ private struct LiveTVBrowser: View {
                 groups(gutter: gutter)
                     .padding(.top, Spacing.m)
                     .padding(.bottom, Spacing.s)
-                content(layout: layout, size: proxy.size, bottomInset: proxy.safeAreaInsets.bottom)
+                content(layout: layout, bottomInset: proxy.safeAreaInsets.bottom)
             }
             // rows run under the floating tab bar, as on every tab.
             .ignoresSafeArea(.container, edges: .bottom)
@@ -123,11 +123,9 @@ private struct LiveTVBrowser: View {
 
     // MARK: Guide
 
-    @ViewBuilder private func content(layout: LiveGuideLayout, size: CGSize, bottomInset: CGFloat) -> some View {
+    @ViewBuilder private func content(layout: LiveGuideLayout, bottomInset: CGFloat) -> some View {
         let guide = live.guide
         switch guide.phase {
-        case .loading where (guide.total ?? 0) == 0:
-            skeletons(layout: layout, size: size)
         case .failed:
             message(title: "Could not load channels", hint: "Check your connection and try again.") {
                 Button("Try again") {
@@ -138,7 +136,7 @@ private struct LiveTVBrowser: View {
                 .accessibilityIdentifier("live-retry")
             }
         default:
-            if guide.total == 0 {
+            if guide.total == 0, guide.phase != .loading {
                 if live.selected == .favorites {
                     message(title: "No favorite channels", hint: "Press and hold a channel, then choose Add to Favorites.") {
                         Button("Show all channels") {
@@ -179,25 +177,6 @@ private struct LiveTVBrowser: View {
             LibraryMessage(title: title, hint: hint, icon: .tv, identifier: "live-message", actions: actions)
         }
         .refreshable { await live.refresh() }
-    }
-
-    /// The guide's own rows, so the channels land in place.
-    private func skeletons(layout: LiveGuideLayout, size: CGSize) -> some View {
-        VStack(alignment: .leading, spacing: LiveGuideLayout.gap) {
-            Color.clear.frame(height: LiveGuideLayout.headerHeight)
-            ForEach(0..<max(1, Int(size.height / layout.pitch)), id: \.self) { _ in
-                HStack(spacing: Spacing.s) {
-                    LiveGuideSkeleton(width: layout.tileWidth, height: layout.rowHeight)
-                    LiveGuideSkeleton(width: max(0, size.width - layout.tileWidth - layout.gutter - Spacing.s), height: layout.rowHeight)
-                }
-            }
-        }
-        .padding(.leading, layout.gutter)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading channels")
-        .accessibilityIdentifier("live-loading")
     }
 }
 

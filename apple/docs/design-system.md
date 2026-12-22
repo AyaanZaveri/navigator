@@ -445,6 +445,16 @@ finds a title by name and a channel by the clock. A server without live TV
 keeps the three tabs. The answer is saved per account, so the bar does not
 change shape at launch. The Home hero never features a program. Home shows
 the viewer's favorite channels in one rail after Continue Watching.
+
+In the guide a logo and its programs are one strip: 3:2 tiles as in the
+player, no gap between a tile and its programs, and 4 points between programs
+and between rows. Programs slide under the tile. Emerald means selected, so
+the rows do not use it: time that has passed is `foreground` at 8% over
+`muted` (10% drops the second line under 4.5:1), and one emerald mark in the
+time header points at now. The loading state is the guide itself with empty
+tiles and bars for words, never a separate skeleton page, because the times
+are known before the channels are.
+
 Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
 the mark and the inset avatar in one glass capsule of two 44-point slots, at
 the top trailing edge of every tab) and from the round

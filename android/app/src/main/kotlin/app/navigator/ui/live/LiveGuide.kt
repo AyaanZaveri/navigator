@@ -2,6 +2,7 @@ package app.navigator.ui.live
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
@@ -45,9 +46,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -62,6 +70,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -119,22 +128,28 @@ data class LiveGuideLayout(
   fun x(seconds: Double): Dp = perMinute * (seconds / 60).toFloat()
 
   companion object {
-    /** Between rows and between programs. */
+    /** Between rows and between programs. A logo has none before its programs, so a channel and what is on it read as one strip. */
     val gap: Dp = Spacing.xs
-    val columnGap: Dp = Spacing.s
     val headerHeight: Dp = 32.dp
 
-    /** The line that marks the time now. */
-    val nowWidth: Dp = 2.dp
+    /** How far the programs reach under the logo, so they show behind its round corners. */
+    val tuck: Dp = 20.dp
 
-    fun of(metrics: LayoutMetrics, gutter: Dp, textLines: Dp): LiveGuideLayout = LiveGuideLayout(
-      gutter = gutter,
-      tileWidth = if (metrics.isRoomy) 104.dp else 72.dp,
+    /** The mark of the time now, in the header. Its round corners take about 2dp off the width. */
+    val nowMark: DpSize = DpSize(12.dp, 7.dp)
+
+    fun of(metrics: LayoutMetrics, gutter: Dp, textLines: Dp): LiveGuideLayout {
       // two lines of text with 12 above and below, and never under 60.
-      rowHeight = max(60f, (textLines + Spacing.xxl).value.roundToInt().toFloat()).dp,
-      // about an hour across a phone, and three or more across a tablet.
-      perMinute = if (metrics.isRoomy) 6.dp else 5.dp,
-    )
+      val rowHeight = max(60f, (textLines + Spacing.xxl).value.roundToInt().toFloat())
+      return LiveGuideLayout(
+        gutter = gutter,
+        // the player's 3:2 tile, since most logos are wide. at the largest text sizes the programs need the width more.
+        tileWidth = min((rowHeight * 1.5f).roundToInt().toFloat(), if (metrics.isRoomy) 132f else 104f).dp,
+        rowHeight = rowHeight.dp,
+        // about an hour across a phone, and three or more across a tablet.
+        perMinute = if (metrics.isRoomy) 6.dp else 5.dp,
+      )
+    }
   }
 }
 
@@ -200,6 +215,10 @@ fun LiveGuide(
   val time = rememberLiveTime()
   val source by container.appSettings.channelLogoSource.collectAsStateWithLifecycle()
   val total by store.total.collectAsStateWithLifecycle()
+  val phase by store.phase.collectAsStateWithLifecycle()
+  // the guide draws its own loading rows, so the times are there at once and the channels land in place.
+  val loading = phase == LiveGuideStore.Phase.loading && (total ?: 0) == 0
+  val loadingLabel = stringResource(R.string.live_loading)
   val revision by store.revision.collectAsStateWithLifecycle()
   val listState = rememberLazyListState()
   val scroll = remember { LiveGuideScroll() }
@@ -279,6 +298,7 @@ fun LiveGuide(
       .scrollable(
         state = scroll.state,
         orientation = Orientation.Horizontal,
+        enabled = !loading,
         reverseDirection = ScrollableDefaults.reverseDirection(direction, Orientation.Horizontal, reverseScrolling = false),
       )
       .semantics {
@@ -311,13 +331,23 @@ fun LiveGuide(
         modifier = Modifier
           .fillMaxSize()
           .onSizeChanged {
-            stripWidth = it.width - with(density) { (layout.gutter + layout.tileWidth + LiveGuideLayout.columnGap).toPx() }
+            stripWidth = it.width - with(density) { (layout.gutter + layout.tileWidth).toPx() }
             scroll.max = max(0f, with(density) { (layout.x(LiveGuideTimeline.length) + layout.gutter).toPx() } - stripWidth)
           }
-          .testTag("live-guide"),
+          .then(
+            if (loading) {
+              Modifier.clearAndSetSemantics {
+                contentDescription = loadingLabel
+                testTag = "live-loading"
+              }
+            } else {
+              Modifier.testTag("live-guide")
+            },
+          ),
         contentPadding = PaddingValues(bottom = bottomPadding),
+        userScrollEnabled = !loading,
       ) {
-        items(total ?: 0, contentType = { "channel" }) { index ->
+        items(if (loading) LOADING_ROWS else total ?: 0, contentType = { "channel" }) { index ->
           LiveGuideRow(store, index, revision, slots, start, now, layout, scroll, time, actions, onShowInfo)
         }
       }
@@ -326,6 +356,9 @@ fun LiveGuide(
 }
 
 private const val SPARE_ROWS = 3
+
+// more than the tallest tablet shows.
+private const val LOADING_ROWS = 30
 private const val LOGO_STEP = 6
 private const val LOGOS_AHEAD = 60
 private const val LOGOS_BEHIND = 12
@@ -345,10 +378,14 @@ private fun LiveGuideHeader(
   val away by remember(slotPx) { derivedStateOf { scroll.x > slotPx } }
   val first by remember(slotPx) { derivedStateOf { (scroll.x / slotPx).toInt().coerceIn(0, slotCount - 1) } }
   val role = TypeRole.fact.face(NavigatorFace.semibold).style
+  val nowX = layout.x(secondsBetween(start, now))
+  val mark = palette.primary
   Column(Modifier.background(palette.background)) {
     Row(
-      Modifier.fillMaxWidth().height(LiveGuideLayout.headerHeight).padding(start = layout.gutter),
-      horizontalArrangement = Arrangement.spacedBy(LiveGuideLayout.columnGap),
+      Modifier.fillMaxWidth().height(LiveGuideLayout.headerHeight).drawWithContent {
+        drawContent()
+        drawNowMark((layout.gutter + layout.tileWidth).toPx(), nowX.toPx() - scroll.x, mark)
+      }.padding(start = layout.gutter),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       if (away) {
@@ -417,6 +454,32 @@ private fun LiveGuideHeader(
 }
 
 /**
+ * A triangle that points down on the header's edge, where the aired part of
+ * every row ends. The rows have no line of their own, since it would run
+ * behind the names. [edge] is the end of the logos and [x] the time now after it.
+ */
+private fun DrawScope.drawNowMark(edge: Float, x: Float, color: Color) {
+  val mark = LiveGuideLayout.nowMark.toSize()
+  val half = mark.width / 2
+  // half its width before the first time, so the mark is whole on the hour.
+  if (x < -half * 2) return
+  val center = if (layoutDirection == LayoutDirection.Rtl) size.width - edge - x else edge + x
+  // a stroke with round joins makes the corners soft.
+  val soft = 1.25.dp.toPx()
+  val path = Path().apply {
+    moveTo(center - half + soft * 2, size.height - mark.height + soft)
+    lineTo(center + half - soft * 2, size.height - mark.height + soft)
+    lineTo(center, size.height - soft * 1.5f)
+    close()
+  }
+  val clip = if (layoutDirection == LayoutDirection.Rtl) 0f to size.width - edge + half else edge - half to size.width
+  clipRect(left = clip.first, right = clip.second) {
+    drawPath(path, color)
+    drawPath(path, color, style = Stroke(soft * 2, join = StrokeJoin.Round))
+  }
+}
+
+/**
  * Puts each child at its place on the time axis, and moves them all by the
  * guide's sideways offset in one layer, so a drag draws and does no layout.
  * The parent clips it.
@@ -426,14 +489,12 @@ private fun TimeStrip(
   scroll: LiveGuideScroll,
   offsets: List<Dp>,
   modifier: Modifier = Modifier,
-  /** Drawn on the same axis, under the children. */
-  behind: DrawScope.() -> Unit = {},
   content: @Composable () -> Unit,
 ) {
   val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
   Layout(
     content,
-    modifier.fillMaxWidth().graphicsLayer { translationX = if (mirrored) scroll.x else -scroll.x }.drawBehind(behind),
+    modifier.fillMaxWidth().graphicsLayer { translationX = if (mirrored) scroll.x else -scroll.x },
   ) { measurables, constraints ->
     val loose = Constraints(maxHeight = constraints.maxHeight)
     val children = measurables.map { it.measure(loose) }
@@ -445,7 +506,15 @@ private fun TimeStrip(
 
 /** A cell as its row draws it. Equal cells skip composition when the store changes elsewhere. */
 @Immutable
-private data class GuideCell(val block: LiveGuideBlock, val x: Dp, val width: Dp, val airing: Boolean)
+private data class GuideCell(
+  val block: LiveGuideBlock,
+  val x: Dp,
+  /** The program's time. */
+  val width: Dp,
+  /** The part under the logo before it, for the first program. */
+  val lead: Dp,
+  val airing: Boolean,
+)
 
 @Immutable
 private data class GuideChannel(val channel: LiveChannel)
@@ -465,36 +534,23 @@ private fun LiveGuideRow(
   actions: LiveChannelActions,
   onShowInfo: (LiveProgramInfo) -> Unit,
 ) {
-  val palette = NavigatorTheme.palette
   val channel = remember(store, index, revision) { store.channel(at = index) }
   val nowX = layout.x(secondsBetween(start, now))
-  Row(
-    Modifier.fillMaxWidth().height(layout.pitch).padding(start = layout.gutter),
-    horizontalArrangement = Arrangement.spacedBy(LiveGuideLayout.columnGap),
-  ) {
-    if (channel == null) {
-      Skeleton(Modifier.size(layout.tileWidth, layout.rowHeight))
-    } else {
-      ChannelTile(GuideChannel(channel), store, index, layout, actions)
-    }
-    Box(Modifier.weight(1f).height(layout.pitch).clipToBounds()) {
+  Box(Modifier.fillMaxWidth().height(layout.pitch).padding(start = layout.gutter)) {
+    // the logo lies over the programs, which slide under it.
+    Box(Modifier.fillMaxWidth().padding(start = layout.tileWidth - LiveGuideLayout.tuck).height(layout.pitch).clipToBounds()) {
       val cells = remember(store, channel, revision, slots, start, now, layout) {
         if (channel == null) emptyList() else guideCells(store, channel, slots, start, now, layout)
       }
-      if (channel == null) Skeleton(Modifier.fillMaxWidth().height(layout.rowHeight))
+      val waiting = remember(channel == null, index, slots, layout) { if (channel == null) loadingCells(index, slots, layout) else emptyList() }
       TimeStrip(
         scroll,
-        offsets = cells.map { it.x },
+        offsets = (if (channel == null) waiting.map { it.x - it.lead } else cells.map { it.x - it.lead }).map { it + LiveGuideLayout.tuck },
         Modifier.height(layout.pitch),
-        // each row draws its own part of the line under its words, loaded or not, so the line has no
-        // breaks and never crosses a title.
-        behind = {
-          val width = LiveGuideLayout.nowWidth.toPx()
-          val x = nowX.toPx()
-          drawRect(palette.primary, Offset((if (layoutDirection == LayoutDirection.Rtl) size.width - x else x) - width / 2, 0f), Size(width, size.height))
-        },
       ) {
-        if (channel != null) {
+        if (channel == null) {
+          waiting.forEach { key(it.place) { LoadingProgram(it, index, nowX, layout) } }
+        } else {
           val shown = GuideChannel(channel)
           // by place in the row, so the next channel to take the row reuses the cells.
           cells.forEachIndexed { place, cell ->
@@ -502,6 +558,11 @@ private fun LiveGuideRow(
           }
         }
       }
+    }
+    if (channel == null) {
+      LoadingTile(layout)
+    } else {
+      ChannelTile(GuideChannel(channel), store, index, layout, actions)
     }
   }
 }
@@ -523,6 +584,7 @@ private fun guideCells(
         block = block,
         x = layout.x(secondsBetween(start, block.start)),
         width = maxOf(2.dp, layout.x(secondsBetween(block.start, block.end)) - LiveGuideLayout.gap),
+        lead = if (block.start <= start) LiveGuideLayout.tuck else 0.dp,
         airing = block.start <= now && now < block.end,
       )
     }
@@ -570,15 +632,17 @@ private fun ProgramCell(
 ) {
   val palette = NavigatorTheme.palette
   val block = cell.block
-  val shape = RoundedCornerShape(minOf(Radius.large, cell.width / 2))
+  val full = cell.lead + cell.width
+  val shape = RoundedCornerShape(minOf(Radius.large, full / 2))
+  val aired = airedWidth(layout.x(secondsBetween(block.start, now)), cell.width, cell.lead)
+  val run = palette.foreground.copy(alpha = AIRED_ALPHA)
   // a row that waits for its schedule already names its channel, on the same cell, so the program lands in place.
   if (block.content == LiveGuideBlock.Content.Loading && !cell.airing) {
-    Box(Modifier.size(cell.width, layout.rowHeight).background(palette.muted, shape).clearAndSetSemantics { })
+    Box(Modifier.size(full, layout.rowHeight).clip(shape).programFill(palette.muted, run, aired).clearAndSetSemantics { })
     return
   }
   val channel = shown.channel
   val program = block.program
-  val aired = layout.x(secondsBetween(block.start, now)).coerceIn(0.dp, cell.width)
   val showInfo: (LiveProgram) -> Unit = { onShowInfo(LiveProgramInfo(channel, it, store.lineup(around = index))) }
   val opensInfo = program != null && !cell.airing
   val onNow = stringResource(R.string.live_on_now)
@@ -588,12 +652,9 @@ private fun ProgramCell(
     block.content == LiveGuideBlock.Content.Loading -> channel.name
     else -> noSchedule
   }
-  val fill = palette.muted
-  val run = palette.foreground.copy(alpha = 0.07f)
-  val line = palette.primary
   Box(
     Modifier
-      .size(cell.width, layout.rowHeight)
+      .size(full, layout.rowHeight)
       .cardMenuButton(
         onClick = { if (program != null && opensInfo) showInfo(program) else actions.watch(channel, store.lineup(around = index)) },
         label = program?.name ?: channel.name,
@@ -606,31 +667,25 @@ private fun ProgramCell(
       .semantics { contentDescription = spoken }
       .testTag(program?.let { "live-program-${it.id}" } ?: "live-row-${channel.id}")
       .clip(shape)
-      .drawBehind {
-        drawRect(fill)
-        if (cell.airing) {
-          val rtl = layoutDirection == LayoutDirection.Rtl
-          val done = aired.toPx()
-          val width = LiveGuideLayout.nowWidth.toPx()
-          if (program != null) drawRect(run, Offset(if (rtl) size.width - done else 0f, 0f), Size(done, size.height))
-          drawRect(line, Offset((if (rtl) size.width - done else done) - width / 2, 0f), Size(width, size.height))
-        }
-      },
+      .programFill(palette.muted, run, aired),
     contentAlignment = Alignment.CenterStart,
   ) {
     // under 10 minutes there is no room for a word; the cell still opens the program.
-    if (cell.width > 48.dp) {
+    if (cell.width > LEAST_WORDS) {
       val inset = minOf(Spacing.m, cell.width / 6)
       val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
       val current by rememberUpdatedState(cell)
       Column(
         Modifier
-          .padding(horizontal = inset)
+          .padding(start = cell.lead + inset)
           .width(cell.width - inset * 2)
-          // a long program's name stays in view while its cell scrolls past the edge.
+          // the name waits at the logo while its program slides under it, and fades before there is too
+          // little left to read.
           .graphicsLayer {
-            val hidden = (scroll.x - current.x.toPx()).coerceIn(0f, max(0f, (current.width - 120.dp).toPx()))
+            val hidden = max(0f, scroll.x - current.x.toPx())
             translationX = if (mirrored) -hidden else hidden
+            val least = LEAST_WORDS.toPx()
+            alpha = if (hidden > 0f) ((current.width.toPx() - hidden - least) / (min(72.dp.toPx(), current.width.toPx()) - least)).coerceIn(0f, 1f) else 1f
           }
           .clearAndSetSemantics { },
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
@@ -659,33 +714,111 @@ private fun ProgramCell(
           overflow = TextOverflow.Ellipsis,
         )
       }
+      // the end of a name that waits fades out. it sits past the cell's end until then, and costs less than
+      // a mask on every cell.
+      val fill = palette.muted
+      Box(
+        Modifier
+          .align(Alignment.CenterEnd)
+          .size(FADE + Spacing.m, layout.rowHeight)
+          .graphicsLayer {
+            val away = max(0f, size.width - max(0f, scroll.x - current.x.toPx()))
+            translationX = if (mirrored) -away else away
+          }
+          .drawBehind {
+            val fade = FADE.toPx()
+            val clear = fill.copy(alpha = 0f)
+            if (layoutDirection == LayoutDirection.Rtl) {
+              drawRect(Brush.horizontalGradient(listOf(fill, clear), startX = size.width - fade, endX = size.width))
+            } else {
+              drawRect(Brush.horizontalGradient(listOf(clear, fill), startX = 0f, endX = fade))
+            }
+          },
+      )
     }
   }
 }
 
+/** The narrowest cell with words. */
+private val LEAST_WORDS = 48.dp
+
+/** The fade at the end of a name that waits at the logo. */
+private val FADE = 16.dp
+
+/** The tile a channel has before its logo. */
 @Composable
-private fun Skeleton(modifier: Modifier) {
-  Box(modifier.background(NavigatorTheme.palette.skeleton, RoundedCornerShape(Radius.large)).clearAndSetSemantics { })
+private fun LoadingTile(layout: LiveGuideLayout) {
+  val shape = RoundedCornerShape(Radius.large)
+  Box(
+    Modifier
+      .size(layout.tileWidth, layout.rowHeight)
+      .background(LiveChannelLogoEmpty, shape)
+      .border(1.dp, liveChannelLogoEdge, shape),
+  )
 }
 
-/** The guide's own rows while the first channels load, so they land in place. */
+/** A program that has not loaded, by its place in the row. */
+@Immutable
+private data class LoadingCell(val place: Int, val x: Dp, val width: Dp) {
+  /** The first program reaches under the logo. */
+  val lead: Dp get() = if (x == 0.dp) LiveGuideLayout.tuck else 0.dp
+}
+
+/** The lengths of the programs in half hours, for six rows that differ, as a real schedule does. Each repeats through the day. */
+private val loadingLengths = listOf(listOf(2, 1, 3), listOf(1, 2, 2), listOf(3, 2), listOf(1, 1, 4), listOf(2, 2, 1), listOf(4, 2))
+private val loadingTitles = listOf(132.dp, 96.dp, 116.dp, 84.dp, 144.dp)
+
+private fun loadingCells(index: Int, slots: IntRange, layout: LiveGuideLayout): List<LoadingCell> = buildList {
+  val lengths = loadingLengths[index % loadingLengths.size]
+  val slot = layout.x(LiveGuideTimeline.slot)
+  var start = 0
+  var place = 0
+  while (start <= slots.last) {
+    val length = lengths[place % lengths.size]
+    if (start + length > slots.first) add(LoadingCell(place, slot * start, slot * length - LiveGuideLayout.gap))
+    start += length
+    place += 1
+  }
+}
+
+/** The guide's own cell, with bars where the words will be. */
 @Composable
-fun LiveGuideSkeletons(layout: LiveGuideLayout, height: Dp, modifier: Modifier = Modifier) {
-  val label = stringResource(R.string.live_loading)
+private fun LoadingProgram(cell: LoadingCell, index: Int, nowX: Dp, layout: LiveGuideLayout) {
+  val palette = NavigatorTheme.palette
+  val density = LocalDensity.current
+  val title = minOf(loadingTitles[(index + cell.place) % loadingTitles.size], cell.width - Spacing.m * 2)
   Column(
-    modifier
-      .fillMaxSize()
-      .clipToBounds()
-      .clearAndSetSemantics { contentDescription = label }
-      .testTag("live-loading")
-      .padding(start = layout.gutter, top = LiveGuideLayout.headerHeight + LiveGuideLayout.gap + 1.dp),
-    verticalArrangement = Arrangement.spacedBy(LiveGuideLayout.gap),
+    Modifier
+      .size(cell.lead + cell.width, layout.rowHeight)
+      .clip(RoundedCornerShape(Radius.large))
+      .programFill(palette.muted, palette.foreground.copy(alpha = AIRED_ALPHA), airedWidth(nowX - cell.x, cell.width, cell.lead))
+      .padding(start = cell.lead + Spacing.m),
+    verticalArrangement = Arrangement.spacedBy(Spacing.xxs, Alignment.CenterVertically),
   ) {
-    repeat(max(1, (height / layout.pitch).toInt())) {
-      Row(horizontalArrangement = Arrangement.spacedBy(LiveGuideLayout.columnGap)) {
-        Skeleton(Modifier.size(layout.tileWidth, layout.rowHeight))
-        Skeleton(Modifier.weight(1f).height(layout.rowHeight))
-      }
-    }
+    // the skeleton gray is the cell's own gray in dark mode, so these are a step up from it.
+    val ink = palette.foreground.copy(alpha = 0.1f)
+    LoadingBar(title, 12.dp, with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }, ink)
+    LoadingBar(title * 0.6f, 10.dp, with(density) { TypeRole.cardSubtitle.style.lineHeight.toDp() }, ink)
   }
+}
+
+@Composable
+private fun LoadingBar(width: Dp, height: Dp, line: Dp, color: Color) {
+  Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.size(width, height).background(color, RoundedCornerShape(height / 2)))
+  }
+}
+
+// at 10% the detail line drops under 4.5:1.
+private const val AIRED_ALPHA = 0.08f
+
+/** The part of a cell before the time now, with what lies under the logo. */
+private fun airedWidth(done: Dp, width: Dp, lead: Dp): Dp = if (done > 0.dp) lead + minOf(width, done) else 0.dp
+
+/** The gray of a program, a step stronger up to the time now. The step lies over the words, which only gain contrast from it. */
+private fun Modifier.programFill(fill: Color, run: Color, aired: Dp): Modifier = drawWithContent {
+  drawRect(fill)
+  drawContent()
+  val done = aired.toPx()
+  if (done > 0f) drawRect(run, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - done else 0f, 0f), Size(done, size.height))
 }

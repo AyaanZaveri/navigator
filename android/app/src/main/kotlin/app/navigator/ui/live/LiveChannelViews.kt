@@ -119,9 +119,9 @@ fun LiveChannelLogo(
     modifier
       .size(size)
       .clip(shape)
-      .background((logo?.tile?.color ?: LogoTile.base).toColor())
-      // black tiles on the dark page and white ones on the light page need an edge.
-      .then(if (hasEdge) Modifier.border(1.dp, NavigatorTheme.palette.border, shape) else Modifier)
+      .background(logo?.tile?.color?.toColor() ?: LiveChannelLogoEmpty)
+      // black tiles on the dark page and white ones on the light page need an edge, also over the guide's gray cells.
+      .then(if (hasEdge) Modifier.border(1.dp, liveChannelLogoEdge, shape) else Modifier)
       .clearAndSetSemantics { },
     contentAlignment = Alignment.Center,
   ) {
@@ -178,6 +178,12 @@ private fun LogoArtwork(logo: LiveLogoTile, alpha: () -> Float) {
 }
 
 private fun LogoTile.RGB.toColor(): Color = Color(red, green, blue)
+
+/** A channel's tile before its logo. */
+internal val LiveChannelLogoEmpty: Color = LogoTile.base.toColor()
+
+internal val liveChannelLogoEdge: Color
+  @Composable get() = NavigatorTheme.palette.foreground.copy(alpha = 0.1f)
 
 private const val LOAD_DELAY_MILLIS = 60L
 private val RETRY_MILLIS = longArrayOf(4_000, 15_000, 0)

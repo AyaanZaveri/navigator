@@ -109,7 +109,6 @@ private fun LiveTVBrowser(live: LiveTVModel) {
   LaunchedEffect(live) { live.start() }
 
   BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
-    val height = maxHeight
     // the other tab roots' gutter, so the title and the guide share an edge.
     val gutter = remember(maxWidth) { PosterGridMath(maxWidth) }.gutter
     val textLines = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() + TypeRole.cardSubtitle.style.lineHeight.toDp() } + Spacing.xxs
@@ -134,7 +133,7 @@ private fun LiveTVBrowser(live: LiveTVModel) {
         }
       }
       GroupChips(choices, selected, gutter, live::select, Modifier.padding(top = Spacing.m, bottom = Spacing.s))
-      GuideContent(live, guide, selected, hidden.isNotEmpty(), layout, height, actions, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
+      GuideContent(live, guide, selected, hidden.isNotEmpty(), layout, actions, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
     }
   }
 
@@ -223,7 +222,6 @@ private fun GuideContent(
   selected: LiveChannelGroup,
   hidesGroups: Boolean,
   layout: LiveGuideLayout,
-  height: Dp,
   actions: LiveChannelActions,
   onEditGroups: () -> Unit,
   onShowInfo: (LiveProgramInfo) -> Unit,
@@ -235,14 +233,13 @@ private fun GuideContent(
     val scope = rememberCoroutineScope()
     val haptics = LocalHaptics.current
     when {
-      phase == LiveGuideStore.Phase.loading && (total ?: 0) == 0 -> LiveGuideSkeletons(layout, height)
       phase == LiveGuideStore.Phase.failed -> GuideMessage(live, layout, R.string.live_failed_title, R.string.live_failed_hint) {
         MessageButton(R.string.live_try_again, "live-retry") {
           haptics.play(HapticFeedback.selection)
           scope.launch { live.refresh() }
         }
       }
-      total != 0 -> LiveGuide(
+      total != 0 || phase == LiveGuideStore.Phase.loading -> LiveGuide(
         store = guide,
         layout = layout,
         actions = actions,

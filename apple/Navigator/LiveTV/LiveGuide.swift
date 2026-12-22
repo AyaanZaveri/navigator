@@ -10,17 +10,22 @@ struct LiveGuideLayout: Equatable {
     let rowHeight: CGFloat
     let pointsPerMinute: CGFloat
 
-    /// Between rows and between programs.
+    /// Between rows and between programs. A logo has none before its
+    /// programs, so a channel and what is on it read as one strip.
     static let gap: CGFloat = Spacing.xs
+    /// How far the programs reach under the logo, so they show behind its round corners.
+    static let tuck: CGFloat = 20
     static let headerHeight: CGFloat = 32
-    /// The line that marks the time now.
-    static let nowWidth: CGFloat = 2
+    /// The mark of the time now, in the header. Its round corners take about 2 points off the width.
+    static let nowMark = CGSize(width: 12, height: 7)
 
     init(metrics: LayoutMetrics, gutter: CGFloat, textLines: CGFloat) {
         self.gutter = gutter
-        tileWidth = metrics.isRoomy ? 104 : 72
         // two lines of text with 12 above and below, and never under 60.
         rowHeight = max(60, (textLines + Spacing.xxl).rounded())
+        // the player's 3:2 tile, since most logos are wide. at the largest
+        // text sizes the programs need the width more.
+        tileWidth = min((rowHeight * 1.5).rounded(), metrics.isRoomy ? 132 : 104)
         // about an hour across a phone, and three or more across an ipad.
         pointsPerMinute = metrics.isRoomy ? 6 : 5
     }
@@ -65,14 +70,18 @@ struct LiveGuide: View {
     @State private var viewport: CGFloat = 0
 
     var body: some View {
-        let total = store.total ?? 0
+        // the guide draws its own loading rows, so the times are there at
+        // once and the channels land in place.
+        let loading = store.phase == .loading && (store.total ?? 0) == 0
+        let total = loading ? Self.loadingRows : store.total ?? 0
         VStack(spacing: 0) {
             LiveGuideHeader(layout: layout, start: start, now: now, scroll: scroll) {
                 withAnimation(reduceMotion ? nil : Motion.easeOut(0.35)) { sideways.scrollTo(x: 0) }
             }
             ScrollView {
-                HStack(alignment: .top, spacing: Self.columnGap) {
-                    channels(total: total)
+                HStack(alignment: .top, spacing: -LiveGuideLayout.tuck) {
+                    // the logos lie over the programs, which slide under them.
+                    channels(total: total).zIndex(1)
                     ScrollView(.horizontal) {
                         programs(total: total)
                     }
@@ -93,8 +102,18 @@ struct LiveGuide: View {
                 self.rows = rows
                 load()
             }
+            .scrollDisabled(loading)
             .refreshable { await refresh() }
             .accessibilityIdentifier("live-guide")
+            .overlay {
+                if loading {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel("Loading channels")
+                        .accessibilityIdentifier("live-loading")
+                }
+            }
         }
         .onChange(of: store.total, initial: true) { load() }
         // the first channels after a jump arrive when no row has moved.
@@ -108,7 +127,8 @@ struct LiveGuide: View {
         }
     }
 
-    private static let columnGap = Spacing.s
+    /// More than the tallest ipad shows.
+    private static let loadingRows = 30
 
     // MARK: Columns
 
@@ -140,17 +160,7 @@ struct LiveGuide: View {
     }
 
     private func programs(total: Int) -> some View {
-        let shown = rows.clamped(to: 0..<total)
-        return ZStack(alignment: .topLeading) {
-            // the time now, between the rows on screen. each row draws its own
-            // part under its words, loaded or not, so the line has no breaks
-            // and never crosses a title.
-            Rectangle()
-                .fill(Palette.primary)
-                .frame(width: LiveGuideLayout.nowWidth, height: CGFloat(shown.count) * layout.pitch)
-                .offset(x: layout.x(now.timeIntervalSince(start)) - LiveGuideLayout.nowWidth / 2, y: CGFloat(shown.lowerBound) * layout.pitch)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+        ZStack(alignment: .topLeading) {
             ForEach(places(total: total)) { place in
                 LiveGuideRow(store: store, index: place.index, slots: slots, start: start, now: now, layout: layout, watch: watch, showInfo: showInfo)
                     .equatable()
@@ -159,6 +169,7 @@ struct LiveGuide: View {
             }
         }
         .frame(width: layout.width, height: height(total), alignment: .topLeading)
+        .padding(.leading, LiveGuideLayout.tuck)
         .padding(.trailing, layout.gutter)
     }
 
@@ -233,7 +244,7 @@ private struct LiveGuideHeader: View {
 
     var body: some View {
         let away = scroll.x > layout.x(LiveGuideTimeline.slot)
-        HStack(spacing: Spacing.s) {
+        HStack(spacing: 0) {
             Group {
                 if away {
                     Button {
@@ -268,11 +279,28 @@ private struct LiveGuideHeader: View {
                 .frame(height: LiveGuideLayout.headerHeight)
                 .overlay(alignment: .leading) { times }
                 .clipped()
+                .overlay(alignment: .bottomLeading) { nowMark }
         }
         .padding(.leading, layout.gutter)
+        .background(alignment: .bottom) { Palette.border.frame(height: 1).opacity(0.6) }
         .background(Palette.background)
-        .overlay(alignment: .bottom) { Palette.border.frame(height: 1).opacity(0.6) }
         .padding(.bottom, LiveGuideLayout.gap)
+    }
+
+    /// Where the aired part of every row ends. The rows have no line of their
+    /// own, since it would run behind the names.
+    private var nowMark: some View {
+        let half = LiveGuideLayout.nowMark.width / 2
+        return LiveNowMark()
+            .fill(Palette.primary)
+            .frame(width: LiveGuideLayout.nowMark.width, height: LiveGuideLayout.nowMark.height)
+            // the room before the first time keeps the mark whole on the hour.
+            .offset(x: layout.x(now.timeIntervalSince(start)) - scroll.x)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+            .padding(.leading, -half)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var times: some View {
@@ -302,6 +330,33 @@ private struct LiveGuideHeader: View {
     }
 }
 
+/// A triangle that points down, with soft corners.
+private struct LiveNowMark: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        let radius: CGFloat = 1.25
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.midX, y: rect.maxY), radius: radius)
+        path.addArc(tangent1End: CGPoint(x: rect.midX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.minY), radius: radius)
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.midX, y: rect.minY), radius: radius)
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The gray of a program, a step stronger up to the time now. It lies over
+/// the words, which only gain contrast from it.
+private struct LiveAiredFill: View {
+    let width: CGFloat
+
+    var body: some View {
+        // at 10% the detail line drops under 4.5:1.
+        Palette.foreground.opacity(0.08)
+            .frame(width: width)
+            .allowsHitTesting(false)
+    }
+}
+
 /// A channel at the leading edge of its row. A tap watches it.
 private struct LiveGuideChannel: View, Equatable {
     let store: LiveGuideStore
@@ -327,7 +382,12 @@ private struct LiveGuideChannel: View, Equatable {
             .accessibilityHint("Watch channel")
             .accessibilityIdentifier("live-channel-\(channel.id)")
         } else {
-            LiveGuideSkeleton(width: layout.tileWidth, height: layout.rowHeight)
+            // the tile a channel has before its logo.
+            let shape = RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
+            shape.fill(LiveChannelLogo.emptyColor)
+                .overlay { shape.strokeBorder(LiveChannelLogo.edge, lineWidth: 1) }
+                .frame(width: layout.tileWidth, height: layout.rowHeight)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -381,24 +441,29 @@ private struct LiveGuideRow: View, Equatable {
             ZStack(alignment: .topLeading) {
                 ForEach(cells(channel)) { cell in
                     let width = layout.x(cell.block.end.timeIntervalSince(cell.block.start)) - LiveGuideLayout.gap
-                    self.cell(cell.block, channel: channel, width: max(2, width))
-                        .offset(x: layout.x(cell.block.start.timeIntervalSince(start)))
+                    // the first program reaches under the logo.
+                    let lead = cell.block.start <= start ? LiveGuideLayout.tuck : 0
+                    self.cell(cell.block, channel: channel, width: max(2, width), lead: lead)
+                        .offset(x: layout.x(cell.block.start.timeIntervalSince(start)) - lead)
                 }
             }
             .frame(width: layout.width, height: layout.rowHeight, alignment: .topLeading)
         } else {
-            LiveGuideSkeleton(width: layout.width, height: layout.rowHeight, nowX: layout.x(now.timeIntervalSince(start)))
+            LiveGuideLoadingRow(index: index, slots: slots, nowX: layout.x(now.timeIntervalSince(start)), layout: layout)
         }
     }
 
-    @ViewBuilder private func cell(_ block: LiveGuideBlock, channel: LiveChannel, width: CGFloat) -> some View {
+    @ViewBuilder private func cell(_ block: LiveGuideBlock, channel: LiveChannel, width: CGFloat, lead: CGFloat) -> some View {
         switch block.content {
         // a row that waits for its schedule already names its channel, on
         // the same cell, so the program lands in place.
         case .loading where !(block.start <= now && now < block.end):
-            Color.clear
-                .frame(width: width, height: layout.rowHeight)
-                .background(Palette.muted, in: RoundedRectangle(cornerRadius: min(Radius.large, width / 2), style: .continuous))
+            ZStack(alignment: .leading) {
+                Palette.muted
+                LiveAiredFill(width: aired(block, width: width, lead: lead))
+            }
+            .frame(width: lead + width, height: layout.rowHeight, alignment: .leading)
+            .clipShape(RoundedRectangle(cornerRadius: min(Radius.large, (lead + width) / 2), style: .continuous))
                 .accessibilityHidden(true)
         case .loading, .unknown, .program:
             let airing = block.start <= now && now < block.end
@@ -408,7 +473,7 @@ private struct LiveGuideRow: View, Equatable {
             Button {
                 if let program, !airing { showInfo(program) } else { watchChannel(channel, lineup()) }
             } label: {
-                label(block, channel: channel, airing: airing, width: width)
+                label(block, channel: channel, airing: airing, width: width, lead: lead)
             }
             .cardButton(scale: Motion.episodePressScale)
             .liveChannelMenu(channel, lineup: lineup, showInfo: program.map { program in { showInfo(program) } })
@@ -418,20 +483,20 @@ private struct LiveGuideRow: View, Equatable {
         }
     }
 
-    private func label(_ block: LiveGuideBlock, channel: LiveChannel, airing: Bool, width: CGFloat) -> some View {
+    /// The part of a cell before the time now, with what lies under the logo.
+    private func aired(_ block: LiveGuideBlock, width: CGFloat, lead: CGFloat) -> CGFloat {
+        let done = min(width, layout.x(now.timeIntervalSince(block.start)))
+        return done > 0 ? lead + done : 0
+    }
+
+    /// `width` is the program's time; `lead` is the part under the logo before it.
+    private func label(_ block: LiveGuideBlock, channel: LiveChannel, airing: Bool, width: CGFloat, lead: CGFloat) -> some View {
         let inset = min(Spacing.m, width / 6)
-        let shape = RoundedRectangle(cornerRadius: min(Radius.large, width / 2), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: min(Radius.large, (lead + width) / 2), style: .continuous)
         return ZStack(alignment: .leading) {
             Palette.muted
-            if airing {
-                let aired = max(0, min(width, layout.x(now.timeIntervalSince(block.start))))
-                if block.program != nil { Palette.foreground.opacity(0.07).frame(width: aired) }
-                Palette.primary
-                    .frame(width: LiveGuideLayout.nowWidth)
-                    .offset(x: aired - LiveGuideLayout.nowWidth / 2)
-            }
-            // under 20 minutes there is no room for a word; the cell still opens the program.
-            if width > 48 {
+            // under 10 minutes there is no room for a word; the cell still opens the program.
+            if width > Self.leastWords {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(title(block, channel: channel))
                         .navigatorFont(.cardTitle)
@@ -443,17 +508,43 @@ private struct LiveGuideRow: View, Equatable {
                 }
                 .lineLimit(1)
                 .frame(width: width - inset * 2, alignment: .leading)
-                // a long program's name stays in view while its cell scrolls past the edge.
+                // the name waits at the logo while its program slides under it, and
+                // fades before there is too little left to read.
                 .visualEffect { [width] content, proxy in
-                    let hidden = -proxy.frame(in: .scrollView(axis: .horizontal)).minX
-                    return content.offset(x: min(max(0, hidden + inset), max(0, width - 120)))
+                    let hidden = Self.hidden(proxy, before: inset)
+                    let full = min(72, width)
+                    return content
+                        .offset(x: hidden)
+                        .opacity(hidden > 0 ? max(0, min(1, (width - hidden - Self.leastWords) / (full - Self.leastWords))) : 1)
                 }
-                .padding(.horizontal, inset)
+                .padding(.leading, lead + inset)
+                // the end of a name that waits fades out. it sits past the cell's
+                // end until then, and costs less than a mask on every cell.
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [Palette.muted.opacity(0), Palette.muted], startPoint: .leading, endPoint: .trailing).frame(width: 16)
+                    Palette.muted.frame(width: Spacing.m)
+                }
+                .visualEffect { [width] content, proxy in
+                    content.offset(x: Self.fade - min(Self.fade, Self.hidden(proxy, before: width - Self.fade)))
+                }
+                .padding(.leading, lead + width - Self.fade)
             }
+            LiveAiredFill(width: aired(block, width: width, lead: lead))
         }
-        .frame(width: width, height: layout.rowHeight, alignment: .leading)
+        .frame(width: lead + width, height: layout.rowHeight, alignment: .leading)
         .clipShape(shape)
         .contentShape(shape)
+    }
+
+    /// The narrowest cell with words.
+    nonisolated private static let leastWords: CGFloat = 48
+    /// The fade at the end of a name, and the air after it.
+    nonisolated private static let fade: CGFloat = 16 + Spacing.m
+
+    /// How much of a program is under the logo, from a part of its cell that
+    /// starts `before` points into it.
+    nonisolated private static func hidden(_ proxy: GeometryProxy, before: CGFloat) -> CGFloat {
+        max(0, LiveGuideLayout.tuck + before - proxy.frame(in: .scrollView(axis: .horizontal)).minX)
     }
 
     private func title(_ block: LiveGuideBlock, channel: LiveChannel) -> String {
@@ -477,24 +568,77 @@ private struct LiveGuideRow: View, Equatable {
     }
 }
 
-struct LiveGuideSkeleton: View {
-    let width: CGFloat
-    let height: CGFloat
-    /// Where the time now crosses it, so the line does not stop at a row that loads.
-    var nowX: CGFloat?
+/// The programs of a channel that has not loaded: the guide's own cells,
+/// with bars where the words will be.
+private struct LiveGuideLoadingRow: View {
+    let index: Int
+    /// The half hours to draw.
+    let slots: Range<Int>
+    let nowX: CGFloat
+    let layout: LiveGuideLayout
+
+    /// The lengths of the programs in half hours, for six rows that differ,
+    /// as a real schedule does. Each repeats through the day.
+    private static let lengths = [[2, 1, 3], [1, 2, 2], [3, 2], [1, 1, 4], [2, 2, 1], [4, 2]]
+    private static let titleWidths: [CGFloat] = [132, 96, 116, 84, 144]
+
+    private struct Cell: Identifiable {
+        /// Its place in the row.
+        let id: Int
+        let x: CGFloat
+        let width: CGFloat
+    }
+
+    private var cells: [Cell] {
+        let lengths = Self.lengths[index % Self.lengths.count]
+        let slot = layout.x(LiveGuideTimeline.slot)
+        var cells: [Cell] = [], start = 0, place = 0
+        while start < slots.upperBound {
+            let length = lengths[place % lengths.count]
+            if start + length > slots.lowerBound {
+                cells.append(Cell(id: place, x: CGFloat(start) * slot, width: CGFloat(length) * slot - LiveGuideLayout.gap))
+            }
+            start += length
+            place += 1
+        }
+        return cells
+    }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
-            .fill(Palette.skeleton)
-            .overlay(alignment: .leading) {
-                if let nowX {
-                    Palette.primary
-                        .frame(width: LiveGuideLayout.nowWidth)
-                        .offset(x: nowX - LiveGuideLayout.nowWidth / 2)
-                }
+        ZStack(alignment: .topLeading) {
+            ForEach(cells) { cell in
+                self.cell(cell).offset(x: cell.x - lead(cell))
             }
+        }
+        .frame(width: layout.width, height: layout.rowHeight, alignment: .topLeading)
+        .accessibilityHidden(true)
+    }
+
+    private func cell(_ cell: Cell) -> some View {
+        let lead = lead(cell)
+        let title = min(Self.titleWidths[(index + cell.id) % Self.titleWidths.count], cell.width - Spacing.m * 2)
+        return ZStack(alignment: .leading) {
+            Palette.muted
+            LiveAiredFill(width: nowX > cell.x ? lead + min(cell.width, nowX - cell.x) : 0)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                bar(width: title, height: 12, line: TypeRole.cardTitle.lineHeight ?? 20)
+                bar(width: title * 0.6, height: 10, line: TypeRole.cardSubtitle.lineHeight ?? 16)
+            }
+            .padding(.leading, lead + Spacing.m)
+        }
+        .frame(width: lead + cell.width, height: layout.rowHeight, alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+    }
+
+    /// The first program reaches under the logo.
+    private func lead(_ cell: Cell) -> CGFloat { cell.x == 0 ? LiveGuideLayout.tuck : 0 }
+
+    private func bar(width: CGFloat, height: CGFloat, line: CGFloat) -> some View {
+        // the skeleton gray is the cell's own gray in dark mode, so these are a step up from it.
+        RoundedRectangle(cornerRadius: height / 2)
+            .fill(Palette.foreground.opacity(0.1))
             .frame(width: width, height: height)
-            .accessibilityHidden(true)
+            .frame(height: line)
     }
 }
 #endif
