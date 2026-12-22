@@ -231,7 +231,7 @@ export function installFixtures(id: StateId) {
     let registering: Action | AccountAction | undefined;
     const personal = id === "connections-personal";
     const shared = id === "connections-shared";
-    const artworkState: artwork.ArtworkSettingsState = { configured: personal || shared, personal, provider: personal ? "tmdb" : "auto", preferAddonMetadata: false };
+    const artworkState: artwork.ArtworkSettingsState = { configured: personal || shared, personal, seerr: false, provider: personal ? "tmdb" : "auto", preferAddonMetadata: false };
     const searchState = { configured: personal || shared || id.startsWith("navigator-search-"), personal, enabled: id !== "navigator-search-disabled" };
     const mdbPersonal = personal || ["connections-mdblist-personal", "connections-mdblist-removing", "connections-mdblist-removed"].includes(id);
     const mdbShared = shared || id === "connections-mdblist-shared";

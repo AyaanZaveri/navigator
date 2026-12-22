@@ -539,7 +539,7 @@ function DeviceCode({ code }: { code: string }) {
 
 function ArtworkSettings() {
     const queries = useStreamQueries();
-    const [state, setState] = useState<ArtworkSettingsState>({ configured: false, personal: false, provider: "auto", preferAddonMetadata: false });
+    const [state, setState] = useState<ArtworkSettingsState>({ configured: false, personal: false, seerr: false, provider: "auto", preferAddonMetadata: false });
     const { value: token, changed, setValue: setToken, persist: persistToken } = useConnectionCredential("tmdb");
     const [loading, setLoading] = useState(true);
     const [pending, setPending] = useState<"save" | "remove" | null>(null);
@@ -617,6 +617,7 @@ function ArtworkSettings() {
                 disabled={loading || !!pending}
                 aria-describedby={providerError ? "metadata-provider-error" : undefined}
                 description={state.configured ? "Used for browsing, search and title details"
+                    : state.seerr ? "Automatic uses your Seerr server for search and title details. Add a TMDB token below to use TMDB directly"
                     : "Add a TMDB token below to use TMDB"}
                 options={[
                     { value: "auto", label: "Automatic" },
