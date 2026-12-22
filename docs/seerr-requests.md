@@ -21,7 +21,7 @@ Going through the server is also what makes this work on the web at all: Seerr s
 
 ### Title pages
 
-Movie and show pages get a button next to Play once Seerr is connected. Episode pages don't, because Seerr requests whole titles or seasons. The button reads `GET /api/v1/movie/{tmdbId}` or `GET /api/v1/tv/{tmdbId}`. When a page has no TMDB ID, the IMDb ID is resolved through TMDB `find`.
+Movie and show pages get a button next to Play once Seerr is connected. Episode pages don't, because Seerr requests whole titles or seasons. The button reads `GET /api/v1/movie/{tmdbId}` or `GET /api/v1/tv/{tmdbId}`. When a page has no TMDB ID, the IMDb ID is resolved through TMDB `find`. Without a TMDB token, Seerr finds it with its own TMDB access: `GET /api/v1/search?query=imdb%3Att…`. The colon must be encoded, because Seerr answers 400 to a bare one.
 
 | Seerr media and request state | Button |
 | --- | --- |
