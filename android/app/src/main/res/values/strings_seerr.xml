@@ -27,6 +27,7 @@
     <string name="seerr_request_more_seasons">Request more seasons of %1$s on Seerr</string>
     <!-- in the season header of a library show missing seasons -->
     <string name="seerr_request_seasons_action">Request seasons</string>
+    <string name="seerr_request_more">Request more</string>
     <string name="seerr_requested">Requested</string>
     <string name="seerr_downloading">Downloading</string>
     <string name="seerr_blocked">Blocked</string>

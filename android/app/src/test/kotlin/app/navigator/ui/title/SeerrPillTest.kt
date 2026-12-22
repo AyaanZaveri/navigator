@@ -29,7 +29,7 @@ class SeerrPillTest {
   fun `each state reads with its label and icon`() {
     val cases = listOf(
       Triple(SeerrState.requestable, SeerrPill.Label.request, Lucide.plus),
-      Triple(SeerrState.partial, SeerrPill.Label.request, Lucide.plus),
+      Triple(SeerrState.partial, SeerrPill.Label.requestMore, Lucide.plus),
       Triple(SeerrState.declined, SeerrPill.Label.request, Lucide.plus),
       Triple(SeerrState.failed, SeerrPill.Label.request, Lucide.plus),
       Triple(SeerrState.pending, SeerrPill.Label.requested, Lucide.clock),
@@ -70,7 +70,7 @@ class SeerrPillTest {
   fun `a show with an open season can request more`() {
     val seasons = listOf(season(1, SeerrState.available), season(2, SeerrState.requestable), season(3, SeerrState.declined))
     val pill = assertNotNull(SeerrPill.of(ready(SeerrState.partial, seasons = seasons), SeerrMediaType.tv))
-    assertEquals(SeerrPill.Label.request, pill.label)
+    assertEquals(SeerrPill.Label.requestMore, pill.label)
     assertTrue(pill.requestable)
     assertEquals(listOf(2, 3), pill.openSeasons.map { it.seasonNumber })
   }

@@ -100,7 +100,8 @@ internal data class SeerrPill(
   val label: Label
     get() = when (state) {
       // a declined or failed request is just another chance to ask, so it reads like a fresh one.
-      SeerrState.requestable, SeerrState.partial, SeerrState.declined, SeerrState.failed -> Label.request
+      SeerrState.requestable, SeerrState.declined, SeerrState.failed -> Label.request
+      SeerrState.partial -> Label.requestMore
       SeerrState.pending, SeerrState.processing -> Label.requested
       SeerrState.downloading -> Label.downloading
       SeerrState.blocked -> Label.blocked
@@ -120,7 +121,7 @@ internal data class SeerrPill(
       }
     }
 
-  enum class Label { request, requested, downloading, blocked }
+  enum class Label { request, requestMore, requested, downloading, blocked }
 
   companion object {
     /** The pill for [status], or null to hide it: not ready, or nothing is left to request. */
@@ -319,6 +320,7 @@ internal fun SeerrRequestPill(
   val label = stringResource(
     when (pill.label) {
       SeerrPill.Label.request -> R.string.seerr_request
+      SeerrPill.Label.requestMore -> R.string.seerr_request_more
       SeerrPill.Label.requested -> R.string.seerr_requested
       SeerrPill.Label.downloading -> R.string.seerr_downloading
       SeerrPill.Label.blocked -> R.string.seerr_blocked
