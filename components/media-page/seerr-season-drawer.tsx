@@ -101,7 +101,7 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
                             <span className={styles.shade} aria-hidden="true" />
                             <span className={styles.copy}>
                                 <span className={styles.name}>{season.name}</span>
-                                <span className={styles.detail}>{LABELS[season.state] || count}</span>
+                                <span className={styles.detail}>{LABELS[season.state] || count}{season.progress ? ` ${season.progress.percent}%` : ""}</span>
                             </span>
                             <span className={styles.slot}>
                                 {locked ? <StateIcon state={season.state} />
