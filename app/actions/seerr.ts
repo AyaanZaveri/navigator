@@ -7,7 +7,7 @@ import { localProvidersAllowed, OutboundRequestError } from "@/lib/server/outbou
 import { getTMDBToken } from "@/lib/tmdb-credentials";
 import { resolveTMDBId } from "@/lib/tmdb";
 import {
-    seerrCanRequest, seerrState,
+    seerrCanRequest, seerrProgress, seerrState,
     type SeerrConnection, type SeerrDownload, type SeerrSeason, type SeerrTitleStatus,
 } from "@/lib/seerr";
 import {
@@ -154,10 +154,11 @@ export async function getSeerrTitleStatus(input: { type: "movie" | "series"; id:
             episodeCount: typeof season.episodeCount === "number" ? season.episodeCount : 0,
             poster: seerrImage(season.posterPath, "w342"),
             state: seasonState === "blocked" ? "requestable" : seasonState,
+            progress: seasonState === "downloading" ? seerrProgress(downloads, number) : undefined,
         }];
     }) : undefined;
     return {
-        connected: true, state, seasons, canRequest: seerrCanRequest(session.permissions, type),
+        connected: true, state, seasons, progress: state === "available" ? undefined : seerrProgress(downloads), canRequest: seerrCanRequest(session.permissions, type),
         poster: seerrImage(details?.posterPath, "w342"), url: `${session.server}/${type}/${tmdbId}`,
     };
 }

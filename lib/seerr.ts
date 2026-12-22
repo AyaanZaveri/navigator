@@ -27,6 +27,15 @@ export type SeerrSeason = {
     episodeCount: number;
     poster?: string;
     state: Exclude<SeerrState, "blocked">;
+    progress?: SeerrProgress;
+};
+
+/** How far the downloads of a title or season are. */
+export type SeerrProgress = {
+    /** 0 to 99. The last step is the import, after which the title reads as available. */
+    percent: number;
+    /** Whole minutes until the last file is done, when the download client knows. */
+    minutesLeft?: number;
 };
 
 export type SeerrTitleStatus =
@@ -40,6 +49,7 @@ export type SeerrTitleStatus =
         canRequest: boolean;
         /** Regular seasons only, for shows. Specials stay out like Seerr's own season picker. */
         seasons?: SeerrSeason[];
+        progress?: SeerrProgress;
         poster?: string;
         /** Opens the title in Seerr's own web app. */
         url: string;
@@ -55,13 +65,43 @@ export type SeerrConnection = {
 };
 
 /** One entry of Seerr's live download list, which it reads from Radarr and Sonarr every minute. */
-export type SeerrDownload = { status?: unknown; episode?: { seasonNumber?: unknown } | null };
+export type SeerrDownload = {
+    status?: unknown; episode?: { seasonNumber?: unknown } | null;
+    size?: unknown; sizeLeft?: unknown; estimatedCompletionTime?: unknown;
+};
 
 /** True when a file is on its way. The list also holds paused, queued and failed downloads, so a list
  * that isn't empty is not enough. "completed" is a finished file on its way into the library. */
 export function seerrDownloading(downloads: SeerrDownload[] | undefined, season?: number): boolean {
     return (downloads ?? []).some(item => (item.status === "downloading" || item.status === "completed")
         && (season === undefined || item.episode?.seasonNumber === season));
+}
+
+/** The share of the queued bytes that arrived, over every file of the title or season, or undefined when
+ * nothing is on its way or no size is known. Files that wait their turn count too, so a season does not
+ * run from 0 to 100 once per episode. */
+export function seerrProgress(downloads: SeerrDownload[] | undefined, season?: number, now = Date.now()): SeerrProgress | undefined {
+    if (!seerrDownloading(downloads, season)) return undefined;
+    let size = 0, left = 0, done = 0;
+    for (const item of downloads ?? []) {
+        if (season !== undefined && item.episode?.seasonNumber !== season) continue;
+        if (!["downloading", "completed", "queued", "paused"].includes(String(item.status))) continue;
+        if (typeof item.size !== "number" || typeof item.sizeLeft !== "number" || !(item.size > 0)) continue;
+        size += item.size;
+        left += Math.min(item.size, Math.max(0, item.sizeLeft));
+        const end = typeof item.estimatedCompletionTime === "string" ? Date.parse(item.estimatedCompletionTime) : NaN;
+        if (end > done) done = end;
+    }
+    if (!size) return undefined;
+    const minutes = Math.ceil((done - now) / 60_000);
+    return { percent: Math.min(99, Math.floor((size - left) * 100 / size)), ...(minutes > 0 ? { minutesLeft: minutes } : {}) };
+}
+
+/** "42m left", "1h 5m left" or "2d left", as the Play button writes time. */
+export function seerrTimeLeft(minutes: number): string {
+    if (minutes >= 2880) return `${Math.round(minutes / 1440)}d left`;
+    const hours = Math.floor(minutes / 60), rest = minutes % 60;
+    return `${[hours ? `${hours}h` : "", rest || !hours ? `${rest}m` : ""].filter(Boolean).join(" ")} left`;
 }
 
 type RequestLike = { status?: unknown; is4k?: unknown; seasons?: { seasonNumber?: unknown }[] };

@@ -45,6 +45,20 @@ assert.equal(seerr.seerrState(M.UNKNOWN, [], 3, queue('downloading')), 'download
 assert.equal(seerr.seerrState(M.PROCESSING, [{ status: R.APPROVED }], undefined, [{ status: 'downloading' }]), 'downloading', 'a movie has no episode');
 assert.equal(seerr.seerrState(M.AVAILABLE, [], undefined, queue('downloading')), 'available', 'a better copy of a title that can play');
 
+// Progress, from what Seerr sent for one file at 40% with 12 minutes left.
+const gb = 1024 ** 3, now = Date.parse('2026-12-22T20:48:09Z');
+const file = (status, size, sizeLeft, seasonNumber = 1, minutes) => ({ status, size, sizeLeft, episode: { seasonNumber },
+    estimatedCompletionTime: minutes === undefined ? undefined : new Date(now + minutes * 60_000).toISOString() });
+const progress = (list, number) => { const value = seerr.seerrProgress(list, number, now); return value && plain(value); };
+assert.deepEqual(progress([file('downloading', 2516582400, 1509949440, 1, 12)]), { percent: 40, minutesLeft: 12 });
+assert.deepEqual(progress([file('downloading', gb, 0)]), { percent: 99 }, 'never 100 before the import');
+assert.deepEqual(progress([file('downloading', gb, gb / 2, 1, 5), file('queued', gb, gb, 1, 20)]), { percent: 25, minutesLeft: 20 }, 'files that wait count too');
+assert.deepEqual(progress([file('downloading', gb, gb / 2, 1), file('downloading', gb, gb, 2)], 1), { percent: 50 }, 'one season');
+assert.deepEqual(progress([file('downloading', gb, gb / 2, 1, -3), file('failed', gb, gb, 1)]), { percent: 50 }, 'a past estimate and a failed file are left out');
+assert.equal(progress([file('queued', gb, gb)]), undefined, 'nothing runs yet');
+assert.equal(progress([{ status: 'downloading' }]), undefined, 'no size known');
+assert.deepEqual([1, 60, 65, 1500, 3000].map(seerr.seerrTimeLeft), ['1m left', '1h left', '1h 5m left', '25h left', '2d left']);
+
 // The button follows the seasons.
 const season = (seasonNumber, state) => ({ seasonNumber, name: `Season ${seasonNumber}`, episodeCount: 15, state });
 const display = (state, ...states) => seerr.seerrDisplayState('series', state, states.map((value, index) => season(index + 1, value)));
