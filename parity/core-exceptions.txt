@@ -90,3 +90,4 @@ android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::secon
 android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::unknown stored second subtitle values fall back to the defaults  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryCueLookupFollowsTheSubtitleDelay  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryTopPlacementStaysInsideTheSafeArea  # todo
+android/core/src/test/kotlin/app/navigator/core/SeerrClientTests.kt::the account keeps an answer until the connection goes away  # skip: SeerrAccount is in the app target on iOS, not in NavigatorKit

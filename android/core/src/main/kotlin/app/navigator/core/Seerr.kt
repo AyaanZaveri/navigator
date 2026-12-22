@@ -153,6 +153,11 @@ public sealed interface SeerrTitleStatus {
         ?: if (state == SeerrState.partial) SeerrState.available else state
     }
   }
+
+  public companion object {
+    /** Seerr answered, and it does not know the title. Another failure is worth asking again. */
+    internal val unknownTitle: Failed = Failed("Seerr can’t find this title.")
+  }
 }
 
 /** How the Seerr session signs in. */

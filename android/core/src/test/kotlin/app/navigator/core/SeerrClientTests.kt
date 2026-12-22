@@ -170,4 +170,21 @@ class SeerrClientTests {
     assertEquals(40, ready.progress?.percent)
     assertEquals(listOf(40, null), ready.seasons?.map { it.progress?.percent })
   }
+
+  @Test
+  fun `the account keeps an answer until the connection goes away`() = runTest {
+    val http = StubHttp { StubResponse(200, downloadingShow) }
+    val store = SeerrSessionStore(InMemorySecureStore()).apply { save(session()) }
+    val account = SeerrAccount(store, SeerrClient(http.client))
+    val title = SeerrTitle(SeerrMediaType.tv, "tt1", tmdbID = 87739)
+    assertNull(account.known(title))
+    account.warm(title, MetadataClient())
+    assertEquals(40, account.known(title)?.status?.progress?.percent)
+    // a card that comes back within a minute does not ask again
+    account.warm(title, MetadataClient())
+    assertEquals(1, http.requests.size)
+    account.disconnect()
+    assertNull(account.known(title))
+    assertEquals(SeerrTitleStatus.NotConnected, account.titleStatus(title, MetadataClient()))
+  }
 }
