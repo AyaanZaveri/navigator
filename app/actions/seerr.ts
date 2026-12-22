@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { getUser } from "@/app/actions/auth";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { localProvidersAllowed, OutboundRequestError } from "@/lib/server/outbound-fetch";
@@ -80,6 +81,8 @@ export async function connectSeerr(input: SeerrConnectInput): Promise<Result<{ c
     (await cookies()).set(SEERR_COOKIE, await sealSeerrSession(session), {
         path: "/", httpOnly: true, secure: cookieRequiresHttps(), sameSite: "lax", maxAge: SEERR_COOKIE_SECONDS,
     });
+    // seerr supplies titles without a TMDB token, so open pages read them again
+    revalidatePath("/", "layout");
     return { success: true, connection: connectionOf(session) };
 }
 
@@ -88,6 +91,7 @@ export async function disconnectSeerr(): Promise<Result<{ connection: SeerrConne
     // ends the seerr session when the server is reachable, and forgets it either way
     if (session) await signOutOfSeerr(session).catch(() => {});
     (await cookies()).delete(SEERR_COOKIE);
+    revalidatePath("/", "layout");
     return { success: true, connection: connectionOf(null) };
 }
 
