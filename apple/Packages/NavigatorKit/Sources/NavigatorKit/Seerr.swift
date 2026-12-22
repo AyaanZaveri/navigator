@@ -129,12 +129,17 @@ public struct SeerrTitleStatus: Sendable, Equatable {
     /// The seasons a new request can still include.
     public var openSeasons: [SeerrSeason] { seasons?.filter(\.isOpen) ?? [] }
 
-    /// The state the Request pill shows. A show whose missing seasons are
-    /// all requested already reads as requested, not as "request more".
+    /// The state the Request pill shows. A show follows its seasons: with
+    /// some left to ask for it reads `partial` even when another season is
+    /// requested, and otherwise as far as its furthest request got.
     public func displayState(for type: SeerrMediaType) -> SeerrState {
-        guard type == .tv, let seasons, openSeasons.isEmpty, seerrStateRequestable(state) else { return state }
+        guard type == .tv, let seasons, !seasons.isEmpty, state != .available, state != .blocked else { return state }
+        let inFlight: [SeerrState] = [.downloading, .processing, .pending]
+        guard openSeasons.isEmpty else { return inFlight.contains(state) ? .partial : state }
         let states = Set(seasons.map(\.state))
-        return states.contains(.processing) ? .processing : states.contains(.pending) ? .pending : state
+        if let furthest = inFlight.first(where: { $0 == state || states.contains($0) }) { return furthest }
+        // some episodes are missing, but seerr has nothing left to request
+        return state == .partial ? .available : state
     }
 
     /// Whether the pill can send a request.

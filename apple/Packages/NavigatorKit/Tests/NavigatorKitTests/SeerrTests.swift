@@ -74,6 +74,21 @@ struct SeerrTests {
         #expect(seerrState(SeerrMediaStatus.processing, downloads: [SeerrDownload(status: "downloading")]) == .downloading)
     }
 
+    @Test func thePillFollowsTheSeasons() {
+        func display(_ state: SeerrState, _ seasons: SeerrState...) -> SeerrState {
+            SeerrTitleStatus(state: state, canRequest: true, seasons: seasons.enumerated().map {
+                SeerrSeason(seasonNumber: $0.offset + 1, name: "Season", episodeCount: 15, state: $0.element)
+            }, url: "").displayState(for: .tv)
+        }
+        #expect(display(.partial, .available, .available, .processing) == .processing)
+        #expect(display(.partial, .available, .available, .downloading) == .downloading)
+        // season 2 can still be requested after season 1
+        #expect(display(.processing, .processing, .requestable) == .partial)
+        // nothing is left to request
+        #expect(display(.partial, .available, .partial) == .available)
+        #expect(display(.requestable, .requestable) == .requestable)
+    }
+
     @Test func ultraHdRequestsAreIgnored() {
         let requests = [request(2, SeerrRequestStatus.pending, is4K: true), request(1, SeerrRequestStatus.approved, is4K: true)]
         #expect(seerrState(SeerrMediaStatus.unknown, requests: requests) == .requestable)

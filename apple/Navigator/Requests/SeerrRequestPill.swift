@@ -25,7 +25,7 @@ struct SeerrRequestPill: View {
     private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
 
     var body: some View {
-        if let status = model.status, model.isVisible {
+        if let status = model.status, model.isVisible(for: type) {
             let state = status.displayState(for: type)
             let requestable = status.isRequestable(for: type)
             let label = state.pillLabel

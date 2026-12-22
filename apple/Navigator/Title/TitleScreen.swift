@@ -533,7 +533,7 @@ struct TitleScreen: View {
     }
 
     private var requestAction: AnyView? {
-        guard let type = seerrType, seerrTitle.isVisible, let status = seerrTitle.status else { return nil }
+        guard let type = seerrType, seerrTitle.isVisible(for: type), let status = seerrTitle.status else { return nil }
         let missing = access == .missing
         // in the library, only a show with seasons left to ask for needs seerr; play already covers the rest
         guard missing || (type == .tv && status.isRequestable(for: .tv)) else { return nil }

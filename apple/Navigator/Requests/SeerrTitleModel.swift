@@ -19,7 +19,7 @@ final class SeerrTitleModel {
 
     /// Whether the title page shows the Request pill. A title that is all
     /// on the server has nothing left to request.
-    var isVisible: Bool { status.map { $0.state != .available } ?? false }
+    func isVisible(for type: SeerrMediaType) -> Bool { status.map { $0.displayState(for: type) != .available } ?? false }
 
     /// Reads the title's state from Seerr. Without a connection the pill goes away.
     func refresh(account: SeerrAccount?, metadata: MetadataClient, title: CatalogTitle, type: SeerrMediaType) async {
