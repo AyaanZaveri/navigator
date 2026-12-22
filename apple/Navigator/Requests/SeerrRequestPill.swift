@@ -315,6 +315,7 @@ struct SeerrSeasonSheet: View {
                                 Spacer(minLength: 0)
                                 Text(season.detail)
                                     .font(TypeRole.rowDetail.font)
+                                    .monospacedDigit()
                                     .foregroundStyle(Palette.mutedForeground)
                             }
                             .lineLimit(1)
@@ -416,7 +417,7 @@ private extension SeerrSeason {
         switch state {
         case .available: "Available"
         case .partial: "Partly available"
-        case .downloading: "Downloading"
+        case .downloading: progress.map { "Downloading \($0.percent)%" } ?? "Downloading"
         case .processing, .pending: "Requested"
         case .declined: "Declined"
         case .failed: "Failed"
