@@ -51,7 +51,7 @@ struct MetadataSettingsSection: View {
             if let error {
                 ListFooter(error, isError: true)
             } else {
-                ListFooter(settings.preferences.provider.selectionMessage)
+                ListFooter(settings.preferences.provider.selectionMessage(seerrConnected: settings.seerr != nil))
             }
         }
         .groupedRows()
@@ -290,8 +290,8 @@ private extension MetadataProvider {
         }
     }
 
-    var selectionMessage: String {
-        self == .jellyfin ? "Library titles use Jellyfin. Other titles use Cinemeta."
+    func selectionMessage(seerrConnected: Bool) -> String {
+        self == .jellyfin ? "Library titles use Jellyfin. Other titles use \(seerrConnected ? "Seerr" : "Cinemeta")."
             : "Title details and discovery use \(title)."
     }
 }
