@@ -124,7 +124,7 @@ public class MetadataClient(
    */
   public suspend fun tmdbID(kind: CatalogKind, imdbID: String): Int? = tmdb?.tmdbID(kind = kind, imdbID = imdbID)
 
-  public suspend fun movieCollection(title: CatalogTitle): MovieCollection? = tmdb?.movieCollection(title)
+  public suspend fun movieCollection(title: CatalogTitle): MovieCollection? = (tmdb ?: seerrTMDB)?.movieCollection(title)
 
   public suspend fun seriesCast(tmdbID: Int): List<TitlePerson> = selectedTMDB?.seriesCast(tmdbID = tmdbID) ?: emptyList()
 
