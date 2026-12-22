@@ -115,17 +115,18 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.system-controls` | Lock screen and system media controls | yes | yes | |
 | `player.airplay` | AirPlay | yes | skip | Apple only. Android needs `player.cast`. |
 | `player.cast` | Google Cast (Chromecast) | no | no | |
-| `player.video-fit` | Cycle fit, fill and stretch | yes | yes | |
+| `player.video-fit` | Switch between fit, fill and stretch | yes | yes | |
 | `player.orientation` | Landscape in the player on phones | yes | yes | |
 | `player.offline` | Play a download offline | yes | yes | |
 | `player.quality-picker` | Streaming quality in the player | yes | yes | |
 | `player.error-retry` | Error state with Try again | yes | yes | |
 | `player.loading-view` | Loading screen with artwork | yes | yes | |
 | `player.subtitle-search` | Search and download subtitles (OpenSubtitles) | no | no | Streamyfin has this. |
-| `player.sleep-timer` | Sleep timer | no | no | |
+| `player.sleep-timer` | Sleep timer | yes | no | |
 | `player.pinch-zoom` | Pinch to zoom the picture | no | no | |
 | `player.swipe-seek` | Swipe sideways to seek | no | no | |
-| `player.screen-lock` | Lock the controls against touches | no | no | |
+| `player.screen-lock` | Lock the controls against touches | yes | no | |
+| `player.stats` | Stats for nerds playback overlay | yes | no | |
 | `player.audio-boost` | Dialogue boost and volume boost | no | no | |
 | `player.syncplay` | SyncPlay (watch together) | no | no | |
 

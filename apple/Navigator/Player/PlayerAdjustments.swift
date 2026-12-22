@@ -31,6 +31,8 @@ final class PlayerAdjustments {
     private(set) var kind: PlayerAdjustKind?
     /// 0 to 1.
     private(set) var level: Double = 0
+    /// Live system media volume (0 to 1), mirrored for the top-bar volume capsule.
+    private(set) var outputVolume: Double = Double(AVAudioSession.sharedInstance().outputVolume)
 
     @ObservationIgnored private var startLevel = 0.0
     @ObservationIgnored private var originalBrightness: Double?
@@ -40,7 +42,38 @@ final class PlayerAdjustments {
     /// volume a moment after the slider changes it, so a swipe that starts
     /// right after another one reads this instead.
     @ObservationIgnored private var lastVolume: (value: Double, at: TimeInterval)?
+    @ObservationIgnored private var lastNonZeroVolume = 0.7
+    @ObservationIgnored private var volumeObservation: NSKeyValueObservation?
+    @ObservationIgnored var isDraggingVolume = false
     @ObservationIgnored weak var volumeSlider: UISlider?
+
+    init() {
+        let initial = Double(AVAudioSession.sharedInstance().outputVolume)
+        outputVolume = initial
+        if initial > 0.05 { lastNonZeroVolume = initial }
+        volumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { [weak self] session, _ in
+            let current = Double(session.outputVolume)
+            Task { @MainActor [weak self] in
+                guard let self, !self.isDraggingVolume else { return }
+                self.outputVolume = current
+                if current > 0.02 { self.lastNonZeroVolume = current }
+            }
+        }
+    }
+
+    func setVolume(_ value: Double) {
+        let clamped = min(1, max(0, value))
+        apply(.volume, clamped)
+    }
+
+    func toggleMute() {
+        if outputVolume > 0.01 {
+            lastNonZeroVolume = outputVolume
+            setVolume(0)
+        } else {
+            setVolume(max(0.25, lastNonZeroVolume))
+        }
+    }
 
     /// The brightness the viewer chose in a player, for the rest of the
     /// app's run. Every player shares it, so a new episode keeps it too.
@@ -134,6 +167,8 @@ final class PlayerAdjustments {
             Self.chosenBrightness = value
         case .volume:
             guard let slider = volumeSlider else { return }
+            outputVolume = value
+            if value > 0.02 { lastNonZeroVolume = value }
             slider.value = Float(value)
             // setting the value alone only moves the slider on current iOS;
             // the value-changed action is what changes the system volume.

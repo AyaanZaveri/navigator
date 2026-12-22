@@ -95,7 +95,7 @@ final class PlayerUITests: XCTestCase {
 
         showChrome(app)
         attachScreenshot("chrome")
-        element(app, "player-tracks").tap()
+        openTracksDrawer(app)
         XCTAssertTrue(element(app, "player-drawer-tracks").waitForExistence(timeout: 3))
         XCTAssertTrue(element(app, "playback-audio-active").exists)
         attachScreenshot("drawer")
@@ -138,29 +138,49 @@ final class PlayerUITests: XCTestCase {
 
         // Chapter images load in the background after the first frame.
         showChrome(app)
-        let chapters = element(app, "player-chapters")
-        if chapters.exists {
-            chapters.tap()
-            XCTAssertTrue(element(app, "player-drawer-chapters").waitForExistence(timeout: 3))
-            sleep(5)
-            attachScreenshot("chapters")
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        element(app, "player-more").tap()
+        let chaptersMenu = app.buttons["Chapters"]
+        if chaptersMenu.waitForExistence(timeout: 2), chaptersMenu.isEnabled {
+            chaptersMenu.tap()
+            let browse = app.buttons["Browse with Thumbnails…"]
+            if browse.waitForExistence(timeout: 2) {
+                browse.tap()
+                XCTAssertTrue(element(app, "player-drawer-chapters").waitForExistence(timeout: 3))
+                sleep(5)
+                attachScreenshot("chapters")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            }
         }
     }
 
-    /// The Audio & subtitles drawer opens from its button and closes from
-    /// the backdrop.
+    /// The Subtitles menu opens on tap, and opens the Tracks & Timing drawer when available.
     @MainActor
     func testTracksDrawerOpensAndCloses() throws {
         let app = openPlayer()
         showChrome(app)
         element(app, "player-tracks").tap()
-        XCTAssertTrue(element(app, "player-drawer-tracks").waitForExistence(timeout: 3))
-        XCTAssertTrue(element(app, "playback-audio-active").exists)
-        sleep(3)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
-        sleep(1)
-        XCTAssertFalse(element(app, "player-drawer-tracks").exists)
+        let timingButton = app.buttons["Timing & Tracks…"]
+        if timingButton.waitForExistence(timeout: 2) {
+            timingButton.tap()
+            XCTAssertTrue(element(app, "player-drawer-tracks").waitForExistence(timeout: 3))
+            XCTAssertTrue(element(app, "playback-audio-active").exists)
+            sleep(3)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            sleep(1)
+            XCTAssertFalse(element(app, "player-drawer-tracks").exists)
+        } else {
+            // Streams without subtitles still open the Subtitles menu with "Off".
+            XCTAssertTrue(app.buttons["Off"].waitForExistence(timeout: 2))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        }
+    }
+
+    @MainActor
+    private func openTracksDrawer(_ app: XCUIApplication) {
+        element(app, "player-tracks").tap()
+        let timingButton = app.buttons["Timing & Tracks…"]
+        XCTAssertTrue(timingButton.waitForExistence(timeout: 3), "Timing & Tracks… did not appear in the Subtitles menu.")
+        timingButton.tap()
     }
 
     // MARK: Helpers

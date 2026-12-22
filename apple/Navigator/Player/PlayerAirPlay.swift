@@ -57,32 +57,45 @@ final class PlayerAirPlayRoutes {
 }
 
 // parity: player.airplay
-/// The AirPlay control in the player's top bar: a glass circle with the
-/// Lucide glyph, white while a receiver plays. It opens the system route
-/// picker, which no public API presents without its own button.
-struct PlayerAirPlayButton: View {
+/// Compact AirPlay button slot for use inside the grouped top-bar `[PiP | AirPlay]` pill.
+struct PlayerAirPlaySlot: View {
     let routes: PlayerAirPlayRoutes
-    let size: CGFloat
+    let width: CGFloat
+    let height: CGFloat
     let iconSize: CGFloat
     let visible: Bool
+    let onInteract: () -> Void
 
     @State private var picker = RoutePickerHandle()
 
     var body: some View {
-        PlayerChromeButton(
-            accessibilityLabel: routes.active ? "AirPlay, playing to another device" : "AirPlay",
-            identifier: "player-airplay",
-            size: size,
-            visible: visible,
-            on: routes.active
-        ) {
+        Button {
+            guard visible else { return }
+            PlayerHaptics.selection()
+            onInteract()
             picker.present()
         } label: {
-            PlayerIconView(icon: .airplay, size: iconSize, color: PlayerChromeButtonStyle.glyphColor(on: routes.active))
+            Image(systemName: "airplayvideo")
+                .font(.system(size: iconSize - 2, weight: .semibold))
+                .foregroundStyle(routes.active ? Color.accentColor : Color.white)
+                .opacity(visible ? 1 : 0)
+                .animation(PlayerStyle.ease(visible ? 0.2 : 0.16), value: visible)
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
         }
-        // the system picker sits under the glass button, invisible; a tap on
-        // the glass forwards to it, so the menu opens from this spot
-        .background(RoutePickerView(handle: picker).frame(width: size, height: size).opacity(0.011).allowsHitTesting(false))
+        .buttonStyle(.plain)
+        .frame(minWidth: width, minHeight: max(44, height))
+        .contentShape(Rectangle())
+        .background(
+            RoutePickerView(handle: picker)
+                .frame(width: height, height: height)
+                .opacity(0.011)
+                .allowsHitTesting(false)
+        )
+        .allowsHitTesting(visible)
+        .accessibilityLabel(routes.active ? "AirPlay, playing to another device" : "AirPlay")
+        .accessibilityHidden(!visible)
+        .accessibilityIdentifier("player-airplay")
     }
 }
 

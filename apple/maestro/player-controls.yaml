@@ -1,10 +1,5 @@
 # Plays the first hero title, checks that the clock moves, and opens and
-# closes the Audio & subtitles drawer. Run sign-in-demo.yaml first.
-#
-# On a phone the player is landscape while Maestro taps in portrait
-# coordinates: landscape (x, y) is portrait (402 - y, x) on a 402 x 874
-# iPhone. The tracks button sits at landscape (824, 314), so it is tapped
-# at 88,824. Taps by id miss for controls near the edges.
+# closes the Subtitles menu. Run sign-in-demo.yaml first.
 appId: app.navigator.apple.prototype
 ---
 - launchApp
@@ -45,18 +40,16 @@ appId: app.navigator.apple.prototype
       id: player-chrome-visible
     timeout: 3000
 - tapOn:
-    point: 88,824
+    id: player-tracks
 - extendedWaitUntil:
     visible:
-      id: player-drawer-tracks
+      text: "Off"
     timeout: 3000
-- assertVisible:
-    id: playback-audio-active
-- takeScreenshot: player-drawer
-# Tap the backdrop to close the drawer.
+- takeScreenshot: player-subtitles-menu
+# Tap outside to close the menu.
 - tapOn:
     point: 202,200
 - extendedWaitUntil:
     notVisible:
-      id: player-drawer-tracks
+      text: "Off"
     timeout: 3000
