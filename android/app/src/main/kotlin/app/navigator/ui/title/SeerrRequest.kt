@@ -562,7 +562,8 @@ private fun SeerrSeasonSheet(
     season.seasonNumber to when (season.state) {
       SeerrState.available -> stringResource(R.string.seerr_season_available)
       SeerrState.partial -> stringResource(R.string.seerr_season_partial)
-      SeerrState.downloading -> stringResource(R.string.seerr_season_downloading)
+      SeerrState.downloading ->
+        season.progress?.let { stringResource(R.string.seerr_downloading_percent, it.percent) } ?: stringResource(R.string.seerr_season_downloading)
       SeerrState.processing, SeerrState.pending -> stringResource(R.string.seerr_season_requested)
       SeerrState.declined -> stringResource(R.string.seerr_season_declined)
       SeerrState.failed -> stringResource(R.string.seerr_season_failed)
