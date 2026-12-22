@@ -8,6 +8,7 @@ public struct MetadataClient: Sendable {
     private let cache: StartupCache?
     private let details: TitleDetailCache?
     private let cards: CardArtworkCache
+    private let seerr: SeerrMetadata?
     public let titleRevision: Int
     public let tmdbRevision: Int
 
@@ -15,7 +16,8 @@ public struct MetadataClient: Sendable {
     /// when a disk cache is given, so tests stay isolated.
     public init(preferences: MetadataPreferences = .init(), session: URLSession? = nil,
                 cache: StartupCache? = nil, titleRevision: Int = 0, tmdbRevision: Int = 0,
-                details: TitleDetailCache? = nil, cards: CardArtworkCache? = nil) {
+                details: TitleDetailCache? = nil, cards: CardArtworkCache? = nil,
+                seerr: SeerrSession? = nil, seerrClient: SeerrClient = SeerrClient()) {
         self.preferences = MetadataPreferences(provider: preferences.provider, tmdbToken: preferences.tmdbToken, mdbListKey: preferences.mdbListKey)
         self.session = session ?? CatalogHTTP.providerSession
         self.cache = cache
@@ -23,6 +25,7 @@ public struct MetadataClient: Sendable {
         self.tmdbRevision = tmdbRevision
         self.details = details ?? (cache == nil ? nil : .shared)
         self.cards = cards ?? (cache == nil ? CardArtworkCache(file: nil) : .shared)
+        self.seerr = seerr.map { SeerrMetadata(session: $0, client: seerrClient) }
         cinemeta = CinemetaClient(session: session)
         http = CatalogHTTP(session: session ?? CatalogHTTP.providerSession)
     }
@@ -33,6 +36,10 @@ public struct MetadataClient: Sendable {
 
     private var tmdb: TMDBClient? { preferences.tmdbToken.map { TMDBClient(token: $0, session: session) } }
     private var selectedTMDB: TMDBClient? { preferences.provider == .tmdb ? tmdb : nil }
+    private var seerrTMDB: TMDBClient? { seerr.map { TMDBClient(seerr: $0) } }
+    /// Where a title outside the library gets TMDB's data: TMDB itself, or the
+    /// connected Seerr. Nil when only Cinemeta is left, or was chosen.
+    private var titleTMDB: TMDBClient? { selectedTMDB ?? (usesLibraryMetadata ? seerrTMDB : nil) }
 
     /// The provider copy already in memory, without waiting, so a view
     /// made again draws it on its first frame.
@@ -67,9 +74,9 @@ public struct MetadataClient: Sendable {
     }
 
     private func fetchTitle(kind: CatalogKind, imdbID: String) async throws -> CatalogTitle {
-        guard let selectedTMDB else { return try await cinemeta.title(kind: kind, imdbID: imdbID) }
+        guard let titleTMDB else { return try await cinemeta.title(kind: kind, imdbID: imdbID) }
         async let publicTitle = try? cinemeta.title(kind: kind, imdbID: imdbID)
-        async let tmdbTitle = try? selectedTMDB.title(kind: kind, imdbID: imdbID)
+        async let tmdbTitle = try? titleTMDB.title(kind: kind, imdbID: imdbID)
         let (base, detail) = await (publicTitle, tmdbTitle)
         try Task.checkCancellation()
         guard var merged = CatalogTitle.merge(base, detail) else { throw CatalogError.unavailable }
