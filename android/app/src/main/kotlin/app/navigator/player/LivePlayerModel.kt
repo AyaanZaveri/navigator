@@ -197,7 +197,7 @@ class LivePlayerModel(
         currentCoroutineContext().ensureActive()
         return
       }
-      if (found == null) return fail()
+      if (found == null) return missed()
       playback = found
     }
     val streams = playback?.streams.orEmpty().inPlayOrder()
@@ -209,7 +209,16 @@ class LivePlayerModel(
       currentCoroutineContext().ensureActive()
       if (closed) return
     }
-    fail()
+    missed()
+  }
+
+  /** No stream showed a picture. A channel that played before gets the rest of its tries first. */
+  private fun missed() {
+    if (closed) return
+    if (!_state.value.reconnecting) return fail()
+    // the stream that worked last may be the one that broke.
+    streamIndex = 0
+    reconnect(uptime())
   }
 
   /** Loads a stream and waits for its first picture. */
@@ -244,7 +253,8 @@ class LivePlayerModel(
       while (!closed) {
         val snapshot = engine.snapshot()
         // until the load begins, the engine still reports the last channel's picture.
-        if (began && snapshot.hasFirstFrame) {
+        // and a picture that still buffers is a frozen one: the loading screen stays until it moves.
+        if (began && snapshot.hasFirstFrame && !snapshot.isBuffering) {
           _state.update { it.copy(firstFrame = true, reconnecting = false) }
           recovery.played(uptime())
           bumpAutoHide()

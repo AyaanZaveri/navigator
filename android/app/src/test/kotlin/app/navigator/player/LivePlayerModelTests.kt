@@ -168,6 +168,26 @@ class LivePlayerModelTests {
   }
 
   @Test
+  fun `a channel that breaks gets all its tries before it gives up`() = runTest {
+    val broken = mutableSetOf<String>()
+    val engine = FakeLiveEngine(broken)
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    broken += listOf("http://tv/1.ts", "http://tv/1.m3u8")
+    engine.state = PlayerEngineSnapshot(status = PlayerStatus.Failed("source"), hasFirstFrame = true)
+    // the first two tries fail. the third finds the channel back on the air.
+    advanceTimeBy(4_000)
+    assertTrue(model.state.value.reconnecting)
+    assertFalse(model.state.value.failed)
+    broken.clear()
+    advanceTimeBy(6_000)
+    assertTrue(model.state.value.live)
+    assertFalse(model.state.value.reconnecting)
+    assertEquals(3, source.closed.size)
+  }
+
+  @Test
   fun `go live returns from a jump back`() = runTest {
     val engine = FakeLiveEngine(broken = emptySet())
     val model = model(engine)

@@ -129,7 +129,7 @@ final class LivePlayerModel {
         guard let service else { return fail() }
         if playback == nil {
             guard let found = try? await service.livePlayback(channelID: channel.id, client: .aether) else {
-                if !Task.isCancelled { fail() }
+                if !Task.isCancelled { missed() }
                 return
             }
             // the viewer moved on while the server opened a tuner; give it back.
@@ -149,7 +149,16 @@ final class LivePlayerModel {
         }
         if let hls = streams.first(where: { $0.url.pathExtension.lowercased() == "m3u8" }), await show(hls, with: AVPlayerEngine()) { return }
         guard !Task.isCancelled, !closed else { return }
-        fail()
+        missed()
+    }
+
+    /// No stream showed a picture. A channel that played before gets the rest of its tries first.
+    private func missed() {
+        guard !closed else { return }
+        guard reconnecting else { return fail() }
+        // the stream that worked last may be the one that broke.
+        streamIndex = 0
+        reconnect(at: ProcessInfo.processInfo.systemUptime)
     }
 
     private func aether() -> any PlayerEngine {
