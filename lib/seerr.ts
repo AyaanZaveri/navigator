@@ -25,6 +25,7 @@ export type SeerrSeason = {
     seasonNumber: number;
     name: string;
     episodeCount: number;
+    poster?: string;
     state: Exclude<SeerrState, "blocked">;
 };
 
@@ -39,6 +40,7 @@ export type SeerrTitleStatus =
         canRequest: boolean;
         /** Regular seasons only, for shows. Specials stay out like Seerr's own season picker. */
         seasons?: SeerrSeason[];
+        poster?: string;
         /** Opens the title in Seerr's own web app. */
         url: string;
     };

@@ -99,7 +99,8 @@ type MediaInfo = {
 };
 type Details = {
     mediaInfo?: MediaInfo;
-    seasons?: { seasonNumber?: unknown; name?: unknown; episodeCount?: unknown }[];
+    posterPath?: unknown;
+    seasons?: { seasonNumber?: unknown; name?: unknown; episodeCount?: unknown; posterPath?: unknown }[];
 };
 
 async function titleId(session: SeerrSession, type: "movie" | "series", id: string, tmdbId: number | undefined) {
@@ -151,12 +152,13 @@ export async function getSeerrTitleStatus(input: { type: "movie" | "series"; id:
             seasonNumber: number,
             name: typeof season.name === "string" && season.name.trim() ? season.name.trim().slice(0, 120) : `Season ${number}`,
             episodeCount: typeof season.episodeCount === "number" ? season.episodeCount : 0,
+            poster: seerrImage(season.posterPath, "w342"),
             state: seasonState === "blocked" ? "requestable" : seasonState,
         }];
     }) : undefined;
     return {
         connected: true, state, seasons, canRequest: seerrCanRequest(session.permissions, type),
-        url: `${session.server}/${type}/${tmdbId}`,
+        poster: seerrImage(details?.posterPath, "w342"), url: `${session.server}/${type}/${tmdbId}`,
     };
 }
 
