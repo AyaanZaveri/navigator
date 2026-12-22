@@ -90,10 +90,17 @@ private actor FakeLiveTV: LiveTVSource {
         return LiveChannelPage(channels: Array(listed.dropFirst(startIndex).prefix(limit)), total: listed.count)
     }
 
+    /// Channels without a schedule, and whether the schedule fails to load.
+    var silent: Set<String> = []
+    var losesSchedules = false
+    func silence(_ ids: Set<String>) { silent = ids }
+    func loseSchedules(_ loses: Bool) { losesSchedules = loses }
+
     func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram] {
         scheduleRequests.append(channelIDs)
+        if losesSchedules { throw URLError(.timedOut) }
         // one program across the chunk's edge, so both chunks return it.
-        return channelIDs.map {
+        return channelIDs.filter { !silent.contains($0) }.map {
             LiveProgram(id: "\($0)-p\(Int(from.timeIntervalSince1970 / 1e6))", channelID: $0, name: "Show",
                         start: from.addingTimeInterval(-3600), end: to.addingTimeInterval(3600))
         }
@@ -178,6 +185,62 @@ struct LiveTVStoreTests {
         #expect(lineup.first { $0.id == "c2" }?.current?.id == "now")
         #expect(lineup.first { $0.id == "c3" }?.current == nil)
         #expect(store.lineup(around: 1, now: at(2)).first { $0.id == "c2" }?.current == nil)
+    }
+
+    // MARK: The player's channel list
+
+    private func channels(_ count: Int, current: [Int: LiveProgram] = [:]) -> [LiveChannel] {
+        (0..<count).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", current: current[$0]) }
+    }
+
+    @Test func theChannelListAsksForTheProgramsNearTheViewerFirst() async {
+        let server = FakeLiveTV()
+        let lineup = LiveLineup(channels: channels(150, current: [100: program("known", 0, 1, channel: "c100")]), source: server)
+        await lineup.refresh(around: "c100", now: at(0.5))
+        let requests = await server.scheduleRequests
+        #expect(requests.map(\.count) == [60, 60, 29])
+        #expect(Set(requests[0].prefix(2)) == ["c99", "c101"])
+        #expect(!requests.joined().contains("c100"))
+        #expect(lineup.program(on: "c100", at: at(0.5))?.id == "known")
+        #expect(lineup.program(on: "c0", at: at(0.5))?.name == "Show")
+    }
+
+    @Test func aProgramThatEndedIsReplaced() async {
+        let server = FakeLiveTV()
+        let lineup = LiveLineup(channels: channels(1, current: [0: program("old", 0, 1, channel: "c0")]), source: server)
+        #expect(lineup.program(on: "c0", at: at(1)) == nil)
+        await lineup.refresh(around: "c0", now: at(1))
+        #expect(lineup.program(on: "c0", at: at(1))?.name == "Show")
+    }
+
+    @Test func aChannelWithoutAScheduleIsNotAskedEachMinute() async {
+        let server = FakeLiveTV()
+        await server.silence(["c1"])
+        let lineup = LiveLineup(channels: channels(2), source: server)
+        await lineup.refresh(around: "c0", now: at(0))
+        await lineup.refresh(around: "c0", now: at(0).addingTimeInterval(60))
+        #expect(await server.scheduleRequests == [["c0", "c1"]])
+        await lineup.refresh(around: "c0", now: at(0).addingTimeInterval(LiveLineup.rest))
+        #expect(await server.scheduleRequests.last == ["c1"])
+    }
+
+    @Test func aFailedLookIsTriedAgain() async {
+        let server = FakeLiveTV()
+        await server.loseSchedules(true)
+        let lineup = LiveLineup(channels: channels(1), source: server)
+        await lineup.refresh(around: "c0", now: at(0))
+        #expect(lineup.program(on: "c0", at: at(0)) == nil)
+        await server.loseSchedules(false)
+        await lineup.refresh(around: "c0", now: at(0))
+        #expect(lineup.program(on: "c0", at: at(0)) != nil)
+    }
+
+    @Test func theNeighborsEndWithTheList() {
+        let lineup = LiveLineup(channels: channels(2), source: nil)
+        #expect(lineup.neighbor(of: "c0", step: 1)?.id == "c1")
+        #expect(lineup.neighbor(of: "c0", step: -1) == nil)
+        #expect(lineup.neighbor(of: "c1", step: 1) == nil)
+        #expect(lineup.neighbor(of: "gone", step: 1) == nil)
     }
 
     @Test func aFavoriteShowsAtOnceAndGoesBackWhenTheServerRefuses() async throws {

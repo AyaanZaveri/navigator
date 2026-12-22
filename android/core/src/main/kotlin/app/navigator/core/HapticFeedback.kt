@@ -29,7 +29,7 @@ enum class HapticFeedback {
   /** A scrub across the dot rail reached another dot. */
   railDot,
 
-  /** A half hour of the live TV guide passed the logos under the finger. */
+  /** A half hour of the live TV guide passed the logos during a swipe. */
   guideTime,
 
   /**
@@ -170,7 +170,7 @@ class HapticEndStop {
  * Decides when a value dragged along evenly spaced lines, at 0, 1, 2 and so
  * on, passes one, so a haptic marks it as a picker does. A line plays again
  * only after the value was [release] away from it, so a finger that rests on
- * a line never buzzes. Start a new one with each drag.
+ * a line never buzzes. Pair it with [HapticThrottle] where a fling can run on.
  */
 class HapticDetent {
   private var last: Double? = null

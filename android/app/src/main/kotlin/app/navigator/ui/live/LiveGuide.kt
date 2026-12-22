@@ -9,8 +9,6 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -87,6 +86,7 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticDetent
 import app.navigator.core.HapticFeedback
+import app.navigator.core.HapticThrottle
 import app.navigator.core.LiveChannel
 import app.navigator.core.LiveGuideBlock
 import app.navigator.core.LiveGuideStore
@@ -113,11 +113,10 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Every size in the guide, from the window width and the text size. */
@@ -180,15 +179,27 @@ class LiveGuideScroll {
   var max by mutableFloatStateOf(0f)
     internal set
 
+  /** Gets each new offset, and whether a swipe caused it: a finger or its fling, not [toStart]. */
+  internal var onMove: ((x: Float, swiped: Boolean) -> Unit)? = null
+
+  // a count, since a second tap on Now starts before the first one has ended.
+  private var jumps = 0
+
   val state = ScrollableState { delta ->
     val next = (x + delta).coerceIn(0f, max)
     val used = next - x
     x = next
+    onMove?.invoke(next, jumps == 0)
     used
   }
 
   suspend fun toStart(animate: Boolean) {
-    if (animate) state.animateScrollBy(-x, Motion.easeOut(350)) else state.scrollBy(-x)
+    jumps++
+    try {
+      if (animate) state.animateScrollBy(-x, Motion.easeOut(350)) else state.scrollBy(-x)
+    } finally {
+      jumps--
+    }
   }
 }
 
@@ -298,14 +309,16 @@ fun LiveGuide(
   }
 
   val haptics = LocalHaptics.current
-  val drags = remember { MutableInteractionSource() }
-  LaunchedEffect(drags, scroll, slotPx, haptics) {
-    // a tick for each half hour that passes the logos, as in a picker. only under the finger: a fling would rattle.
-    drags.interactions.map { it is DragInteraction.Start }.collectLatest { dragging ->
-      if (!dragging) return@collectLatest
-      val detent = HapticDetent()
-      snapshotFlow { scroll.x }.collect { if (detent.passed((it / slotPx).toDouble())) haptics.play(HapticFeedback.guideTime) }
+  DisposableEffect(scroll, slotPx, haptics) {
+    // a tick for each half hour that passes the logos, and on through a fling until it stops, as a picker wheel does.
+    val detent = HapticDetent()
+    val throttle = HapticThrottle()
+    scroll.onMove = { x, swiped ->
+      // the detent sees every move, so the first swipe after Now does not tick for the way back.
+      val passed = detent.passed((x / slotPx).toDouble())
+      if (passed && swiped && throttle.allows(TimeSource.Monotonic.markNow())) haptics.play(HapticFeedback.guideTime)
     }
+    onDispose { scroll.onMove = null }
   }
 
   val direction = LocalLayoutDirection.current
@@ -317,7 +330,6 @@ fun LiveGuide(
         orientation = Orientation.Horizontal,
         enabled = !loading,
         reverseDirection = ScrollableDefaults.reverseDirection(direction, Orientation.Horizontal, reverseScrolling = false),
-        interactionSource = drags,
       )
       .semantics {
         horizontalScrollAxisRange = ScrollAxisRange(value = { scroll.x }, maxValue = { scroll.max })

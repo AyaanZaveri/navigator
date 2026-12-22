@@ -34,10 +34,12 @@ final class LivePlayerModel {
     private(set) var chromeVisible = true
     private(set) var seekFeedback: PlayerModel.SeekFeedback?
     private(set) var now = Date.now
-    /// The Audio & subtitles drawer is open.
-    private(set) var drawerOpen = false
+    /// The drawer on screen.
+    private(set) var drawer: Drawer?
 
-    let lineup: [LiveChannel]
+    enum Drawer { case tracks, channels }
+
+    let lineup: LiveLineup
 
     @ObservationIgnored private let service: JellyfinService?
     @ObservationIgnored private let settings: AppSettings
@@ -73,7 +75,7 @@ final class LivePlayerModel {
 
     init(request: LiveRequest, service: JellyfinService?, settings: AppSettings) {
         channel = request.channel
-        lineup = request.lineup
+        lineup = LiveLineup(channels: request.lineup, source: service)
         self.service = service
         self.settings = settings
     }
@@ -97,13 +99,8 @@ final class LivePlayerModel {
         return LiveRewind(range: engine.liveRange, position: engine.position, secondsBehindLive: engine.secondsBehindLive, isBehind: isBehind, now: now)
     }
 
-    var previousChannel: LiveChannel? { neighbor(-1) }
-    var nextChannel: LiveChannel? { neighbor(1) }
-
-    private func neighbor(_ step: Int) -> LiveChannel? {
-        guard let index = lineup.firstIndex(where: { $0.id == channel.id }), lineup.indices.contains(index + step) else { return nil }
-        return lineup[index + step]
-    }
+    var previousChannel: LiveChannel? { lineup.neighbor(of: channel.id, step: -1) }
+    var nextChannel: LiveChannel? { lineup.neighbor(of: channel.id, step: 1) }
 
     // MARK: Opening
 
@@ -123,10 +120,10 @@ final class LivePlayerModel {
     func tune(to next: LiveChannel) {
         channel = next
         // the list can be hours old by now, and an old program must not name the new channel.
-        program = next.current.flatMap { $0.isAiring(at: .now) ? $0 : nil }
+        program = lineup.program(on: next.id, at: .now) ?? next.current.flatMap { $0.isAiring(at: .now) ? $0 : nil }
         schedule = []
         firstFrame = false
-        drawerOpen = false
+        setDrawer(nil)
         audioChoice = nil
         recovery = LiveRecovery()
         streamIndex = 0
@@ -277,7 +274,8 @@ final class LivePlayerModel {
     }
 
     private func fail() {
-        drawerOpen = false
+        // the tracks went with the channel. the channel list is the way to another one, so it stays.
+        if drawer == .tracks { drawer = nil }
         reconnecting = false
         failed = true
         waitTask?.cancel()
@@ -361,7 +359,7 @@ final class LivePlayerModel {
             return
         }
 
-        if chromeVisible, !drawerOpen, engine.isPlaying, !engine.isBuffering, uptime - lastInteraction >= 5 { setChrome(false) }
+        if chromeVisible, drawer == nil, engine.isPlaying, !engine.isBuffering, uptime - lastInteraction >= 5 { setChrome(false) }
     }
 
     /// The channel broke: opens it again, a little later each time, and
@@ -450,18 +448,34 @@ final class LivePlayerModel {
         bumpAutoHide()
     }
 
-    // MARK: Tracks
+    // MARK: Drawers
 
-    func openDrawer() {
-        guard firstFrame, !failed else { return }
-        drawerOpen = true
+    func openDrawer(_ panel: Drawer) {
+        // a channel that loads has no tracks yet, but the viewer can always choose another channel.
+        guard panel == .channels || (firstFrame && !failed) else { return }
+        setDrawer(panel)
         bumpAutoHide()
     }
 
     func closeDrawer() {
-        drawerOpen = false
+        setDrawer(nil)
         bumpAutoHide()
     }
+
+    private func setDrawer(_ panel: Drawer?) {
+        guard drawer != panel else { return }
+        withAnimation(PlayerStyle.ease(panel == nil ? 0.18 : 0.24)) { drawer = panel }
+    }
+
+    /// Changes to a channel from the list, and closes the list, as a chapter does.
+    func selectChannel(_ next: LiveChannel) {
+        guard next.id == channel.id else { return tune(to: next) }
+        closeDrawer()
+        // the channel on screen needs no new start, unless it broke.
+        if failed { retry() }
+    }
+
+    // MARK: Tracks
 
     func selectAudio(_ id: Int) {
         guard let engine, let track = engine.audioTracks.first(where: { $0.id == id }) else { return }

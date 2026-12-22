@@ -328,7 +328,7 @@ struct PlayerDrawer: View {
     }
 }
 
-/// One selectable row: a flag, icon or chapter frame, the label and detail,
+/// One selectable row: a flag, icon, chapter frame or channel logo, the label and detail,
 /// and a checkmark when selected.
 struct DrawerRow: View {
     /// Concentric with the drawer: its 24-point corner minus the 8-point inset.
@@ -339,9 +339,13 @@ struct DrawerRow: View {
         case icon(PlayerIcon)
         case language(String?, flag: String?)
         case chapter(CGImage?, width: CGFloat)
+        #if os(iOS)
+        case channel(LiveChannel)
+        #endif
     }
 
     let label: String
+    var labelLines = 2
     var detail: String?
     /// An audio format logo key, drawn in place of the codec words.
     var format: String?
@@ -358,13 +362,13 @@ struct DrawerRow: View {
             PlayerHaptics.selection()
             action()
         } label: {
-            HStack(spacing: isChapter ? 12 : 10) {
+            HStack(spacing: hasPicture ? 12 : 10) {
                 leadingView
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
                         .playerFont(.drawerRow)
                         .foregroundStyle(selected ? Color.white : Color.white.opacity(0.92))
-                        .lineLimit(2)
+                        .lineLimit(labelLines)
                         .multilineTextAlignment(.leading)
                     if let format {
                         HStack(spacing: 6) {
@@ -393,7 +397,7 @@ struct DrawerRow: View {
                 }
                 .frame(width: 20)
             }
-            .padding(.leading, isChapter ? 6 : 10)
+            .padding(.leading, hasPicture ? 6 : 10)
             .padding(.trailing, 10)
             .padding(.vertical, 6)
             .frame(minHeight: 48)
@@ -409,9 +413,12 @@ struct DrawerRow: View {
         .accessibilityIdentifier(identifier ?? "")
     }
 
-    private var isChapter: Bool {
-        if case .chapter = leading { return true }
-        return false
+    /// A picture sits closer to the row's edge than an icon does.
+    private var hasPicture: Bool {
+        switch leading {
+        case .none, .icon, .language: false
+        default: true
+        }
     }
 
     @ViewBuilder private var leadingView: some View {
@@ -448,6 +455,11 @@ struct DrawerRow: View {
             .frame(width: width, height: (width * 9 / 16).rounded())
             .clipShape(shape)
             .overlay(shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
+        #if os(iOS)
+        case .channel(let channel):
+            // the guide's tile in the guide's shape, with the chapter frame's corner.
+            LiveChannelLogo(channel: channel, size: CGSize(width: 60, height: 40), cornerRadius: DrawerRow.radius - 6, hasEdge: false)
+        #endif
         }
     }
 }

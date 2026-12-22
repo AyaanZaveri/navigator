@@ -42,8 +42,26 @@ struct LiveGuideLayout: Equatable {
 @Observable
 final class LiveGuideScroll {
     var x: CGFloat = 0
-    /// The half hours a drag passes. Nil while no finger moves the guide.
-    @ObservationIgnored var detent: HapticDetent?
+    /// The half hours a swipe passes. Nil while the guide rests or the app moves it.
+    @ObservationIgnored private var detent: HapticDetent?
+    @ObservationIgnored private var throttle = HapticThrottle()
+
+    /// Follows a swipe until the guide rests.
+    func follow(_ phase: ScrollPhase) {
+        switch phase {
+        case .tracking, .interacting, .decelerating: detent = detent ?? HapticDetent()
+        // the Now button moves the guide too, and nobody turned that wheel.
+        case .idle, .animating: detent = nil
+        @unknown default: detent = nil
+        }
+    }
+
+    /// Moves to `x` and returns true when a half hour should tick.
+    func move(to x: CGFloat, slot: CGFloat) -> Bool {
+        self.x = x
+        guard detent?.passed(x / slot) == true else { return false }
+        return throttle.allows(at: .now)
+    }
 }
 
 // the rows are placed by hand, not in a lazy stack. a row needs the channel
@@ -91,13 +109,12 @@ struct LiveGuide: View {
                     .scrollPosition($sideways)
                     .scrollIndicators(.hidden)
                     .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.x) } action: { _, x in
-                        scroll.x = x
-                        if scroll.detent?.passed(x / layout.x(LiveGuideTimeline.slot)) == true { haptics.play(.guideTime) }
+                        if scroll.move(to: x, slot: layout.x(LiveGuideTimeline.slot)) { haptics.play(.guideTime) }
                     }
-                    // a tick for each half hour that passes the logos, as in a
-                    // picker. only under the finger: a fling would rattle.
+                    // a tick for each half hour that passes the logos, and on
+                    // through a fling until it stops, as a picker wheel does.
                     .onScrollPhaseChange { _, phase in
-                        scroll.detent = phase == .interacting ? HapticDetent() : nil
+                        scroll.follow(phase)
                         if phase == .interacting { haptics.prepare(.guideTime) }
                     }
                     .onScrollGeometryChange(for: Range<Int>.self) { visibleSlots($0) } action: { _, slots in

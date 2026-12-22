@@ -12,7 +12,7 @@ public enum HapticFeedback: Sendable, Equatable {
     case railPress
     /// A scrub across the dot rail reached another dot.
     case railDot
-    /// A half hour of the live TV guide passed the logos under the finger.
+    /// A half hour of the live TV guide passed the logos during a swipe.
     case guideTime
     /// Something the person waited on worked: a download finished, sign-in or
     /// Quick Connect went through, Ask Navigator opened a page or started playback.
@@ -130,7 +130,7 @@ public struct HapticEndStop: Sendable, Equatable {
 /// Decides when a value dragged along evenly spaced lines, at 0, 1, 2 and so
 /// on, passes one, so a haptic marks it as a picker does. A line plays again
 /// only after the value was `release` away from it, so a finger that rests on
-/// a line never buzzes. Start a new one with each drag.
+/// a line never buzzes. Pair it with `HapticThrottle` where a fling can run on.
 public struct HapticDetent: Sendable, Equatable {
     public static let release = 0.1
 

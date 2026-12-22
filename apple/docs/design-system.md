@@ -382,9 +382,11 @@ Read `HapticsService` from the environment and play a `HapticFeedback`:
 haptics.play(.impact)
 ```
 
-The kinds are the cases of `HapticFeedback` in NavigatorKit. A drag that passes
+The kinds are the cases of `HapticFeedback` in NavigatorKit. A swipe that passes
 evenly spaced marks, such as the half hours of the live TV guide, uses
-`HapticDetent` and plays only while the finger is down.
+`HapticDetent` and ticks until the fling stops, as a picker wheel does.
+`HapticThrottle` keeps the ticks at least 70 ms apart, so a hard fling does not
+buzz. A move the app makes, such as the Now button, stays quiet.
 `.haptic(_:trigger:)` plays one when a value changes. Nothing plays while
 the Haptic feedback setting is off, and tvOS has no haptics.
 

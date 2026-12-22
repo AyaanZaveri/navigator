@@ -160,11 +160,18 @@ private struct LivePlayerContent: View {
             .accessibilityHidden(model.failed)
 
         // parity: player.tracks
-        if live, model.drawerOpen, let engine = model.engine {
+        if live, model.drawer == .tracks, let engine = model.engine {
             PlayerDrawerShell(title: "Audio & subtitles", identifier: "player-drawer-tracks", layout: layout, onClose: model.closeDrawer) {
                 // no timing here: a channel's sound and words come together.
                 PlayerTrackSections(engine: engine, noSubtitles: "No subtitles found on this channel yet.",
                                     onSelectAudio: { model.selectAudio($0) }, onSelectSubtitle: { model.selectSubtitle($0) })
+            }
+            .zIndex(40)
+        }
+        // also over a channel that loads or did not open.
+        if model.drawer == .channels {
+            PlayerDrawerShell(title: "Channels", identifier: "player-drawer-channels", layout: layout, onClose: model.closeDrawer) {
+                LiveChannelList(model: model)
             }
             .zIndex(40)
         }
@@ -261,7 +268,7 @@ private struct LivePlayerContent: View {
     // MARK: Transport
 
     private func transport(layout: PlayerLayoutMetrics, live: Bool) -> some View {
-        let visible = live && model.controlsVisible && !model.drawerOpen
+        let visible = live && model.controlsVisible && model.drawer == nil
         let seekIcon = (layout.seekButtonSize * 0.5).rounded()
         let playIcon = (layout.playButtonSize * 0.42).rounded()
         let step = Int(PlayerTimelineMath.seekStep)
@@ -373,7 +380,7 @@ private struct LivePlayerContent: View {
                         PlayerStatusText(text: "Go live")
                     }
                 }
-                if model.lineup.count > 1 {
+                if model.lineup.channels.count > 1 {
                     PlayerChromeButton(accessibilityLabel: "Previous channel\(model.previousChannel.map { ": \($0.name)" } ?? "")",
                                        identifier: "live-player-previous", size: layout.chromeButtonSize, visible: visible,
                                        disabled: model.previousChannel == nil) {
@@ -389,6 +396,13 @@ private struct LivePlayerContent: View {
                     } label: {
                         PlayerIconView(icon: .skipForward, size: layout.chromeIconSize)
                     }
+                    // the film player's chapters button: a list of places to jump to.
+                    PlayerChromeButton(accessibilityLabel: "Channels", identifier: "live-player-channels", size: layout.chromeButtonSize, visible: visible) {
+                        model.openDrawer(.channels)
+                    } label: {
+                        PlayerIconView(icon: .listVideo, size: layout.chromeIconSize)
+                    }
+                    .accessibilityValue(model.drawer == .channels ? "Expanded" : "Collapsed")
                 }
                 // both are here before the picture is, or they would push next channel away from the finger when it comes.
                 let fit = model.engine?.videoFit ?? .fit
@@ -401,11 +415,11 @@ private struct LivePlayerContent: View {
                 let on = live && model.engine?.selectedSubtitleTrackID != nil
                 PlayerChromeButton(accessibilityLabel: "Audio & subtitles", identifier: "player-tracks", size: layout.chromeButtonSize,
                                    visible: visible, on: on, disabled: !live) {
-                    model.openDrawer()
+                    model.openDrawer(.tracks)
                 } label: {
                     PlayerIconView(icon: .captions, size: layout.chromeIconSize + 1, color: PlayerChromeButtonStyle.glyphColor(on: on))
                 }
-                .accessibilityValue("\(on ? "Subtitles on" : "Subtitles off"), \(model.drawerOpen ? "Expanded" : "Collapsed")")
+                .accessibilityValue("\(on ? "Subtitles on" : "Subtitles off"), \(model.drawer == .tracks ? "Expanded" : "Collapsed")")
             }
         }
     }
@@ -480,6 +494,44 @@ private struct LivePlayerContent: View {
         .onAppear {
             PlayerHaptics.play(.failure)
             AccessibilityNotification.Announcement("\(model.channel.name) is not available").post()
+        }
+    }
+}
+
+/// The channels of the list the player opened from, each with what is on it
+/// now. It opens at the channel on screen.
+private struct LiveChannelList: View {
+    let model: LivePlayerModel
+
+    @State private var now = Date.now
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            // lazy: a list can have hundreds of channels, and each row loads a logo.
+            LazyVStack(spacing: 2) {
+                ForEach(Array(model.lineup.channels.enumerated()), id: \.element.id) { index, channel in
+                    DrawerRow(
+                        label: channel.name,
+                        // one line, so every row is as high as the next and the list opens at the right place.
+                        labelLines: 1,
+                        detail: model.lineup.program(on: channel.id, at: now)?.name,
+                        leading: .channel(channel),
+                        selected: channel.id == model.channel.id,
+                        identifier: "live-player-channel-\(index)",
+                        selectedIdentifier: "live-player-channel-active"
+                    ) { model.selectChannel(channel) }
+                }
+            }
+            .onAppear { proxy.scrollTo(model.channel.id, anchor: .center) }
+        }
+        .task {
+            // the programs change while the list is open.
+            while !Task.isCancelled {
+                now = .now
+                await model.lineup.refresh(around: model.channel.id, now: now)
+                let toMinute = 60 - Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
+                try? await Task.sleep(for: .seconds(toMinute))
+            }
         }
     }
 }
