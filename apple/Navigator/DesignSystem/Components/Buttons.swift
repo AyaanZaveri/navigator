@@ -96,14 +96,14 @@ struct PlayActionLabel: View {
         HStack(spacing: Spacing.s) {
             ZStack {
                 LucideIcon(.play, size: ControlMetrics.iconSize, filled: true)
-                    .modifier(IconSwap(shown: !isLoading, reduceMotion: reduceMotion))
+                    .modifier(GlyphSwap(hidden: isLoading, still: reduceMotion))
                 // The native glass button sets the large control size, which
                 // would draw the spinner well past the 20-point icon. Small
                 // reads too small next to the label.
                 ProgressView()
                     .controlSize(.regular)
                     .tint(pillLabel ?? Palette.Action.colors(for: colorScheme).label)
-                    .modifier(IconSwap(shown: isLoading, reduceMotion: reduceMotion))
+                    .modifier(GlyphSwap(hidden: !isLoading, still: reduceMotion))
             }
             .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
             .animation(.spring(duration: 0.3, bounce: 0), value: isLoading)
@@ -163,19 +163,6 @@ private struct ProgressTrack: View {
             }
             .frame(idealWidth: Self.minWidth, minHeight: 5, maxHeight: 5)
             .accessibilityHidden(true)
-    }
-}
-
-/// One side of the play icon and spinner cross-fade.
-private struct IconSwap: ViewModifier {
-    let shown: Bool
-    let reduceMotion: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown ? 1 : 0)
-            .scaleEffect(shown || reduceMotion ? 1 : 0.25)
-            .blur(radius: shown || reduceMotion ? 0 : 4)
     }
 }
 
@@ -393,6 +380,20 @@ struct SheetConfirmButton: View {
             }
         }
         .accessibilityLabel(spoken ?? title)
+    }
+}
+
+/// The hidden side of a contextual icon swap: scale from 0.25, fade and
+/// unblur. `still` keeps only the fade, for Reduce Motion.
+struct GlyphSwap: ViewModifier {
+    let hidden: Bool
+    var still = false
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(hidden && !still ? 0.25 : 1)
+            .opacity(hidden ? 0 : 1)
+            .blur(radius: hidden && !still ? 4 : 0)
     }
 }
 
