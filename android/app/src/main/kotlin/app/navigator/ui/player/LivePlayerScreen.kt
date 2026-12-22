@@ -336,9 +336,9 @@ private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, vi
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
     // the guide's tile, so the channel looks the same in both places.
     LiveChannelLogo(state.channel, text.tile, fade.alignBy { it.measuredHeight / 2 }, hasEdge = false)
-    // centered on the letters and not on their line boxes, so both edges line up. a second title line moves the center down.
+    // centered on the letters and not on the title's line box, so both edges line up. a second title line moves the center down.
     Column(
-      Modifier.alignBy { (text.capTop + it[LastBaseline]) / 2 },
+      Modifier.alignBy { (it[LastBaseline] + text.descent) / 2 },
       verticalArrangement = Arrangement.spacedBy(IDENTITY_GAP),
     ) {
       val program = state.program
@@ -386,14 +386,14 @@ private val IDENTITY_GAP = 3.dp
 
 /**
  * The size of the logo tile, from the text beside it: as tall as the space
- * from the top of the channel name's capitals to the baseline of the title.
+ * from the top of the quality pill to the bottom of the title's letters.
  */
 private class LiveIdentityMetrics(
   val tile: DpSize,
   /** The row of the channel name and the quality pill. */
   val nameRow: Dp,
-  /** From the top of that row to the top of the name's capitals, in pixels. */
-  val capTop: Int,
+  /** From the title's baseline to the bottom of its letters, in pixels. */
+  val descent: Int,
 )
 
 @Composable
@@ -405,11 +405,11 @@ private fun rememberLiveIdentityMetrics(title: TextStyle): LiveIdentityMetrics {
       val name = measurer.measure("H", PlayerType.metadata, maxLines = 1)
       val pill = measurer.measure("H", PlayerType.speedBadge, maxLines = 1).size.height + PlayerStatusPillCompactPadding.toPx() * 2
       val row = maxOf(name.size.height.toFloat(), pill)
-      val capTop = (row - name.size.height) / 2 + name.firstBaseline - PlayerType.metadata.fontSize.toPx() * NavigatorFace.capHeight
-      val height = row - capTop + IDENTITY_GAP.toPx() + measurer.measure("H", title, maxLines = 1).firstBaseline
+      val descent = title.fontSize.toPx() * NavigatorFace.descent
+      val height = row + IDENTITY_GAP.toPx() + measurer.measure("H", title, maxLines = 1).firstBaseline + descent
       // at the largest text sizes the title needs the width more than the logo does.
-      val tile = height.toDp().coerceAtMost(56.dp)
-      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), row.toDp(), capTop.roundToInt())
+      val tile = height.toDp().coerceAtMost(64.dp)
+      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), row.toDp(), descent.roundToInt())
     }
   }
 }

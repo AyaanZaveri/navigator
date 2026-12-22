@@ -299,8 +299,8 @@ private struct LivePlayerContent: View {
                             .accessibilityIdentifier("player-title")
                             .modifier(fade)
                     }
-                    // centered on the letters and not on their line boxes, so both edges line up. a second title line moves the center down.
-                    .alignmentGuide(VerticalAlignment.center) { (text.capTop + $0[.lastTextBaseline]) / 2 }
+                    // centered on the letters and not on the title's line box, so both edges line up. a second title line moves the center down.
+                    .alignmentGuide(VerticalAlignment.center) { ($0[.lastTextBaseline] + text.descent) / 2 }
                 }
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -446,26 +446,26 @@ private struct LiveChromeFade: ViewModifier {
 }
 
 /// The size of the logo tile, from the text beside it: as tall as the space
-/// from the top of the channel name's capitals to the baseline of the title.
+/// from the top of the quality pill to the bottom of the title's letters.
 private struct LiveIdentityMetrics {
     static let gap: CGFloat = 3
 
     let tile: CGSize
     /// The row of the channel name and the quality pill.
     let nameRow: CGFloat
-    /// From the top of that row to the top of the name's capitals.
-    let capTop: CGFloat
+    /// From the title's baseline to the bottom of its letters.
+    let descent: CGFloat
 
     init(titleSize: CGFloat, dynamicTypeSize: DynamicTypeSize) {
         func font(_ style: PlayerFont) -> UIFont {
             let size = style.scaledSize(dynamicTypeSize)
             return UIFont(name: style.face.rawValue, size: size) ?? .systemFont(ofSize: size)
         }
-        let name = font(.metadata)
-        nameRow = max(name.lineHeight, font(.speedBadge).lineHeight + PlayerStatusPill<EmptyView>.compactPadding * 2)
-        capTop = (nameRow - name.lineHeight) / 2 + name.ascender - name.capHeight
+        let title = font(.title(titleSize))
+        nameRow = max(font(.metadata).lineHeight, font(.speedBadge).lineHeight + PlayerStatusPill<EmptyView>.compactPadding * 2)
+        descent = -title.descender
         // at the largest text sizes the title needs the width more than the logo does.
-        let height = min(56, (nameRow - capTop + Self.gap + font(.title(titleSize)).ascender).rounded())
+        let height = min(64, (nameRow + Self.gap + title.ascender + descent).rounded())
         tile = CGSize(width: height * 1.5, height: height)
     }
 }

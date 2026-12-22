@@ -188,6 +188,23 @@ class LivePlayerModelTests {
   }
 
   @Test
+  fun `a stream that ends early gives its turn to the playlist, and a steady one does not`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(20_000)
+    engine.state = engine.state.copy(status = PlayerStatus.Ended)
+    advanceTimeBy(3_000)
+    assertEquals(listOf("http://tv/1.ts", "http://tv/1.m3u8"), engine.loads)
+    assertTrue(model.state.value.live)
+    advanceTimeBy(130_000)
+    engine.state = engine.state.copy(status = PlayerStatus.Ended)
+    advanceTimeBy(3_000)
+    assertEquals("http://tv/1.m3u8", engine.loads.last())
+    assertEquals(3, engine.loads.size)
+  }
+
+  @Test
   fun `go live returns from a jump back`() = runTest {
     val engine = FakeLiveEngine(broken = emptySet())
     val model = model(engine)

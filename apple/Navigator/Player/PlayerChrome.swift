@@ -197,7 +197,7 @@ struct PlayerStatusPill<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     /// The air above and below the text of a compact pill.
-    static var compactPadding: CGFloat { 3 }
+    nonisolated static var compactPadding: CGFloat { 3 }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 

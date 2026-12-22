@@ -44,12 +44,16 @@ final class LivePlayerModel {
     @ObservationIgnored private var seenResets = 0
     @ObservationIgnored private var edge = LiveEdge()
     @ObservationIgnored private var stalledSince: TimeInterval?
+    /// When the stream on screen showed its first picture.
+    @ObservationIgnored private var shownAt: TimeInterval = 0
     @ObservationIgnored private var closed = false
 
     /// A stream that shows nothing for this long loses its turn to the next one.
     private static let firstFrameTimeout: TimeInterval = 20
     /// A channel that buffers this long is broken, not slow.
     private static let stallTimeout: TimeInterval = 20
+    /// A stream that breaks sooner than this gives its turn to the channel's next one.
+    private static let steady: TimeInterval = 120
 
     init(request: LiveRequest, service: JellyfinService?) {
         channel = request.channel
@@ -192,7 +196,8 @@ final class LivePlayerModel {
             if outcome.began, engine.hasFirstFrame {
                 firstFrame = true
                 reconnecting = false
-                recovery.played(at: ProcessInfo.processInfo.systemUptime)
+                shownAt = ProcessInfo.processInfo.systemUptime
+                recovery.played(at: shownAt)
                 bumpAutoHide()
                 return true
             }
@@ -274,6 +279,10 @@ final class LivePlayerModel {
         }
         let stalled = stalledSince.map { uptime - $0 > Self.stallTimeout } ?? false
         if engine.failed || engine.ended || engine.liveResets != seenResets || stalled {
+            // some providers close a plain stream every 20 seconds and serve the same channel's playlist
+            // without a gap. a jump in the stream's clock is no such fault.
+            let streams = playback?.streams.count ?? 0
+            if engine.liveResets == seenResets, uptime - shownAt < Self.steady, streams > 1 { streamIndex = (streamIndex + 1) % streams }
             reconnect(at: uptime)
             return
         }

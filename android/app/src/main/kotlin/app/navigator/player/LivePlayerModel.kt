@@ -128,6 +128,9 @@ class LivePlayerModel(
   private var recovery = LiveRecovery()
   private var edge = LiveEdge()
   private var stalledSince: Double? = null
+
+  /** When the stream on screen showed its first picture. */
+  private var shownAt = 0.0
   private var closed = false
 
   private val channel: LiveChannel get() = _state.value.channel
@@ -256,7 +259,8 @@ class LivePlayerModel(
         // and a picture that still buffers is a frozen one: the loading screen stays until it moves.
         if (began && snapshot.hasFirstFrame && !snapshot.isBuffering) {
           _state.update { it.copy(firstFrame = true, reconnecting = false) }
-          recovery.played(uptime())
+          shownAt = uptime()
+          recovery.played(shownAt)
           bumpAutoHide()
           sync(snapshot)
           return true
@@ -362,6 +366,10 @@ class LivePlayerModel(
     sync(snapshot)
     val stalled = stalledSince?.let { now - it > STALL_TIMEOUT } ?: false
     if (snapshot.failed || snapshot.ended || snapshot.liveBroken || stalled) {
+      // some providers close a plain stream every 20 seconds and serve the same channel's playlist
+      // without a gap. a jump in the stream's clock is no such fault.
+      val streams = playback?.streams?.size ?: 0
+      if (!snapshot.liveBroken && now - shownAt < STEADY && streams > 1) streamIndex = (streamIndex + 1) % streams
       reconnect(now)
       return
     }
@@ -508,6 +516,9 @@ class LivePlayerModel(
 
     /** A channel that buffers this long is broken, not slow. In seconds. */
     internal const val STALL_TIMEOUT = 20.0
+
+    /** A stream that breaks sooner than this gives its turn to the channel's next one. In seconds. */
+    internal const val STEADY = 120.0
     private const val AUTO_HIDE = 5.0
     private const val TICK_MILLIS = 250L
     private const val POLL_MILLIS = 100L
