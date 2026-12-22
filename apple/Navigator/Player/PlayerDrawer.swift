@@ -347,6 +347,10 @@ struct DrawerRow: View {
     let label: String
     var labelLines = 2
     var detail: String?
+    /// How much of what the detail names has run, from 0 to 1.
+    var progress: Double?
+    /// The detail in words for VoiceOver, where the row shows more than text.
+    var spokenDetail: String?
     /// An audio format logo key, drawn in place of the codec words.
     var format: String?
     /// The detail left beside the logo, such as `Commentary` or `5.1`.
@@ -382,10 +386,17 @@ struct DrawerRow: View {
                                 .lineLimit(1)
                         }
                     } else if let detail {
-                        Text(detail)
-                            .playerFont(.drawerDetail)
-                            .foregroundStyle(.white.opacity(0.58))
-                            .lineLimit(1)
+                        HStack(spacing: ProgressCapsule.gap) {
+                            // before the text, as on the Continue Watching cards. a bar under it would make a third line.
+                            if let progress {
+                                // the text's own gray, so a column of bars stays behind the names.
+                                ProgressCapsule(progress: progress, track: .white.opacity(0.2), fill: .white.opacity(0.58))
+                            }
+                            Text(detail)
+                                .playerFont(.drawerDetail)
+                                .foregroundStyle(.white.opacity(0.58))
+                                .lineLimit(1)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -408,7 +419,7 @@ struct DrawerRow: View {
             .contentShape(RoundedRectangle(cornerRadius: DrawerRow.radius, style: .continuous))
         }
         .buttonStyle(DrawerRowStyle())
-        .accessibilityLabel(detail.map { "\(label), \($0)" } ?? label)
+        .accessibilityLabel((spokenDetail ?? detail).map { "\(label), \($0)" } ?? label)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityIdentifier(identifier ?? "")
     }

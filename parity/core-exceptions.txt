@@ -45,6 +45,7 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aFailedLo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aProgramThatEndedIsReplaced  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theChannelListAsksForTheProgramsNearTheViewerFirst  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theNeighborsEndWithTheList  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theNextProgramIsThereBeforeTheLastOneEnds  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo

@@ -510,11 +510,14 @@ private struct LiveChannelList: View {
             // lazy: a list can have hundreds of channels, and each row loads a logo.
             LazyVStack(spacing: 2) {
                 ForEach(Array(model.lineup.channels.enumerated()), id: \.element.id) { index, channel in
+                    let program = model.lineup.program(on: channel.id, at: now)
                     DrawerRow(
                         label: channel.name,
                         // one line, so every row is as high as the next and the list opens at the right place.
                         labelLines: 1,
-                        detail: model.lineup.program(on: channel.id, at: now)?.name,
+                        detail: program?.name,
+                        progress: program?.progress(at: now),
+                        spokenDetail: program.map { "\($0.name), ends at \(LiveTime.clock($0.end))" },
                         leading: .channel(channel),
                         selected: channel.id == model.channel.id,
                         identifier: "live-player-channel-\(index)",

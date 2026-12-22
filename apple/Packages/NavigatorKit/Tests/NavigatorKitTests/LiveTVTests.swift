@@ -95,10 +95,14 @@ private actor FakeLiveTV: LiveTVSource {
     var losesSchedules = false
     func silence(_ ids: Set<String>) { silent = ids }
     func loseSchedules(_ loses: Bool) { losesSchedules = loses }
+    /// The only program in the schedule, in place of the made-up ones.
+    var next: LiveProgram?
+    func airNext(_ program: LiveProgram) { next = program }
 
     func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram] {
         scheduleRequests.append(channelIDs)
         if losesSchedules { throw URLError(.timedOut) }
+        if let next { return [next] }
         // one program across the chunk's edge, so both chunks return it.
         return channelIDs.filter { !silent.contains($0) }.map {
             LiveProgram(id: "\($0)-p\(Int(from.timeIntervalSince1970 / 1e6))", channelID: $0, name: "Show",
@@ -211,6 +215,17 @@ struct LiveTVStoreTests {
         #expect(lineup.program(on: "c0", at: at(1)) == nil)
         await lineup.refresh(around: "c0", now: at(1))
         #expect(lineup.program(on: "c0", at: at(1))?.name == "Show")
+    }
+
+    @Test func theNextProgramIsThereBeforeTheLastOneEnds() async {
+        let server = FakeLiveTV()
+        let lineup = LiveLineup(channels: channels(1, current: [0: program("old", 0, 1, channel: "c0")]), source: server)
+        await lineup.refresh(around: "c0", now: at(0.5))
+        #expect(await server.scheduleRequests.isEmpty)
+        await server.airNext(program("next", 1, 2, channel: "c0"))
+        await lineup.refresh(around: "c0", now: at(1).addingTimeInterval(-60))
+        #expect(lineup.program(on: "c0", at: at(1).addingTimeInterval(-1))?.id == "old")
+        #expect(lineup.program(on: "c0", at: at(1))?.id == "next")
     }
 
     @Test func aChannelWithoutAScheduleIsNotAskedEachMinute() async {

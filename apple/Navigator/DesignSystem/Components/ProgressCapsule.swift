@@ -20,7 +20,8 @@ struct ProgressCapsule: View {
             .overlay(alignment: .leading) {
                 Capsule()
                     .fill(fill)
-                    .frame(width: Self.width * min(1, max(0, progress)), height: Self.height)
+                    // even a moment in shows as a dot. less than that is a square sliver, not a capsule.
+                    .frame(width: max(Self.height, Self.width * min(1, progress)), height: Self.height)
             }
             .accessibilityHidden(true)
     }
