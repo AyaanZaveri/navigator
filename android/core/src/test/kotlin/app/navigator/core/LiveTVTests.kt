@@ -111,8 +111,13 @@ private class FakeLiveTV : LiveTVSource {
 
   override suspend fun hasLiveTV(): Boolean = true
 
-  override suspend fun liveGroups(): List<LiveChannelGroup> =
-    listOf(LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("SPORTS"))
+  /** What the next requests for the groups get. Null is a failure. */
+  val groupReplies = ArrayDeque<List<LiveChannelGroup>?>()
+
+  override suspend fun liveGroups(): List<LiveChannelGroup> {
+    if (groupReplies.isEmpty()) return listOf(LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("SPORTS"))
+    return groupReplies.removeFirst() ?: throw IOException("timed out")
+  }
 
   override suspend fun liveChannels(group: LiveChannelGroup, startIndex: Int, limit: Int): LiveChannelPage {
     channelRequests.add(startIndex)
@@ -288,6 +293,33 @@ class LiveTVStoreTests {
   }
 
   @Test
+  fun `the groups come after a failed request`() = runTest {
+    val server = FakeLiveTV()
+    server.groupReplies.addAll(listOf(null, null))
+    val model = LiveTVModel(server, "a", defaults(), backgroundScope)
+    model.start()
+    assertEquals(
+      listOf(LiveChannelGroup.All, LiveChannelGroup.Favorites, LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("SPORTS")),
+      model.choices,
+    )
+  }
+
+  @Test
+  fun `an empty list of groups is asked for again`() = runTest {
+    val server = FakeLiveTV()
+    server.groupReplies.add(emptyList())
+    val model = LiveTVModel(server, "a", defaults(), backgroundScope)
+    model.start()
+    assertEquals(listOf(LiveChannelGroup.All, LiveChannelGroup.Favorites), model.choices)
+    // the tab opens again.
+    model.start()
+    assertEquals(
+      listOf(LiveChannelGroup.All, LiveChannelGroup.Favorites, LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("SPORTS")),
+      model.choices,
+    )
+  }
+
+  @Test
   fun `hidden groups are saved and leave the choices`() = runTest {
     val defaults = defaults()
     val model = LiveTVModel(FakeLiveTV(), "a", defaults, backgroundScope)
@@ -365,18 +397,19 @@ class LiveTVServiceTests {
     when (request.path) {
       "/UserViews" -> StubResponse(200, """{"Items":[{"Id":"l","Name":"Live TV","CollectionType":"livetv"}]}""")
       "/Genres" -> StubResponse(
-        200,
+        if (request.url.host == "broken.test") 503 else 200,
         """{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | A-D"}]}""",
       )
       "/LiveTv/Channels" -> when {
         // names are split at each "|", as a server does, so only the ID finds this one.
-        request.query("genres")?.contains("|") == true -> StubResponse(200, """{"TotalRecordCount":0,"Items":[]}""")
+        // and a group it does not have is empty, unless it ignores the filter.
+        !tuner && request.query("genres").let { it != null && it !in listOf("NEWS", "KIDS") } -> StubResponse(200, """{"TotalRecordCount":0,"Items":[]}""")
         request.query("genreIds") == "d" -> StubResponse(200, """{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Batman"}]}""")
         else -> {
           val filtered = if (tuner) request.query("isNews") != null || request.query("isSports") != null else request.query("genres") != null
           StubResponse(
             200,
-            """{"TotalRecordCount":${if (filtered) 12 else 200},"Items":[{"Id":"1","Name":"ABC","ChannelNumber":"7","ImageTags":{"Primary":"t"},"UserData":{"IsFavorite":true}},{"Id":"2","Name":" "}]}""",
+            """{"TotalRecordCount":${if (request.url.host == "cold.test") 101 else if (filtered) 12 else 200},"Items":[{"Id":"1","Name":"ABC","ChannelNumber":"7","ImageTags":{"Primary":"t"},"UserData":{"IsFavorite":true}},{"Id":"2","Name":" "}]}""",
           )
         }
       }
@@ -439,6 +472,13 @@ class LiveTVServiceTests {
       ),
       service("tuner.test").liveGroups(),
     )
+    // this one has not counted its channels yet, and gives every list the same total.
+    assertEquals(
+      listOf<LiveChannelGroup>(LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("KIDS"), LiveChannelGroup.Named("24/7 | A-D")),
+      service("cold.test").liveGroups(),
+    )
+    // no answer is not the same as no groups.
+    assertTrue(runCatching { service("broken.test").liveGroups() }.isFailure)
   }
 }
 

@@ -27,8 +27,13 @@ public final class LiveTVModel {
     /// Enough for a Home rail and for channel up and down.
     static let favoriteLimit = 100
 
-    public init(source: any LiveTVSource, accountKey: String, defaults: UserDefaults = .standard) {
+    /// The waits before the groups are asked for again after a failure.
+    @ObservationIgnored private let groupRetries: [Duration]
+
+    public init(source: any LiveTVSource, accountKey: String, defaults: UserDefaults = .standard,
+                groupRetries: [Duration] = [.seconds(2), .seconds(6), .seconds(15)]) {
         self.source = source
+        self.groupRetries = groupRetries
         self.defaults = defaults
         self.accountKey = accountKey
         // the last answer, so the tab does not pop into the bar on every launch.
@@ -79,12 +84,24 @@ public final class LiveTVModel {
     /// Loads the groups once, and the first channels.
     public func start() async {
         async let channels: Void = guide.start()
-        if groups == nil, let found = try? await source.liveGroups() {
+        await loadGroups()
+        await channels
+    }
+
+    /// An empty answer is asked for again the next time the tab opens: a
+    /// server that has just started can have its channels before its groups.
+    private func loadGroups() async {
+        guard groups?.isEmpty ?? true else { return }
+        // one failed request must not hide the groups until the app starts again.
+        for wait in [.zero] + groupRetries {
+            if wait > .zero { try? await Task.sleep(for: wait) }
+            guard !Task.isCancelled else { return }
+            guard let found = try? await source.liveGroups() else { continue }
             groups = found
             // a saved group the provider no longer has.
             if !choices.contains(selected) { select(.all) }
+            return
         }
-        await channels
     }
 
     public func select(_ group: LiveChannelGroup) {
@@ -104,7 +121,7 @@ public final class LiveTVModel {
 
     public func refresh() async {
         async let favorites: Void = refreshFavorites()
-        if groups == nil { groups = try? await source.liveGroups() }
+        if groups?.isEmpty ?? true, let found = try? await source.liveGroups() { groups = found }
         await guide.reload()
         await favorites
     }

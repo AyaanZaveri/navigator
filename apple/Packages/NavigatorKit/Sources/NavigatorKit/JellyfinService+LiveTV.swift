@@ -114,15 +114,24 @@ extension JellyfinService: LiveTVSource {
     /// A server that serves a playlist keeps the provider's groups as the
     /// channels' genres. One with a tuner has no groups, but can filter by
     /// what is on. A server ignores a filter it does not know and returns
-    /// every channel, so a filter counts only when it shortens the list.
+    /// every channel, so the groups count only when a name that no group
+    /// has finds nothing, and a category only when it shortens the list.
+    ///
+    /// Throws when the server does not answer, so that nobody takes a bad
+    /// moment for a server without groups.
     public func liveGroups() async throws -> [LiveChannelGroup] {
-        async let everyChannel = liveCount(in: .all)
-        let names = ((try? await liveGenres()) ?? []).compactMap { $0.name?.nonBlank }
-        let total = try await everyChannel
-        if let first = names.first, let count = try? await liveCount(in: .named(first)), count > 0, count < total || names.count == 1 {
-            var seen = Set<String>()
-            return names.filter { seen.insert($0).inserted }.map { .named($0) }
+        let names = try await liveGenres().compactMap { $0.name?.nonBlank }
+        if let first = names.first {
+            // not the totals: aiostreams only counts one page ahead until it has read
+            // its whole list, so one group and every channel can both say 101.
+            async let known = liveCount(in: .named(first))
+            async let unknown = liveCount(in: .named(Self.missingGroup))
+            if try await known > 0, try await unknown == 0 {
+                var seen = Set<String>()
+                return names.filter { seen.insert($0).inserted }.map { .named($0) }
+            }
         }
+        let total = try await liveCount(in: .all)
         return await withTaskGroup(of: (LiveChannelGroup.Category, Int).self) { group in
             for category in LiveChannelGroup.Category.allCases {
                 group.addTask { (category, (try? await self.liveCount(in: .category(category))) ?? 0) }
@@ -132,6 +141,9 @@ extension JellyfinService: LiveTVSource {
             return LiveChannelGroup.Category.allCases.filter { (1..<max(1, total)).contains(counts[$0] ?? 0) }.map { .category($0) }
         }
     }
+
+    /// A name no provider uses, to see if the server filters by names at all.
+    private static let missingGroup = "navigator-no-such-group"
 
     private func liveGenres() async throws -> [LiveRows.Row] {
         let request = Request<LiveRows>(path: "/Genres", query: [("userId", session.userID), ("includeItemTypes", "TvChannel")])

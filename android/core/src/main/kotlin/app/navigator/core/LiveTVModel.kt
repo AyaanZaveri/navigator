@@ -1,12 +1,15 @@
 package app.navigator.core
 
 import java.time.Instant
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +28,8 @@ public class LiveTVModel(
   private val accountKey: String,
   private val defaults: SettingsStore,
   scope: CoroutineScope,
+  /** The waits before the groups are asked for again after a failure. */
+  private val groupRetries: List<Duration> = listOf(2.seconds, 6.seconds, 15.seconds),
 ) {
   // its own job, so signing out stops the guide's loads.
   private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -103,13 +108,23 @@ public class LiveTVModel(
   public suspend fun start(): Unit = coroutineScope {
     val guide = _guide.value
     launch { guide.start() }
-    if (_groups.value == null) {
-      val found = runCatchingCancellable { source.liveGroups() }.getOrNull()
-      if (found != null) {
-        _groups.value = found
-        // a saved group the provider no longer has.
-        if (_selected.value !in choices) select(LiveChannelGroup.All)
-      }
+    loadGroups()
+  }
+
+  /**
+   * An empty answer is asked for again the next time the tab opens: a
+   * server that has just started can have its channels before its groups.
+   */
+  private suspend fun loadGroups() {
+    if (!_groups.value.isNullOrEmpty()) return
+    // one failed request must not hide the groups until the app starts again.
+    for (wait in listOf(Duration.ZERO) + groupRetries) {
+      delay(wait)
+      val found = runCatchingCancellable { source.liveGroups() }.getOrNull() ?: continue
+      _groups.value = found
+      // a saved group the provider no longer has.
+      if (_selected.value !in choices) select(LiveChannelGroup.All)
+      return
     }
   }
 
@@ -139,7 +154,7 @@ public class LiveTVModel(
 
   public suspend fun refresh(): Unit = coroutineScope {
     val favorites = async { refreshFavorites() }
-    if (_groups.value == null) _groups.value = runCatchingCancellable { source.liveGroups() }.getOrNull()
+    if (_groups.value.isNullOrEmpty()) runCatchingCancellable { source.liveGroups() }.getOrNull()?.let { _groups.value = it }
     _guide.value.reload()
     favorites.await()
   }

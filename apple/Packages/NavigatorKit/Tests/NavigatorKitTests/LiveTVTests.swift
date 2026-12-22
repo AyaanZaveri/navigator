@@ -72,7 +72,15 @@ private actor FakeLiveTV: LiveTVSource {
     func air(_ program: LiveProgram) { airing[program.channelID] = program }
 
     func hasLiveTV() async throws -> Bool { true }
-    func liveGroups() async throws -> [LiveChannelGroup] { [.named("NEWS"), .named("SPORTS")] }
+    /// What the next requests for the groups get. Nil is a failure.
+    var groupReplies: [[LiveChannelGroup]?] = []
+    func replyToGroups(_ replies: [[LiveChannelGroup]?]) { groupReplies = replies }
+
+    func liveGroups() async throws -> [LiveChannelGroup] {
+        guard !groupReplies.isEmpty else { return [.named("NEWS"), .named("SPORTS")] }
+        guard let reply = groupReplies.removeFirst() else { throw URLError(.timedOut) }
+        return reply
+    }
 
     func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
         channelRequests.append(startIndex)
@@ -242,6 +250,25 @@ struct LiveTVStoreTests {
         #expect(next.guide.total == 150)
     }
 
+    @Test func theGroupsComeAfterAFailedRequest() async {
+        let server = FakeLiveTV()
+        await server.replyToGroups([nil, nil])
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults(), groupRetries: [.zero, .zero])
+        await model.start()
+        #expect(model.choices == [.all, .favorites, .named("NEWS"), .named("SPORTS")])
+    }
+
+    @Test func anEmptyListOfGroupsIsAskedForAgain() async {
+        let server = FakeLiveTV()
+        await server.replyToGroups([[]])
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
+        await model.start()
+        #expect(model.choices == [.all, .favorites])
+        // the tab opens again.
+        await model.start()
+        #expect(model.choices == [.all, .favorites, .named("NEWS"), .named("SPORTS")])
+    }
+
     @Test func aGroupTheProviderDroppedFallsBackToEveryChannel() async {
         let defaults = defaults()
         defaults.set("group:GONE", forKey: "livetv.group.a")
@@ -322,6 +349,10 @@ struct LiveTVServiceTests {
         #expect(try await service("playlist.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | A-D")])
         // this one ignores the group filter, and knows which channels show news and sports.
         #expect(try await service("tuner.test").liveGroups() == [.category(.news), .category(.sports)])
+        // this one has not counted its channels yet, and gives every list the same total.
+        #expect(try await service("cold.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | A-D")])
+        // no answer is not the same as no groups.
+        await #expect(throws: (any Error).self) { try await service("broken.test").liveGroups() }
     }
 }
 
@@ -339,16 +370,20 @@ private final class LiveTVStubProtocol: URLProtocol, @unchecked Sendable {
         switch components.path {
         case "/UserViews":
             body = #"{"Items":[{"Id":"l","Name":"Live TV","CollectionType":"livetv"}]}"#
+        case "/Genres" where components.host == "broken.test":
+            client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            return
         case "/Genres":
             body = #"{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | A-D"}]}"#
         // names are split at each "|", as a server does, so only the ID finds this one.
-        case "/LiveTv/Channels" where value("genres")?.contains("|") == true:
+        // a group it does not have is empty, unless it ignores the filter.
+        case "/LiveTv/Channels" where !tuner && value("genres").map { !["NEWS", "KIDS"].contains($0) } == true:
             body = #"{"TotalRecordCount":0,"Items":[]}"#
         case "/LiveTv/Channels" where value("genreIds") == "d":
             body = #"{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Batman"}]}"#
         case "/LiveTv/Channels":
             let filtered = tuner ? value("isNews") != nil || value("isSports") != nil : value("genres") != nil
-            body = #"{"TotalRecordCount":\#(filtered ? 12 : 200),"Items":[{"Id":"1","Name":"ABC","ChannelNumber":"7","ImageTags":{"Primary":"t"},"UserData":{"IsFavorite":true}},{"Id":"2","Name":" "}]}"#
+            body = #"{"TotalRecordCount":\#(components.host == "cold.test" ? 101 : filtered ? 12 : 200),"Items":[{"Id":"1","Name":"ABC","ChannelNumber":"7","ImageTags":{"Primary":"t"},"UserData":{"IsFavorite":true}},{"Id":"2","Name":" "}]}"#
         case "/LiveTv/Programs":
             body = #"""
             {"Items":[{"Id":"p","Name":"News","ChannelId":"1","StartDate":"2026-12-21T19:00:00.000Z","EndDate":"2026-12-21T22:00:00.0000000Z"},

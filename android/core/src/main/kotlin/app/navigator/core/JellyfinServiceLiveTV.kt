@@ -160,25 +160,34 @@ public suspend fun JellyfinService.hasLiveTV(): Boolean {
  * A server that serves a playlist keeps the provider's groups as the
  * channels' genres. One with a tuner has no groups, but can filter by
  * what is on. A server ignores a filter it does not know and returns
- * every channel, so a filter counts only when it shortens the list.
+ * every channel, so the groups count only when a name that no group has
+ * finds nothing, and a category only when it shortens the list.
+ *
+ * Throws when the server does not answer, so that nobody takes a bad
+ * moment for a server without groups.
  */
 public suspend fun JellyfinService.liveGroups(): List<LiveChannelGroup> = coroutineScope {
-  val everyChannel = async { liveCount(LiveChannelGroup.All) }
-  val names = runCatchingCancellable { liveGenres() }.getOrNull().orEmpty().mapNotNull { it.name?.nonBlank }
-  val total = everyChannel.await()
+  val names = liveGenres().mapNotNull { it.name?.nonBlank }
   val first = names.firstOrNull()
   if (first != null) {
-    val count = runCatchingCancellable { liveCount(LiveChannelGroup.Named(first)) }.getOrNull()
-    if (count != null && count > 0 && (count < total || names.size == 1)) {
+    // not the totals: aiostreams only counts one page ahead until it has read
+    // its whole list, so one group and every channel can both say 101.
+    val known = async { liveCount(LiveChannelGroup.Named(first)) }
+    val unknown = async { liveCount(LiveChannelGroup.Named(MISSING_GROUP)) }
+    if (known.await() > 0 && unknown.await() == 0) {
       return@coroutineScope names.distinct().map { LiveChannelGroup.Named(it) }
     }
   }
+  val total = liveCount(LiveChannelGroup.All)
   val counts = LiveChannelGroup.Category.entries.map { category ->
     category to async { runCatchingCancellable { liveCount(LiveChannelGroup.InCategory(category)) }.getOrNull() ?: 0 }
   }
   counts.filter { (_, count) -> count.await() in 1 until maxOf(1, total) }
     .map { (category, _) -> LiveChannelGroup.InCategory(category) }
 }
+
+/** A name no provider uses, to see if the server filters by names at all. */
+private const val MISSING_GROUP = "navigator-no-such-group"
 
 private suspend fun JellyfinService.liveGenres(): List<LiveRows.Row> {
   val rows = liveRows("/Genres", mapOf("userId" to session.userID, "includeItemTypes" to "TvChannel")).items.orEmpty()
