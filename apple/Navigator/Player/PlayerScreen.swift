@@ -236,7 +236,7 @@ private struct PlayerContent: View {
                 onSwipeEnded: { adjustments.end() }
             )
             .accessibilityHidden(true)
-            PlayerVolumeHost(adjustments: adjustments)
+            PlayerVolumeHost(adjustments: adjustments, engine: engine)
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -340,7 +340,8 @@ private struct PlayerContent: View {
                     fontSize: layout.subtitleFontSize,
                     size: settings.subtitleSize,
                     color: settings.subtitleColor,
-                    outline: settings.subtitleOutline
+                    outline: settings.subtitleOutline,
+                    background: settings.subtitleBackground
                 )
                     .frame(maxWidth: maxWidth)
             }
@@ -363,7 +364,8 @@ private struct PlayerContent: View {
             fontSize: layout.subtitleFontSize,
             size: settings.secondarySubtitleSize,
             color: settings.subtitleColor,
-            outline: settings.subtitleOutline
+            outline: settings.subtitleOutline,
+            background: settings.subtitleBackground
         )
         .opacity(Double(settings.secondarySubtitleOpacity) / 100)
         .accessibilityIdentifier("player-subtitle-secondary")
@@ -870,7 +872,7 @@ private struct PlayerContent: View {
     }
 }
 
-private extension PlayerVideoFit {
+extension PlayerVideoFit {
     var icon: PlayerIcon {
         switch self {
         case .fit: .fitScan
@@ -887,7 +889,7 @@ private extension PlayerVideoFit {
 /// as in the mobile app. A vertical swipe changes brightness on the leading
 /// half and volume on the trailing half. SwiftUI gestures, so the chrome
 /// above it takes its own touches first.
-private struct PlayerGesturePlane: View {
+struct PlayerGesturePlane: View {
     let onTap: () -> Void
     let onDoubleTap: (Double) -> Void
     let onHoldBegan: () -> Void

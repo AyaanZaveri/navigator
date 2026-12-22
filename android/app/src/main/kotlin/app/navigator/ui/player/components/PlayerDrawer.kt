@@ -438,6 +438,8 @@ fun ColumnScope.PlayerTracksPanel(
   onTimingReset: () -> Unit,
   flagImage: (@Composable (region: String) -> Unit)? = null,
   videoSection: (@Composable ColumnScope.() -> Unit)? = null,
+  /** Says why there are no subtitles. Null leaves the section out. */
+  noSubtitles: String? = null,
 ) {
   Column(
     Modifier
@@ -474,12 +476,22 @@ fun ColumnScope.PlayerTracksPanel(
           PlayerDrawerRow(
             label = track.label,
             detail = track.detail,
-            leading = PlayerDrawerLeading.Language(track.language, track.flag),
+            leading = track.leading,
             selected = track.selected,
             flagImage = flagImage,
             onClick = { onSelectSubtitle(track.id) },
           )
         }
+      }
+    }
+    if (state.subtitles.isEmpty() && noSubtitles != null) {
+      PlayerDrawerSection(stringResource(R.string.player_subtitles)) {
+        Text(
+          noSubtitles,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          style = PlayerType.drawerEmpty,
+          color = Color.White.copy(alpha = 0.65f),
+        )
       }
     }
     if (state.secondarySubtitles.isNotEmpty()) {
@@ -494,7 +506,7 @@ fun ColumnScope.PlayerTracksPanel(
           PlayerDrawerRow(
             label = track.label,
             detail = track.detail,
-            leading = PlayerDrawerLeading.Language(track.language, track.flag),
+            leading = track.leading,
             selected = track.selected,
             flagImage = flagImage,
             onClick = { onSelectSecondarySubtitle(track.id) },
@@ -502,7 +514,7 @@ fun ColumnScope.PlayerTracksPanel(
         }
       }
     }
-    if (state.audio.isEmpty() && state.subtitles.isEmpty()) {
+    if (state.audio.isEmpty() && state.subtitles.isEmpty() && noSubtitles == null) {
       Text(
         stringResource(R.string.player_no_tracks),
         modifier = Modifier.padding(12.dp),

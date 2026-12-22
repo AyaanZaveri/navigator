@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- circle-flags (MIT, HatScripts): the same KW flag as Assets.xcassets/Flags. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:fillColor="#FFEEEEEE"
+        android:pathData="M138.4 147 512 167v178l-373.6 20z" />
+    <path
+        android:fillColor="#FF6DA544"
+        android:pathData="m0 0 138.4 167H512V0z" />
+    <path
+        android:fillColor="#FFD80027"
+        android:pathData="m0 512 138.4-167H512v167z" />
+    <path
+        android:fillColor="#FF333333"
+        android:pathData="M167 167 0 0v512l167-167z" />
+</vector>

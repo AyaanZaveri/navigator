@@ -31,9 +31,9 @@ data class Palette(
   val mutedForeground: Color,
   /**
    * Secondary text on a translucent sheet. The layered material shows 20%
-   * of the blurred page, so the surface ranges from #CCCCCC to white in
-   * light mode and from #121212 to #454545 in dark mode; this stays at
-   * 4.5:1 across both ranges.
+   * of the blurred page's brightness, so the surface ranges from #CCCCCC to
+   * white in light mode and from #121212 to #454545 in dark mode, and 50% of
+   * its color; this stays at 4.5:1 over any page, vivid artwork included.
    */
   val glassMutedForeground: Color,
   /** Error text on a translucent sheet, at 4.5:1 across the same ranges. */
@@ -59,7 +59,8 @@ data class Palette(
   val action: Action,
   /**
    * The Android layered material tint (mobile DESIGN.md, "Native
-   * navigation"): 80% of the theme surface over the blur.
+   * navigation"): 80% of the theme surface over the blur. The layered
+   * material lets more of the page's color through (`GlassSurface.kt`).
    */
   val materialTint: Color,
   /** The tab bar veil over its blur: near-opaque where there is no blur. */
@@ -114,8 +115,8 @@ data class Palette(
       muted = Color(0xFFF5F5F5),
       mutedForeground = Color(0xFF636363),
       glassMutedForeground = Color(0xFF4D4D4D),
-      // oklch(0.479 0.194 27.1): destructive's hue, darkened until it clears 4.5:1 on #CCCCCC.
-      glassDestructive = Color(0xFFB10311),
+      // destructive's hue, darkened until it clears 4.5:1 on #CCCCCC and on the vivid colors of the same brightness.
+      glassDestructive = Color(0xFFA80010),
       accent = Color(0xFFF5F5F5),
       accentForeground = Color(0xFF171717),
       destructive = Color(0xFFDF2225),
@@ -163,10 +164,10 @@ data class Palette(
       secondaryForeground = Color(0xFFFAFAFA),
       muted = Color(0xFF262626),
       mutedForeground = Color(0xFFA1A1A1),
-      // lighter than muted text: bright artwork under the blur lifts the glass to #454545.
-      glassMutedForeground = Color(0xFFB2B2B2),
-      // oklch(0.779 0.127 22.2): destructive's hue, lightened until it clears 4.5:1 on #454545.
-      glassDestructive = Color(0xFFFE9592),
+      // lighter than muted text: bright artwork under the blur lifts the glass to #454545, and vivid artwork a little past it.
+      glassMutedForeground = Color(0xFFC2C2C2),
+      // destructive's hue, lightened until it clears 4.5:1 on #454545 and on the vivid colors of the same brightness.
+      glassDestructive = Color(0xFFFFA9A6),
       accent = Color(0xFF262626),
       accentForeground = Color(0xFFFAFAFA),
       destructive = Color(0xFFFF6467),

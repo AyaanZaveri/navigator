@@ -921,14 +921,21 @@ private fun RetryButton(onRetry: () -> Unit) {
 
 /** An empty or error state: an icon, a title, a hint and actions. */
 @Composable
-private fun LibraryMessage(title: String, hint: String, modifier: Modifier = Modifier, actions: @Composable () -> Unit) {
+internal fun LibraryMessage(
+  title: String,
+  hint: String,
+  modifier: Modifier = Modifier,
+  icon: Lucide = Lucide.clapperboard,
+  tag: String = "library-message",
+  actions: @Composable () -> Unit,
+) {
   val palette = NavigatorTheme.palette
   Column(
     modifier
       .fillMaxWidth()
       .heightIn(min = 300.dp)
       .padding(vertical = Spacing.xxxl)
-      .testTag("library-message"),
+      .testTag(tag),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterVertically),
   ) {
@@ -936,7 +943,7 @@ private fun LibraryMessage(title: String, hint: String, modifier: Modifier = Mod
       Modifier.size(48.dp).background(palette.muted, RoundedCornerShape(Radius.largeButton)),
       contentAlignment = Alignment.Center,
     ) {
-      LucideIcon(Lucide.clapperboard, size = 24.dp, tint = palette.mutedForeground)
+      LucideIcon(icon, size = 24.dp, tint = palette.mutedForeground)
     }
     Text(
       title,

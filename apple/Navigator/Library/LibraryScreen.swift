@@ -372,7 +372,7 @@ private struct LibraryViewOptions: View {
 }
 /// The bar's round glass for a button drawn off the bar: as tall as the
 /// account pill beside it.
-private struct OwnGlassCircle: ViewModifier {
+struct OwnGlassCircle: ViewModifier {
     let enabled: Bool
 
     func body(content: Content) -> some View {

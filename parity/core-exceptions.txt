@@ -3,8 +3,8 @@
 # scripts/parity.py check fails on a gap that is not listed here, and on a listed line
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
-android/core/src/test/kotlin/app/navigator/core/player/AutoChaptersTests.kt::ranks whole and rare phrases above small talk  # skip: ranking helps Gemini Nano; the Apple model scored no better with it
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveLineup.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
@@ -26,6 +26,9 @@ android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::prefet
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::refresh fills card artwork for the first cards of each row before it publishes  # todo
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::the cache keeps the newest 4000 entries  # todo
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::this launch's finds win over the file  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleChoicesMatchTheWebValues  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleOpacityClampsAndSnapsToTens  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleSettingsDefaultPersistAndReset  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::artworkSidecarValidationAllowsPublicHTTPSAndRejectsOffOriginCredentials  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::fetchSidecarsDownloadsPublicHTTPSArtworkAndRejectsOffOriginCredentialsAndSubtitles  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::episodeDownloadPlanMergesProviderSeriesAndEpisodeMetadataAndSeasonFacts  # todo
@@ -34,47 +37,16 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.sw
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::unreachableProviderFallsBackToJellyfinWithoutFailingDownload  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::download plan merges selected provider metadata and credential free artwork  # todo
 android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::sidecar artwork policy allows credential free https and blocks off origin auth  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrickplaySourceTests.swift  # todo
-android/core/src/test/kotlin/app/navigator/core/HomeStartupDetailsTests.kt  # todo
-android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # skip: Kotlin tests of the Jellyfin requests and extra store cases that Swift covers with no stub server
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourcePassesAServerThatSortsAndCountsNames  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresNameBounds  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
-android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
-android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
-android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsLowAboveTheChrome  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::smallWindowsLandInBetween  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::bitmapCuesSitInThePicture  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::compactPortraitPhone  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::episodeNamesTheShowAndPutsTheEpisodeAbove  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::iPhoneDrawerFollowsTheSensorHousingAndDisplayCorner  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::landscapePhone  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::landscapePhoneTimelineSitsOnItsMargin  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::liftClearsTheVisibleChromeOnly  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::loadingWordmarkSlot  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::movieShowsItsYear  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::oneSidedCutoutKeepsTheTimelineCentered  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::styleMatchesTheWebDefault  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tablet  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tabletCornersBalance  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tinyWindowStillFits  # todo
-android/core/src/test/kotlin/app/navigator/core/player/PlayerPresentationTests.kt::video framing cycles through fit fill and stretch  # todo
-apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerTimelineTests.swift  # todo
-android/core/src/test/kotlin/app/navigator/core/player/KeyframeIndexerTests.kt  # skip: tests for the Android-only keyframe index
-android/core/src/test/kotlin/app/navigator/core/player/MatroskaChaptersTests.kt  # skip: tests for the Android-only chapter reader
-android/core/src/test/kotlin/app/navigator/core/player/PlayerClockFormatTests.kt  # todo
-android/core/src/test/kotlin/app/navigator/core/player/PlayerLayoutMetricsTests.kt  # todo
-android/core/src/test/kotlin/app/navigator/core/player/PlayerMetadataTests.kt  # todo
-android/core/src/test/kotlin/app/navigator/core/player/PlayerTimelineMathTests.kt  # todo
-android/core/src/test/kotlin/app/navigator/core/player/SubtitleBitmapLayoutTests.kt  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleChoicesMatchTheWebValues  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleOpacityClampsAndSnapsToTens  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleSettingsDefaultPersistAndReset  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aChannelWithoutAScheduleIsNotAskedEachMinute  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aFailedLookIsTriedAgain  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aProgramThatEndedIsReplaced  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theChannelListAsksForTheProgramsNearTheViewerFirst  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theNeighborsEndWithTheList  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theNextProgramIsThereBeforeTheLastOneEnds  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::textStreamsGetWebVTTURLsAndPictureStreamsDoNot  # todo
@@ -88,7 +60,42 @@ android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::secon
 android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::second subtitle settings persist and reset with the appearance  # todo
 android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::second subtitle values match the shared spec  # todo
 android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::unknown stored second subtitle values fall back to the defaults  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TaskDeadlineTests.swift  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrackPreferenceServiceTests.swift::playbackDetailReadsTrickplayChaptersAndResume  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/TrickplaySourceTests.swift  # todo
+android/core/src/test/kotlin/app/navigator/core/HomeStartupDetailsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # skip: Kotlin tests of the Jellyfin requests and extra store cases that Swift covers with no stub server
+android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
+android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
+android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/AutoChaptersTests.kt::ranks whole and rare phrases above small talk  # skip: ranking helps Gemini Nano; the Apple model scored no better with it
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsLowAboveTheChrome  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPhoneLandscapeAnchorsLowOnTheTrailingSide  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::smallWindowsLandInBetween  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::bitmapCuesSitInThePicture  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::compactPortraitPhone  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::episodeNamesTheShowAndPutsTheEpisodeAbove  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::iPhoneDrawerFollowsTheSensorHousingAndDisplayCorner  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::landscapePhone  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::landscapePhoneTimelineSitsOnItsMargin  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::liftClearsTheVisibleChromeOnly  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::loadingWordmarkSlot  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::movieShowsItsYear  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::oneSidedCutoutKeepsTheTimelineCentered  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryCueLookupFollowsTheSubtitleDelay  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryTopPlacementStaysInsideTheSafeArea  # todo
 android/core/src/test/kotlin/app/navigator/core/SeerrClientTests.kt::the account keeps an answer until the connection goes away  # skip: SeerrAccount is in the app target on iOS, not in NavigatorKit
 android/core/src/test/kotlin/app/navigator/core/SeerrMetadataTests.kt::connecting seerr starts new title caches once  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::styleMatchesTheWebDefault  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tablet  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tabletCornersBalance  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::tinyWindowStillFits  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerPresentationTests.kt::video framing cycles through fit fill and stretch  # todo
+apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerTimelineTests.swift  # todo
+android/core/src/test/kotlin/app/navigator/core/player/KeyframeIndexerTests.kt  # skip: tests for the Android-only keyframe index
+android/core/src/test/kotlin/app/navigator/core/player/MatroskaChaptersTests.kt  # skip: tests for the Android-only chapter reader
+android/core/src/test/kotlin/app/navigator/core/player/PlayerClockFormatTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerLayoutMetricsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerMetadataTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/PlayerTimelineMathTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/player/SubtitleBitmapLayoutTests.kt  # todo

@@ -23,6 +23,9 @@ import kotlin.math.roundToInt
  * Plain arrays only, so it tests on the JVM. Use one instance from one thread.
  */
 internal class PlayerGlassBlur {
+  /** The sides where the screen shows a black bar next to the picture. */
+  data class Bars(val left: Boolean = false, val top: Boolean = false, val right: Boolean = false, val bottom: Boolean = false)
+
   var width = 0
     private set
   var height = 0
@@ -36,15 +39,21 @@ internal class PlayerGlassBlur {
    * Reads an sRGB ARGB copy of [sourceWidth] by [sourceHeight] px into the
    * glass planes at half that size. With [lift], each channel is read as
    * linear light and encoded, which undoes the dim copy of an HDR surface.
+   *
+   * [pad] glass pixels go around the picture before the blur: black on the
+   * sides in [bars], and the picture's own edge on the others. So glass
+   * over a black bar is dark, and glass across the picture's edge fades.
    */
-  fun readArgb(source: IntArray, sourceWidth: Int, sourceHeight: Int, lift: Boolean) {
-    resize(sourceWidth / 2, sourceHeight / 2)
+  fun readArgb(source: IntArray, sourceWidth: Int, sourceHeight: Int, lift: Boolean, pad: Int = 0, bars: Bars = Bars()) {
+    val w = sourceWidth / 2
+    val h = sourceHeight / 2
+    resize(w + 2 * pad, h + 2 * pad)
     val curve = if (lift) argbLifted else argbPlain
-    var o = 0
-    for (y in 0 until height) {
+    for (y in 0 until h) {
       val row0 = (2 * y) * sourceWidth
       val row1 = row0 + sourceWidth
-      for (x in 0 until width) {
+      var o = (y + pad) * width + pad
+      for (x in 0 until w) {
         val a = source[row0 + 2 * x]
         val b = source[row0 + 2 * x + 1]
         val c = source[row1 + 2 * x]
@@ -55,20 +64,23 @@ internal class PlayerGlassBlur {
         o++
       }
     }
+    surround(w, h, pad, bars)
   }
 
   /**
    * Reads a half-float RGBA copy in linear light (an HDR surface copied
    * into an F16 bitmap) at half its size. With [lift], as [readArgb].
    */
-  fun readHalf(source: ShortArray, sourceWidth: Int, sourceHeight: Int, lift: Boolean) {
-    resize(sourceWidth / 2, sourceHeight / 2)
+  fun readHalf(source: ShortArray, sourceWidth: Int, sourceHeight: Int, lift: Boolean, pad: Int = 0, bars: Bars = Bars()) {
+    val w = sourceWidth / 2
+    val h = sourceHeight / 2
+    resize(w + 2 * pad, h + 2 * pad)
     val curve = if (lift) halfLifted else halfPlain
-    var o = 0
-    for (y in 0 until height) {
+    for (y in 0 until h) {
       val row0 = (2 * y) * sourceWidth * 4
       val row1 = row0 + sourceWidth * 4
-      for (x in 0 until width) {
+      var o = (y + pad) * width + pad
+      for (x in 0 until w) {
         val a = row0 + 8 * x
         val c = row1 + 8 * x
         for (channel in 0 until 3) {
@@ -81,6 +93,24 @@ internal class PlayerGlassBlur {
           }
         }
         o++
+      }
+    }
+    surround(w, h, pad, bars)
+  }
+
+  /** Fills the [pad] pixels around the [w] by [h] picture in each plane. */
+  private fun surround(w: Int, h: Int, pad: Int, bars: Bars) {
+    if (pad <= 0 || w <= 0 || h <= 0) return
+    for (plane in arrayOf(red, green, blue)) {
+      for (y in pad until pad + h) {
+        val row = y * width
+        plane.fill(if (bars.left) 0f else plane[row + pad], row, row + pad)
+        plane.fill(if (bars.right) 0f else plane[row + pad + w - 1], row + pad + w, row + width)
+      }
+      for (y in 0 until pad) {
+        val below = pad + h + y
+        if (bars.top) plane.fill(0f, y * width, (y + 1) * width) else plane.copyInto(plane, y * width, pad * width, (pad + 1) * width)
+        if (bars.bottom) plane.fill(0f, below * width, (below + 1) * width) else plane.copyInto(plane, below * width, (pad + h - 1) * width, (pad + h) * width)
       }
     }
   }

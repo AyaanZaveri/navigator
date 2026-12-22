@@ -32,6 +32,9 @@ enum class NavigatorFace(val weight: FontWeight) {
   companion object {
     /** All four faces share the same vertical metrics: 1.2 times the size. */
     const val naturalLineHeight: Float = 1.2f
+
+    /** The height of a capital in all four faces, for artwork that lines up with text. */
+    const val capHeight: Float = 0.707f
   }
 }
 

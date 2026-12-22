@@ -212,6 +212,8 @@ public final class AVPlayerEngine: PlayerEngine {
 
     public func setAudioDelay(_ seconds: Double) {}
 
+    public func setVolume(_ volume: Double) { player.volume = Float(volume) }
+
     public func stop() {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -260,6 +262,8 @@ public final class AVPlayerEngine: PlayerEngine {
         pictureInPictureSourceID += 1
         return view
     }
+
+    public func lastPicture() async -> PlayerStill? { await PlayerStillReader.read(player) }
 
     public func pictureRect(in bounds: CGRect) -> CGRect {
         if let rect = layerView?.playerLayer.videoRect, !rect.isEmpty { return rect }

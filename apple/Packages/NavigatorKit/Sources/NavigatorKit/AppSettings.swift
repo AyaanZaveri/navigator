@@ -27,9 +27,12 @@ public final class AppSettings {
         public static let hapticsEnabled = "navigator.haptics.enabled"
         public static let liquidGlassEnabled = "navigator.liquidGlass.enabled"
         public static let askNavigatorEnabled = "navigator.askNavigator.enabled"
+        public static let channelLogoSource = "navigator.liveTV.channelLogos"
+        public static let liveSubtitlesEnabled = "navigator.liveTV.subtitles"
         public static let subtitleSize = "navigator.subtitles.size"
         public static let subtitleColor = "navigator.subtitles.color"
         public static let subtitleOutline = "navigator.subtitles.outline"
+        public static let subtitleBackground = "navigator.subtitles.background"
         public static let secondarySubtitlePlacement = "navigator.subtitles.secondaryPlacement"
         public static let secondarySubtitleSize = "navigator.subtitles.secondarySize"
         public static let secondarySubtitleOpacity = "navigator.subtitles.secondaryOpacity"
@@ -57,6 +60,17 @@ public final class AppSettings {
         didSet { defaults.set(askNavigatorEnabled, forKey: Key.askNavigatorEnabled) }
     }
 
+    // parity: settings.channel-logos
+    /// Where channel logos come from. Automatic by default: it needs no download.
+    public var channelLogoSource: ChannelLogoSource {
+        didSet { defaults.set(channelLogoSource.rawValue, forKey: Key.channelLogoSource) }
+    }
+
+    /// Subtitles on TV channels. The last choice in the player holds for every channel.
+    public var liveSubtitlesEnabled: Bool {
+        didSet { defaults.set(liveSubtitlesEnabled, forKey: Key.liveSubtitlesEnabled) }
+    }
+
     /// Text subtitle size. Standard by default.
     public var subtitleSize: SubtitleSize {
         didSet { defaults.set(subtitleSize.rawValue, forKey: Key.subtitleSize) }
@@ -70,6 +84,11 @@ public final class AppSettings {
     /// The black outline around text subtitles. Thin by default.
     public var subtitleOutline: SubtitleOutline {
         didSet { defaults.set(subtitleOutline.rawValue, forKey: Key.subtitleOutline) }
+    }
+
+    /// The box behind text subtitles. None by default.
+    public var subtitleBackground: SubtitleBackground {
+        didSet { defaults.set(subtitleBackground.rawValue, forKey: Key.subtitleBackground) }
     }
 
     // parity: player.subtitle-secondary
@@ -99,6 +118,7 @@ public final class AppSettings {
     /// Reset button. The second-track settings count too.
     public var subtitleAppearanceIsDefault: Bool {
         subtitleSize == .standard && subtitleColor == .white && subtitleOutline == .thin
+            && subtitleBackground == .none
             && secondarySubtitlePlacement == .top && secondarySubtitleSize == .small
             && secondarySubtitleOpacity == SecondarySubtitleOpacity.standard
     }
@@ -107,6 +127,7 @@ public final class AppSettings {
         subtitleSize = .standard
         subtitleColor = .white
         subtitleOutline = .thin
+        subtitleBackground = .none
         secondarySubtitlePlacement = .top
         secondarySubtitleSize = .small
         secondarySubtitleOpacity = SecondarySubtitleOpacity.standard
@@ -120,9 +141,12 @@ public final class AppSettings {
         hapticsEnabled = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
         liquidGlassEnabled = defaults.object(forKey: Key.liquidGlassEnabled) as? Bool ?? true
         askNavigatorEnabled = defaults.object(forKey: Key.askNavigatorEnabled) as? Bool ?? true
+        channelLogoSource = defaults.string(forKey: Key.channelLogoSource).flatMap(ChannelLogoSource.init(rawValue:)) ?? .automatic
+        liveSubtitlesEnabled = defaults.object(forKey: Key.liveSubtitlesEnabled) as? Bool ?? false
         subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard
         subtitleColor = defaults.string(forKey: Key.subtitleColor).flatMap(SubtitleColor.init(rawValue:)) ?? .white
         subtitleOutline = defaults.string(forKey: Key.subtitleOutline).flatMap(SubtitleOutline.init(rawValue:)) ?? .thin
+        subtitleBackground = defaults.string(forKey: Key.subtitleBackground).flatMap(SubtitleBackground.init(rawValue:)) ?? .none
         secondarySubtitlePlacement = defaults.string(forKey: Key.secondarySubtitlePlacement).flatMap(SecondarySubtitlePlacement.init(rawValue:)) ?? .top
         secondarySubtitleSize = defaults.string(forKey: Key.secondarySubtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .small
         secondarySubtitleOpacity = (defaults.object(forKey: Key.secondarySubtitleOpacity) as? Int).map(SecondarySubtitleOpacity.clamp) ?? SecondarySubtitleOpacity.standard

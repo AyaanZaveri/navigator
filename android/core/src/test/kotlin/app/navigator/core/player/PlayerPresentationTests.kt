@@ -21,7 +21,13 @@ class PlayerTrackLanguageTests {
     assertEquals(listOf("English", "SDH", "en"), display("English SDH", "en"))
     assertEquals(listOf("English", "AAC", "en"), display("en", "en", "aac"))
     assertEquals(listOf("Commentary", null, null), display("Commentary", null))
+    // a channel's captions seldom say their language.
+    assertEquals(listOf("Closed captions", null, null), display("Closed Captions", null, "eia_608"))
+    assertEquals(listOf("English", "Closed Captions", "en"), display("Closed Captions", "eng", "eia_608"))
     assertEquals(listOf("Track 3", null, null), display(null, null, index = 2))
+    assertEquals(listOf("Track 1", "Dolby Digital", null), display(null, "und", "ac3"))
+    assertEquals(listOf("Track 1", "Dolby Digital", null), display("UND (ac3)", "und", "ac3"))
+    assertEquals(listOf("Commentary", null, null), display("Commentary", "und"))
   }
 
   @Test fun `engine names do not repeat the language or codec`() {

@@ -1,5 +1,8 @@
 package app.navigator.core
 
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -25,6 +28,9 @@ enum class HapticFeedback {
 
   /** A scrub across the dot rail reached another dot. */
   railDot,
+
+  /** A half hour of the live TV guide passed the logos during a swipe. */
+  guideTime,
 
   /**
    * Something the person waited on worked: a download finished, sign-in or
@@ -69,7 +75,7 @@ enum class HapticFeedback {
       impact -> HapticEffect.lightImpact
       success -> HapticEffect.success
       endStop -> HapticEffect.rigidImpact
-      reveal -> HapticEffect.tick
+      reveal, guideTime -> HapticEffect.tick
       toggleOn -> HapticEffect.toggleOn
       toggleOff -> HapticEffect.toggleOff
       hold -> HapticEffect.mediumImpact
@@ -157,6 +163,35 @@ class HapticEndStop {
 
   companion object {
     const val release: Double = 0.02
+  }
+}
+
+/**
+ * Decides when a value dragged along evenly spaced lines, at 0, 1, 2 and so
+ * on, passes one, so a haptic marks it as a picker does. A line plays again
+ * only after the value was [release] away from it, so a finger that rests on
+ * a line never buzzes. Pair it with [HapticThrottle] where a fling can run on.
+ */
+class HapticDetent {
+  private var last: Double? = null
+  private var line: Double? = null
+
+  /** Feeds the next value and returns true when the haptic should play. */
+  fun passed(value: Double): Boolean {
+    val from = last
+    last = value
+    line?.let { if (abs(value - it) > release) line = null }
+    if (from == null || value == from) return false
+    // reaching a line counts and leaving it does not, so a drag that starts on one is quiet.
+    val near = if (value > from) floor(value) else ceil(value)
+    val reached = if (value > from) near > from else near < from
+    if (!reached || near == line) return false
+    line = near
+    return true
+  }
+
+  companion object {
+    const val release: Double = 0.1
   }
 }
 

@@ -2,7 +2,8 @@ import NavigatorKit
 import SwiftUI
 
 // parity: platform.tab-shell
-/// The shell: Home, Library and Downloads on iOS, with Search in its own
+/// The shell: Home, Live TV when the server has it, Library and Downloads
+/// on iOS, with Search in its own
 /// circle at the end of the bar (Home, Search and Settings on Apple TV),
 /// each with its own navigation stack. Settings and
 /// Ask Navigator open from the account pill on iOS, so the tab bar holds
@@ -20,6 +21,7 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(AppRouter.self) private var router
     #if os(iOS)
+    @Environment(AppModel.self) private var app
     @Environment(HapticsService.self) private var haptics
     @Environment(AppSettings.self) private var settings
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -46,6 +48,18 @@ struct MainTabView: View {
                 TabLabel(tab: .library, selected: router.tab == .library)
             }
             .accessibilityIdentifier(AppTab.library.accessibilityIdentifier)
+
+            // a place of its own, not a library chip: channels go by the clock
+            // and by the provider's groups, not by title. a server without live
+            // tv keeps the four tabs it had, and library keeps its place either way.
+            if showsLiveTV {
+                Tab(value: AppTab.liveTV) {
+                    TabStack(tab: .liveTV) { LiveTVScreen() }
+                } label: {
+                    TabLabel(tab: .liveTV, selected: router.tab == .liveTV)
+                }
+                .accessibilityIdentifier(AppTab.liveTV.accessibilityIdentifier)
+            }
 
             Tab(value: AppTab.downloads) {
                 TabStack(tab: .downloads) { DownloadsScreen() }
@@ -83,6 +97,10 @@ struct MainTabView: View {
         #if os(iOS)
         .background { DownloadFinishHaptic() }
         .environment(askContexts)
+        .onChange(of: showsLiveTV) { _, shows in
+            // signed out, or on a server without channels, while the tab was open.
+            if !shows, router.tab == .liveTV { router.tab = .home }
+        }
         // ask is an action, not a place, so it lives in the account pill
         // and on title pages instead of the tab bar.
         .environment(\.openAskNavigator, askAction)
@@ -110,6 +128,8 @@ extension MainTabView {
     }
 
     #if os(iOS)
+    private var showsLiveTV: Bool { app.liveTV?.isAvailable == true }
+
     /// Nil hides Ask's buttons: off in Settings, or the device cannot run it.
     private var askAction: (@MainActor () -> Void)? {
         guard settings.askNavigatorEnabled, AskAvailability.current != .unsupported else { return nil }

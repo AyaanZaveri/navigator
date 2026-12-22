@@ -80,6 +80,30 @@ public enum SubtitleOutline: String, CaseIterable, Sendable {
     }
 }
 
+/// The black box behind text subtitles.
+public enum SubtitleBackground: String, CaseIterable, Sendable {
+    case none
+    case translucent
+    case solid
+
+    public var title: String {
+        switch self {
+        case .none: "None"
+        case .translucent: "Translucent"
+        case .solid: "Solid"
+        }
+    }
+
+    /// Translucent is dark enough to read white text on a white picture.
+    public var opacity: Double {
+        switch self {
+        case .none: 0
+        case .translucent: 0.6
+        case .solid: 1
+        }
+    }
+}
+
 /// Where the second subtitle track sits. The values match the web player's
 /// `secondarySubtitlePlacement` setting.
 public enum SecondarySubtitlePlacement: String, CaseIterable, Sendable {

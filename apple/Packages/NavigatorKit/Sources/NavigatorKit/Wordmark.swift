@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// The visible ink of a title logo, as fractions of its image canvas.
-public struct WordmarkBounds: Equatable, Sendable {
+public struct WordmarkBounds: Codable, Equatable, Sendable {
     public var left: Double
     public var top: Double
     public var width: Double

@@ -167,6 +167,12 @@ public enum PlayerSubtitleStyle {
     public static let outlineWidth: Double = 1.5
     public static let maxWidthFraction: Double = 0.9
 
+    /// The optional box behind the text: its padding and corner radius, as
+    /// shares of the text size.
+    public static let boxPaddingX: Double = 0.4
+    public static let boxPaddingY: Double = 0.15
+    public static let boxRadius: Double = 0.25
+
     public static func fontSize(width: Double) -> Double {
         max(18, min(30, width * 0.021))
     }

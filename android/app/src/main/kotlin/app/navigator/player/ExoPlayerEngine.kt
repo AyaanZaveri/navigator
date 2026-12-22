@@ -17,6 +17,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
@@ -31,14 +32,19 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import app.navigator.core.ExternalSubtitle
 import app.navigator.core.PlaybackClient
 import app.navigator.core.player.PlayerSyncMath
 import app.navigator.core.player.PlayerVideoFit
+import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -96,6 +102,25 @@ class ExoPlayerEngine(
   private var outputCapabilities: AudioCapabilities? = null
   private var pendingLoad: ((Throwable?) -> Unit)? = null
 
+  /** The channel being recorded, for a live stream that is not a playlist. */
+  private var recording: LiveRecording? = null
+  @Volatile private var isLive = false
+  private val frameRate = FrameRateMeter()
+
+  /** The subtitle track the viewer chose on a channel, by ID. Films keep the player's own selection. */
+  private var liveSubtitle: Int? = null
+
+  /** The channel's caption track has shown words. An empty one looks the same until then. */
+  private var captionsHeard = false
+
+  /** Told when a frame goes to the surface, with the `System.nanoTime` it shows at. Called off the main thread. */
+  @Volatile var onFrameReleased: ((Long) -> Unit)? = null
+  // the player takes one listener, so the meter and the glass share it.
+  private val frameListener = VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, _, _ ->
+    if (isLive) frameRate.add(presentationTimeUs)
+    onFrameReleased?.invoke(releaseTimeNs)
+  }
+
   private val listener = object : Player.Listener {
     override fun onRenderedFirstFrame() {
       firstFrame = true
@@ -108,7 +133,15 @@ class ExoPlayerEngine(
       if (playbackState == Player.STATE_READY) finishLoad(null)
     }
 
+    override fun onCues(cueGroup: CueGroup) {
+      if (!isLive || captionsHeard || !readsCaptions()) return
+      if (cueGroup.cues.none { !it.text.isNullOrBlank() }) return
+      captionsHeard = true
+      Log.i(LOG_TAG, "captions found at ${player.currentPosition}ms")
+    }
+
     override fun onTracksChanged(tracks: Tracks) {
+      if (isLive) selectLiveSubtitle()
       // a video no decoder here can take (dolby vision profile 5 on a phone
       // without a dolby vision decoder) still plays its audio, so the loading
       // art would wait forever for a first frame. failing the load lets the
@@ -137,6 +170,8 @@ class ExoPlayerEngine(
   }
 
   init {
+    // films need it too: the glass over the video copies each frame as it goes out.
+    player.setVideoFrameMetadataListener(frameListener)
     player.addListener(listener)
   }
 
@@ -160,7 +195,7 @@ class ExoPlayerEngine(
     }
     val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { it / 1000.0 } ?: 0.0
     val (audio, selectedAudio) = tracks(C.TRACK_TYPE_AUDIO)
-    val (subtitles, selectedSubtitle) = tracks(C.TRACK_TYPE_TEXT)
+    val (subtitles, selectedSubtitle) = if (isLive) liveSubtitles() else tracks(C.TRACK_TYPE_TEXT)
     return PlayerEngineSnapshot(
       status = status,
       position = player.currentPosition.coerceAtLeast(0) / 1000.0,
@@ -181,7 +216,30 @@ class ExoPlayerEngine(
       supportsSubtitleDelay = true,
       audioDelay = audioDelay,
       supportsAudioDelay = supportsAudioDelay(),
-    )
+      videoFacts = videoFacts(),
+    ).let { if (isLive) live(it) else it }
+  }
+
+  // a transport stream seldom says its frame rate, so it is counted.
+  private fun videoFacts(): PlayerVideoFacts? {
+    val format = player.videoFormat ?: return null
+    if (format.width <= 0 || format.height <= 0) return null
+    return PlayerVideoFacts(format.width, format.height, format.frameRate.takeIf { it > 0 }?.toDouble() ?: frameRate.rate)
+  }
+
+  /** Adds how far a live stream can go back. */
+  private fun live(snapshot: PlayerEngineSnapshot): PlayerEngineSnapshot {
+    recording?.let { recording ->
+      val range = recording.range
+      return snapshot.copy(
+        liveRange = range,
+        secondsBehindLive = maxOf(0.0, range.endInclusive - snapshot.position),
+        liveBroken = recording.broken,
+      )
+    }
+    // a playlist lists the last half minute or so; the player's clock counts from its start.
+    if (!player.isCurrentMediaItemLive || !player.isCurrentMediaItemSeekable || snapshot.duration <= 0) return snapshot
+    return snapshot.copy(liveRange = 0.0..snapshot.duration, secondsBehindLive = maxOf(0.0, snapshot.duration - snapshot.position))
   }
 
   /**
@@ -210,7 +268,7 @@ class ExoPlayerEngine(
         val external = external(format)
         result += PlayerTrack(
           id = id,
-          name = format.label ?: external?.title,
+          name = format.label ?: external?.title ?: codec(format)?.takeIf { it == PlayerTrack.CEA_608 || it == PlayerTrack.CEA_708 }?.let { "Closed captions" },
           language = format.language ?: external?.language,
           codec = codec(format),
           isDefault = format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
@@ -222,6 +280,30 @@ class ExoPlayerEngine(
       }
     }
     return result to selected
+  }
+
+  // media3 lists a caption track for every channel, with words in it or not. so the
+  // track stays selected without being shown, and counts once its first words arrive.
+
+  /** The tracks a channel really has, one for each language, and the viewer's choice. */
+  private fun liveSubtitles(): Pair<List<PlayerTrack>, Int?> {
+    val (all, _) = tracks(C.TRACK_TYPE_TEXT)
+    val (captions, others) = all.partition { it.isCaptions }
+    // the same words often come twice, as cea-608 and cea-708.
+    val found = others + if (captionsHeard) captions.distinctBy { it.language } else emptyList()
+    return found to liveSubtitle?.takeIf { id -> found.any { it.id == id } }
+  }
+
+  /** Plays the viewer's choice, or listens to the captions when there is none. */
+  private fun selectLiveSubtitle() {
+    val id = liveSubtitle ?: tracks(C.TRACK_TYPE_TEXT).first.firstOrNull { it.isCaptions }?.id
+    if (id != null) select(C.TRACK_TYPE_TEXT, id) else disableText()
+  }
+
+  /** The selected text track is a caption track. */
+  private fun readsCaptions(): Boolean {
+    val (all, selected) = tracks(C.TRACK_TYPE_TEXT)
+    return all.any { it.id == selected && it.isCaptions }
   }
 
   /** The sidecar file a text track came from, by the ID the load gave it. */
@@ -248,6 +330,9 @@ class ExoPlayerEngine(
     MimeTypes.APPLICATION_PGS -> "pgs"
     MimeTypes.APPLICATION_VOBSUB -> "dvdsub"
     MimeTypes.APPLICATION_TX3G -> "mov_text"
+    MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608 -> PlayerTrack.CEA_608
+    MimeTypes.APPLICATION_CEA708 -> PlayerTrack.CEA_708
+    MimeTypes.APPLICATION_DVBSUBS -> "dvb_subtitle"
     // sideloaded subtitles are parsed while loading, so they report media3's cue format.
     MimeTypes.APPLICATION_MEDIA3_CUES -> format.codecs?.let { codecFromMime(it) }
     else -> format.codecs ?: format.sampleMimeType?.substringAfter('/')
@@ -267,6 +352,7 @@ class ExoPlayerEngine(
     setSubtitleDelay(0.0)
     setAudioDelay(0.0)
     outputCapabilities = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
+    if (request.isLive) return loadLive(request)
     val subtitles = request.externalSubtitles.map { subtitle ->
       var flags = 0
       if (subtitle.isDefault) flags = flags or C.SELECTION_FLAG_DEFAULT
@@ -283,17 +369,9 @@ class ExoPlayerEngine(
     val item = MediaItem.Builder()
       .setUri(request.url)
       .setSubtitleConfigurations(subtitles)
-      .setMediaMetadata(
-        MediaMetadata.Builder()
-          .setTitle(request.nowPlaying.title)
-          .setSubtitle(request.nowPlaying.subtitle)
-          .setArtworkUri(request.nowPlaying.artwork?.let(Uri::parse))
-          .build(),
-      )
+      .setMediaMetadata(metadata(request.nowPlaying))
       .build()
-    val network = OkHttpDataSource.Factory(http)
-      .setUserAgent(Util.getUserAgent(context, "Navigator"))
-      .setDefaultRequestProperties(request.headers)
+    val network = network(request)
     // file:// downloads open from disk; http goes through the shared okhttp client.
     val upstream = DefaultDataSource.Factory(context, network)
     // a direct play url may have its opening bytes warmed on disk by the
@@ -302,6 +380,64 @@ class ExoPlayerEngine(
     val factory = if (request.readsWarmBytes && cache != null) PlaybackByteCache.readThrough(cache, upstream) else upstream
     val extractors = DolbyVisionFallback.extractorsFactory(DefaultExtractorsFactory()) { showsProfile7 }
     val source = DefaultMediaSourceFactory(factory, extractors).createMediaSource(item)
+    open(source, request)
+  }
+
+  private fun metadata(nowPlaying: PlayerNowPlaying): MediaMetadata = MediaMetadata.Builder()
+    .setTitle(nowPlaying.title)
+    .setSubtitle(nowPlaying.subtitle)
+    .setArtworkUri(nowPlaying.artwork?.let(Uri::parse))
+    .build()
+
+  private fun network(request: PlayerLoadRequest): OkHttpDataSource.Factory = OkHttpDataSource.Factory(http)
+    .setUserAgent(Util.getUserAgent(context, "Navigator"))
+    .setDefaultRequestProperties(request.headers)
+
+  /**
+   * Opens a channel. A plain stream goes through [LiveRecording], so the
+   * viewer can go back; a playlist keeps its own last half minute.
+   */
+  private suspend fun loadLive(request: PlayerLoadRequest) {
+    isLive = true
+    recording?.close()
+    recording = null
+    firstFrame = false
+    frameRate.reset()
+    liveSubtitle = null
+    captionsHeard = false
+    disableText()
+    val item = MediaItem.Builder().setUri(request.url).setMediaMetadata(metadata(request.nowPlaying))
+    if (Uri.parse(request.url).lastPathSegment?.endsWith(".m3u8", ignoreCase = true) == true) return openPlaylist(item, request)
+    val folder = File(context.cacheDir, LIVE_FOLDER)
+    // one channel plays at a time, so anything here is left from a crash.
+    folder.deleteRecursively()
+    val opened = LiveRecording(
+      http, request.url, request.headers,
+      parent = folder,
+      userAgent = Util.getUserAgent(context, "Navigator"),
+    )
+    recording = opened
+    opened.start()
+    val kind = try {
+      opened.kind.await()
+    } catch (failure: IOException) {
+      throw PlayerLoadException("liveUnavailable", failure)
+    }
+    if (recording !== opened || released) throw PlayerLoadException("stopped")
+    if (kind == LiveRecording.Kind.transport) return open(opened.mediaSource(item.build()), request)
+    // the answer is not one to record, so the player asks for it itself.
+    opened.close()
+    recording = null
+    if (kind == LiveRecording.Kind.playlist) return openPlaylist(item, request)
+    open(DefaultMediaSourceFactory(network(request)).createMediaSource(item.build()), request)
+  }
+
+  private suspend fun openPlaylist(item: MediaItem.Builder, request: PlayerLoadRequest) {
+    open(HlsMediaSource.Factory(network(request)).createMediaSource(item.setMimeType(MimeTypes.APPLICATION_M3U8).build()), request)
+  }
+
+  /** Hands the stream to the player and waits until it can play. */
+  private suspend fun open(source: MediaSource, request: PlayerLoadRequest) {
     error = null
     suspendCancellableCoroutine { continuation ->
       pendingLoad = { failure ->
@@ -313,7 +449,8 @@ class ExoPlayerEngine(
         }
       }
       continuation.invokeOnCancellation { pendingLoad = null }
-      player.setMediaSource(source, (request.startSeconds.coerceAtLeast(0.0) * 1000).toLong())
+      // a playlist starts near its end, not at the oldest part it still lists.
+      if (request.isLive) player.setMediaSource(source) else player.setMediaSource(source, (request.startSeconds.coerceAtLeast(0.0) * 1000).toLong())
       player.playWhenReady = request.autoplay
       player.prepare()
     }
@@ -334,6 +471,25 @@ class ExoPlayerEngine(
     if (!released) player.seekTo((seconds * 1000).toLong())
   }
 
+  override fun seekToLive() {
+    if (released) return
+    val recording = recording ?: return player.seekToDefaultPosition()
+    // channels arrive in bursts, so right at the edge the picture would stop until the next one.
+    player.seekTo(((recording.range.endInclusive - LIVE_MARGIN).coerceAtLeast(recording.range.start) * 1000).toLong())
+  }
+
+  override fun unload() {
+    if (released) return
+    finishLoad(PlayerLoadException("stopped"))
+    player.stop()
+    player.clearMediaItems()
+    recording?.close()
+    recording = null
+    loaded = false
+    firstFrame = false
+    error = null
+  }
+
   override fun setRate(rate: Double) {
     if (!released) player.playbackParameters = PlaybackParameters(rate.toFloat())
   }
@@ -342,14 +498,18 @@ class ExoPlayerEngine(
 
   override fun selectSubtitleTrack(id: Int?) {
     if (released) return
-    if (id == null) {
-      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-        .build()
-      return
+    if (isLive) {
+      liveSubtitle = id
+      return selectLiveSubtitle()
     }
-    select(C.TRACK_TYPE_TEXT, id)
+    if (id == null) disableText() else select(C.TRACK_TYPE_TEXT, id)
+  }
+
+  private fun disableText() {
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+      .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+      .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+      .build()
   }
 
   private fun select(type: Int, id: Int) {
@@ -384,6 +544,8 @@ class ExoPlayerEngine(
     finishLoad(PlayerLoadException("stopped"))
     player.removeListener(listener)
     player.release()
+    recording?.close()
+    recording = null
   }
 
   internal companion object {
@@ -391,6 +553,12 @@ class ExoPlayerEngine(
 
     /** The [PlayerLoadException.kind] for a video track this device cannot decode. */
     const val VIDEO_UNSUPPORTED = "videoUnsupported"
+
+    /** Recorded channels, in the cache folder. */
+    const val LIVE_FOLDER = "Navigator/LiveTV"
+
+    /** How far from the newest second "live" is. */
+    const val LIVE_MARGIN = 8.0
 
     /**
      * The file has a video track and no renderer can play any of them.
@@ -443,6 +611,41 @@ class ExoPlayerEngine(
           if (bitstream) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER,
         )
     }
+  }
+}
+
+/** Counts frames from the times the renderer shows them at. */
+internal class FrameRateMeter {
+  private val gaps = ArrayDeque<Long>()
+  private var last = C.TIME_UNSET
+
+  /** Frames a second, once enough have shown. */
+  @Volatile var rate: Double? = null
+    private set
+
+  @Synchronized fun add(presentationTimeUs: Long) {
+    val gap = presentationTimeUs - last
+    if (last != C.TIME_UNSET && gap in 1..200_000) gaps.addLast(gap)
+    last = presentationTimeUs
+    if (gaps.size < SAMPLE) return
+    // the middle gap, since a dropped frame doubles one.
+    val measured = 1_000_000.0 / gaps.sorted()[SAMPLE / 2]
+    // some channels stamp their frames a little unevenly, which made 60 frames read as 59.
+    val found = STANDARD.minBy { Math.abs(it - measured) }.takeIf { Math.abs(it - measured) < it * 0.03 } ?: measured
+    gaps.clear()
+    // a change of one frame is the clock's rounding, and would make the badge flicker.
+    if (rate.let { it == null || Math.abs(it - found) > 1.5 }) rate = found
+  }
+
+  @Synchronized fun reset() {
+    gaps.clear()
+    last = C.TIME_UNSET
+    rate = null
+  }
+
+  private companion object {
+    const val SAMPLE = 25
+    val STANDARD = listOf(24.0, 25.0, 30.0, 50.0, 60.0)
   }
 }
 

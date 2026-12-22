@@ -307,8 +307,8 @@ class PlayerModel(
     val pill = prompt != null && skipPromptActive && s.hasFirstFrame && !failed && drawer == null && !scrubbing && !upNextShown &&
       (prompt.undo || controls || skipPromptHolding)
     val now = environment.now()
-    val audioRows = PlayerTrackLanguage.sorted(s.audioTracks.mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
-    val subtitleRows = PlayerTrackLanguage.sorted(s.subtitleTracks.mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
+    val audioRows = s.audioTracks.rows()
+    val subtitleRows = s.subtitleTracks.rows()
     val secondaryRows = secondaryRows(s)
     _state.value = _state.value.copy(
       firstFrame = s.hasFirstFrame,

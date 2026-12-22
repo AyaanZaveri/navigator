@@ -83,6 +83,15 @@ struct CatalogHTTP: Sendable {
         return try ProviderJSON.decode(data)
     }
 
+    /// Whether the server says there is nothing at `url`. False when it does not answer.
+    func isMissing(_ url: URL, timeout: TimeInterval) async -> Bool {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "HEAD"
+        request.httpShouldHandleCookies = false
+        guard let (_, response) = try? await session.data(for: request) else { return false }
+        return [404, 410].contains((response as? HTTPURLResponse)?.statusCode)
+    }
+
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? { nil }

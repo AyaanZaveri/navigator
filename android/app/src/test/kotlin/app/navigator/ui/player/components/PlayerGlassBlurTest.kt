@@ -72,10 +72,18 @@ class PlayerGlassBlurTest {
     assertEquals(128 / 255f, blur.value(1, 0, 0), 2e-3f)
   }
 
-  @Test fun `the copier slows down once the picture stops changing`() {
-    assertEquals(32L, copyInterval(0))
-    assertEquals(32L, copyInterval(3))
-    assertEquals(200L, copyInterval(4))
-    assertEquals(200L, copyInterval(100))
+  @Test fun `a black bar stays dark and the screen's edge keeps the picture`() {
+    val white = IntArray(80 * 80) { 0xFFFFFFFF.toInt() }
+    val blur = PlayerGlassBlur()
+    blur.readArgb(white, 80, 80, lift = false, pad = 13, bars = PlayerGlassBlur.Bars(left = true))
+    assertEquals(66, blur.width)
+    blur.blur(4)
+    val middle = 33
+    assertEquals(0f, blur.value(0, 0, middle), 1e-4f)
+    // half way at the picture's own edge.
+    assertEquals(0.5f, blur.value(0, 13, middle), 0.08f)
+    assertEquals(1f, blur.value(0, middle, middle), 1e-4f)
+    assertEquals(1f, blur.value(0, 65, middle), 1e-4f)
+    assertEquals(1f, blur.value(0, middle, 0), 1e-4f)
   }
 }

@@ -82,7 +82,7 @@ internal fun LibraryChips(
 }
 
 /** Scrolls so item [index] sits in the middle of the row. The list stops at its ends, so edge chips stay put. */
-private suspend fun LazyListState.centerItem(index: Int, animate: Boolean) {
+internal suspend fun LazyListState.centerItem(index: Int, animate: Boolean) {
   // an item that is not laid out yet is brought into view first, then centered by its real size.
   if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem(index)
   val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return

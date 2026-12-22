@@ -1,0 +1,749 @@
+import Foundation
+import JellyfinAPI
+@testable import NavigatorKit
+import Testing
+
+private func at(_ hours: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + hours * 3600) }
+
+private func program(_ id: String, _ from: Double, _ to: Double, channel: String = "c") -> LiveProgram {
+    LiveProgram(id: id, channelID: channel, name: id, start: at(from), end: at(to))
+}
+
+/// Every chunk near the test times, so no filler reads as loading.
+private let everyChunk = Set(LiveGuideTimeline.chunks(from: at(-48), to: at(72)))
+
+struct LiveGuideTimelineTests {
+    // 1_800_000_000 is 08:00 utc, on a half hour but not on a chunk edge.
+    @Test func theGuideStartsAtTheLastHalfHour() {
+        #expect(LiveGuideTimeline.start(for: at(0.4)) == at(0))
+        #expect(LiveGuideTimeline.start(for: at(0.5)) == at(0.5))
+        #expect(LiveGuideTimeline.start(for: at(0.99)) == at(0.5))
+    }
+
+    @Test func aRowIsClippedToTheGuideAndHasNoHoles() {
+        let blocks = LiveGuideTimeline.blocks(channelID: "c", programs: [program("a", -1, 1), program("b", 2, 9)],
+                                              loaded: everyChunk, from: at(0), to: at(4))
+        #expect(blocks.map(\.start) == [at(0), at(1), at(2)])
+        #expect(blocks.map(\.end) == [at(1), at(2), at(4)])
+        #expect(blocks.map { $0.program?.id } == ["a", nil, "b"])
+        #expect(blocks[1].content == .unknown)
+    }
+
+    @Test func anOverlappingProgramStartsAfterTheOneBeforeIt() {
+        let blocks = LiveGuideTimeline.blocks(channelID: "c", programs: [program("a", 0, 1.1), program("inside", 0.2, 1), program("b", 1, 2)],
+                                              loaded: everyChunk, from: at(0), to: at(2))
+        #expect(blocks.map { $0.program?.id } == ["a", "b"])
+        #expect(blocks[1].start == at(1.1))
+        #expect(blocks[1].end == at(2))
+    }
+
+    @Test func aChannelWithNoScheduleIsOneBlock() {
+        let blocks = LiveGuideTimeline.blocks(channelID: "c", programs: [], loaded: everyChunk, from: at(0), to: at(24))
+        #expect(blocks.count == 1)
+        #expect(blocks.first?.content == .unknown)
+        #expect(blocks.first?.end == at(24))
+    }
+
+    @Test func timeThatHasNotLoadedReadsAsLoading() {
+        let first = LiveGuideTimeline.chunk(at: at(0))
+        let edge = LiveGuideTimeline.interval(ofChunk: first).end
+        let blocks = LiveGuideTimeline.blocks(channelID: "c", programs: [], loaded: [first], from: at(0), to: at(24))
+        #expect(blocks.map(\.content) == [.unknown, .loading])
+        #expect(blocks.map(\.end) == [edge, at(24)])
+    }
+
+    @Test func aRangeThatEndsOnAChunkEdgeDoesNotNeedTheNextChunk() {
+        let first = LiveGuideTimeline.interval(ofChunk: 10)
+        #expect(LiveGuideTimeline.chunks(from: first.start, to: first.end) == 10...10)
+        #expect(LiveGuideTimeline.chunks(from: first.start, to: first.end.addingTimeInterval(60)) == 10...11)
+    }
+}
+
+/// A server with 150 channels, two groups and an hourly schedule.
+private actor FakeLiveTV: LiveTVSource {
+    var favorites: Set<String> = []
+    var channelRequests: [Int] = []
+    var scheduleRequests: [[String]] = []
+    var refusesFavorites = false
+
+    var airing: [String: LiveProgram] = [:]
+
+    func refuseFavorites() { refusesFavorites = true }
+    func air(_ program: LiveProgram) { airing[program.channelID] = program }
+
+    func hasLiveTV() async throws -> Bool { true }
+    /// What the next requests for the groups get. Nil is a failure.
+    var groupReplies: [[LiveChannelGroup]?] = []
+    func replyToGroups(_ replies: [[LiveChannelGroup]?]) { groupReplies = replies }
+
+    func liveGroups() async throws -> [LiveChannelGroup] {
+        guard !groupReplies.isEmpty else { return [.named("NEWS"), .named("SPORTS")] }
+        guard let reply = groupReplies.removeFirst() else { throw URLError(.timedOut) }
+        return reply
+    }
+
+    func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
+        channelRequests.append(startIndex)
+        let all = (0..<150).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", isFavorite: favorites.contains("c\($0)"), current: airing["c\($0)"],
+                                               group: $0 < 60 ? "NEWS" : $0 < 100 ? "SPORTS" : nil) }
+        let listed = group == .favorites ? all.filter(\.isFavorite) : all
+        return LiveChannelPage(channels: Array(listed.dropFirst(startIndex).prefix(limit)), total: listed.count)
+    }
+
+    /// Channels without a schedule, and whether the schedule fails to load.
+    var silent: Set<String> = []
+    var losesSchedules = false
+    func silence(_ ids: Set<String>) { silent = ids }
+    func loseSchedules(_ loses: Bool) { losesSchedules = loses }
+    /// The only program in the schedule, in place of the made-up ones.
+    var next: LiveProgram?
+    func airNext(_ program: LiveProgram) { next = program }
+
+    func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram] {
+        scheduleRequests.append(channelIDs)
+        if losesSchedules { throw URLError(.timedOut) }
+        if let next { return [next] }
+        // one program across the chunk's edge, so both chunks return it.
+        return channelIDs.filter { !silent.contains($0) }.map {
+            LiveProgram(id: "\($0)-p\(Int(from.timeIntervalSince1970 / 1e6))", channelID: $0, name: "Show",
+                        start: from.addingTimeInterval(-3600), end: to.addingTimeInterval(3600))
+        }
+    }
+
+    func setLiveFavorite(_ favorite: Bool, channelID: String) async throws {
+        if refusesFavorites { throw URLError(.badServerResponse) }
+        if favorite { favorites.insert(channelID) } else { favorites.remove(channelID) }
+    }
+}
+
+@MainActor
+struct LiveTVStoreTests {
+    private func defaults() -> UserDefaults { UserDefaults(suiteName: "livetv-\(UUID().uuidString)")! }
+
+    private func until(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    @Test func onlyTheRowsNearTheScreenLoadTheirSchedules() async {
+        let server = FakeLiveTV()
+        let store = LiveGuideStore(group: .all, source: server, opening: 10, pageSize: 50)
+        await store.start()
+        #expect(store.total == 150)
+        #expect(store.channel(at: 9) != nil)
+
+        store.show(rows: 100..<110, from: at(0), to: at(1))
+        await until { store.channel(at: 105).map { store.program(on: $0.id, at: at(0.5)) != nil } == true }
+        #expect(store.channel(at: 105).flatMap { store.program(on: $0.id, at: at(0.5)) }?.name == "Show")
+        // the top of the list was never near the screen.
+        #expect(store.program(on: "c0", at: at(0.5)) == nil)
+        let asked = await server.scheduleRequests.flatMap { $0 }
+        #expect(Set(asked).count == asked.count)
+    }
+
+    @Test func aScrollThatNeverRestsStillLoads() async {
+        let store = LiveGuideStore(group: .all, source: FakeLiveTV(), opening: 10, pageSize: 50)
+        await store.start()
+        // a new row every few milliseconds, as under a moving finger.
+        for first in 0..<60 {
+            store.show(rows: first..<first + 10, from: at(0), to: at(1))
+            try? await Task.sleep(for: .milliseconds(4))
+        }
+        #expect((60..<70).allSatisfy { store.channel(at: $0) != nil })
+        #expect(store.program(on: "c60", at: at(0.5)) != nil)
+    }
+
+    @Test func theRestOfTheListFollowsAtRest() async {
+        let server = FakeLiveTV()
+        let store = LiveGuideStore(group: .all, source: server, opening: 10, pageSize: 50)
+        await store.start()
+        store.show(rows: 0..<10, from: at(0), to: at(1))
+        await until { store.channel(at: 149) != nil }
+        #expect(store.channel(at: 149)?.id == "c149")
+        #expect(await server.channelRequests == [0, 0, 50, 100])
+    }
+
+    @Test func aRowHasWhatIsOnBeforeItsSchedule() async {
+        let server = FakeLiveTV()
+        await server.air(program("now", 0, 1, channel: "c2"))
+        let store = LiveGuideStore(group: .all, source: server)
+        await store.start()
+        #expect(store.program(on: "c2", at: at(0.5))?.id == "now")
+        #expect(await server.scheduleRequests.isEmpty)
+    }
+
+    @Test func theLineupStopsWhereChannelsAreNotLoaded() async {
+        let store = LiveGuideStore(group: .all, source: FakeLiveTV(), opening: 60, pageSize: 100)
+        await store.start()
+        let lineup = store.lineup(around: 58)
+        #expect(lineup.first?.id == "c0")
+        #expect(lineup.last?.id == "c59")
+        #expect(store.lineup(around: 100).isEmpty)
+    }
+
+    @Test func theLineupCarriesWhatIsOnNow() async {
+        let server = FakeLiveTV()
+        await server.air(program("now", 0, 1, channel: "c2"))
+        let store = LiveGuideStore(group: .all, source: server)
+        await store.start()
+        let lineup = store.lineup(around: 1, now: at(0.5))
+        #expect(lineup.first { $0.id == "c2" }?.current?.id == "now")
+        #expect(lineup.first { $0.id == "c3" }?.current == nil)
+        #expect(store.lineup(around: 1, now: at(2)).first { $0.id == "c2" }?.current == nil)
+    }
+
+    // MARK: The player's channel list
+
+    private func channels(_ count: Int, current: [Int: LiveProgram] = [:]) -> [LiveChannel] {
+        (0..<count).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", current: current[$0]) }
+    }
+
+    @Test func theChannelListAsksForTheProgramsNearTheViewerFirst() async {
+        let server = FakeLiveTV()
+        let lineup = LiveLineup(channels: channels(150, current: [100: program("known", 0, 1, channel: "c100")]), source: server)
+        await lineup.refresh(around: "c100", now: at(0.5))
+        let requests = await server.scheduleRequests
+        #expect(requests.map(\.count) == [60, 60, 29])
+        #expect(Set(requests[0].prefix(2)) == ["c99", "c101"])
+        #expect(!requests.joined().contains("c100"))
+        #expect(lineup.program(on: "c100", at: at(0.5))?.id == "known")
+        #expect(lineup.program(on: "c0", at: at(0.5))?.name == "Show")
+    }
+
+    @Test func aProgramThatEndedIsReplaced() async {
+        let server = FakeLiveTV()
+        let lineup = LiveLineup(channels: channels(1, current: [0: program("old", 0, 1, channel: "c0")]), source: server)
+        #expect(lineup.program(on: "c0", at: at(1)) == nil)
+        await lineup.refresh(around: "c0", now: at(1))
+        #expect(lineup.program(on: "c0", at: at(1))?.name == "Show")
+    }
+
+    @Test func theNextProgramIsThereBeforeTheLastOneEnds() async {
+        let server = FakeLiveTV()
+        let lineup = LiveLineup(channels: channels(1, current: [0: program("old", 0, 1, channel: "c0")]), source: server)
+        await lineup.refresh(around: "c0", now: at(0.5))
+        #expect(await server.scheduleRequests.isEmpty)
+        await server.airNext(program("next", 1, 2, channel: "c0"))
+        await lineup.refresh(around: "c0", now: at(1).addingTimeInterval(-60))
+        #expect(lineup.program(on: "c0", at: at(1).addingTimeInterval(-1))?.id == "old")
+        #expect(lineup.program(on: "c0", at: at(1))?.id == "next")
+    }
+
+    @Test func aChannelWithoutAScheduleIsNotAskedEachMinute() async {
+        let server = FakeLiveTV()
+        await server.silence(["c1"])
+        let lineup = LiveLineup(channels: channels(2), source: server)
+        await lineup.refresh(around: "c0", now: at(0))
+        await lineup.refresh(around: "c0", now: at(0).addingTimeInterval(60))
+        #expect(await server.scheduleRequests == [["c0", "c1"]])
+        await lineup.refresh(around: "c0", now: at(0).addingTimeInterval(LiveLineup.rest))
+        #expect(await server.scheduleRequests.last == ["c1"])
+    }
+
+    @Test func aFailedLookIsTriedAgain() async {
+        let server = FakeLiveTV()
+        await server.loseSchedules(true)
+        let lineup = LiveLineup(channels: channels(1), source: server)
+        await lineup.refresh(around: "c0", now: at(0))
+        #expect(lineup.program(on: "c0", at: at(0)) == nil)
+        await server.loseSchedules(false)
+        await lineup.refresh(around: "c0", now: at(0))
+        #expect(lineup.program(on: "c0", at: at(0)) != nil)
+    }
+
+    @Test func theNeighborsEndWithTheList() {
+        let lineup = LiveLineup(channels: channels(2), source: nil)
+        #expect(lineup.neighbor(of: "c0", step: 1)?.id == "c1")
+        #expect(lineup.neighbor(of: "c0", step: -1) == nil)
+        #expect(lineup.neighbor(of: "c1", step: 1) == nil)
+        #expect(lineup.neighbor(of: "gone", step: 1) == nil)
+    }
+
+    @Test func aFavoriteShowsAtOnceAndGoesBackWhenTheServerRefuses() async throws {
+        let server = FakeLiveTV()
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
+        await model.start()
+        let channel = try #require(model.guide.channel(at: 3))
+        try await model.setFavorite(true, channel)
+        #expect(model.favorites.map(\.id) == ["c3"])
+        #expect(model.guide.channel(at: 3)?.isFavorite == true)
+
+        await server.refuseFavorites()
+        await #expect(throws: URLError.self) { try await model.setFavorite(false, channel) }
+        #expect(model.favorites.map(\.id) == ["c3"])
+        #expect(model.guide.channel(at: 3)?.isFavorite == true)
+    }
+
+    @Test func theLastGroupAndTheTabComeBackOnTheNextLaunch() async {
+        let defaults = defaults()
+        let first = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
+        #expect(!first.isAvailable)
+        await first.checkAvailability()
+        await first.start()
+        first.select(.named("SPORTS"))
+        let second = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
+        #expect(second.isAvailable)
+        #expect(second.selected == .named("SPORTS"))
+        // another account has its own.
+        let other = LiveTVModel(source: FakeLiveTV(), accountKey: "b", defaults: defaults)
+        #expect(!other.isAvailable)
+        #expect(other.selected == .all)
+    }
+
+    @Test func hiddenGroupsLeaveTheListWithoutMovingARow() async {
+        let store = LiveGuideStore(group: .all, source: FakeLiveTV(), hidden: ["NEWS"], opening: 10, pageSize: 50)
+        await store.start()
+        // the first channels are all hidden, which is not an empty list.
+        #expect(store.phase == .loading)
+        store.show(rows: 0..<10, from: at(0), to: at(1))
+        await until { store.total == 40 || store.total == 90 }
+        #expect(store.channel(at: 0)?.id == "c60")
+        await until { store.total == 90 }
+        #expect(store.channel(at: 0)?.id == "c60")
+        #expect(store.channel(at: 40)?.id == "c100")
+        #expect(store.channel(at: 89)?.id == "c149")
+        await until { store.program(on: "c60", at: at(0.5)) != nil }
+        #expect(store.program(on: "c60", at: at(0.5)) != nil)
+        // a reload keeps the rows it has not read again yet.
+        await store.reload()
+        #expect(store.total == 90)
+    }
+
+    @Test func hiddenGroupsAreSavedAndLeaveTheChoices() async {
+        let defaults = defaults()
+        let model = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
+        await model.start()
+        model.select(.named("SPORTS"))
+        model.setHidden(true, [.named("SPORTS"), .favorites])
+        model.applyHidden()
+        #expect(model.choices == [.all, .favorites, .named("NEWS")])
+        #expect(model.selected == .all)
+        await until { model.guide.total == 110 }
+        #expect(model.guide.total == 110)
+
+        let next = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
+        #expect(next.hiddenGroups == ["SPORTS"])
+        next.setHidden(false, next.hiddenGroups.map { .named($0) })
+        next.applyHidden()
+        await until { next.guide.total == 150 }
+        #expect(next.guide.total == 150)
+    }
+
+    @Test func theGroupsComeAfterAFailedRequest() async {
+        let server = FakeLiveTV()
+        await server.replyToGroups([nil, nil])
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults(), groupRetries: [.zero, .zero])
+        await model.start()
+        #expect(model.choices == [.all, .favorites, .named("NEWS"), .named("SPORTS")])
+    }
+
+    @Test func anEmptyListOfGroupsIsAskedForAgain() async {
+        let server = FakeLiveTV()
+        await server.replyToGroups([[]])
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
+        await model.start()
+        #expect(model.choices == [.all, .favorites])
+        // the tab opens again.
+        await model.start()
+        #expect(model.choices == [.all, .favorites, .named("NEWS"), .named("SPORTS")])
+    }
+
+    @Test func aGroupTheProviderDroppedFallsBackToEveryChannel() async {
+        let defaults = defaults()
+        defaults.set("group:GONE", forKey: "livetv.group.a")
+        let model = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
+        #expect(model.selected == .named("GONE"))
+        await model.start()
+        #expect(model.selected == .all)
+    }
+}
+
+struct LiveStreamTests {
+    private let server = URL(string: "https://media.test/jellyfin")!
+
+    private func streams(_ sources: [MediaSourceInfo]) -> [LiveStream] {
+        JellyfinService.liveStreams(sources, server: server, channelID: "c", authorization: "token")
+    }
+
+    @Test func theProvidersStreamsOpenDirectlyInTheServersOrder() {
+        let found = streams([
+            MediaSourceInfo(id: "1", isRemote: true, isSupportsDirectPlay: true, path: "http://tv.test/1.m3u8"),
+            MediaSourceInfo(id: "2", isRemote: true, isSupportsDirectPlay: true, path: "http://tv.test/1.ts", requiredHTTPHeaders: ["User-Agent": "x"]),
+            MediaSourceInfo(id: "3", isRemote: true, isSupportsDirectPlay: true, path: "http://tv.test/1.ts"),
+        ])
+        #expect(found.map(\.url.absoluteString) == ["http://tv.test/1.m3u8", "http://tv.test/1.ts"])
+        // a provider never gets the server's token.
+        #expect(found.map(\.headers) == [[:], ["User-Agent": "x"]])
+    }
+
+    @Test func aSharedTunerStreamUsesTheServersPublicAddress() {
+        let found = streams([MediaSourceInfo(id: "1", isRemote: false, isSupportsDirectPlay: true,
+                                             path: "http://127.0.0.1:8096/LiveTv/LiveStreamFiles/abc/stream.ts")])
+        #expect(found == [LiveStream(url: URL(string: "https://media.test/jellyfin/LiveTv/LiveStreamFiles/abc/stream.ts")!,
+                                     headers: ["Authorization": "token"])])
+    }
+
+    @Test func aTranscodeComesAfterEveryDirectStream() {
+        let found = streams([
+            MediaSourceInfo(id: "1", isRemote: true, isSupportsDirectPlay: true, path: "/dev/tuner0", transcodingURL: "/videos/c/master.m3u8"),
+            MediaSourceInfo(id: "2", isRemote: true, isSupportsDirectPlay: true, path: "http://tv.test/1.ts"),
+        ])
+        #expect(found.map(\.url.absoluteString) == ["http://tv.test/1.ts", "https://media.test/jellyfin/videos/c/master.m3u8"])
+    }
+}
+
+/// The calls themselves, against a stub server.
+struct LiveTVServiceTests {
+    private func service(_ host: String) -> JellyfinService {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LiveTVStubProtocol.self]
+        let server = URL(string: "https://\(host)")!
+        let client = JellyfinClient(
+            configuration: .init(url: server, accessToken: "token", client: "Navigator", deviceName: "Test", deviceID: "device", version: "1"),
+            sessionConfiguration: configuration
+        )
+        return JellyfinService(session: StoredSession(server: server, serverName: "Test", userID: "u", userName: "user", accessToken: "token", deviceID: "device"),
+                               client: client)
+    }
+
+    @Test func rowsWithNoNameOrBackwardTimesAreDropped() async throws {
+        let service = service("playlist.test")
+        let page = try await service.liveChannels(in: .all, startIndex: 0, limit: 60)
+        #expect(page.total == 200)
+        #expect(page.channels == [LiveChannel(id: "1", name: "ABC", number: "7", logo: ImageRef(itemID: "1", kind: .primary, tag: "t"), isFavorite: true)])
+        let programs = try await service.livePrograms(channelIDs: ["1"], from: at(0), to: at(1))
+        #expect(programs.map(\.id) == ["p"])
+        // servers write dates with three or seven decimals.
+        #expect(programs.first.map { ($0.end.timeIntervalSince($0.start) / 60).rounded() } == 180)
+        #expect(try await service.hasLiveTV())
+    }
+
+    @Test func aGroupWithABarInItsNameHasItsChannels() async throws {
+        // straight away, as at launch with this group saved.
+        let page = try await service("playlist.test").liveChannels(in: .named("24/7 | A-D"), startIndex: 0, limit: 60)
+        #expect(page.channels.map(\.name) == ["Batman"])
+    }
+
+    @Test func aProvidersGroupsCountOnlyWhenTheServerFiltersByThem() async throws {
+        #expect(try await service("playlist.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | A-D")])
+        // this one ignores the group filter, and knows which channels show news and sports.
+        #expect(try await service("tuner.test").liveGroups() == [.category(.news), .category(.sports)])
+        // this one has not counted its channels yet, and gives every list the same total.
+        #expect(try await service("cold.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | A-D")])
+        // no answer is not the same as no groups.
+        await #expect(throws: (any Error).self) { try await service("broken.test").liveGroups() }
+    }
+}
+
+private final class LiveTVStubProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let url = request.url!
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        func value(_ key: String) -> String? { components.queryItems?.first { $0.name == key }?.value }
+        let tuner = components.host == "tuner.test"
+        let body: String
+        switch components.path {
+        case "/UserViews":
+            body = #"{"Items":[{"Id":"l","Name":"Live TV","CollectionType":"livetv"}]}"#
+        case "/Genres" where components.host == "broken.test":
+            client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            return
+        case "/Genres":
+            body = #"{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | A-D"}]}"#
+        // names are split at each "|", as a server does, so only the ID finds this one.
+        // a group it does not have is empty, unless it ignores the filter.
+        case "/LiveTv/Channels" where !tuner && value("genres").map { !["NEWS", "KIDS"].contains($0) } == true:
+            body = #"{"TotalRecordCount":0,"Items":[]}"#
+        case "/LiveTv/Channels" where value("genreIds") == "d":
+            body = #"{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Batman"}]}"#
+        case "/LiveTv/Channels":
+            let filtered = tuner ? value("isNews") != nil || value("isSports") != nil : value("genres") != nil
+            body = #"{"TotalRecordCount":\#(components.host == "cold.test" ? 101 : filtered ? 12 : 200),"Items":[{"Id":"1","Name":"ABC","ChannelNumber":"7","ImageTags":{"Primary":"t"},"UserData":{"IsFavorite":true}},{"Id":"2","Name":" "}]}"#
+        case "/LiveTv/Programs":
+            body = #"""
+            {"Items":[{"Id":"p","Name":"News","ChannelId":"1","StartDate":"2026-12-21T19:00:00.000Z","EndDate":"2026-12-21T22:00:00.0000000Z"},
+            {"Id":"q","Name":"Broken","ChannelId":"1","StartDate":"2026-12-21T22:00:00.000Z","EndDate":"2026-12-21T19:00:00.000Z"}]}
+            """#
+        default:
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+struct LiveRecoveryTests {
+    @Test func aDeadChannelRunsOutOfTries() {
+        var recovery = LiveRecovery()
+        #expect((0..<6).map { recovery.next(at: Double($0)) } == [0.5, 2, 5, 10, 15, nil])
+    }
+
+    @Test func onlyHalfAMinuteOfPlaybackGivesTheTriesBack() {
+        var recovery = LiveRecovery()
+        _ = recovery.next(at: 0)
+        recovery.played(at: 1)
+        recovery.played(at: 30)
+        #expect(recovery.next(at: 31) == 2)
+        // the time counts from the last break, not from the first picture.
+        recovery.played(at: 40)
+        recovery.played(at: 65)
+        #expect(recovery.next(at: 66) == 5)
+        recovery.played(at: 100)
+        recovery.played(at: 130)
+        #expect(recovery.next(at: 131) == 0.5)
+    }
+}
+
+struct LiveRewindTests {
+    private let now = Date(timeIntervalSince1970: 1_797_878_550) // 18:42:30 utc
+    private let start = Date(timeIntervalSince1970: 1_797_877_920)
+
+    @Test func theBarIsFullUntilTheViewerGoesBack() {
+        let live = LiveRewind(range: 100...700, position: 690, secondsBehindLive: 10, isBehind: false, now: now)
+        #expect(live?.start == start)
+        #expect(live?.progress == 1)
+        let back = LiveRewind(range: 100...700, position: 400, secondsBehindLive: 300, isBehind: true, now: now)
+        #expect(back?.start == start)
+        #expect(back?.progress == 0.5)
+    }
+
+    @Test func aChannelThatCannotGoBackHasNoBar() {
+        #expect(LiveRewind(range: nil, position: 5, secondsBehindLive: 0, isBehind: false, now: now) == nil)
+        // nothing watched yet is still live.
+        #expect(LiveRewind(range: 0...0, position: 0, secondsBehindLive: 0, isBehind: true, now: now)?.progress == 1)
+    }
+}
+
+struct LiveEdgeTests {
+    /// A stream in ten-second segments: the distance climbs and drops all the time.
+    private func run(_ edge: inout LiveEdge, from start: Double, seconds: Double, offset: Double = 0, playing: Bool = true) -> Set<Bool> {
+        var seen: Set<Bool> = []
+        for step in 0..<Int(seconds * 4) {
+            let time = start + Double(step) / 4
+            edge.update(distance: offset + 4 + time.truncatingRemainder(dividingBy: 10), playing: playing, buffering: false, at: time)
+            seen.insert(edge.isBehind)
+        }
+        return seen
+    }
+
+    @Test func aMovingBufferNeverChangesTheAnswer() {
+        var edge = LiveEdge()
+        #expect(run(&edge, from: 0, seconds: 120) == [false])
+        edge.jumpedBack()
+        #expect(run(&edge, from: 120, seconds: 120, offset: 10) == [true])
+        edge.returnedToLive()
+        #expect(run(&edge, from: 240, seconds: 120) == [false])
+    }
+
+    @Test func aStreamThatOpensWithABurstIsLive() {
+        var edge = LiveEdge()
+        for step in 0..<240 { edge.update(distance: min(22, Double(step) * 5), playing: true, buffering: false, at: Double(step) / 4) }
+        #expect(!edge.isBehind)
+        // it can still fall behind from there.
+        for step in 240..<280 { edge.update(distance: 40, playing: true, buffering: false, at: Double(step) / 4) }
+        #expect(edge.isBehind)
+    }
+
+    @Test func onlyALongPausePutsTheViewerBehind() {
+        var edge = LiveEdge()
+        _ = run(&edge, from: 0, seconds: 20)
+        #expect(run(&edge, from: 20, seconds: 3, playing: false) == [false])
+        #expect(run(&edge, from: 23, seconds: 4, playing: false).contains(true))
+    }
+
+    @Test func aJumpThatLandsNearLiveCountsAsLive() {
+        var edge = LiveEdge()
+        _ = run(&edge, from: 0, seconds: 20)
+        edge.jumpedBack()
+        edge.update(distance: 22, playing: true, buffering: false, at: 20)
+        #expect(edge.reachesLive(by: 10))
+        edge.update(distance: 34, playing: true, buffering: false, at: 20.25)
+        #expect(!edge.reachesLive(by: 10))
+    }
+}
+
+struct ChannelInitialsTests {
+    @Test func aNoteWithTheNamesInitialsIsAName() {
+        #expect(ChannelName("CA | Cable Pulse 24 (CP24)").keys.last == "cp24")
+        #expect(ChannelName("CA | Cable Pulse 24 (CP24) [HD]").keys.last == "cp24")
+        #expect(ChannelLogoCatalog.shared.match("CA | Cable Pulse 24 (CP24)", region: "US")?.url.lastPathComponent == "cp24-ca.png")
+    }
+
+    @Test(arguments: ["US | Bravo (EAST)", "Telemundo (KOREAN)", "ESPN (2)", "Fox News (FOX)", "BBC One (BO)"])
+    func anyOtherNoteIsNot(_ name: String) {
+        #expect(ChannelName(name).keys == ChannelName(String(name.prefix { $0 != "(" })).keys)
+    }
+}
+
+struct LogoTileTests {
+    /// A 60 by 30 logo from a rule for each pixel.
+    private func logo(_ pixel: (Int, Int) -> (UInt8, UInt8, UInt8, UInt8)) -> LogoTile? {
+        var rgba: [UInt8] = []
+        for y in 0..<30 { for x in 0..<60 { let p = pixel(x, y); rgba += [p.0, p.1, p.2, p.3] } }
+        return LogoTile.make(rgba: rgba, width: 60, height: 30)
+    }
+
+    private func inside(_ x: Int, _ y: Int, _ inset: Int) -> Bool { x >= inset && x < 60 - inset && y >= inset && y < 30 - inset }
+
+    @Test func aOneColorMarkTurnsWhiteOnItsColor() throws {
+        // a red ring with a white hole.
+        let tile = try #require(logo { x, y in
+            inside(x, y, 10) ? (255, 255, 255, 255) : inside(x, y, 4) ? (220, 0, 0, 255) : (0, 0, 0, 0)
+        })
+        #expect(tile.route == .redrawn)
+        #expect(tile.color == .init(220, 0, 0))
+        let pixels = try #require(tile.pixels)
+        #expect(Array(pixels[((5 * 60 + 30) * 4)...].prefix(3)) == [255, 255, 255])
+        #expect(Array(pixels[((15 * 60 + 30) * 4)...].prefix(3)) == [220, 0, 0])
+    }
+
+    @Test func aPaleColorDarkensUntilWhiteReadsOnIt() {
+        #expect(LogoTile.whiteContrast(LogoTile.darkened(.init(255, 230, 0))) >= 3)
+        #expect(LogoTile.darkened(.init(200, 0, 0)) == .init(200, 0, 0))
+    }
+
+    @Test func aFilledLogoGivesTheTileItsEdgeColor() throws {
+        let tile = try #require(logo { x, y in inside(x, y, 10) ? (255, 255, 255, 255) : (20, 40, 120, 255) })
+        #expect(tile.route == .border)
+        #expect(tile.pixels != nil)
+        #expect(tile.color == .init(20, 40, 120))
+        #expect(abs(tile.ink.left - 10.0 / 60) < 0.001)
+    }
+
+    @Test func whiteLetteringStaysAsItIs() throws {
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 8) else { return (0, 0, 0, 0) }
+            return x > 48 ? (250, 180, 0, 255) : (255, 255, 255, 255)
+        })
+        #expect(tile.route == .plain)
+        #expect(tile.pixels == nil)
+    }
+
+    @Test func blackInkTurnsWhiteOnTheNeutralTile() throws {
+        let tile = try #require(logo { x, y in inside(x, y, 8) ? (0, 0, 0, 255) : (0, 0, 0, 0) })
+        #expect(tile.route == .whitened)
+        #expect(tile.color == nil)
+    }
+
+    @Test func darkLetteringOnAColoredBoxKeepsItsColors() throws {
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x % 8 < 3 && inside(x, y, 10) ? (0, 0, 0, 255) : (250, 200, 30, 255)
+        })
+        #expect(tile.route == .plain)
+        #expect(tile.pixels == nil)
+    }
+
+    @Test func aSmallSecondColorDoesNotDecideTheTile() throws {
+        // three quarters yellow and one quarter pink.
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x > 41 ? (255, 40, 80, 255) : (240, 240, 0, 255)
+        })
+        #expect(tile.route == .plain)
+    }
+
+    @Test func onlyWhiteLogosTakeAnotherColor() throws {
+        let white = try #require(logo { x, y in inside(x, y, 8) ? (255, 255, 255, 255) : (0, 0, 0, 0) })
+        #expect(white.recolored(.init(0, 90, 170))?.color == .init(0, 90, 170))
+        // white does not read on yellow, and a gray banner has no color to give.
+        #expect(white.recolored(.init(250, 220, 0)) == nil)
+        #expect(white.recolored(.init(60, 60, 64)) == nil)
+        let red = try #require(logo { x, y in inside(x, y, 8) ? (220, 0, 0, 255) : (0, 0, 0, 0) })
+        #expect(red.recolored(.init(0, 90, 170)) == nil)
+    }
+}
+
+struct ChannelLogoCatalogTests {
+    private func path(_ name: String, region: String? = "US") -> String? {
+        ChannelLogoCatalog.shared.match(name, region: region)?.url.lastPathComponent
+    }
+
+    @Test(arguments: [
+        ("CNN", "cnn-us.png"), ("CNN (SD)", "cnn-us.png"), ("HBO (WEST)", "hbo-us.png"), ("US | A&E (West)", "a-and-e-us.png"),
+        ("UK | SyFy [UHD]", "syfy-uk.png"), ("PT | SPORT TV 2 HD", "sport-tv-2-pt.png"), ("FR | CANAL+ FOOT", "canal-plus-foot-fr.png"),
+        ("NBA: ESPN (GAMES ONLY)", "espn-us.png"), ("NAT GEO", "national-geographic-us.png"),
+    ])
+    func findsAChannelBehindItsProviderTags(name: String, file: String) {
+        #expect(path(name) == file)
+    }
+
+    @Test func aLocalStationUsesItsOwnLogoOrItsNetworks() {
+        #expect(path("ABC (KABC) Los Angeles CA") == "abc-7-kabc-us.png")
+        // CA is California here.
+        #expect(path("CA | SAN DIEGO | FOX - KSWB") == "fox-5-kswb-us.png")
+        #expect(path("TX | EL PASO | NBC - KTSM") == "nbc-us.png")
+    }
+
+    @Test func theCountryDecidesBetweenChannelsWithOneName() {
+        #expect(path("AU: ABC", region: "US") == "abc-au.png")
+        #expect(path("ABC", region: "AU") == "abc-au.png")
+    }
+
+    @Test func aNumberedFeedIsOnlyAMatchForItsSeries() throws {
+        let match = try #require(ChannelLogoCatalog.shared.match("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET", region: "US"))
+        #expect(match.isSeries)
+        #expect(match.url.lastPathComponent == "espn-plus-us.png")
+    }
+
+    @Test(arguments: ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
+    func anUnknownNameFindsNothing(name: String) {
+        #expect(ChannelLogoCatalog.shared.match(name, region: "US").map { !$0.isSeries } != true)
+    }
+
+    @Test func searchesPastBothEndsOfTheIndex() {
+        #expect(ChannelLogoCatalog.shared.lookup("0").isEmpty)
+        #expect(ChannelLogoCatalog.shared.lookup("zzzzzz").isEmpty)
+        #expect(ChannelLogoCatalog.url("t:united-states/cnn-us")?.scheme == "https")
+    }
+}
+
+struct EPGLogoDirectoryTests {
+    /// A guide file cut off inside its first program, gzipped with its file name in the header.
+    private static let guide = "H4sICPmtKWsAA2d1aWRlLnhtbACN0T0LwjAQgOG/cmRwa6PQSdOI1uogdBFxjmlog/koSWj13ytYkEoL3Y47eJ/hyPapFbTCeWlNilbxEm0pCS0lvGbGCAWyTFGGKCmlbxR7RYZpQa8XiCArCkjOBA8uRHJrwDueojqExq8xFrF1FU4eCFOC++ywf5jqz41zY6br+Wh9t2C62eRzBSamgeM4sM8gZz7A7TPNZTp259PQaRQqrLKV/Rd+hcbZyjGtBfSr70ODDErQQnT+DXSorFgFAgAA"
+
+    @Test(arguments: [40, 100_000])
+    func readsTheChannelListFromTheStartOfAGuide(pieceSize: Int) throws {
+        let file = try #require(Data(base64Encoded: Self.guide))
+        var head = GuideHead()
+        for start in stride(from: 0, to: file.count, by: pieceSize) { try head.add(file[start..<min(file.count, start + pieceSize)]) }
+        #expect(head.isComplete)
+
+        let logos = EPGLogoDirectory.channels(in: head.xml)
+        // not the one with "4K" drawn on.
+        #expect(logos["cnn"]?.absoluteString == "https://e.org/cnn")
+        #expect(logos["aande"]?.absoluteString == "https://e.org/ae")
+        #expect(logos["wabc"]?.absoluteString == "https://e.org/wabc")
+        #expect(logos["nologo"] == nil)
+    }
+
+    @Test func refusesAFileThatIsNotGzip() {
+        var head = GuideHead()
+        #expect(throws: (any Error).self) { try head.add(Data("<!DOCTYPE html><html></html>".utf8)) }
+    }
+}
+
+struct LiveChannelInSearchTests {
+    @Test func aNameThatStartsWithTheSearchComesFirst() {
+        let names = ["SPORTSNET ONE", "CA | TSN 2", "TSN 1", "Spectrum Sportsnet", "TSN+", "CA: Tsn 4K"]
+        let channels = names.map { LiveChannel(id: $0, name: $0) }
+        #expect(channels.bestMatches(for: "tsn ").map(\.name) == ["TSN 1", "TSN+", "CA | TSN 2", "CA: Tsn 4K", "SPORTSNET ONE", "Spectrum Sportsnet"])
+        // punctuation alone has nothing to rank by.
+        #expect(channels.bestMatches(for: "+").map(\.name) == names)
+    }
+
+    @Test func aChannelListedAsAMovieIsNotATitle() {
+        // aiostreams answers a movie search with live channels too.
+        let channel = BaseItemDto(genres: ["SPORTS NETWORKS"], id: "1", name: "SPORTSNET", primaryImageAspectRatio: 1, type: .movie)
+        let movie = BaseItemDto(id: "2", name: "Dune", primaryImageAspectRatio: 0.67, productionYear: 2021, type: .movie)
+        // a home video has a wide picture, but also a length.
+        let video = BaseItemDto(id: "3", name: "Beach", primaryImageAspectRatio: 1.78, runTimeTicks: 600_000_000, type: .movie)
+        #expect(JellyfinService.searchEntries([channel, movie, video]).map(\.title.name) == ["Dune", "Beach"])
+    }
+}

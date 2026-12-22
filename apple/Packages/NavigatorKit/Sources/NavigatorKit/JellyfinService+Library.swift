@@ -272,7 +272,7 @@ extension JellyfinService {
     /// services look titles up by IMDb ID.
     static func libraryEntry(_ row: BaseItemDto, kind: CatalogKind, libraryArtwork: Bool,
                              artwork: (BaseItemDto) -> LibraryArtwork?) -> CatalogEntry? {
-        guard row.catalogKind == kind, let id = row.id, let name = row.name?.nonBlank else { return nil }
+        guard row.catalogKind == kind, !row.looksLikeLiveChannel, let id = row.id, let name = row.name?.nonBlank else { return nil }
         let imdb = row.imdbID
         var title = CatalogTitle(id: imdb ?? id, kind: kind, name: name)
         if let imdb, !libraryArtwork {

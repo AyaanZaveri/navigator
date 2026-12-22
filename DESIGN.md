@@ -244,13 +244,59 @@ Use a left chevron for Back navigation. Keep arrow icons for keyboard key labels
 | Playback | Compose the shared player from `@components/ui/media-player.tsx`, `@components/player-control-bar.tsx`, and the selection and settings controls in `@components/player-selection-controls.tsx` and `@components/player-settings-menu.tsx`. Reuse scrollable menus and the responsive selection drawer. Keep subtitle text centered and outlined via `@components/subtitle-text.module.css` and keep timing editing in `@components/subtitle-timing-popover.tsx`. Preserve the shared browser and native player paths. |
 | Ask Navigator | Extend the launcher, focus panel, and composer in `@components/navigator/launcher.tsx`, `@components/navigator/focus.tsx`, and `@components/navigator/composer-input.tsx`. Use `ResultCard` from `@components/navigator/result-card.tsx` for tools that return destinations or actions. Pair compact leading artwork or an icon with a title, muted metadata, and a semantic link or button. Use the existing activity and retry UI. |
 
-On native iOS and Android, use the same width for the Chapters and Audio & subtitles drawers. Target 46% of the safe window width in landscape and 86% in portrait. Use a 260-point minimum and cap the width at 400 points on phones or 460 on tablets. Allow narrower drawers when the safe area and edge margins require it. Use dp on Android.
+On native iOS and Android, use the same width for the Chapters, Channels, and Audio & subtitles drawers. Target 46% of the safe window width in landscape and 86% in portrait. Use a 260-point minimum and cap the width at 400 points on phones or 460 on tablets. Allow narrower drawers when the safe area and edge margins require it. Use dp on Android.
 
-Native text subtitles default to white Sunghyun Sans Medium with a thin black outline and no background box. Use the same renderer for Navigator’s playback style and the Settings preview. Apply saved size, color, and outline choices to text subtitles. Keep picture subtitles in their authored style and position. On Android, honor the system caption text scale when captions are enabled. Apply a selected Android caption style when Navigator uses its default subtitle color and outline.
+Native text subtitles default to white Sunghyun Sans Medium with a thin black outline and no background box. The viewer can add a translucent or solid black box in Settings. Use the same renderer for Navigator’s playback style and the Settings preview. Apply saved size, color, outline, and background choices to text subtitles and to TV captions. Keep picture subtitles in their authored style and position. Do not read the Android system caption style or scale. Navigator's own settings decide the look, so both apps match.
 
 On native iOS and Android, every title card uses one press-and-hold component: Swift `.titleCardMenu` and Kotlin `Modifier.titleCardMenu` (`TitleCardMenu`). This covers poster cards on Home, Search and title pages, and every Library cell in poster, landscape and list views. A tap opens the title. A hold lifts the card onto the plate with Go to Movie or Go to Series and Play. A collection has only Go to Collection, because it has nothing of its own to play. Do not give a title card its own context menu, and do not ship a title card that does not hold. Continue Watching and episode cards keep their own menus, because they offer Resume and Remove.
 
 On native Android, press and hold a card or menu trigger to open its menu. Keep the finger down, drag onto an enabled row, and lift to select it. Keep the highlight visible across dividers and move it to the next row when the finger reaches it. Lifting on a divider leaves the menu open. Keep tap selection available and use instant highlight position changes with Reduce Motion.
+
+## Native sheets and drawers
+
+These rules apply to the Swift app (`apple/`) and the Kotlin app (`android/`). Both apps keep the same content, order, and wording. Each app keeps its own platform's container and buttons, so the two sheets do not look identical.
+
+| Part | iOS and iPadOS | Android |
+| --- | --- | --- |
+| Container | The system sheet with its own glass and detents | `FloatingSheet`, or `FloatingDrawer` from the trailing edge on wide windows |
+| Close | `SheetCloseButton` in the toolbar | A drag handle, a tap outside, or Back. Do not add a close button to a bottom sheet |
+| Title | Inline and centered in the toolbar | Leading, in the `sheetHeading` role |
+| Quiet action | A toolbar button such as Edit. `SheetConfirmButton` ends the mode | `PillButton` with `compact = true` and `PillKind.secondary` beside the title |
+
+### Order and emphasis
+
+- **Put the content first.** The first and largest item must be the thing people came to use. A shortcut or bulk action must not look like the first row of a list.
+- **Give each sheet one strong action at most.** Use the filled, inverted pill only for the answer to the sheet, such as Watch channel. Edit, Done, Clear, and Hide all stay quiet.
+- **Explain a mode once.** Put one short note under the search field and above the rows. Put a bulk action at the end of that note as a semibold text button with a 48dp (44-point) target or larger. Align its label with the trailing marks of the rows below.
+- **Start at the top.** When a sheet enters an editing mode, show the note. Do not keep the old scroll position.
+
+The Edit groups sheet is the reference: `LiveGroupSheet` in `LiveGroupSheet.kt` and `LiveTVScreen.swift`.
+
+### Words
+
+- Say what people get, not what they lose. Write “Choose the groups to show in the guide and Search”, not “Hidden groups do not show”.
+- Name the sheet for the task, such as “Edit groups”.
+- Keep the visible label short and make the spoken label complete. “Hide all” reads as “Hide all groups”.
+- During a search, change the note to a count, such as “3 groups found”. The bulk action then acts only on those results, and its spoken label gives the count.
+
+### Information sheets
+
+- Put small artwork, such as a 72 by 48 channel logo, beside a short group of two lines. Do not leave empty space under it.
+- Over video, take the logo's size from the text beside it: one line of the title and the line under it. Put facts such as the channel and the picture quality on that line as plain text, not in a pill. Do not draw the tile's edge line there. That line is for tiles on a page.
+- When controls stay on screen while a stream loads, let the progress bar be the loader. Do not add a spinner or a second loader in the center. Keep every button in its place and disable the ones that cannot work yet.
+- Give the two lines different weight. The name uses `bodyMedium` in the foreground color. The time uses `caption` in the glass gray. Keep them close, with no extra spacing.
+- Give the main title the full width below that group. Then put the action, then the description.
+
+### Glass
+
+- Let artwork color the glass, but keep its shapes and brightness out of the text. On Android, the shared material shows 20% of the page's brightness and 50% of its color, under a 36dp blur. On iOS, use the system glass.
+- Change the shared material (`GlassSurface.kt`), not one sheet. Sheets, drawers, frosted menus, and Ask Navigator use it together.
+- Text that sits directly on glass uses `foreground`, `glassMutedForeground`, or `glassDestructive`. The ordinary muted gray and red are for solid surfaces. On Android, `ListHeader` and `ListFooter` choose the correct color in a sheet.
+- Keep that text at 4.5:1 or better over any page color. `LayeredMaterialTest` checks this on Android. Run it when you change the tint, the color share, or a glass text color.
+
+### Before you finish
+
+Look at the sheet over colorful posters and over a plain page. Check dark mode, light mode, Liquid Glass off, and 200% text.
 
 ## Do's and Don'ts
 

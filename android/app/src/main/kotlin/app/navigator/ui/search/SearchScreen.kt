@@ -1,6 +1,7 @@
 package app.navigator.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,17 +21,20 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,28 +55,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,27 +96,42 @@ import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.HapticFeedback
+import app.navigator.core.LiveChannel
 import app.navigator.core.Lucide
 import app.navigator.core.MetadataProvider
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.AccountPill
+import app.navigator.ui.components.FilterChip
 import app.navigator.ui.components.FlowLayout
+import app.navigator.ui.components.HeaderEdge
+import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MediaCard
+import app.navigator.ui.components.MediaSection
 import app.navigator.ui.components.NavigatorButton
 import app.navigator.ui.components.NavigatorButtonStyle
 import app.navigator.ui.components.NavigatorFieldStyle
 import app.navigator.ui.components.NavigatorTextField
 import app.navigator.ui.components.PosterCardSkeleton
 import app.navigator.ui.components.PrefetchCardArtwork
+import app.navigator.ui.components.TabRootHeader
+import app.navigator.ui.components.TabRootTitle
+import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.mediaSummary
+import app.navigator.ui.components.rememberBlurTarget
+import app.navigator.ui.live.LiveChannelActionsHost
+import app.navigator.ui.live.LiveChannelCard
+import app.navigator.ui.live.liveChannelCardWidth
+import app.navigator.ui.live.rememberLiveChannelActions
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
@@ -120,8 +148,8 @@ import kotlinx.coroutines.launch
  *   request finishes, with skeleton cards holding the rest of the row.
  * - Before a search, the provider's trending or popular movies fill the
  *   grid.
- * - The type filter glides its indicator on `Motion.segment()` (mobile
- *   DESIGN.md: a sliding three-segment filter on Android).
+ * - The title row, field and type chips are the other tabs' header: the
+ *   account pill across from the title, and the shared filter chips.
  * - Selecting the tab again scrolls to the top. Scrolling the results or
  *   pressing the keyboard's search key closes the keyboard; the tab bar
  *   hides while it is open.
@@ -154,6 +182,16 @@ fun SearchScreen() {
   val request = SearchRequest(term = term, discoveryRevision = titleRevision, service = service, attempt = searchAttempt)
   LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
   LaunchedEffect(request) { model.search(request) }
+
+  // parity: browse.live-tv
+  val live by container.appModel.liveTV.collectAsStateWithLifecycle()
+  val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
+  val hiddenGroups = live?.let { it.hiddenGroups.collectAsStateWithLifecycle().value }.orEmpty()
+  val channels by model.channels.collectAsStateWithLifecycle()
+  val channelRequest = ChannelRequest(term = term, live = live.takeIf { hasLiveTV }, hidden = hiddenGroups)
+  LaunchedEffect(channelRequest) { model.searchChannels(channelRequest) }
+  val channelActions = rememberLiveChannelActions()
+  LiveChannelActionsHost(channelActions)
 
   val shownPhase = SearchQuery.phase(request, results.term, lastSearch, storePhase)
   val gridState = rememberLazyGridState()
@@ -206,6 +244,11 @@ fun SearchScreen() {
       router.select(AppTab.home)
     },
     onOpen = { focusManager.clearFocus() },
+    hasLiveTV = hasLiveTV,
+    channels = channels,
+    channelCard = { channel, width ->
+      LiveChannelCard(channel, width, lineup = channels, actions = channelActions, onOpen = { focusManager.clearFocus() })
+    },
   )
 }
 
@@ -233,8 +276,21 @@ internal fun SearchContent(
   onRetryDiscovery: () -> Unit,
   onBrowse: () -> Unit,
   onOpen: () -> Unit,
+  hasLiveTV: Boolean = false,
+  channels: List<LiveChannel> = emptyList(),
+  channelCard: @Composable (LiveChannel, Dp) -> Unit = { _, _ -> },
 ) {
   val palette = NavigatorTheme.palette
+  val showsChannels = term.isNotEmpty() && channels.isNotEmpty() && filter == SearchFilter.all
+  // the grid holds its first visible item in place, so a channel rail that
+  // came after the titles landed above the top, where nobody saw it.
+  val channelsShown = remember { mutableStateOf(showsChannels) }
+  SideEffect {
+    if (channelsShown.value != showsChannels) {
+      channelsShown.value = showsChannels
+      if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) gridState.requestScrollToItem(0)
+    }
+  }
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
   val focusManager = LocalFocusManager.current
@@ -259,27 +315,25 @@ internal fun SearchContent(
   }
   val slot = SearchQuery.filterSlot(term, results.term, storePhase, shownPhase)
 
-  Column(
+  // the grid runs under the pinned title, field and chips and blurs there as it scrolls, as on library and
+  // downloads. before, it stopped at a hard line under the field.
+  val headerBlur = rememberBlurTarget()
+  val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  // the header's measured height; the first frame uses its size at the default text size, so the grid starts in place.
+  var headerHeight by remember {
+    mutableStateOf(statusTop + TabRootHeader.top + ControlMetrics.minHeight + Spacing.m + SEARCH_FIELD_HEIGHT + Spacing.s)
+  }
+  val scrolled = remember(gridState) {
+    { if (gridState.firstVisibleItemIndex > 0) 1f else (gridState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
+  }
+
+  Box(
     Modifier
       .fillMaxSize()
       .background(palette.background)
       .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
       .testTag("search"),
   ) {
-    SearchToolbar(
-      layout = layout,
-      query = query,
-      slot = slot,
-      results = results,
-      filter = filter,
-      onFilter = onFilter,
-      onSubmit = onSubmit,
-      onFocusChanged = { fieldFocused = it },
-      modifier = Modifier
-        .windowInsetsPadding(WindowInsets.statusBars)
-        .padding(top = Spacing.m, bottom = Spacing.xxl)
-        .padding(horizontal = layout.gutter),
-    )
     LazyVerticalGrid(
       columns = GridCells.Fixed(layout.columns),
       state = gridState,
@@ -288,10 +342,16 @@ internal fun SearchContent(
       cacheWindow = SearchCacheWindow,
       modifier = Modifier
         .fillMaxSize()
+        .blurTarget(headerBlur)
         .nestedScroll(dismissKeyboard)
         .testTag("search-results"),
       // the last row clears the floating tab bar, or the keyboard while it is open.
-      contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, bottom = max(clearance, keyboardInset)),
+      contentPadding = PaddingValues(
+        start = layout.gutter,
+        end = layout.gutter,
+        top = headerHeight + Spacing.l,
+        bottom = max(clearance, keyboardInset),
+      ),
       horizontalArrangement = Arrangement.spacedBy(layout.gap),
     ) {
       if (term.isEmpty()) {
@@ -305,6 +365,31 @@ internal fun SearchContent(
             style = TypeRole.sectionTitle.style,
             color = palette.foreground,
           )
+        }
+      }
+      if (showsChannels) {
+        // one row, however many match, so the titles stay on the first screen.
+        fullRow("channels") {
+          MediaSection(
+            title = stringResource(R.string.live_search_channels),
+            id = "search-channels",
+            metrics = metrics,
+            items = channels,
+            key = { it.id },
+            contentType = { "channel" },
+            gutter = layout.gutter,
+            modifier = Modifier.bleed(layout.gutter).padding(bottom = Spacing.xxl),
+          ) { channel -> channelCard(channel, liveChannelCardWidth(metrics)) }
+        }
+        if (shownPhase == SearchStore.Phase.results || shownPhase == SearchStore.Phase.loading) {
+          fullRow("titles-heading") {
+            Text(
+              stringResource(R.string.live_search_titles),
+              modifier = Modifier.padding(bottom = Spacing.m).semantics { heading() },
+              style = TypeRole.sectionTitle.style,
+              color = palette.foreground,
+            )
+          }
         }
       }
       when (shownPhase) {
@@ -337,7 +422,9 @@ internal fun SearchContent(
           }
         }
         SearchStore.Phase.loading -> skeletons(layout, R.string.search_loading, "search-loading")
-        SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty -> fullRow("empty-state") {
+        SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty ->
+          // the channels above are an answer; "No titles found" under them reads as a failure.
+          if (shownPhase != SearchStore.Phase.empty || !showsChannels) fullRow("empty-state") {
           SearchEmptyStateView(
             state = SearchEmptyState.of(shownPhase),
             onRetry = onRetry,
@@ -347,14 +434,51 @@ internal fun SearchContent(
         }
       }
     }
+    // the hard edge, as on library: an even blur with 16dp of room under the controls and a hairline at its foot.
+    HeaderSurface(
+      modifier = Modifier.fillMaxWidth().height(headerHeight + Spacing.l),
+      progress = scrolled,
+      fade = Spacing.l,
+      target = headerBlur,
+      edge = HeaderEdge.hard,
+    )
+    SearchHeader(
+      layout = layout,
+      placeholder = stringResource(if (hasLiveTV) R.string.live_search_placeholder else R.string.search_field_placeholder),
+      query = query,
+      slot = slot,
+      results = results,
+      filter = filter,
+      onFilter = onFilter,
+      onSubmit = onSubmit,
+      onFocusChanged = { fieldFocused = it },
+      modifier = Modifier
+        // measured outside the paddings, so the height takes in the status bar.
+        .onSizeChanged { size ->
+          val height = with(density) { size.height.toDp() }
+          if (height > 0.dp && height != headerHeight) headerHeight = height
+        }
+        // the header draws over the grid, so talkback is told to read it first.
+        .semantics {
+          isTraversalGroup = true
+          traversalIndex = -1f
+        },
+    )
   }
 }
 
-// MARK: Toolbar
+// MARK: Header
 
+// parity: platform.page-headers
+/**
+ * The tab root's title row with the account pill, as on Library, Downloads
+ * and Live TV, then the field, then the type chips in the place Live TV has
+ * its groups. All of it stays put while the results scroll under it.
+ */
 @Composable
-private fun SearchToolbar(
+private fun SearchHeader(
   layout: SearchLayout,
+  placeholder: String,
   query: TextFieldState,
   slot: FilterSlot,
   results: SearchResults,
@@ -364,46 +488,89 @@ private fun SearchToolbar(
   onFocusChanged: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val palette = NavigatorTheme.palette
-  Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
-    Text(
-      stringResource(R.string.search_title),
-      modifier = Modifier.semantics { heading() },
-      style = TypeRole.largeTitle.style,
-      color = palette.foreground,
-      maxLines = 1,
-    )
-    val field = @Composable {
-      SearchField(query, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
-    }
-    val filters = @Composable {
-      when (slot) {
-        FilterSlot.filter -> SearchFilterControl(
-          labels = FilterLabel.all(results),
-          selected = filter,
-          onSelect = onFilter,
-          modifier = Modifier.width(layout.filterWidth),
-        )
-        // a skeleton the filter's own size, so the grid does not drop when the filter arrives.
-        FilterSlot.skeleton -> Box(
-          Modifier
-            .width(layout.filterWidth)
-            .height(SearchFilterMetrics.height)
-            .background(palette.skeleton, CircleShape)
-            .clearAndSetSemantics { },
-        )
-        FilterSlot.none -> Unit
-      }
+  Column(modifier.fillMaxWidth().statusBarsPadding().padding(bottom = Spacing.s)) {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .padding(start = layout.gutter, end = layout.gutter - Spacing.xs, top = TabRootHeader.top),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      // the pill keeps the row's top line at any text size, so it sits where the other tabs put it.
+      verticalAlignment = Alignment.Top,
+    ) {
+      TabRootTitle(stringResource(R.string.search_title), Modifier.weight(1f, fill = false))
+      AccountPill()
     }
     if (layout.horizontalToolbar) {
-      Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
-        field()
-        filters()
+      Row(
+        Modifier.padding(horizontal = layout.gutter).padding(top = Spacing.m),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        SearchField(query, placeholder, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
+        TypeChips(slot, results, filter, onFilter, PaddingValues())
       }
     } else {
-      Column(verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
-        field()
-        filters()
+      SearchField(
+        query,
+        placeholder,
+        onSubmit,
+        onFocusChanged,
+        Modifier.padding(horizontal = layout.gutter).padding(top = Spacing.m).width(layout.fieldWidth),
+      )
+      TypeChips(slot, results, filter, onFilter, PaddingValues(horizontal = layout.gutter), Modifier.padding(top = Spacing.m))
+    }
+  }
+}
+
+/**
+ * The type filter in the chips every tab uses: one row that scrolls when
+ * large text does not fit. While a search runs, skeletons hold the row's
+ * place, so the grid does not drop when the chips arrive.
+ */
+@Composable
+private fun TypeChips(
+  slot: FilterSlot,
+  results: SearchResults,
+  selected: SearchFilter,
+  onSelect: (SearchFilter) -> Unit,
+  padding: PaddingValues,
+  modifier: Modifier = Modifier,
+) {
+  if (slot == FilterSlot.none) return
+  val labels = FilterLabel.all(results)
+  val skeleton = slot == FilterSlot.skeleton
+  val groupLabel = stringResource(R.string.search_filters_label)
+  Row(
+    modifier
+      .horizontalScroll(rememberScrollState())
+      .padding(padding)
+      .then(if (skeleton) Modifier.clearAndSetSemantics { } else Modifier.semantics { contentDescription = groupLabel }.selectableGroup().testTag("search-filters")),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+  ) {
+    labels.forEach { label ->
+      val text = stringResource(label.label)
+      val style = TypeRole.control.face(NavigatorFace.semibold).style
+      if (skeleton) {
+        Box(
+          Modifier
+            .height(ControlMetrics.minHeight)
+            .background(NavigatorTheme.palette.skeleton, CircleShape)
+            .padding(horizontal = Spacing.l),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(text, Modifier.alpha(0f), style = style, maxLines = 1, softWrap = false)
+        }
+      } else {
+        val spoken = pluralStringResource(R.plurals.search_filter_spoken, label.count, text, label.count)
+        FilterChip(
+          selected = label.filter == selected,
+          onToggle = { onSelect(label.filter) },
+          // one is always on, as with live tv's groups, so its fill is enough and the row never moves.
+          checks = false,
+          modifier = Modifier.testTag("search-filter-${label.filter.rawValue}"),
+        ) { ink ->
+          Text(text, Modifier.semantics { contentDescription = spoken }, style = style, color = ink, maxLines = 1, softWrap = false)
+        }
       }
     }
   }
@@ -418,6 +585,7 @@ private val searchLimit = InputTransformation {
 @Composable
 private fun SearchField(
   query: TextFieldState,
+  placeholder: String,
   onSubmit: () -> Unit,
   onFocusChanged: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
@@ -430,7 +598,7 @@ private fun SearchField(
     modifier = modifier
       .onFocusChanged { onFocusChanged(it.isFocused) }
       .testTag("search-input"),
-    placeholder = stringResource(R.string.search_field_placeholder),
+    placeholder = placeholder,
     style = NavigatorFieldStyle.capsule,
     fill = palette.muted,
     // 2dp above and below a 48dp clear button keeps the 52dp capsule.
@@ -464,6 +632,14 @@ private fun SearchField(
 }
 
 // MARK: Grid
+
+/** Widens a row past the grid's side padding, so a rail runs to the screen edges and brings its own gutter. */
+private fun Modifier.bleed(gutter: Dp): Modifier = layout { measurable, constraints ->
+  val extra = gutter.roundToPx()
+  val width = constraints.maxWidth + 2 * extra
+  val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+  layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+}
 
 private fun LazyGridScope.fullRow(key: String, content: @Composable () -> Unit) {
   item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
@@ -684,6 +860,9 @@ private fun SearchWidePreview() = SearchPreview(
 )
 
 private val SearchCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
+
+/** The field's capsule at the default text size: a 48dp clear button and 2dp on each side. */
+private val SEARCH_FIELD_HEIGHT = 52.dp
 
 /** Search cards decoded ahead: about two phone screens of the grid, as Swift's `memory: 24`. */
 private const val SEARCH_WARM_MEMORY = 24

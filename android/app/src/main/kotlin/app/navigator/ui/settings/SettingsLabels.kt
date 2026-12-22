@@ -5,11 +5,12 @@ import androidx.annotation.StringRes
 import app.navigator.R
 import app.navigator.core.AppearancePreference
 import app.navigator.core.MetadataProvider
+import app.navigator.core.SecondarySubtitlePlacement
 import app.navigator.core.SkipSegment
 import app.navigator.core.SkipSegmentAction
 import app.navigator.core.StillWatchingPreset
 import app.navigator.core.StreamingQuality
-import app.navigator.core.SecondarySubtitlePlacement
+import app.navigator.core.SubtitleBackground
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleMode
 import app.navigator.core.SubtitleOutline
@@ -89,6 +90,13 @@ internal fun SubtitleOutline.labelRes(): Int = when (this) {
   SubtitleOutline.thin -> R.string.settings_subtitle_outline_thin
   SubtitleOutline.strong -> R.string.settings_subtitle_outline_strong
   SubtitleOutline.none -> R.string.settings_subtitle_outline_none
+}
+
+@StringRes
+internal fun SubtitleBackground.labelRes(): Int = when (this) {
+  SubtitleBackground.none -> R.string.settings_subtitle_background_none
+  SubtitleBackground.translucent -> R.string.settings_subtitle_background_translucent
+  SubtitleBackground.solid -> R.string.settings_subtitle_background_solid
 }
 
 /** Provider names are brand names, so they stay as written in every language. */

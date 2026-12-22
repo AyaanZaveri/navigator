@@ -83,3 +83,57 @@ private struct GlassFieldModifier: ViewModifier {
 func navigatorPrompt(_ text: String) -> Text {
     Text(text).foregroundStyle(Palette.mutedForeground)
 }
+
+/// The app's search field: a glass capsule with a Lucide icon and a button
+/// that clears it.
+struct SearchField: View {
+    /// What VoiceOver reads.
+    let title: String
+    let prompt: String
+    @Binding var text: String
+    /// The start of the test IDs: "search" makes "search-input" and "search-clear".
+    let identifier: String
+    var focus: FocusState<Bool>.Binding
+    var iconColor = Palette.mutedForeground
+    var height: CGFloat = 52
+
+    @Environment(HapticsService.self) private var haptics
+
+    var body: some View {
+        HStack(spacing: 10) {
+            LucideIcon(.search, size: 20)
+                .foregroundStyle(iconColor)
+                .accessibilityHidden(true)
+            TextField(title, text: $text, prompt: navigatorPrompt(prompt))
+                .font(TypeRole.body.size(17).font)
+                .focused(focus)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { focus.wrappedValue = false }
+                .accessibilityIdentifier("\(identifier)-input")
+            if !text.isEmpty {
+                Button {
+                    haptics.play(.selection)
+                    text = ""
+                } label: {
+                    LucideIcon(.x, size: 22)
+                        .foregroundStyle(iconColor)
+                        .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
+                        .contentShape(Rectangle())
+                }
+                .cardButton()
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("\(identifier)-clear")
+            }
+        }
+        .padding(.leading, Spacing.l)
+        .padding(.trailing, text.isEmpty ? Spacing.l : Spacing.xs)
+        .frame(minHeight: height)
+        .tint(Palette.primary)
+        .background {
+            Color.clear
+                .glassSurface(in: Capsule(), fallback: .fill(Palette.muted))
+                .allowsHitTesting(false)
+        }
+    }
+}

@@ -70,6 +70,10 @@ struct SettingsView: View {
             DownloadsSettingsSection()
             #endif
 
+            #if os(iOS)
+            if model.liveTV?.isAvailable == true { ChannelLogoSettingsSection() }
+            #endif
+
             MetadataSettingsSection(settings: model.metadataSettings)
 
             AboutSection()

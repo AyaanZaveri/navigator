@@ -88,6 +88,17 @@ enum PlayerFont {
         if case .subtitle = self { return false }
         return true
     }
+
+    /// The size on screen at the viewer's text size.
+    func scaledSize(_ dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        #if os(iOS)
+        guard scalesWithDynamicType else { return size }
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFontMetrics.default.scaledValue(for: size, compatibleWith: traits)
+        #else
+        return size
+        #endif
+    }
 }
 
 extension View {
@@ -103,19 +114,9 @@ struct PlayerFontModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             // Sunghyun Sans at the size above; Dynamic Type is applied there.
-            .font(.custom(style.face.rawValue, fixedSize: size))
+            .font(.custom(style.face.rawValue, fixedSize: style.scaledSize(dynamicTypeSize)))
             .tracking(style.tracking)
             .monospacedDigit(style.tabular)
-    }
-
-    private var size: CGFloat {
-        #if os(iOS)
-        guard style.scalesWithDynamicType else { return style.size }
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        return UIFontMetrics.default.scaledValue(for: style.size, compatibleWith: traits)
-        #else
-        return style.size
-        #endif
     }
 }
 
@@ -141,6 +142,9 @@ enum PlayerStyle {
         .init(color: .black.opacity(0.88), location: 1),
     ]
 
+    /// The timeline's empty track, and what is loaded on top of it.
+    static let trackColor = Color.white.opacity(0.26)
+    static let trackLoadedColor = Color.white.opacity(0.22)
     static let timeColor = Color.white.opacity(0.72)
     static let metadataColor = Color.white.opacity(0.78)
     static let fallbackFill = Color(red: 26 / 255, green: 26 / 255, blue: 30 / 255).opacity(0.8)

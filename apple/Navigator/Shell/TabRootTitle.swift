@@ -3,7 +3,7 @@ import NavigatorKit
 import SwiftUI
 
 // parity: platform.page-headers
-/// The title of a tab root (Library, Downloads) on the same line as its bar
+/// The title of a tab root (Library, Live TV, Downloads, Search) on the same line as its bar
 /// buttons, as the App Store's tab roots do, instead of a large title on a
 /// row of its own under them.
 ///
@@ -229,6 +229,20 @@ private struct TabBarRowEdge: ViewModifier {
     }
 }
 
+/// Holds a view over a list, which scrolls under it and fades there.
+struct PinnedOnTop<Bar: View>: ViewModifier {
+    @ViewBuilder let bar: () -> Bar
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.safeAreaBar(edge: .top, spacing: 0, content: bar)
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) { bar().background(.bar) }
+        }
+    }
+}
+
 enum TabBarRow {
     /// The row's top edge: the tab bar's, under the status bar.
     @MainActor
@@ -268,7 +282,7 @@ private struct TabRootTitleHost: ViewModifier {
     @State private var width: CGFloat = 0
 
     func body(content: Content) -> some View {
-        // Library and Downloads both lay out with the poster grid's gutter.
+        // every tab root lays out with the poster grid's gutter.
         let gutter = PosterGridLayout(metrics: LayoutMetrics(size: CGSize(width: width, height: 0)), textScale: 1).gutter
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

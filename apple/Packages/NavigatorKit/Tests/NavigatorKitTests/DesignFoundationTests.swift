@@ -43,6 +43,7 @@ struct AppSettingsTests {
         #expect(settings.subtitleSize == .standard)
         #expect(settings.subtitleColor == .white)
         #expect(settings.subtitleOutline == .thin)
+        #expect(settings.subtitleBackground == .none)
         #expect(settings.subtitleAppearanceIsDefault)
 
         settings.subtitleSize = .extraLarge
@@ -56,6 +57,13 @@ struct AppSettingsTests {
 
         reloaded.resetSubtitleAppearance()
         #expect(AppSettings(defaults: defaults).subtitleAppearanceIsDefault)
+
+        settings.subtitleBackground = .translucent
+        let boxed = AppSettings(defaults: defaults)
+        #expect(boxed.subtitleBackground == .translucent)
+        #expect(!boxed.subtitleAppearanceIsDefault)
+        boxed.resetSubtitleAppearance()
+        #expect(AppSettings(defaults: defaults).subtitleBackground == .none)
     }
 
     @Test func secondarySubtitleSettingsDefaultPersistAndReset() {
@@ -113,6 +121,8 @@ struct AppSettingsTests {
         #expect(SubtitleSize.allCases.map(\.scale) == [0.8, 1, 1.2, 1.5])
         #expect(SubtitleColor.allCases.map(\.rgb) == [0xFFFFFF, 0xFFF4DC, 0xFFE45C, 0xBDE7FF])
         #expect(SubtitleOutline.allCases.map(\.strokeWidth) == [1.5, 3, 0])
+        #expect(SubtitleBackground.allCases.map(\.rawValue) == ["none", "translucent", "solid"])
+        #expect(SubtitleBackground.allCases.map(\.opacity) == [0, 0.6, 1])
         defaults.set("huge", forKey: AppSettings.Key.subtitleSize)
         #expect(AppSettings(defaults: defaults).subtitleSize == .standard)
     }
@@ -140,6 +150,7 @@ struct HapticFeedbackTests {
         (.success, .success),
         (.endStop, .rigidImpact),
         (.reveal, .tick),
+        (.guideTime, .tick),
         (.toggleOn, .toggleOn),
         (.toggleOff, .toggleOff),
         (.hold, .mediumImpact),
@@ -154,7 +165,7 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop, .reveal,
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .guideTime, .success, .endStop, .reveal,
                          .toggleOn, .toggleOff, .hold, .drop, .failure, .remove, .summon] {
             #expect(feedback.effect(enabled: false) == nil)
         }
@@ -178,6 +189,32 @@ struct HapticThrottleTests {
         #expect(throttle.gap == .milliseconds(70))
         let plays = throttle.allows(at: .now)
         #expect(plays)
+    }
+}
+
+struct HapticDetentTests {
+    private func ticks(_ values: [Double]) -> Int {
+        var detent = HapticDetent()
+        return values.count { detent.passed($0) }
+    }
+
+    @Test func playsForEachLineItPassesBothWays() {
+        #expect(ticks([0, 0.4, 0.9, 1.1, 1.6, 2.2]) == 2)
+        #expect(ticks([2.2, 1.6, 1.1, 0.9, 0.4, 0]) == 2 + 1)
+    }
+
+    @Test func aDragThatStartsOnALineIsQuietUntilTheNext() {
+        #expect(ticks([1, 0.8, 0.5]) == 0)
+        #expect(ticks([1, 1.3, 1.9]) == 0)
+    }
+
+    @Test func aFingerThatRestsOnALinePlaysOnce() {
+        #expect(ticks([0.9, 1.02, 0.98, 1.01, 0.99, 1]) == 1)
+        #expect(ticks([0.9, 1.02, 1.3, 0.8]) == 2)
+    }
+
+    @Test func aFastDragOverManyLinesPlaysOnce() {
+        #expect(ticks([0.2, 4.6]) == 1)
     }
 }
 

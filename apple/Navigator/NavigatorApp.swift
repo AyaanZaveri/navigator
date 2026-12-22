@@ -112,6 +112,16 @@ struct PlaybackRequest: Identifiable, Hashable {
     }
 }
 
+#if os(iOS)
+/// What the live player opens: a channel and the list it came from.
+struct LiveRequest: Identifiable, Hashable {
+    let channel: LiveChannel
+    let lineup: [LiveChannel]
+
+    var id: String { channel.id }
+}
+#endif
+
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
@@ -187,5 +197,10 @@ struct RootView: View {
         .fullScreenCover(item: $playback.request) { request in
             PlayerScreen(request: request)
         }
+        #if os(iOS)
+        .fullScreenCover(item: $playback.live) { request in
+            LivePlayerScreen(request: request)
+        }
+        #endif
     }
 }

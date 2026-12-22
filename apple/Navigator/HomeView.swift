@@ -168,6 +168,9 @@ private struct HomeLaunchSkeleton: View {
 }
 
 private struct HomeFeed: View {
+    #if os(iOS)
+    @Environment(AppRouter.self) private var router
+    #endif
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
     @Environment(HapticsService.self) private var haptics
@@ -196,6 +199,9 @@ private struct HomeFeed: View {
                         .padding(.top, firstRailGap)
                         .padding(.bottom, 16)
                     }
+                    #if os(iOS)
+                    favoriteChannels
+                    #endif
                     catalogs(content.sections)
                 } else if store.error == nil {
                     HomeLoadingRail(metrics: metrics)
@@ -225,6 +231,24 @@ private struct HomeFeed: View {
             Text(removalError ?? "")
         }
     }
+
+    #if os(iOS)
+    /// The channels the viewer picked, and nothing for one who picked none.
+    /// The hero stays with movies and shows: a program that ends in ten
+    /// minutes is not something to feature.
+    @ViewBuilder private var favoriteChannels: some View {
+        if signedIn, let live = model.liveTV, live.isAvailable, !live.favorites.isEmpty {
+            MediaSection(title: "Favorite Channels", id: "live", metrics: metrics, items: live.favorites,
+                         gutter: metrics.homeRailGutter) { channel in
+                LiveChannelCard(channel: channel, width: LiveChannelCard.width(metrics), lineup: live.favorites)
+            }
+            .padding(.top, firstRailGap)
+            .padding(.bottom, 16)
+            // what is on changes while the app is away or on another tab.
+            .task { await live.refreshFavorites() }
+        }
+    }
+    #endif
 
     private var resumeEntries: [ContinueWatchingEntry] {
         store.content?.continueWatching.filter { $0.state == .resume && !leaving.contains($0.id) } ?? []
@@ -280,7 +304,16 @@ private struct HomeFeed: View {
             HomeMessage(
                 title: signedIn ? "Nothing in your library yet" : "Browse movies and TV shows",
                 message: signedIn ? "Add movies and shows to your Jellyfin server. Navigator shows titles that have an IMDb ID." : nil
-            ) { EmptyView() }
+            ) {
+                #if os(iOS)
+                // a server with only channels is not empty.
+                if signedIn, model.liveTV?.isAvailable == true {
+                    Button("Open Live TV") { router.tab = .liveTV }
+                        .navigatorButton(.primary)
+                        .accessibilityIdentifier("home-open-live-tv")
+                }
+                #endif
+            }
         }
     }
 

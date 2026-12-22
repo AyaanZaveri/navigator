@@ -18,6 +18,7 @@ import app.navigator.ui.components.MenuOverlayHost
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.MainTabView
+import app.navigator.ui.player.LivePlayerScreen
 import app.navigator.ui.player.PlayerScreen
 import app.navigator.ui.theme.NavigatorTheme
 
@@ -64,6 +65,13 @@ fun RootView() {
     playback?.let { request ->
       androidx.compose.runtime.key(request.id) {
         PlayerScreen(request = request, onDismiss = router.playback::dismiss)
+      }
+    }
+    val live by router.playback.live.collectAsStateWithLifecycle()
+    live?.let { request ->
+      // a new request is a new visit; the player changes channel by itself.
+      androidx.compose.runtime.key(request) {
+        LivePlayerScreen(request = request, onDismiss = router.playback::dismissLive)
       }
     }
   }

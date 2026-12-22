@@ -6,6 +6,7 @@ import app.navigator.core.MediaKind
 import app.navigator.core.SkipSegment
 import app.navigator.core.StreamingQuality
 import app.navigator.core.player.PlayerTrackDisplay
+import app.navigator.core.player.PlayerTrackLanguage
 import app.navigator.core.player.PlayerVideoFit
 
 /** The two right-side panels. */
@@ -69,6 +70,10 @@ data class PlayerTrackRow(
 ) {
   val id: Int get() = track.id
 }
+
+/** The engine's tracks in the drawer's order. */
+internal fun List<PlayerTrack>.rows(): List<PlayerTrackRow> =
+  PlayerTrackLanguage.sorted(mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
 
 /**
  * A chapter on the timeline and in the Chapters drawer. Server chapters

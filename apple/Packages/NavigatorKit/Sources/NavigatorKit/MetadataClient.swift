@@ -93,7 +93,26 @@ public struct MetadataClient: Sendable {
             try Task.checkCancellation()
             if let results, !results.isEmpty { return results }
         }
-        return try await cinemeta.catalog(kind: kind, query: query)
+        return await withoutMissingPosters(try await cinemeta.catalog(kind: kind, query: query))
+    }
+
+    /// The same titles, with no poster where the picture does not exist.
+    // Cinemeta makes a poster address from every ID, so only the picture's own
+    // server knows. Asked before the cards show, so none has to move later.
+    private func withoutMissingPosters(_ titles: [CatalogTitle]) async -> [CatalogTitle] {
+        let missing = await withTaskGroup(of: String?.self) { group in
+            for title in titles {
+                guard let poster = title.poster else { continue }
+                group.addTask { await http.isMissing(poster, timeout: 1) ? title.id : nil }
+            }
+            return await group.reduce(into: Set<String>()) { if let id = $1 { $0.insert(id) } }
+        }
+        return titles.map { title in
+            guard missing.contains(title.id) else { return title }
+            var title = title
+            title.poster = nil
+            return title
+        }
     }
 
     public func related(to title: CatalogTitle, limit: Int = 12) async throws -> [CatalogTitle] {

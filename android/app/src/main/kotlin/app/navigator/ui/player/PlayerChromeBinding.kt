@@ -105,7 +105,7 @@ internal fun PlayerUiState.timelineState(chapters: List<PlayerChapter>): PlayerT
 internal fun PlayerUiState.activeChapterIndex(chapters: List<PlayerChapter>): Int? =
   PlayerTimelineMath.activeChapterIndex(chapters, position)
 
-private fun PlayerTrackRow.toOption(selected: Boolean): PlayerTrackOption = PlayerTrackOption(
+internal fun PlayerTrackRow.toOption(selected: Boolean): PlayerTrackOption = PlayerTrackOption(
   id = id,
   label = display.label,
   detail = display.detail,
@@ -114,6 +114,7 @@ private fun PlayerTrackRow.toOption(selected: Boolean): PlayerTrackOption = Play
   selected = selected,
   format = display.format,
   formatDetail = display.formatDetail,
+  captions = track.isCaptions,
 )
 
 /** The Audio & subtitles drawer. */

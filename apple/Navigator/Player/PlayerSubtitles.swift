@@ -4,8 +4,8 @@ import SwiftUI
 
 // parity: player.subtitle-text
 /// Host-drawn text subtitles: Sunghyun Sans Medium with a black outline and
-/// a faint halo, no box. Size, color and outline follow the viewer's
-/// Subtitles settings, with the same choices as the web player.
+/// a faint halo. Size, color, outline and the optional box behind the text
+/// follow the viewer's Subtitles settings.
 struct PlayerSubtitleText: View {
     let text: String
     /// The width-based size before the viewer's size choice.
@@ -13,6 +13,7 @@ struct PlayerSubtitleText: View {
     var size: SubtitleSize = .standard
     var color: SubtitleColor = .white
     var outline: SubtitleOutline = .thin
+    var background: SubtitleBackground = .none
 
     var body: some View {
         let fontSize = fontSize * size.scale
@@ -36,6 +37,10 @@ struct PlayerSubtitleText: View {
         // do not cast overlapping shadows. Keep the edge sharp, not raised.
         .compositingGroup()
         .shadow(color: .black.opacity(outline == .none ? 0 : 0.3), radius: 1)
+        // the box goes on last, so it casts no shadow. without one the text keeps its place.
+        .padding(.horizontal, background == .none ? 0 : fontSize * PlayerSubtitleStyle.boxPaddingX)
+        .padding(.vertical, background == .none ? 0 : fontSize * PlayerSubtitleStyle.boxPaddingY)
+        .background(.black.opacity(background.opacity), in: .rect(cornerRadius: fontSize * PlayerSubtitleStyle.boxRadius))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityIdentifier("player-subtitle")

@@ -1,0 +1,219 @@
+import Foundation
+
+// iptv providers often send logos under 300 pixels wide, or none. two public
+// collections hold sharp ones, but they know channels by name only, so the
+// match must be exact: a soft logo is better than another channel's logo.
+/// Finds a sharp logo for a channel by its name.
+///
+/// The index is `Resources/ChannelLogos.tsv`, from
+/// `scripts/channel-logos/build_index.py`. Pictures stay on their own hosts.
+public struct ChannelLogoCatalog: Sendable {
+    public struct Match: Equatable, Sendable {
+        public let url: URL
+        /// The logo of the service or league and not the channel itself:
+        /// Peacock for "Peacock 12: Lakers at Nets". Better than no logo only.
+        public let isSeries: Bool
+    }
+
+    public static let shared = ChannelLogoCatalog()
+
+    /// Under this width a server's logo looks soft on the guide's tile.
+    public static let sharpWidth = 400
+
+    // keep in step with build_index.py.
+    private static let tvLogosRevision = "d32e347bb7c4c640dceec23957802ad9182f58a6"
+
+    /// Sorted rows of key, country and address, searched in place: a
+    /// dictionary of 22,000 names would cost far more time and memory.
+    private let rows: Data
+
+    private init() {
+        rows = Bundle.module.url(forResource: "ChannelLogos", withExtension: "tsv")
+            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) } ?? Data()
+    }
+
+    /// `region` is the viewer's own country, for a name that does not say its own.
+    public func match(_ name: String, region: String? = Locale.current.region?.identifier) -> Match? {
+        let parsed = ChannelName(name)
+        for key in parsed.keys {
+            if let url = address(key, country: parsed.country, region: region) { return Match(url: url, isSeries: false) }
+        }
+        for key in parsed.seriesKeys {
+            if let url = address(key, country: parsed.country, region: region) { return Match(url: url, isSeries: true) }
+        }
+        return nil
+    }
+
+    private func address(_ key: String, country: String?, region: String?) -> URL? {
+        guard key.count > 1 else { return nil }
+        let found = lookup(key)
+        guard !found.isEmpty else { return nil }
+        var order: [String] = []
+        if let country {
+            order = [country]
+            if ChannelName.latin.contains(country) { order.append("lam") }
+            // a brand such as MTV looks the same abroad. "Canal 5" does not.
+            if key.allSatisfy(\.isLetter), !["canal", "channel", "kanal", "television"].contains(where: key.hasPrefix) {
+                order += ["int", "us", "uk"]
+            }
+        } else {
+            order = [region.map(Self.code), "us", "uk", "int"].compactMap { $0 }
+        }
+        let address = order.lazy.compactMap { found[$0] }.first ?? (country == nil && found.count == 1 ? found.values.first : nil)
+        return address.flatMap(Self.url)
+    }
+
+    private static func code(_ region: String) -> String { region == "GB" ? "uk" : region.lowercased() }
+
+    static func url(_ address: String) -> URL? {
+        let rest = address.dropFirst(2)
+        return switch address.prefix(2) {
+        case "t:": URL(string: "https://cdn.jsdelivr.net/gh/tv-logo/tv-logos@\(tvLogosRevision)/countries/\(rest).png")
+        case "i:": URL(string: "https://i.imgur.com/\(rest)")
+        case "w:": URL(string: "https://upload.wikimedia.org/wikipedia/commons/\(rest)")
+        default: nil
+        }
+    }
+
+    /// Every address for one key, by country.
+    func lookup(_ key: String) -> [String: String] {
+        let wanted = Array(key.utf8) + [0x09]
+        return rows.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            func lineStart(_ index: Int) -> Int {
+                var start = index
+                while start > 0, bytes[start - 1] != 0x0A { start -= 1 }
+                return start
+            }
+            var low = 0, high = bytes.count
+            while low < high {
+                let start = lineStart((low + high) / 2)
+                if bytes[start...].prefix(wanted.count).lexicographicallyPrecedes(wanted) {
+                    low = (bytes[start...].firstIndex(of: 0x0A) ?? bytes.count - 1) + 1
+                } else {
+                    high = start
+                }
+            }
+            var found: [String: String] = [:]
+            while low < bytes.count, bytes[low...].starts(with: wanted) {
+                let end = bytes[low...].firstIndex(of: 0x0A) ?? bytes.count
+                let fields = String(decoding: bytes[low..<end], as: UTF8.self).split(separator: "\t")
+                if fields.count == 3 { found[String(fields[1])] = String(fields[2]) }
+                low = end + 1
+            }
+            return found
+        }
+    }
+
+    /// The name with only its letters and digits. The same steps as `key` in build_index.py.
+    static func key(for name: String) -> String {
+        let plain = name.replacingOccurrences(of: "℠", with: " ").decomposedStringWithCompatibilityMapping.lowercased()
+        var key = ""
+        for scalar in plain.unicodeScalars {
+            switch scalar {
+            case "a"..."z", "0"..."9": key.unicodeScalars.append(scalar)
+            case "&": key += "and"
+            case "+": key += "plus"
+            default: break
+            }
+        }
+        return key
+    }
+}
+
+/// What a provider's channel name says: "UK | Sky Cinema Comedy [UHD]" is
+/// Sky Cinema Comedy, from the UK.
+struct ChannelName {
+    private(set) var country: String?
+    /// The names to look for, best first.
+    private(set) var keys: [String] = []
+    private(set) var seriesKeys: [String] = []
+
+    init(_ name: String) {
+        var parts = name.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        parts.removeAll { ChannelLogoCatalog.key(for: Self.withoutTags($0)).isEmpty }
+        guard var body = parts.last else { return }
+        if parts.count > 1 { country = Self.country(parts[0]) }
+
+        // "NBA: ESPN" and "NFL 02: 8:15PM Patriots at Chiefs" both name the channel around the colon.
+        var before: String?
+        if let colon = body.firstIndex(of: ":") {
+            let head = String(body[..<colon]), rest = body[body.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if let known = Self.country(head) {
+                country = known
+                body = rest
+            } else {
+                before = head
+                if !rest.isEmpty { body = rest }
+            }
+        }
+
+        // a local station: "AK | FAIRBANKS | ABC - KATN" or "ABC (KABC) Los Angeles CA".
+        if let station = body.firstMatch(of: /(?:- *|\()([KW][A-Z]{2,3})\b/), station.1 != "WEST" {
+            // the first part is a state here, and CA is not Canada.
+            country = "us"
+            keys.append(String(station.1).lowercased())
+            add(String(body[..<station.range.lowerBound]))
+        }
+        add(body)
+        addInitials(body)
+        if let before { addSeries(before) }
+        if parts.count > 1, Self.country(parts[0]) == nil { addSeries(parts[0]) }
+    }
+
+    private mutating func add(_ name: String) {
+        let key = ChannelLogoCatalog.key(for: Self.withoutTags(name))
+        guard key.count > 1 else { return }
+        var found = [key]
+        for ending in ["tv", "channel", "network"] {
+            if key.hasSuffix(ending) {
+                if key.count > ending.count + 2 { found.append(String(key.dropLast(ending.count))) }
+            } else {
+                found.append(key + ending)
+            }
+        }
+        found.append(key.hasPrefix("the") ? String(key.dropFirst(3)) : "the" + key)
+        keys += found.filter { !keys.contains($0) }
+    }
+
+    // most notes in brackets are a coast, a language or a date, and some of those
+    // are channels too, so only the name's own initials count.
+    /// "Cable Pulse 24 (CP24)" is CP24 to everybody else.
+    private mutating func addInitials(_ name: String) {
+        let words = Self.withoutTags(name).split { !$0.isASCII || !($0.isLetter || $0.isNumber) }
+        let initials = words.map { $0.first?.isNumber == true ? String($0) : String($0.prefix(1)) }.joined().lowercased()
+        guard initials.count > 2, !keys.contains(initials) else { return }
+        for note in name.matches(of: /[\(\[]([^\)\]]*)[\)\]]/) where ChannelLogoCatalog.key(for: String(note.1)) == initials {
+            keys.append(initials)
+            return
+        }
+    }
+
+    /// "Peacock 12" is one of many numbered feeds of Peacock.
+    private mutating func addSeries(_ name: String) {
+        let key = ChannelLogoCatalog.key(for: Self.withoutTags(name).replacing(/\s*\d+\s*$/, with: ""))
+        guard key.count > 2 else { return }
+        seriesKeys += [key, key + "tv", key + "network"]
+    }
+
+    /// The name without the picture size, the coast and notes in brackets.
+    static func withoutTags(_ name: String) -> String {
+        name.replacing(/[\(\[][^\)\]]*[\)\]]/, with: " ")
+            .replacing(/(?i)\b(?:hd|fhd|uhd|sd|4k|8k|hevc|h\.?26[45]|raw|vip|720p|1080p|2160p|50fps|60fps)\b/, with: " ")
+            .replacing(/(?i)\s+(?:east|west)\s*$/, with: "")
+    }
+
+    private static func country(_ tag: String) -> String? {
+        let tag = tag.trimmingCharacters(in: .whitespaces).lowercased()
+        if let known = tags[tag] { return known }
+        return tag.count == 2 && tag.allSatisfy { $0.isASCII && $0.isLetter } ? tag : nil
+    }
+
+    static let latin: Set<String> = ["ar", "bo", "cl", "co", "cr", "cu", "do", "ec", "gt", "hn", "lam", "mx", "ni", "pa", "pe", "pr", "py", "sv", "uy", "ve"]
+
+    /// The tags that are not a country's own two letters.
+    private static let tags = [
+        "usa": "us", "gb": "uk", "sp-uk": "uk", "can": "ca", "ca-fr": "ca", "aus": "au", "arg": "ar", "mex": "mx", "ecu": "ec",
+        "nic": "ni", "r.do": "do", "lat": "lam", "latam": "lam", "car": "car", "cur": "car", "carib-amp": "car", "carib-hub": "car",
+        "ger": "de", "ita": "it", "esp": "es", "fra": "fr", "por": "pt", "bra": "br", "ind": "in", "tur": "tr", "pol": "pl",
+    ]
+}

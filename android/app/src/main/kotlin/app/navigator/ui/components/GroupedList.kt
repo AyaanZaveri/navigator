@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -221,7 +222,7 @@ fun ListHeader(title: String, modifier: Modifier = Modifier) {
     title,
     modifier = modifier.semantics { heading() },
     style = TypeRole.listNote.face(NavigatorFace.medium).style,
-    color = NavigatorTheme.palette.mutedForeground,
+    color = noteColor(isError = false),
   )
 }
 
@@ -232,8 +233,20 @@ fun ListFooter(text: String, modifier: Modifier = Modifier, isError: Boolean = f
     text,
     modifier = modifier,
     style = TypeRole.listNote.style,
-    color = if (isError) NavigatorTheme.palette.destructive else NavigatorTheme.palette.mutedForeground,
+    color = noteColor(isError),
   )
+}
+
+/** The color of text between the groups, which sits on the page, or straight on the glass in a sheet. */
+@Composable
+private fun noteColor(isError: Boolean): Color {
+  val palette = NavigatorTheme.palette
+  // artwork shows through a sheet, so the page's muted gray and red can dip below 4.5:1 there.
+  val onGlass = LocalSheetDismiss.current != null
+  return when {
+    isError -> if (onGlass) palette.glassDestructive else palette.destructive
+    else -> if (onGlass) palette.glassMutedForeground else palette.mutedForeground
+  }
 }
 
 /** A row with a label and a second muted line, such as a name and its version. Truncates both. */
