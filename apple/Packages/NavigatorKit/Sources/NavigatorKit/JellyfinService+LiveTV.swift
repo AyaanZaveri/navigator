@@ -1,6 +1,7 @@
 import Foundation
 import Get
 import JellyfinAPI
+import Synchronization
 
 /// Live TV replies, read loosely: one odd field on one of thousands of
 /// channels must not fail the page.
@@ -86,6 +87,17 @@ struct LiveRows: Decodable {
     }
 }
 
+/// The server's ID for each channel group's name.
+final class LiveGroupMemory: Sendable {
+    private let ids = Mutex<[String: String]>([:])
+    func id(of name: String) -> String? { ids.withLock { $0[name] } }
+    func keep(_ rows: [LiveRows.Row]) {
+        ids.withLock { ids in
+            for row in rows { if let id = row.id, let name = row.name?.nonBlank { ids[name] = id } }
+        }
+    }
+}
+
 extension JellyfinService: LiveTVSource {
     /// Whether the server shows this user a Live TV library.
     // the library list, not the user policy: aiostreams serves live tv while
@@ -103,8 +115,7 @@ extension JellyfinService: LiveTVSource {
     /// every channel, so a filter counts only when it shortens the list.
     public func liveGroups() async throws -> [LiveChannelGroup] {
         async let everyChannel = liveCount(in: .all)
-        let genres = Request<LiveRows>(path: "/Genres", query: [("userId", session.userID), ("includeItemTypes", "TvChannel")])
-        let names = ((try? await client.send(genres).value.items) ?? []).compactMap { $0.name?.nonBlank }
+        let names = ((try? await liveGenres()) ?? []).compactMap { $0.name?.nonBlank }
         let total = try await everyChannel
         if let first = names.first, let count = try? await liveCount(in: .named(first)), count > 0, count < total || names.count == 1 {
             var seen = Set<String>()
@@ -120,11 +131,29 @@ extension JellyfinService: LiveTVSource {
         }
     }
 
+    private func liveGenres() async throws -> [LiveRows.Row] {
+        let request = Request<LiveRows>(path: "/Genres", query: [("userId", session.userID), ("includeItemTypes", "TvChannel")])
+        let rows = try await client.send(request).value.items ?? []
+        liveGroupMemory.keep(rows)
+        return rows
+    }
+
+    /// The channel list's filter for a group.
+    // a server splits the names it gets at each "|", so a group called
+    // "24/7 | A-D" is only found by its ID. The last group opens at launch,
+    // before the list of groups has come, so the ID may need its own request.
+    private func filter(for group: LiveChannelGroup) async throws -> [(String, String?)] {
+        guard case let .named(name) = group, name.contains("|") else { return group.query }
+        if liveGroupMemory.id(of: name) == nil { _ = try await liveGenres() }
+        return liveGroupMemory.id(of: name).map { [("genreIds", $0)] } ?? group.query
+    }
+
     private func liveCount(in group: LiveChannelGroup) async throws -> Int {
         try await liveChannels(in: group, startIndex: 0, limit: 1).total
     }
 
     public func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
+        let filter = try await filter(for: group)
         let request = Request<LiveRows>(path: "/LiveTv/Channels", query: [
             ("userId", session.userID),
             ("startIndex", String(startIndex)),
@@ -132,7 +161,7 @@ extension JellyfinService: LiveTVSource {
             ("enableUserData", "true"),
             // a row can then say what is on before its schedule arrives.
             ("addCurrentProgram", "true"),
-        ] + group.query)
+        ] + filter)
         let reply = try await client.send(request).value
         let channels = (reply.items ?? []).compactMap(\.channel)
         return LiveChannelPage(channels: channels, total: reply.total ?? startIndex + channels.count)

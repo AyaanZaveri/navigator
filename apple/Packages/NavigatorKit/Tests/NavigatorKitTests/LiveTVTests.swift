@@ -261,8 +261,14 @@ struct LiveTVServiceTests {
         #expect(try await service.hasLiveTV())
     }
 
+    @Test func aGroupWithABarInItsNameHasItsChannels() async throws {
+        // straight away, as at launch with this group saved.
+        let page = try await service("playlist.test").liveChannels(in: .named("24/7 | A-D"), startIndex: 0, limit: 60)
+        #expect(page.channels.map(\.name) == ["Batman"])
+    }
+
     @Test func aProvidersGroupsCountOnlyWhenTheServerFiltersByThem() async throws {
-        #expect(try await service("playlist.test").liveGroups() == [.named("NEWS"), .named("KIDS")])
+        #expect(try await service("playlist.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | A-D")])
         // this one ignores the group filter, and knows which channels show news and sports.
         #expect(try await service("tuner.test").liveGroups() == [.category(.news), .category(.sports)])
     }
@@ -283,7 +289,12 @@ private final class LiveTVStubProtocol: URLProtocol, @unchecked Sendable {
         case "/UserViews":
             body = #"{"Items":[{"Id":"l","Name":"Live TV","CollectionType":"livetv"}]}"#
         case "/Genres":
-            body = #"{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"}]}"#
+            body = #"{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | A-D"}]}"#
+        // names are split at each "|", as a server does, so only the ID finds this one.
+        case "/LiveTv/Channels" where value("genres")?.contains("|") == true:
+            body = #"{"TotalRecordCount":0,"Items":[]}"#
+        case "/LiveTv/Channels" where value("genreIds") == "d":
+            body = #"{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Batman"}]}"#
         case "/LiveTv/Channels":
             let filtered = tuner ? value("isNews") != nil || value("isSports") != nil : value("genres") != nil
             body = #"{"TotalRecordCount":\#(filtered ? 12 : 200),"Items":[{"Id":"1","Name":"ABC","ChannelNumber":"7","ImageTags":{"Primary":"t"},"UserData":{"IsFavorite":true}},{"Id":"2","Name":" "}]}"#
