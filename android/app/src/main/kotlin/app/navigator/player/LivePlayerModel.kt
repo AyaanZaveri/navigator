@@ -5,6 +5,7 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.LiveChannel
 import app.navigator.core.LiveEdge
 import app.navigator.core.LiveGuideTimeline
+import app.navigator.core.LiveLineup
 import app.navigator.core.LivePlayback
 import app.navigator.core.LiveProgram
 import app.navigator.core.LiveRecovery
@@ -43,7 +44,7 @@ data class LiveRequest(val channel: LiveChannel, val lineup: List<LiveChannel>)
 interface LivePlayerSource {
   suspend fun playback(channelID: String): LivePlayback
 
-  suspend fun programs(channelID: String, from: Instant, to: Instant): List<LiveProgram>
+  suspend fun programs(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram>
 
   /** Gives the server's tuner back. */
   suspend fun close(playback: LivePlayback)
@@ -52,10 +53,19 @@ interface LivePlayerSource {
 class JellyfinLivePlayerSource(private val service: JellyfinService) : LivePlayerSource {
   override suspend fun playback(channelID: String): LivePlayback = service.livePlayback(channelID, PlaybackClient.aether)
 
-  override suspend fun programs(channelID: String, from: Instant, to: Instant): List<LiveProgram> =
-    service.livePrograms(listOf(channelID), from, to)
+  override suspend fun programs(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> =
+    service.livePrograms(channelIDs, from, to)
 
   override suspend fun close(playback: LivePlayback) = service.closeLive(playback)
+}
+
+/** The side panels of the live player. */
+enum class LiveDrawer {
+  /** "Audio & subtitles". */
+  tracks,
+
+  /** "Channels". */
+  channels,
 }
 
 /** What the live player's views draw. One value, so a tick that changes nothing redraws nothing. */
@@ -91,8 +101,8 @@ data class LivePlayerState(
   val subtitleTracks: List<PlayerTrackRow> = emptyList(),
   val selectedAudioTrackID: Int? = null,
   val selectedSubtitleTrackID: Int? = null,
-  /** The Audio & subtitles drawer is open. */
-  val drawerOpen: Boolean = false,
+  /** The open side panel. */
+  val drawer: LiveDrawer? = null,
 ) {
   /** The picture is up, so the controls that act on it make sense. */
   val live: Boolean get() = firstFrame && !failed
@@ -126,7 +136,7 @@ class LivePlayerModel(
   private var wantsSubtitles: Boolean = false,
   private val onSubtitlesChange: (Boolean) -> Unit = {},
 ) {
-  val lineup: List<LiveChannel> = request.lineup
+  val lineup = LiveLineup(request.lineup, source?.let { it::programs })
 
   private val _state = MutableStateFlow(LivePlayerState(channel = request.channel, program = request.channel.current))
   val state: StateFlow<LivePlayerState> = _state.asStateFlow()
@@ -163,10 +173,7 @@ class LivePlayerModel(
   private val channel: LiveChannel get() = _state.value.channel
 
   /** The channel [step] places away in the list the player opened from. */
-  fun neighbor(step: Int): LiveChannel? {
-    val index = lineup.indexOfFirst { it.id == channel.id }
-    return if (index < 0) null else lineup.getOrNull(index + step)
-  }
+  fun neighbor(step: Int): LiveChannel? = lineup.neighbor(of = channel.id, step = step)
 
   // MARK: Opening
 
@@ -188,9 +195,9 @@ class LivePlayerModel(
       it.copy(
         channel = next,
         // the list can be hours old by now, and an old program must not name the new channel.
-        program = next.current?.takeIf { program -> program.isAiring(clock()) },
+        program = lineup.program(on = next.id, at = clock()) ?: next.current?.takeIf { program -> program.isAiring(clock()) },
         firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
-        rewind = null, drawerOpen = false,
+        rewind = null, drawer = null,
         // several quick changes keep the first picture. a slow channel's has faded out, and must not come back.
         holdsPicture = it.live || (it.holdsPicture && !it.slow),
       )
@@ -324,7 +331,13 @@ class LivePlayerModel(
   private fun fail() {
     if (closed) return
     waitJob?.cancel()
-    _state.update { it.copy(reconnecting = false, failed = true, slow = false, holdsPicture = false, drawerOpen = false) }
+    _state.update {
+      it.copy(
+        reconnecting = false, failed = true, slow = false, holdsPicture = false,
+        // the tracks went with the channel. the channel list is the way to another one, so it stays.
+        drawer = it.drawer.takeIf { drawer -> drawer == LiveDrawer.channels },
+      )
+    }
     _engine.value?.unload()
     release()
   }
@@ -359,7 +372,7 @@ class LivePlayerModel(
     scheduleJob = scope.launch {
       val now = clock()
       val found = runCatchingCancellable {
-        source.programs(id, now.minusSeconds(1800), now.plusSeconds(LiveGuideTimeline.chunk.toLong()))
+        source.programs(listOf(id), now.minusSeconds(1800), now.plusSeconds(LiveGuideTimeline.chunk.toLong()))
       }.getOrNull() ?: return@launch
       schedule = found
       updateProgram()
@@ -419,7 +432,7 @@ class LivePlayerModel(
       reconnect(now)
       return
     }
-    if (state.chromeVisible && !state.drawerOpen && snapshot.isPlaying && !snapshot.isBuffering && now - lastInteraction >= AUTO_HIDE && !screenReaderRunning()) {
+    if (state.chromeVisible && state.drawer == null && snapshot.isPlaying && !snapshot.isBuffering && now - lastInteraction >= AUTO_HIDE && !screenReaderRunning()) {
       setChrome(false)
     }
   }
@@ -571,18 +584,29 @@ class LivePlayerModel(
     sync()
   }
 
-  // MARK: Tracks
+  // MARK: Drawers
 
-  fun openDrawer() {
-    if (!_state.value.live) return
-    _state.update { it.copy(drawerOpen = true) }
+  fun openDrawer(drawer: LiveDrawer) {
+    // a channel that loads has no tracks yet, but the viewer can always choose another channel.
+    if (drawer == LiveDrawer.tracks && !_state.value.live) return
+    _state.update { it.copy(drawer = drawer) }
     bumpAutoHide()
   }
 
   fun closeDrawer() {
-    _state.update { it.copy(drawerOpen = false) }
+    _state.update { it.copy(drawer = null) }
     bumpAutoHide()
   }
+
+  /** Changes to a channel from the list, and closes the list, as a chapter does. */
+  fun selectChannel(next: LiveChannel) {
+    if (next.id != channel.id) return tune(next)
+    closeDrawer()
+    // the channel on screen needs no new start, unless it broke.
+    if (_state.value.failed) retry()
+  }
+
+  // MARK: Tracks
 
   fun selectAudio(id: Int) {
     val engine = _engine.value ?: return

@@ -4,7 +4,6 @@
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveLineup.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
@@ -40,12 +39,6 @@ android/core/src/test/kotlin/app/navigator/core/JellyfinDownloadPlanTests.kt::si
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourcePassesAServerThatSortsAndCountsNames  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresNameBounds  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aChannelWithoutAScheduleIsNotAskedEachMinute  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aFailedLookIsTriedAgain  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::aProgramThatEndedIsReplaced  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theChannelListAsksForTheProgramsNearTheViewerFirst  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theNeighborsEndWithTheList  # todo
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveTVTests.swift::theNextProgramIsThereBeforeTheLastOneEnds  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo

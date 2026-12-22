@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,8 +32,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +71,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
@@ -76,6 +83,7 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.player.AppPlayerEnvironment
 import app.navigator.player.ExoPlayerEngine
 import app.navigator.player.JellyfinLivePlayerSource
+import app.navigator.player.LiveDrawer
 import app.navigator.player.LivePlayerModel
 import app.navigator.player.LivePlayerState
 import app.navigator.player.LiveRequest
@@ -90,6 +98,8 @@ import app.navigator.ui.player.components.PlayerChromeButton
 import app.navigator.ui.player.components.PlayerChromePill
 import app.navigator.ui.player.components.PlayerColors
 import app.navigator.ui.player.components.PlayerDrawer
+import app.navigator.ui.player.components.PlayerDrawerMetrics
+import app.navigator.ui.player.components.PlayerDrawerRow
 import app.navigator.ui.player.components.PlayerFlag
 import app.navigator.ui.player.components.PlayerFraming
 import app.navigator.ui.player.components.PlayerGestureLayer
@@ -105,6 +115,7 @@ import app.navigator.ui.player.components.PlayerTracksPanel
 import app.navigator.ui.player.components.PlayerTracksState
 import app.navigator.ui.player.components.PlayerTransport
 import app.navigator.ui.player.components.PlayerType
+import app.navigator.ui.player.components.centerItem
 import app.navigator.ui.player.components.framingLabel
 import app.navigator.ui.player.components.rememberPlayerBackdrop
 import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
@@ -115,6 +126,7 @@ import java.time.Instant
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 // parity: browse.live-tv
 /**
@@ -278,7 +290,7 @@ private fun BoxScope.LiveOverlay(
     ended = false,
     canSeek = state.canGoBack,
     canSeekForward = state.isBehind,
-    visible = live && state.controlsVisible && !state.drawerOpen,
+    visible = live && state.controlsVisible && state.drawer == null,
     layout = layout,
     onTogglePlay = model::togglePlay,
     onSeekBy = { model.seek(it) },
@@ -318,8 +330,65 @@ private fun BoxScope.LiveOverlay(
   )
   // stays through a channel change, so a viewer can keep moving through the list.
   if (!state.failed) LiveBottomBar(state, model, layout, Modifier.align(Alignment.BottomCenter))
-  if (state.drawerOpen) LiveTracksDrawer(state, model, layout)
+  when (state.drawer) {
+    LiveDrawer.tracks -> LiveTracksDrawer(state, model, layout)
+    // also over a channel that loads or did not open.
+    LiveDrawer.channels -> LiveChannelsDrawer(state.channel, model, layout)
+    null -> Unit
+  }
 }
+
+/**
+ * The channels of the list the player opened from, each with what is on it
+ * now. It opens at the channel on screen, as the chapters do.
+ */
+@Composable
+private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, layout: PlayerLayoutMetrics) {
+  val lineup = model.lineup
+  val programs by lineup.programs.collectAsStateWithLifecycle()
+  val time = rememberLiveTime()
+  var now by remember { mutableStateOf(Instant.now()) }
+  val current = remember { lineup.channels.indexOfFirst { it.id == channel.id } }
+  val list = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(model, lifecycle) {
+    // the programs change while the list is open.
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (true) {
+        now = Instant.now()
+        lineup.refresh(around = model.state.value.channel.id, now = now)
+        delay(60_000 - System.currentTimeMillis() % 60_000)
+      }
+    }
+  }
+  PlayerDrawer(title = stringResource(R.string.live_player_channels), layout = layout, onDismiss = model::closeDrawer) {
+    LaunchedEffect(Unit) { if (current >= 0) list.centerItem(current) }
+    LazyColumn(
+      state = list,
+      modifier = Modifier.weight(1f, fill = false).selectableGroup().testTag("live-player-channel-list"),
+      contentPadding = PlayerDrawerMetrics.listPadding,
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      // no keys: the list never changes, and a server that lists a channel twice would crash it.
+      itemsIndexed(lineup.channels, contentType = { _, _ -> "channel" }) { index, row ->
+        val program = programs[row.id]?.firstOrNull { it.isAiring(now) }
+        PlayerDrawerRow(
+          label = row.name,
+          labelLines = 1,
+          detail = program?.name,
+          progress = program?.progress(now)?.toFloat(),
+          spokenDetail = program?.let { stringResource(R.string.live_player_channel_program, it.name, time.clock(it.end)) },
+          selected = row.id == channel.id,
+          onClick = { model.selectChannel(row) },
+          modifier = Modifier.testTag("live-player-channel-$index"),
+          thumbnail = { LiveChannelLogo(row, CHANNEL_TILE, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
+        )
+      }
+    }
+  }
+}
+
+private val CHANNEL_TILE = DpSize(60.dp, 40.dp)
 
 // parity: player.tracks
 /** The main player's drawer with a channel's tracks. No timing: a channel's sound and words come together. */
@@ -494,7 +563,7 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
         PlayerStatusText(stringResource(R.string.live_player_go_live), Modifier.clearAndSetSemantics { })
       }
     }
-    if (model.lineup.size > 1) {
+    if (model.lineup.channels.size > 1) {
       val previous = remember(state.channel) { model.neighbor(-1) }
       val next = remember(state.channel) { model.neighbor(1) }
       PlayerChromeButton(
@@ -520,6 +589,19 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
       ) {
         PlayerIconView(PlayerIcon.skipForward, size = icon)
       }
+      // the film player's chapters button: a list of places to jump to.
+      PlayerChromeButton(
+        contentDescription = stringResource(R.string.live_player_channels),
+        stateDescription = stringResource(if (state.drawer == LiveDrawer.channels) R.string.player_expanded else R.string.player_collapsed),
+        onClick = { model.openDrawer(LiveDrawer.channels) },
+        on = state.drawer == LiveDrawer.channels,
+        size = size,
+        visible = visible,
+        onWake = model::showChrome,
+        modifier = Modifier.testTag("live-player-channels"),
+      ) {
+        PlayerIconView(PlayerIcon.listVideo, size = icon)
+      }
     }
     // both are here before the picture is, or they would push next channel away from the finger when it comes.
     val framing = state.videoFit.toFraming()
@@ -537,15 +619,15 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
     }
     val subtitlesOn = state.live && state.selectedSubtitleTrackID != null
     val subtitles = stringResource(if (subtitlesOn) R.string.player_subtitles_on else R.string.player_subtitles_off)
-    val drawer = stringResource(if (state.drawerOpen) R.string.player_expanded else R.string.player_collapsed)
+    val drawer = stringResource(if (state.drawer == LiveDrawer.tracks) R.string.player_expanded else R.string.player_collapsed)
     PlayerChromeButton(
       contentDescription = stringResource(R.string.player_tracks),
       stateDescription = "$subtitles, $drawer",
-      onClick = model::openDrawer,
+      onClick = { model.openDrawer(LiveDrawer.tracks) },
       size = size,
       visible = visible,
       enabled = state.live,
-      on = subtitlesOn || state.drawerOpen,
+      on = subtitlesOn || state.drawer == LiveDrawer.tracks,
       onWake = model::showChrome,
       modifier = Modifier.testTag("player-tracks"),
     ) {

@@ -84,6 +84,8 @@
     <string name="live_player_next">Next channel: %1$s</string>
     <string name="live_player_previous_none">Previous channel</string>
     <string name="live_player_next_none">Next channel</string>
+    <string name="live_player_channels">Channels</string>
+    <string name="live_player_channel_program">%1$s, ends at %2$s</string>
     <string name="live_player_quality">Picture quality: %1$s</string>
     <string name="live_player_progress">Program progress</string>
     <string name="live_player_progress_value">%1$d percent, ends at %2$s</string>

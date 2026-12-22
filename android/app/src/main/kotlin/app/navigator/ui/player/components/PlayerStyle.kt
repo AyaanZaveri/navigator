@@ -110,6 +110,7 @@ object PlayerColors {
 
   val drawerSection: Color = Color.White.copy(alpha = 0.58f)
   val drawerDetail: Color = Color.White.copy(alpha = 0.58f)
+  val drawerProgressTrack: Color = Color.White.copy(alpha = 0.2f)
   val drawerRow: Color = Color.White.copy(alpha = 0.92f)
   val drawerSelectedFill: Color = Color.White.copy(alpha = 0.14f)
   val drawerIcon: Color = Color.White.copy(alpha = 0.62f)

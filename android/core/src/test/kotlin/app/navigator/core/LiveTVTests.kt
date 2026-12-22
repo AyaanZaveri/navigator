@@ -101,6 +101,13 @@ private class FakeLiveTV : LiveTVSource {
   private var refusesFavorites = false
   private val airing = mutableMapOf<String, LiveProgram>()
 
+  /** Channels the server has no schedule for. */
+  val silent = mutableSetOf<String>()
+  var losesSchedules = false
+
+  /** What the next schedule requests return, in place of the hourly show. */
+  var next: List<LiveProgram>? = null
+
   fun refuseFavorites() {
     refusesFavorites = true
   }
@@ -135,9 +142,11 @@ private class FakeLiveTV : LiveTVSource {
   }
 
   override suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> {
+    if (losesSchedules) throw IOException("timed out")
     scheduleRequests.add(channelIDs)
+    next?.let { return it }
     // one program across the chunk's edge, so both chunks return it.
-    return channelIDs.map {
+    return channelIDs.filter { it !in silent }.map {
       LiveProgram(
         id = "$it-p${from.epochSecond / 1_000_000}",
         channelID = it,
@@ -237,6 +246,75 @@ class LiveTVStoreTests {
     assertEquals("now", lineup.first { it.id == "c2" }.current?.id)
     assertNull(lineup.first { it.id == "c3" }.current)
     assertNull(store.lineup(around = 1, now = at(2.0)).first { it.id == "c2" }.current)
+  }
+
+  private fun channels(count: Int, current: Map<Int, LiveProgram> = emptyMap()): List<LiveChannel> =
+    (0 until count).map { LiveChannel(id = "c$it", name = "Channel $it", current = current[it]) }
+
+  @Test
+  fun `the channel list asks for the programs near the viewer first`() = runTest {
+    val server = FakeLiveTV()
+    val lineup = LiveLineup(channels(150, mapOf(100 to program("known", 0.0, 1.0, channel = "c100"))), server::livePrograms)
+    lineup.refresh(around = "c100", now = at(0.5))
+    val requests = server.scheduleRequests
+    assertEquals(listOf(60, 60, 29), requests.map { it.size })
+    assertEquals(setOf("c99", "c101"), requests[0].take(2).toSet())
+    assertFalse("c100" in requests.flatten())
+    assertEquals("known", lineup.program(on = "c100", at = at(0.5))?.id)
+    assertEquals("Show", lineup.program(on = "c0", at = at(0.5))?.name)
+  }
+
+  @Test
+  fun `a program that ended is replaced`() = runTest {
+    val lineup = LiveLineup(channels(1, mapOf(0 to program("old", 0.0, 1.0, channel = "c0"))), FakeLiveTV()::livePrograms)
+    assertNull(lineup.program(on = "c0", at = at(1.0)))
+    lineup.refresh(around = "c0", now = at(1.0))
+    assertEquals("Show", lineup.program(on = "c0", at = at(1.0))?.name)
+  }
+
+  @Test
+  fun `the next program is there before the last one ends`() = runTest {
+    val server = FakeLiveTV()
+    val lineup = LiveLineup(channels(1, mapOf(0 to program("old", 0.0, 1.0, channel = "c0"))), server::livePrograms)
+    lineup.refresh(around = "c0", now = at(0.5))
+    assertTrue(server.scheduleRequests.isEmpty())
+    server.next = listOf(program("next", 1.0, 2.0, channel = "c0"))
+    lineup.refresh(around = "c0", now = at(1.0).minusSeconds(60))
+    assertEquals("old", lineup.program(on = "c0", at = at(1.0).minusSeconds(1))?.id)
+    assertEquals("next", lineup.program(on = "c0", at = at(1.0))?.id)
+  }
+
+  @Test
+  fun `a channel without a schedule is not asked each minute`() = runTest {
+    val server = FakeLiveTV()
+    server.silent.add("c1")
+    val lineup = LiveLineup(channels(2), server::livePrograms)
+    lineup.refresh(around = "c0", now = at(0.0))
+    lineup.refresh(around = "c0", now = at(0.0).plusSeconds(60))
+    assertEquals(listOf(listOf("c0", "c1")), server.scheduleRequests)
+    lineup.refresh(around = "c0", now = at(0.0) + LiveLineup.rest)
+    assertEquals(listOf("c1"), server.scheduleRequests.last())
+  }
+
+  @Test
+  fun `a failed look is tried again`() = runTest {
+    val server = FakeLiveTV()
+    server.losesSchedules = true
+    val lineup = LiveLineup(channels(1), server::livePrograms)
+    lineup.refresh(around = "c0", now = at(0.0))
+    assertNull(lineup.program(on = "c0", at = at(0.0)))
+    server.losesSchedules = false
+    lineup.refresh(around = "c0", now = at(0.0))
+    assertNotNull(lineup.program(on = "c0", at = at(0.0)))
+  }
+
+  @Test
+  fun `the neighbors end with the list`() {
+    val lineup = LiveLineup(channels(2), fetch = null)
+    assertEquals("c1", lineup.neighbor(of = "c0", step = 1)?.id)
+    assertNull(lineup.neighbor(of = "c0", step = -1))
+    assertNull(lineup.neighbor(of = "c1", step = 1))
+    assertNull(lineup.neighbor(of = "gone", step = 1))
   }
 
   @Test
