@@ -85,6 +85,12 @@ public class MetadataClient(
     onResults: (suspend (List<CatalogTitle>) -> Unit)? = null,
   ): List<CatalogTitle> {
     selectedTMDB?.let { return it.search(kind = kind, query = query, onResults = onResults) }
+    titleTMDB?.let { seerr ->
+      // seerr can be off or signed out, and search must still answer then
+      val results = runCatchingCancellable { seerr.search(kind = kind, query = query, onResults = onResults) }.getOrNull()
+      currentCoroutineContext().ensureActive()
+      if (!results.isNullOrEmpty()) return results
+    }
     return cinemeta.catalog(kind = kind, query = query)
   }
 
