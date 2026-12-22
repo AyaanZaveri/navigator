@@ -45,6 +45,16 @@ assert.equal(seerr.seerrState(M.UNKNOWN, [], 3, queue('downloading')), 'download
 assert.equal(seerr.seerrState(M.PROCESSING, [{ status: R.APPROVED }], undefined, [{ status: 'downloading' }]), 'downloading', 'a movie has no episode');
 assert.equal(seerr.seerrState(M.AVAILABLE, [], undefined, queue('downloading')), 'available', 'a better copy of a title that can play');
 
+// The button follows the seasons.
+const season = (seasonNumber, state) => ({ seasonNumber, name: `Season ${seasonNumber}`, episodeCount: 15, state });
+const display = (state, ...states) => seerr.seerrDisplayState('series', state, states.map((value, index) => season(index + 1, value)));
+assert.equal(display('partial', 'available', 'available', 'processing'), 'processing', 'The Pitt: season 3 is only monitored');
+assert.equal(display('partial', 'available', 'available', 'downloading'), 'downloading');
+assert.equal(display('processing', 'processing', 'requestable'), 'partial', 'season 2 can still be requested after season 1');
+assert.equal(display('partial', 'available', 'partial'), 'available', 'nothing left to request');
+assert.equal(display('requestable', 'requestable'), 'requestable');
+assert.equal(seerr.seerrDisplayState('movie', 'downloading', undefined), 'downloading');
+assert.deepEqual(plain(seerr.seerrOpenSeasons([season(1, 'partial'), season(2, 'failed'), season(3, 'requestable')])).map(item => item.seasonNumber), [2, 3]);
 
 assert.equal(seerr.seerrCanRequest(2, 'tv'), true, 'admins can request');
 assert.equal(seerr.seerrCanRequest(32, 'movie'), true);

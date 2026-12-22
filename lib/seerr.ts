@@ -105,5 +105,22 @@ export function seerrStateRequestable(state: SeerrState): boolean {
     return state === "requestable" || state === "partial" || state === "declined" || state === "failed";
 }
 
+/** Seasons a new request can still include. */
+export function seerrOpenSeasons(seasons: SeerrSeason[] | undefined): SeerrSeason[] {
+    return seasons?.filter(season => season.state !== "partial" && seerrStateRequestable(season.state)) ?? [];
+}
+
+/** The state the title's button shows. A show follows its seasons: with some left to ask for it reads
+ * "partial" even when another season is requested, and otherwise as far as its furthest request got. */
+export function seerrDisplayState(type: "movie" | "series", state: SeerrState, seasons: SeerrSeason[] | undefined): SeerrState {
+    if (type === "movie" || !seasons?.length || state === "available" || state === "blocked") return state;
+    const inFlight = state === "downloading" || state === "processing" || state === "pending";
+    if (seerrOpenSeasons(seasons).length) return inFlight ? "partial" : state;
+    const states = new Set(seasons.map(season => season.state));
+    for (const next of ["downloading", "processing", "pending"] as const) if (state === next || states.has(next)) return next;
+    // some episodes are missing, but seerr has nothing left to request
+    return state === "partial" ? "available" : state;
+}
+
 /** Settings sends this after connecting or disconnecting Seerr, so an open title page updates. */
 export const SEERR_STATUS_EVENT = "navigator-seerr-status";

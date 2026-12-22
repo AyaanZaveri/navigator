@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
-import { SEERR_STATUS_EVENT, seerrStateRequestable, type SeerrSeason, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
+import { SEERR_STATUS_EVENT, seerrDisplayState, seerrOpenSeasons, seerrStateRequestable, type SeerrSeason, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
 
 const LABELS: Record<SeerrState, string> = {
     available: "Available", partial: "Request more", downloading: "Downloading", processing: "Requested", pending: "Requested",
@@ -50,13 +50,10 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
     }, [type, id, tmdbId]);
 
     // an expired sign-in or an unreachable server stays quiet on the title page; settings explains it
-    if (!status?.connected || status.error !== undefined || status.state === "available") return null;
-    const open = status.seasons?.filter(season => season.state === "requestable" || season.state === "declined" || season.state === "failed") ?? [];
-    // a show whose missing seasons are all requested reads as requested, not as "request more"
-    const seasonStates = new Set(status.seasons?.map(season => season.state));
-    const state: SeerrState = type === "series" && status.seasons && !open.length && seerrStateRequestable(status.state)
-        ? seasonStates.has("processing") ? "processing" : seasonStates.has("pending") ? "pending" : status.state
-        : status.state;
+    if (!status?.connected || status.error !== undefined) return null;
+    const open = seerrOpenSeasons(status.seasons);
+    const state = seerrDisplayState(type, status.state, status.seasons);
+    if (state === "available") return null;
     const requestable = status.canRequest && seerrStateRequestable(state) && (type === "movie" || open.length > 0);
 
     async function send(seasons?: number[]) {
