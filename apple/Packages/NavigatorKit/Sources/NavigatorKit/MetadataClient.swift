@@ -98,8 +98,8 @@ public struct MetadataClient: Sendable {
 
     public func related(to title: CatalogTitle, limit: Int = 12) async throws -> [CatalogTitle] {
         guard limit > 0 else { return [] }
-        if let selectedTMDB {
-            let results = try? await selectedTMDB.recommendations(for: title, limit: limit)
+        if let titleTMDB {
+            let results = try? await titleTMDB.recommendations(for: title, limit: limit)
             try Task.checkCancellation()
             if let results, !results.isEmpty { return results }
         }
