@@ -82,10 +82,30 @@ public struct SeerrDownload: Sendable, Equatable {
     public var status: String?
     /// The season of the episode on its way. Nil for a movie.
     public var season: Int?
+    /// The file's bytes, and how many are still to come.
+    public var size: Double?
+    public var sizeLeft: Double?
+    public var estimatedCompletion: Date?
 
-    public init(status: String?, season: Int? = nil) {
+    public init(status: String?, season: Int? = nil, size: Double? = nil, sizeLeft: Double? = nil, estimatedCompletion: Date? = nil) {
         self.status = status
         self.season = season
+        self.size = size
+        self.sizeLeft = sizeLeft
+        self.estimatedCompletion = estimatedCompletion
+    }
+}
+
+/// How far the downloads of a title or season are.
+public struct SeerrProgress: Sendable, Equatable {
+    /// 0 to 99. The last step is the import, after which the title reads as available.
+    public var percent: Int
+    /// Whole minutes until the last file is done, when the download client knows.
+    public var minutesLeft: Int?
+
+    public init(percent: Int, minutesLeft: Int? = nil) {
+        self.percent = percent
+        self.minutesLeft = minutesLeft
     }
 }
 
@@ -97,15 +117,17 @@ public struct SeerrSeason: Sendable, Equatable, Identifiable {
     public var state: SeerrState
     /// The season's poster, or the show's when the season has none.
     public var poster: URL?
+    public var progress: SeerrProgress?
 
     public var id: Int { seasonNumber }
 
-    public init(seasonNumber: Int, name: String, episodeCount: Int, state: SeerrState, poster: URL? = nil) {
+    public init(seasonNumber: Int, name: String, episodeCount: Int, state: SeerrState, poster: URL? = nil, progress: SeerrProgress? = nil) {
         self.seasonNumber = seasonNumber
         self.name = name
         self.episodeCount = episodeCount
         self.state = state
         self.poster = poster
+        self.progress = progress
     }
 
     /// Whether a new request can include this season.
@@ -121,12 +143,14 @@ public struct SeerrTitleStatus: Sendable, Equatable {
     public var seasons: [SeerrSeason]?
     /// Opens the title in Seerr's own web app.
     public var url: String
+    public var progress: SeerrProgress?
 
-    public init(state: SeerrState, canRequest: Bool, seasons: [SeerrSeason]? = nil, url: String) {
+    public init(state: SeerrState, canRequest: Bool, seasons: [SeerrSeason]? = nil, url: String, progress: SeerrProgress? = nil) {
         self.state = state
         self.canRequest = canRequest
         self.seasons = seasons
         self.url = url
+        self.progress = progress
     }
 
     /// The seasons a new request can still include.
@@ -222,6 +246,28 @@ public func seerrDownloading(_ downloads: [SeerrDownload], season: Int? = nil) -
     downloads.contains { download in
         (download.status == "downloading" || download.status == "completed") && (season == nil || download.season == season)
     }
+}
+
+/// The share of the queued bytes that arrived, over every file of the title or
+/// season. Nil when nothing is on its way or no size is known. Files that wait
+/// their turn count too, so a season does not run from 0 to 100 once per episode.
+public func seerrProgress(_ downloads: [SeerrDownload], season: Int? = nil, now: Date = .now) -> SeerrProgress? {
+    guard seerrDownloading(downloads, season: season) else { return nil }
+    var size = 0.0
+    var left = 0.0
+    var done: Date?
+    for download in downloads where season == nil || download.season == season {
+        guard ["downloading", "completed", "queued", "paused"].contains(download.status),
+              let bytes = download.size, let remaining = download.sizeLeft, bytes > 0 else { continue }
+        size += bytes
+        left += min(bytes, max(0, remaining))
+        if let end = download.estimatedCompletion { done = max(done ?? end, end) }
+    }
+    guard size > 0 else { return nil }
+    let minutes = done.map { ($0.timeIntervalSince(now) / 60).rounded(.up) } ?? 0
+    // a stalled client can report an end years away, which is no estimate
+    return SeerrProgress(percent: min(99, Int((size - left) * 100 / size)),
+                         minutesLeft: minutes > 0 && minutes < 1_000_000 ? Int(minutes) : nil)
 }
 
 /// Maps Seerr's media status, request list (newest first) and live downloads

@@ -1,3 +1,4 @@
+import Foundation
 @testable import NavigatorKit
 import Testing
 
@@ -72,6 +73,27 @@ struct SeerrTests {
         #expect(seerrState(SeerrMediaStatus.available, downloads: third) == .available)
         // a movie has no episode
         #expect(seerrState(SeerrMediaStatus.processing, downloads: [SeerrDownload(status: "downloading")]) == .downloading)
+    }
+
+    /// The first case is what Seerr sent for one file at 40% with 12 minutes left.
+    @Test func progressCoversEveryQueuedFile() {
+        let gb = 1_073_741_824.0
+        let now = Date(timeIntervalSince1970: 1_798_000_000)
+        func file(_ status: String, _ size: Double, _ left: Double, season: Int = 1, minutes: Double? = nil) -> SeerrDownload {
+            SeerrDownload(status: status, season: season, size: size, sizeLeft: left,
+                          estimatedCompletion: minutes.map { now.addingTimeInterval($0 * 60) })
+        }
+        func progress(_ files: [SeerrDownload], season: Int? = nil) -> SeerrProgress? { seerrProgress(files, season: season, now: now) }
+        #expect(progress([file("downloading", 2_516_582_400, 1_509_949_440, minutes: 12)]) == SeerrProgress(percent: 40, minutesLeft: 12))
+        // never 100 before the import
+        #expect(progress([file("downloading", gb, 0)]) == SeerrProgress(percent: 99))
+        // files that wait count too
+        #expect(progress([file("downloading", gb, gb / 2, minutes: 5), file("queued", gb, gb, minutes: 20)]) == SeerrProgress(percent: 25, minutesLeft: 20))
+        #expect(progress([file("downloading", gb, gb / 2), file("downloading", gb, gb, season: 2)], season: 1) == SeerrProgress(percent: 50))
+        // a past estimate and a failed file are left out
+        #expect(progress([file("downloading", gb, gb / 2, minutes: -3), file("failed", gb, gb)]) == SeerrProgress(percent: 50))
+        #expect(progress([file("queued", gb, gb)]) == nil)
+        #expect(progress([SeerrDownload(status: "downloading")]) == nil)
     }
 
     @Test func thePillFollowsTheSeasons() {

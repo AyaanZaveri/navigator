@@ -153,6 +153,21 @@ struct SeerrClientTests {
         #expect(status.displayState(for: .tv) == .pending)
         #expect(stub.requests.last?.url?.path == "/api/v1/tv/1399")
     }
+
+    @Test func titleStatusReadsTheDownloadProgress() async throws {
+        let details = """
+        {"seasons":[{"seasonNumber":1,"name":"Season 1","episodeCount":7},{"seasonNumber":2,"name":"Season 2","episodeCount":7}],
+         "mediaInfo":{"status":3,"requests":[{"id":3,"status":2,"is4k":false,"seasons":[{"seasonNumber":1},{"seasonNumber":2}]}],
+                      "seasons":[{"seasonNumber":1,"status":3},{"seasonNumber":2,"status":3}],
+                      "downloadStatus":[{"status":"downloading","size":2516582400,"sizeLeft":1509949440,"timeLeft":"00:12:00",
+                                         "estimatedCompletionTime":"2999-01-01T00:00:00.000Z","episode":{"seasonNumber":1}}]}}
+        """
+        let stub = SeerrStub { _ in (200, [:], details) }
+        let session = SeerrSession(server: "http://\(stub.host)", method: .key, secret: "key", userId: 1, userName: "demo", permissions: 2)
+        let status = try await SeerrClient(session: stub.session).titleStatus(session, type: .tv, tmdbID: 87739)
+        #expect(status.progress?.percent == 40)
+        #expect(status.seasons?.map(\.progress?.percent) == [40, nil])
+    }
 }
 
 /// Answers Seerr requests for one test. Each stub has its own host name, so tests

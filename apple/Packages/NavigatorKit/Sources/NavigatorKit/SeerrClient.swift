@@ -162,6 +162,11 @@ public struct SeerrClient: Sendable {
         return URL(string: "https://image.tmdb.org/t/p/w342\(path)")
     }
 
+    /// `2026-12-22T20:48:09.000Z`, with or without the fraction.
+    private static func date(_ text: String) -> Date? {
+        (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(text, strategy: .iso8601))
+    }
+
     /// Availability and request state of one title on the connected server.
     public func titleStatus(_ saved: SeerrSession, type: SeerrMediaType, tmdbID: Int) async throws -> SeerrTitleStatus {
         let details: ProviderJSON?
@@ -179,7 +184,9 @@ public struct SeerrClient: Sendable {
         }
         .sorted { $0.id > $1.id }
         let downloads = (media?["downloadStatus"]?.rows ?? []).map { row in
-            SeerrDownload(status: row["status"]?.text, season: row["episode"]?["seasonNumber"]?.integer)
+            SeerrDownload(status: row["status"]?.text, season: row["episode"]?["seasonNumber"]?.integer,
+                          size: row["size"]?.number, sizeLeft: row["sizeLeft"]?.number,
+                          estimatedCompletion: row["estimatedCompletionTime"]?.text.flatMap(Self.date))
         }
         let state = seerrState(media?["status"]?.integer, requests: requests, downloads: downloads)
         // specials (season 0) stay out, like Seerr's own season picker
@@ -190,10 +197,13 @@ public struct SeerrClient: Sendable {
             return SeerrSeason(seasonNumber: number, name: row["name"]?.text.map { String($0.prefix(120)) } ?? "Season \(number)",
                                episodeCount: row["episodeCount"]?.integer ?? 0,
                                state: seasonState == .blocked ? .requestable : seasonState,
-                               poster: Self.poster(row["posterPath"]?.text) ?? Self.poster(details?["posterPath"]?.text))
+                               poster: Self.poster(row["posterPath"]?.text) ?? Self.poster(details?["posterPath"]?.text),
+                               progress: seasonState == .downloading ? seerrProgress(downloads, season: number) : nil)
         } : nil
         return SeerrTitleStatus(state: state, canRequest: seerrCanRequest(permissions: saved.permissions, type: type),
-                                seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)")
+                                seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)",
+                                // a show with some seasons on the server reads as partial while another one downloads
+                                progress: state == .available ? nil : seerrProgress(downloads))
     }
 
     /// The TMDB ID behind an IMDb ID. Seerr looks it up with its own TMDB
