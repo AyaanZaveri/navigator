@@ -57,8 +57,9 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
         // two lines are as high as the logo for every program. the title has its own full width below,
         // since beside the logo a long one left the space under it empty.
         val airing = @Composable {
-          Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(info.channel.name, style = TypeRole.metadata.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          // the line heights space the pair. the name is the description's size, not smaller than it.
+          Column {
+            Text(info.channel.name, style = TypeRole.bodyMedium.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
               "${time.day(program.start)}, ${time.range(program)}",
               style = TypeRole.caption.style.copy(fontFeatureSettings = "tnum"),

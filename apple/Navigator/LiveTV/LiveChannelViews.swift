@@ -314,9 +314,10 @@ struct LiveProgramSheet: View {
     /// own full width below, since beside the logo a long one left the space
     /// under it empty.
     private var airing: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+        // the line heights space the pair. the day is the description's size, not smaller than it.
+        VStack(alignment: .leading, spacing: 0) {
             Text(LiveTime.day(info.program.start))
-                .navigatorFont(.metadata)
+                .navigatorFont(.bodyMedium)
             Text(LiveTime.range(info.program))
                 .navigatorFont(.caption)
                 .monospacedDigit()
