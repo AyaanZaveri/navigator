@@ -108,7 +108,7 @@ export function tmdbImage(path?: string | null, size = "w500") {
     return path && /^\/[\w.-]+\.(jpg|jpeg|png|webp)$/i.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : undefined;
 }
 
-async function request<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
+async function tmdbRequest<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted();
     const token = await getTMDBToken();
     if (!token) throw new Error("Add a TMDB read access token in Connection settings to search titles and people");
@@ -141,7 +141,7 @@ export async function tmdbIdForTitle(id: string, type: TMDBMediaType, signal?: A
     const native = /^(?:tmdb:)?([1-9]\d*)$/.exec(base);
     if (native && Number.isSafeInteger(Number(native[1]))) return Number(native[1]);
     if (!/^tt\d+$/.test(base)) throw new Error("Use a movie or series ID returned by TMDB search.");
-    const found = await request<{ movie_results: TMDBTitleRecord[]; tv_results: TMDBTitleRecord[] }>(
+    const found = await tmdbRequest<{ movie_results: TMDBTitleRecord[]; tv_results: TMDBTitleRecord[] }>(
         `find/${base}`, { external_source: "imdb_id" }, signal,
     );
     const match = (type === "movie" ? found.movie_results : found.tv_results)?.[0];
@@ -169,7 +169,7 @@ function titleResult(item: TMDBTitleRecord, type: TMDBMediaType) {
 
 export async function getTMDBRecommendations(id: string, type: TMDBMediaType): Promise<MediaItem[]> {
     const tmdbId = await tmdbIdForTitle(id, type);
-    const data = await request<TMDBPage<TMDBTitleRecord>>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}/recommendations`);
+    const data = await tmdbRequest<TMDBPage<TMDBTitleRecord>>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}/recommendations`);
     return data.results.filter(item => !item.adult && Number.isSafeInteger(item.id) && item.id > 0)
         .map(item => titleResult(item, type));
 }
@@ -193,7 +193,7 @@ function productionCompany(company: TMDBCompanyRecord): ProductionCompany {
 export async function getTMDBProductionCompanies(id: string, type: TMDBMediaType): Promise<ProductionCompany[]> {
     try {
         const tmdbId = await tmdbIdForTitle(id, type);
-        const title = await request<{ production_companies?: TMDBCompanyRecord[] }>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}`);
+        const title = await tmdbRequest<{ production_companies?: TMDBCompanyRecord[] }>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}`);
         return (title.production_companies ?? [])
             .filter(company => Number.isSafeInteger(company.id) && company.id > 0 && company.name?.trim())
             .map(productionCompany);
@@ -210,15 +210,15 @@ export interface MovieCollection {
 export async function getTMDBMovieCollection(id: string): Promise<MovieCollection | null> {
     try {
         const tmdbId = await tmdbIdForTitle(id, "movie");
-        const movie = await request<{ belongs_to_collection?: { id: number } | null }>(`movie/${tmdbId}`);
+        const movie = await tmdbRequest<{ belongs_to_collection?: { id: number } | null }>(`movie/${tmdbId}`);
         const collectionId = movie.belongs_to_collection?.id;
         if (!collectionId) return null;
-        const collection = await request<{ name: string; parts: TMDBTitleRecord[] }>(`collection/${collectionId}`);
+        const collection = await tmdbRequest<{ name: string; parts: TMDBTitleRecord[] }>(`collection/${collectionId}`);
         const parts = collection.parts.filter(item => item.id !== tmdbId && !item.adult && Number.isSafeInteger(item.id) && item.id > 0)
             .sort((a, b) => (a.release_date || "9999").localeCompare(b.release_date || "9999"));
         if (!parts.length) return null;
         return { name: collection.name, parts: await Promise.all(parts.map(async part => {
-            const images = await request<{ backdrops: import("@/lib/tmdb-artwork").TMDBImage[] }>(
+            const images = await tmdbRequest<{ backdrops: import("@/lib/tmdb-artwork").TMDBImage[] }>(
                 `movie/${part.id}/images`, { include_image_language: "en,null" },
             ).catch(() => null);
             const english = images?.backdrops?.filter(image => image.iso_639_1 === "en" && tmdbImage(image.file_path))
@@ -240,7 +240,7 @@ export function getTMDBWatchRegion() {
  * attracting attention before their release. Keep these feeds off the home rows. */
 export async function getTMDBFeaturedTitles(type: TMDBMediaType): Promise<MediaItem[]> {
     const today = new Date().toISOString().slice(0, 10);
-    const data = await request<TMDBPage<TMDBTitleRecord>>(`discover/${type === "movie" ? "movie" : "tv"}`, {
+    const data = await tmdbRequest<TMDBPage<TMDBTitleRecord>>(`discover/${type === "movie" ? "movie" : "tv"}`, {
         include_adult: false,
         watch_region: getTMDBWatchRegion(),
         with_watch_monetization_types: "flatrate|free|ads",
@@ -273,7 +273,7 @@ export function getTMDBHomeRows(only?: ReadonlySet<string>, signal?: AbortSignal
         retry: { feed: `tmdb-${feed.key}` },
         result: (async (): Promise<import("./home-catalogs").HomeCatalogResult> => {
             try {
-                const data = await request<TMDBPage<TMDBTitleRecord>>(feed.path, { include_adult: false, ...feed.params }, signal);
+                const data = await tmdbRequest<TMDBPage<TMDBTitleRecord>>(feed.path, { include_adult: false, ...feed.params }, signal);
                 return { status: "ready", section: {
                     key: `tmdb-${feed.key}`, sectionName: feed.name,
                     mediaItems: data.results.filter(item => !item.adult && Number.isSafeInteger(item.id) && item.id > 0)
@@ -297,7 +297,7 @@ export async function getTMDBHomeSections(): Promise<{ sections: HomeCatalogSect
 
 export async function searchTMDBMedia(query: string, signal?: AbortSignal, type?: TMDBMediaType, page = 1) {
     if (!query.trim()) return { results: [], page: 1, totalPages: 0, totalResults: 0 };
-    const data = await request<TMDBPage<TMDBTitleRecord>>(`search/${type === "series" ? "tv" : type || "multi"}`, {
+    const data = await tmdbRequest<TMDBPage<TMDBTitleRecord>>(`search/${type === "series" ? "tv" : type || "multi"}`, {
         query: query.trim(), include_adult: false, page,
     }, signal);
     return {
@@ -310,7 +310,7 @@ export async function searchTMDBMedia(query: string, signal?: AbortSignal, type?
 /** Multi-search keeps TMDB's cross-type relevance order, including people. */
 export async function searchTMDBCatalog(query: string, signal?: AbortSignal, type?: TMDBMediaType | "person", page = 1) {
     if (!query.trim()) return { results: [], page: 1, totalPages: 0, totalResults: 0 };
-    const data = await request<TMDBPage<TMDBTitleRecord & Partial<TMDBPersonRecord>>>(`search/${type === "series" ? "tv" : type || "multi"}`, {
+    const data = await tmdbRequest<TMDBPage<TMDBTitleRecord & Partial<TMDBPersonRecord>>>(`search/${type === "series" ? "tv" : type || "multi"}`, {
         query: query.trim(), include_adult: false, page,
     }, signal);
     const results = data.results.filter(item => !item.adult).flatMap<SearchResultPage["results"][number]>(item => {
@@ -333,7 +333,7 @@ export async function resolveTMDBPlaybackId(id: string, type: TMDBMediaType, sig
     const base = type === "series" ? parseSeriesRouteId(id).seriesId : id;
     if (/^tt\d+$/.test(base)) return base;
     const tmdbId = await tmdbIdForTitle(base, type, signal);
-    const external = await request<{ imdb_id?: string | null }>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}/external_ids`, {}, signal);
+    const external = await tmdbRequest<{ imdb_id?: string | null }>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}/external_ids`, {}, signal);
     return external.imdb_id && /^tt\d+$/.test(external.imdb_id) ? external.imdb_id : `tmdb:${tmdbId}`;
 }
 
@@ -347,7 +347,7 @@ export async function resolveAddonMediaId(id: string, type: TMDBMediaType, signa
 
 export async function getTMDBTitle(id: string, type: TMDBMediaType, signal?: AbortSignal) {
     const tmdbId = await tmdbIdForTitle(id, type, signal);
-    const details = await request<TMDBTitleDetails>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}`, {
+    const details = await tmdbRequest<TMDBTitleDetails>(`${type === "movie" ? "movie" : "tv"}/${tmdbId}`, {
         append_to_response: `external_ids,credits,${type === "movie" ? "release_dates" : "content_ratings"}`,
     }, signal);
     const result = titleResult(details, type);
@@ -381,10 +381,10 @@ export async function getTMDBContentRating(id: string, type: TMDBMediaType, sign
     try {
         const tmdbId = await tmdbIdForTitle(id, type, combined);
         if (type === "movie") {
-            const release_dates = await request<NonNullable<TMDBCertificationData["release_dates"]>>(`movie/${tmdbId}/release_dates`, {}, combined);
+            const release_dates = await tmdbRequest<NonNullable<TMDBCertificationData["release_dates"]>>(`movie/${tmdbId}/release_dates`, {}, combined);
             return tmdbContentRating({ release_dates }, type);
         }
-        const content_ratings = await request<NonNullable<TMDBCertificationData["content_ratings"]>>(`tv/${tmdbId}/content_ratings`, {}, combined);
+        const content_ratings = await tmdbRequest<NonNullable<TMDBCertificationData["content_ratings"]>>(`tv/${tmdbId}/content_ratings`, {}, combined);
         return tmdbContentRating({ content_ratings }, type);
     } catch {
         signal?.throwIfAborted();
@@ -402,7 +402,7 @@ export async function getTMDBEpisode(seriesId: string, season: number, episode: 
         throw new Error("Choose valid season and episode numbers.");
     }
     const tmdbId = await tmdbIdForTitle(seriesId, "series", signal);
-    const data = await request<TMDBEpisodeRecord>(`tv/${tmdbId}/season/${season}/episode/${episode}`, {}, signal);
+    const data = await tmdbRequest<TMDBEpisodeRecord>(`tv/${tmdbId}/season/${season}/episode/${episode}`, {}, signal);
     return {
         id: `tmdb:${tmdbId}:${season}:${episode}`, seriesId: `tmdb:${tmdbId}`,
         name: data.name, thumbnail: tmdbImage(data.still_path), released: data.air_date, overview: data.overview,
@@ -424,7 +424,7 @@ export async function getTMDBPageContext(
     const id = `tmdb:${tmdbId}`;
     const episodeTarget = target.type === "series" && target.season !== undefined && target.episode !== undefined;
     const [title, episode] = await Promise.allSettled([
-        request<TMDBTitleRecord>(`${target.type === "movie" ? "movie" : "tv"}/${tmdbId}`, {}, signal),
+        tmdbRequest<TMDBTitleRecord>(`${target.type === "movie" ? "movie" : "tv"}/${tmdbId}`, {}, signal),
         episodeTarget ? getTMDBEpisode(id, target.season!, target.episode!, signal) : Promise.resolve(null),
     ]);
     signal?.throwIfAborted();
@@ -441,7 +441,7 @@ export async function getTMDBPageContext(
 export async function getTMDBEpisodes(seriesId: string, season: number, signal?: AbortSignal) {
     if (!Number.isSafeInteger(season) || season < 0) throw new Error("Choose a valid season number.");
     const tmdbId = await tmdbIdForTitle(seriesId, "series", signal);
-    const data = await request<{ episodes: TMDBEpisodeRecord[] }>(`tv/${tmdbId}/season/${season}`, {}, signal);
+    const data = await tmdbRequest<{ episodes: TMDBEpisodeRecord[] }>(`tv/${tmdbId}/season/${season}`, {}, signal);
     return data.episodes.map(episode => ({
         id: `tmdb:${tmdbId}:${episode.season_number}:${episode.episode_number}`,
         tmdbEpisodeId: episode.id, seriesId: `tmdb:${tmdbId}`, title: episode.name,
@@ -470,7 +470,7 @@ export async function mapTMDBSeasons<T>(seasons: number[], load: (_season: numbe
 }
 
 export async function searchTMDBPeople(query: string, signal?: AbortSignal, page = 1) {
-    const data = await request<TMDBPage<TMDBPersonRecord>>("search/person", { query: query.trim(), include_adult: false, page }, signal);
+    const data = await tmdbRequest<TMDBPage<TMDBPersonRecord>>("search/person", { query: query.trim(), include_adult: false, page }, signal);
     return {
         results: data.results.filter(person => !person.adult).map(person => ({
             id: person.id, name: person.name, type: "Person", source: "TMDB", department: person.known_for_department,
@@ -496,7 +496,7 @@ export async function getTMDBPersonKnownFor(personId: number, name: string, sign
 }
 
 export async function getTMDBPerson(personId: number, signal?: AbortSignal) {
-    const person = await request<TMDBPersonRecord & {
+    const person = await tmdbRequest<TMDBPersonRecord & {
         biography?: string; birthday?: string; deathday?: string; place_of_birth?: string; also_known_as?: string[];
         external_ids?: { imdb_id?: string | null };
     }>(`person/${personId}`, { append_to_response: "external_ids" }, signal);
@@ -513,7 +513,7 @@ export async function getTMDBPerson(personId: number, signal?: AbortSignal) {
 export async function getTMDBFilmographyItems(personId: number, options: {
     mediaType?: TMDBMediaType; role?: FilmographyRole; sort?: "newest" | "popular";
 } = {}, signal?: AbortSignal) {
-    const data = await request<{ cast: TMDBTitleRecord[]; crew: TMDBTitleRecord[] }>(`person/${personId}/combined_credits`, {}, signal);
+    const data = await tmdbRequest<{ cast: TMDBTitleRecord[]; crew: TMDBTitleRecord[] }>(`person/${personId}/combined_credits`, {}, signal);
     const role = options.role || "all";
     const jobs: Record<string, string[]> = { directing: ["Director"], writing: ["Writer", "Screenplay", "Story", "Teleplay", "Creator"], producing: ["Producer", "Executive Producer", "Co-Producer"] };
     const credits = [
