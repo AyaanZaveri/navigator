@@ -194,12 +194,12 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   }
 
   PlayerWindowEffects(activity)
-  // brightness and volume swipes; the brightness override goes back when the player leaves.
-  val adjustments = rememberPlayerAdjustments(activity)
 
   val state by model.state.collectAsStateWithLifecycle()
   val engine by model.engine.collectAsStateWithLifecycle()
   val player = (engine as? ExoPlayerEngine)?.player
+  // brightness and volume swipes; the brightness override goes back when the player leaves.
+  val adjustments = rememberPlayerAdjustments(activity, player)
 
   // the system media controls follow the player on screen, across episodes.
   DisposableEffect(player) {

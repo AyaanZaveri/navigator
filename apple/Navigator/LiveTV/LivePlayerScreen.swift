@@ -132,7 +132,7 @@ private struct LivePlayerContent: View {
                 onSwipeEnded: { adjustments.end() }
             )
             .accessibilityHidden(true)
-            PlayerVolumeHost(adjustments: adjustments)
+            PlayerVolumeHost(adjustments: adjustments, engine: model.engine)
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

@@ -236,7 +236,7 @@ private struct PlayerContent: View {
                 onSwipeEnded: { adjustments.end() }
             )
             .accessibilityHidden(true)
-            PlayerVolumeHost(adjustments: adjustments)
+            PlayerVolumeHost(adjustments: adjustments, engine: engine)
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

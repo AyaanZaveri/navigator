@@ -212,6 +212,8 @@ public final class AVPlayerEngine: PlayerEngine {
 
     public func setAudioDelay(_ seconds: Double) {}
 
+    public func setVolume(_ volume: Double) { player.volume = Float(volume) }
+
     public func stop() {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil

@@ -176,6 +176,9 @@ public protocol PlayerEngine: AnyObject, Observable {
     var audioDelay: Double { get }
     var supportsAudioDelay: Bool { get }
     func setAudioDelay(_ seconds: Double)
+    /// The player's own volume, 0 to 1, under the system volume. It is for
+    /// outputs that keep a volume of their own; see `SwipeVolume`.
+    func setVolume(_ volume: Double)
 
     /// A preview frame for the scrub bar and chapter list, or nil for time only.
     func thumbnail(at seconds: Double, maxWidth: Int) async -> CGImage?

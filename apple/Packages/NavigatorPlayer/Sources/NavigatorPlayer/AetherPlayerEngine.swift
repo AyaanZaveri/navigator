@@ -252,6 +252,8 @@ public final class AetherPlayerEngine: PlayerEngine {
         engine.setAudioDelay(value)
     }
 
+    public func setVolume(_ volume: Double) { engine.volume = Float(volume) }
+
     public func setAirPlayReceiverShowsVideo(_ shows: Bool) {
         engine.setAirPlayReceiverShowsVideo(shows)
     }

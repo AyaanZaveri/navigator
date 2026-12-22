@@ -158,10 +158,10 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
   }
 
   PlayerWindowEffects(activity)
-  val adjustments = rememberPlayerAdjustments(activity)
   val state by model.state.collectAsStateWithLifecycle()
   val engine by model.engine.collectAsStateWithLifecycle()
   val player = (engine as? ExoPlayerEngine)?.player
+  val adjustments = rememberPlayerAdjustments(activity, player)
 
   DisposableEffect(player) {
     if (player != null) PlayerSessionBridge.attach(context, player)

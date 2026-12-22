@@ -99,7 +99,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.speed` | Speed menu | yes | yes | |
 | `player.hold-speed` | Hold for 2x speed | yes | yes | |
 | `player.double-tap-seek` | Double-tap to seek, with feedback | yes | yes | |
-| `player.brightness-volume` | Swipe for brightness and volume | yes | yes | |
+| `player.brightness-volume` | Swipe for brightness and volume | yes | yes | Volume is the system media volume. Some Bluetooth speakers, car systems and TVs keep a volume of their own and drop the system's change without an error. Both apps read the volume back 0.6 seconds after a change, and when it did not move they turn down the player's own volume instead (`SwipeVolume` in both cores) until another output connects. iOS also switches at once when the system turns its volume slider off. When Android stops a raise at its safe headphone level, the system's volume panel shows once so the viewer can allow more. |
 | `player.scrub-keyframes` | Scrub previews from the file's keyframes | yes | yes | |
 | `player.scrub-trickplay` | Scrub previews from Jellyfin trickplay | yes | yes | |
 | `player.scrub-fallback` | Scrub previews when the origin cannot be read | yes | partial | iOS falls back to AetherEngine thumbnails. Android has no engine thumbnail tier. |
