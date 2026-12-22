@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { CarouselAction } from "@/components/carousel-action";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Select } from "@/components/arc/select/select";
 import {
   fetchSeasons,
@@ -547,13 +548,19 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
         </LoadingPlaceholder>
       ) : episodes.length === 0 ? (
         episodeError === `${showId}:${selectedSeason}` ? (
-          <div role="alert" className="mb-4 flex items-center gap-3 text-sm text-muted-foreground">
-            <span>Couldn’t load this season</span>
+          <SeasonMessage
+            alert
+            className={episodesBottomSpacingClass}
+            title="Couldn’t load this season"
+            description="Check your connection, then try again."
+          >
             <Button variant="secondary" size="sm" onClick={() => setEpisodeRetry(value => value + 1)}>Try again</Button>
-          </div>
-        ) : <div className="text-muted-foreground">
-          No episodes found for this season
-        </div>
+          </SeasonMessage>
+        ) : <SeasonMessage
+          className={episodesBottomSpacingClass}
+          title="No episodes yet"
+          description={seasons.length > 1 ? "This season has no episode list. Choose another season." : "This season has no episode list."}
+        />
       ) : (
         <ScrollArea className={`${styles.episodeScroll} w-full rounded-md -ml-3`}>
           <div
@@ -592,6 +599,30 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
     </div>
   );
 });
+
+/** Stands in for the episode row at the same height and edges, so the page
+ * below doesn't jump when a season fails, retries or loads. */
+function SeasonMessage({ title, description, alert = false, className, children }: {
+  title: string;
+  description: string;
+  alert?: boolean;
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={`${styles.seasonMessage} grid ${className ?? ""}`}>
+      {/* a hidden card sets the height, which follows the card's own responsive width */}
+      <div aria-hidden="true" className={`${styles.episodeCard} invisible`}><EpisodeCardPlaceholder /></div>
+      <Empty role={alert ? "alert" : undefined} className={`${styles.seasonMessagePanel} gap-4 border border-solid border-border/60 bg-background/40 p-6 md:p-6`}>
+        <EmptyHeader className="gap-1">
+          <EmptyTitle className="text-base">{title}</EmptyTitle>
+          <EmptyDescription>{description}</EmptyDescription>
+        </EmptyHeader>
+        {children}
+      </Empty>
+    </div>
+  );
+}
 
 /** A pointer that rests this long on an episode row warms that episode. */
 const ROW_WARM_DELAY_MS = 400;
