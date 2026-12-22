@@ -11,6 +11,9 @@ import UIKit
 /// - When every source fails, it retries twice (after about 2 and 6 seconds,
 ///   spread by `identity`), as `mobile/lib/artwork-retry.ts` does, then shows
 ///   a Lucide film icon.
+/// - `fallback` finds one more source once every listed one failed, such as
+///   Seerr's poster for a title its own catalog has no poster for. Nothing
+///   is asked while the listed sources work.
 /// - A displayed image stays until its replacement has loaded.
 struct ArtworkImage: View {
     let sources: [URL]
@@ -23,18 +26,20 @@ struct ArtworkImage: View {
     var symbol = true
 
     private var onDisplay: ((URL?) -> Void)?
+    private var fallback: (() async -> URL?)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
     @State private var exhausted = false
 
-    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true, onDisplay: ((URL?) -> Void)? = nil) {
+    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true, onDisplay: ((URL?) -> Void)? = nil, fallback: (() async -> URL?)? = nil) {
         self.sources = sources
         self.contentMode = contentMode
         self.placeholder = placeholder
         self.reveal = reveal
         self.identity = identity
         self.symbol = symbol
+        self.fallback = fallback
         self.onDisplay = onDisplay
         // Seed from memory so a re-created view draws its artwork on the
         // first frame. Later source changes load in `task(id:)`.
@@ -53,7 +58,7 @@ struct ArtworkImage: View {
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
                         .transition(.opacity)
-                } else if symbol, exhausted || sources.isEmpty {
+                } else if symbol, exhausted || (sources.isEmpty && fallback == nil) {
                     LucideIcon(.film, size: 24)
                         .foregroundStyle(Palette.mutedForeground)
                 }
@@ -69,28 +74,31 @@ struct ArtworkImage: View {
 
     private func load() async {
         exhausted = false
-        guard !sources.isEmpty else { onDisplay?(nil); return }
+        guard !sources.isEmpty || fallback != nil else { onDisplay?(nil); return }
         var attempt = 0
         while !Task.isCancelled {
-            for url in sources {
-                guard let loaded = await ImagePipeline.shared.load(url) else { continue }
-                if Task.isCancelled { return }
-                if loaded.image === image {
-                    onDisplay?(url)
-                    return
-                }
-                let animate = reveal && !reduceMotion && !loaded.fromCache && image == nil
-                withAnimation(animate ? Motion.reveal : nil) { image = loaded.image }
-                onDisplay?(url)
-                return
-            }
-            guard image == nil else { return }
+            for url in sources where await show(url) { return }
+            guard image == nil, !Task.isCancelled else { return }
+            if let url = await fallback?(), await show(url) { return }
+            if Task.isCancelled { return }
             exhausted = true
             if attempt == 0 { onDisplay?(nil) }
             guard let delay = ArtworkRetry.delay(attempt: attempt, identity: identity ?? sources.first?.absoluteString ?? "") else { return }
             attempt += 1
             try? await Task.sleep(for: delay)
         }
+    }
+
+    /// Loads and draws one source. True ends the search: it drew, or the view moved on.
+    private func show(_ url: URL) async -> Bool {
+        guard let loaded = await ImagePipeline.shared.load(url) else { return false }
+        if Task.isCancelled { return true }
+        if loaded.image !== image {
+            let animate = reveal && !reduceMotion && !loaded.fromCache && image == nil
+            withAnimation(animate ? Motion.reveal : nil) { image = loaded.image }
+        }
+        onDisplay?(url)
+        return true
     }
 }
 
