@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -88,10 +89,14 @@ fun PillButton(
   minWidth: Dp = Dp.Unspecified,
   enabled: Boolean = true,
   haptic: HapticFeedback = HapticFeedback.none,
+  /** Fades the label. A pill that is off but reports news, such as a download, keeps full strength. */
+  dimmed: Boolean = !enabled,
   content: @Composable RowScope.() -> Unit,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
+  // eased, so a label that changes as the pill turns off does not blink
+  val strength by animateFloatAsState(if (dimmed) 0.5f else 1f, Motion.easeOut(200), label = "pill label")
   val action = kind == PillKind.action
   val fill = if (action) palette.action.fill else palette.secondary
   val label = if (action) palette.action.label else palette.foreground
@@ -120,7 +125,11 @@ fun PillButton(
     ) {
       ProvideTextStyle(TypeRole.action.style) {
         Row(
-          modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
+          modifier = Modifier.graphicsLayer {
+            alpha = strength
+            // a faded layer is cut at its bounds, which clipped a label still growing into its new width
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+          },
           horizontalArrangement = Arrangement.spacedBy(Spacing.s),
           verticalAlignment = Alignment.CenterVertically,
           content = content,
