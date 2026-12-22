@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { LabelSwap } from "@/components/motion-primitives/label-swap";
+import { StatusGlyph } from "@/components/motion-primitives/status-glyph";
 import { seerrOpenSeasons, type SeerrSeason } from "@/lib/seerr";
 import floatingSurface from "@/components/arc/floating-surface.module.css";
 import accountDrawerStyles from "@/components/account-ui/drawer.module.css";
@@ -125,6 +126,8 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
                 </label>}
                 <Button type="button" size={phone ? "md" : "sm"} className={`${phone ? "w-full" : "min-w-36"} ${sending ? "disabled:opacity-100" : ""}`} disabled={sending || !chosen.length} aria-busy={sending || undefined}
                     onClick={() => onRequest([...chosen].sort((a, b) => a - b))}>
+                    {/* the title page's plus, so the wait turns the same way in both buttons */}
+                    <StatusGlyph phase={sending ? "waiting" : "plus"} />
                     {/* full strength while sending: the disabled fade hid the shimmer.
                         always the count: "all" would be wrong once a season is already requested */}
                     <LabelSwap id={sending ? "asking" : "count"}>
