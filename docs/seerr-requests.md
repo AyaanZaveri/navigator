@@ -30,12 +30,18 @@ Movie and show pages get a button next to Play once Seerr is connected. Episode 
 | Media `PARTIALLY_AVAILABLE` (4), with seasons still open | **Request more** |
 | Newest request `PENDING` (1) | **Requested**, disabled |
 | Request `APPROVED` (2), or media `PROCESSING` (3) | **Requested** with a clock, disabled |
-| An entry in `mediaInfo.downloadStatus` with status `downloading` or `completed` | **Downloading**, disabled |
+| An entry in `mediaInfo.downloadStatus` with status `downloading` or `completed` | **Downloading 40%** with the time left, disabled |
 | Newest request `DECLINED` (3) or `FAILED` (4) | **Request** (asking again is allowed) |
 | Media `BLOCKLISTED` (6) | **Blocked**, disabled |
 | Seerr user lacks `REQUEST`, `REQUEST_MOVIE`/`REQUEST_TV` or `ADMIN` | Shown, disabled |
 
 `PROCESSING` only means that Radarr or Sonarr has the title. A season that airs next year is `PROCESSING` too, so it never reads as Downloading. Only `downloadStatus`, Seerr's live copy of the download queue, does. The list also holds paused, queued and failed downloads, and those stay on Requested. For a show, the button follows its seasons: with a season left to ask for it reads **Request more**, even when another season is on its way.
+
+#### Download progress
+
+`downloadStatus` also gives each file's `size`, `sizeLeft` and `estimatedCompletionTime`. Every app applies the same rule (`seerrProgress`): it adds up the files that are downloading, finished, queued or paused, and shows the share of the bytes that arrived. Queued files count, so a season does not run from 0 to 100 once per episode. The number stops at 99, because the import comes last. The time left is the latest estimate, and it is left out when it is in the past. Without a known size the button reads only **Downloading**.
+
+The status comes first, and the time stands at the far end in gray, at the same size. When both do not fit on one line, the native apps put the time under the status. Seerr reads its download clients once a minute, so an open page asks again every 30 seconds while a download shows. Only short waits, "Requesting…" and "Checking Seerr", shimmer. A download can take hours, so its text stays still.
 
 Seerr's Jellyfin scan sets a monitored season back to `UNKNOWN` until its next Sonarr scan. During that time the season reads as open, and the button can say **Request more** again.
 
