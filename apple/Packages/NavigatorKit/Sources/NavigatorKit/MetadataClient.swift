@@ -241,8 +241,8 @@ public struct MetadataClient: Sendable {
     }
 
     public func searchDiscovery(index: JellyfinLibraryIndex? = nil) async throws -> CatalogSection? {
-        if let selectedTMDB {
-            let trending = try? await selectedTMDB.discovery(.trendingMovies)
+        if let titleTMDB {
+            let trending = try? await titleTMDB.discovery(.trendingMovies)
             try Task.checkCancellation()
             if let trending, !trending.items.isEmpty {
                 return CatalogSection(id: trending.id, name: trending.name, items: Array(mapToLibrary(trending.items, index: index).prefix(12)))
