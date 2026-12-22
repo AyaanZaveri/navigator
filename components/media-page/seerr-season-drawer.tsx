@@ -78,22 +78,17 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
         onOpenChange={value => { if (!sending) onOpenChange(value); }}>
         <DrawerContent initialFocus={close} overlayClassName={`${titleDrawerStyles.titleOverlay} bg-black/25`}
             className={`${drawerStyles.popup} ${floatingSurface.surface} ${accountDrawerStyles.popup} ${titleDrawerStyles.titleDrawer} ${styles.drawer} rounded-2xl border border-border shadow-xl [--drawer-inset:1rem] after:hidden`}>
+            {/* only the title and close: a second control in this corner crowded the x */}
             <div className="shrink-0 px-4 pt-3 pb-1">
-                {/* both buttons are pulled out by their own padding, so the x and the label end on the posters' edge */}
                 <div className="flex items-start justify-between gap-2">
-                    <DrawerTitle className="min-w-0 text-lg font-semibold">Request {name}</DrawerTitle>
+                    <DrawerTitle className="min-w-0 pt-0.5 text-lg font-semibold">Request {name}</DrawerTitle>
+                    {/* pulled out by its own padding, so the x ends on the posters' edge */}
                     <DrawerClose ref={close} render={<Button type="button" variant="ghost" size="icon-sm" className="-me-2" aria-label="Close" />}>
                         <X aria-hidden="true" />
                     </DrawerClose>
                 </div>
-                <div className="-mt-1.5 flex min-h-9 items-center justify-between gap-3">
-                    {/* a step above the muted color, which loses contrast where bright art shows through */}
-                    <DrawerDescription className="min-w-0 text-foreground/75">Choose the seasons to add</DrawerDescription>
-                    {/* over the posters it changes: beside Request it read as Cancel */}
-                    {choosable.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={sending}
-                        className="-me-3 after:absolute after:-inset-y-1 after:inset-x-0"
-                        onClick={() => setChosen(all ? [] : choosable)}>{all ? "Clear all" : "Select all"}</Button>}
-                </div>
+                {/* a step above the muted color, which loses contrast where bright art shows through */}
+                <DrawerDescription className="text-foreground/75">Choose the seasons to add</DrawerDescription>
             </div>
             <ul aria-label="Seasons" className={styles.list}>
                 {seasons.map(season => {
@@ -120,7 +115,13 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
             </ul>
             {error && <p role="alert" className="px-4 pt-3 text-sm text-destructive">{error}</p>}
             {/* thumb-sized and full width on a phone, like the other bottom drawers; the standard 36px beside a pointer */}
-            <div className="flex shrink-0 justify-end p-4 pt-3">
+            <div className="flex shrink-0 items-center justify-end gap-x-4 gap-y-2 p-4 pt-3 max-sm:flex-col max-sm:items-stretch">
+                {/* beside the button whose count it changes. a checkbox, since "Clear all" here read as Cancel */}
+                {choosable.length > 1 && <label htmlFor={`${id}-all`} className="me-auto flex min-h-9 cursor-pointer items-center gap-3 pe-2 text-sm font-medium select-none">
+                    <Checkbox id={`${id}-all`} className={styles.checkbox} disabled={sending} checked={all || (chosen.length > 0 && "indeterminate")}
+                        onCheckedChange={() => setChosen(all ? [] : choosable)} />
+                    Select all
+                </label>}
                 <Button type="button" size={phone ? "md" : "sm"} className={`${phone ? "w-full" : "min-w-36"} ${sending ? "disabled:opacity-100" : ""}`} disabled={sending || !chosen.length} aria-busy={sending || undefined}
                     onClick={() => onRequest([...chosen].sort((a, b) => a - b))}>
                     {/* full strength while sending: the disabled fade hid the shimmer.
