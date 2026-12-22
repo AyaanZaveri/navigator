@@ -41,6 +41,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
@@ -162,6 +163,8 @@ class AppContainer(
         DownloadDriver.start(app, it.appModel)
         // the launcher and the setting need to know early whether a model can run here.
         it.askEngines.refresh()
+        // titles outside the library come from a connected seerr
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch { it.seerr.session.collect(it.metadataSettings::useSeerr) }
       }
     }
 
