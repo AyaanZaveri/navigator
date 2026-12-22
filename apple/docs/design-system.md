@@ -268,6 +268,21 @@ To add an icon, add its name to
 `compact` and `compactIcon`. On tvOS all of these use the system focus
 styles.
 
+### Sheets
+
+Follow [Native sheets and drawers](../../DESIGN.md#native-sheets-and-drawers)
+for order, emphasis, words and glass. The Android app follows the same rules.
+On iOS:
+
+- Use the system sheet and its toolbar. `SheetCloseButton` closes it and
+  `SheetConfirmButton` confirms or ends an editing mode.
+- Put a mode's note in the section header, with its bulk action at the end.
+  Set `.textCase(nil)` on the header.
+- Give the list `.id(editing)` when a mode adds a note. A kept list holds its
+  scroll place and hides the note under the search field.
+- Use `Palette.foreground` or `Palette.glassMutedForeground` for text on the
+  sheet's glass.
+
 ### Artwork
 
 - `ArtworkImage(url:)` or `ArtworkImage(sources:)` loads server artwork into

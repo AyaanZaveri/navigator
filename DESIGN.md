@@ -252,6 +252,50 @@ On native iOS and Android, every title card uses one press-and-hold component: S
 
 On native Android, press and hold a card or menu trigger to open its menu. Keep the finger down, drag onto an enabled row, and lift to select it. Keep the highlight visible across dividers and move it to the next row when the finger reaches it. Lifting on a divider leaves the menu open. Keep tap selection available and use instant highlight position changes with Reduce Motion.
 
+## Native sheets and drawers
+
+These rules apply to the Swift app (`apple/`) and the Kotlin app (`android/`). Both apps keep the same content, order, and wording. Each app keeps its own platform's container and buttons, so the two sheets do not look identical.
+
+| Part | iOS and iPadOS | Android |
+| --- | --- | --- |
+| Container | The system sheet with its own glass and detents | `FloatingSheet`, or `FloatingDrawer` from the trailing edge on wide windows |
+| Close | `SheetCloseButton` in the toolbar | A drag handle, a tap outside, or Back. Do not add a close button to a bottom sheet |
+| Title | Inline and centered in the toolbar | Leading, in the `sheetHeading` role |
+| Quiet action | A toolbar button such as Edit. `SheetConfirmButton` ends the mode | `PillButton` with `compact = true` and `PillKind.secondary` beside the title |
+
+### Order and emphasis
+
+- **Put the content first.** The first and largest item must be the thing people came to use. A shortcut or bulk action must not look like the first row of a list.
+- **Give each sheet one strong action at most.** Use the filled, inverted pill only for the answer to the sheet, such as Watch channel. Edit, Done, Clear, and Hide all stay quiet.
+- **Explain a mode once.** Put one short note under the search field and above the rows. Put a bulk action at the end of that note as a semibold text button with a 48dp (44-point) target or larger. Align its label with the trailing marks of the rows below.
+- **Start at the top.** When a sheet enters an editing mode, show the note. Do not keep the old scroll position.
+
+The Edit groups sheet is the reference: `LiveGroupSheet` in `LiveGroupSheet.kt` and `LiveTVScreen.swift`.
+
+### Words
+
+- Say what people get, not what they lose. Write “Choose the groups to show in the guide and Search”, not “Hidden groups do not show”.
+- Name the sheet for the task, such as “Edit groups”.
+- Keep the visible label short and make the spoken label complete. “Hide all” reads as “Hide all groups”.
+- During a search, change the note to a count, such as “3 groups found”. The bulk action then acts only on those results, and its spoken label gives the count.
+
+### Information sheets
+
+- Put small artwork, such as a 72 by 48 channel logo, beside a short group of two lines. Do not leave empty space under it.
+- Give the two lines different weight. The name uses `bodyMedium` in the foreground color. The time uses `caption` in the glass gray. Keep them close, with no extra spacing.
+- Give the main title the full width below that group. Then put the action, then the description.
+
+### Glass
+
+- Let artwork color the glass, but keep its shapes and brightness out of the text. On Android, the shared material shows 20% of the page's brightness and 50% of its color, under a 36dp blur. On iOS, use the system glass.
+- Change the shared material (`GlassSurface.kt`), not one sheet. Sheets, drawers, frosted menus, and Ask Navigator use it together.
+- Text that sits directly on glass uses `foreground`, `glassMutedForeground`, or `glassDestructive`. The ordinary muted gray and red are for solid surfaces. On Android, `ListHeader` and `ListFooter` choose the correct color in a sheet.
+- Keep that text at 4.5:1 or better over any page color. `LayeredMaterialTest` checks this on Android. Run it when you change the tint, the color share, or a glass text color.
+
+### Before you finish
+
+Look at the sheet over colorful posters and over a plain page. Check dark mode, light mode, Liquid Glass off, and 200% text.
+
 ## Do's and Don'ts
 
 - **Do** start with the closest live route and reuse its components, CSS variables, and interaction states. Treat local exceptions and older duplicate primitives as implementation context. Read production components before copying examples from `app/states/`.
