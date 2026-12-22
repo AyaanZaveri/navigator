@@ -1,6 +1,7 @@
 package app.navigator.core
 
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import java.time.Year
 import java.util.concurrent.TimeUnit
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -122,6 +124,17 @@ internal class CatalogHTTP(val session: OkHttpClient) {
     if (status !in 200 until 300) throw CatalogError.HttpStatus(status)
     if (requireJSON && contentType?.lowercase()?.contains("json") != true) throw CatalogError.InvalidResponse
     return ProviderJSON.decode(body)
+  }
+
+  /** Whether the server says there is nothing at `url`. False when it does not answer in `timeout` seconds. */
+  suspend fun isMissing(url: String, timeout: Double): Boolean {
+    val request = Request.Builder().url(url.toHttpUrlOrNull() ?: return false).head().build()
+    val client = session.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
+    // okhttp's own limit would not count the wait for one of its five calls per host.
+    val status = withTimeoutOrNull((timeout * 1000).toLong()) {
+      runCatchingCancellable { client.send(request).use { it.code } }.getOrNull()
+    }
+    return status == 404 || status == 410
   }
 
   companion object {

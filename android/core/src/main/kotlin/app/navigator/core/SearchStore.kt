@@ -50,13 +50,16 @@ public class SearchResults(
     val mixed = interleave(movies, series)
     // library titles lead: on a jellyfin client, search is mostly for
     // finding your own titles. exact name matches lead within each group.
+    // a catalog title with no poster is mostly an obscure entry, so it goes last.
+    fun postersFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
+      entries.filter { it.title.hasPoster } + entries.filter { !it.title.hasPoster }
     fun exactFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
       if (target.isEmpty()) {
         entries
       } else {
         entries.filter { normalized(it.title.name) == target } + entries.filter { normalized(it.title.name) != target }
       }
-    all = exactFirst(mixed.filter { it.libraryItemID != null }) + exactFirst(mixed.filter { it.libraryItemID == null })
+    all = exactFirst(mixed.filter { it.libraryItemID != null }) + exactFirst(postersFirst(mixed.filter { it.libraryItemID == null }))
   }
 
   public val movieCount: Int get() = all.count { it.title.kind == CatalogKind.movie }
@@ -80,6 +83,8 @@ public class SearchResults(
     private fun normalized(text: String): String = Normalizer.normalize(text.trim(), Normalizer.Form.NFKC).lowercase()
   }
 }
+
+private val CatalogTitle.hasPoster: Boolean get() = poster != null || textlessPoster != null
 
 /**
  * One kind's Search list: the library's matches first, then the

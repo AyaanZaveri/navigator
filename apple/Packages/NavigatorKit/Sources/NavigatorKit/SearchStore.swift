@@ -19,12 +19,16 @@ public struct SearchResults: Equatable, Sendable {
         let mixed = interleave(movies, series)
         // library titles lead: on a Jellyfin client, Search is mostly for
         // finding your own titles. Exact name matches lead within each group.
+        // a catalog title with no poster is mostly an obscure entry, so it goes last.
+        func postersFirst(_ entries: [CatalogEntry]) -> [CatalogEntry] {
+            entries.filter { $0.title.hasPoster } + entries.filter { !$0.title.hasPoster }
+        }
         func exactFirst(_ entries: [CatalogEntry]) -> [CatalogEntry] {
             guard !normalized.isEmpty else { return entries }
             return entries.filter { Self.normalized($0.title.name) == normalized }
                 + entries.filter { Self.normalized($0.title.name) != normalized }
         }
-        all = exactFirst(mixed.filter { $0.libraryItemID != nil }) + exactFirst(mixed.filter { $0.libraryItemID == nil })
+        all = exactFirst(mixed.filter { $0.libraryItemID != nil }) + exactFirst(postersFirst(mixed.filter { $0.libraryItemID == nil }))
     }
 
     public func items(for filter: SearchFilter) -> [CatalogEntry] {
@@ -38,6 +42,10 @@ public struct SearchResults: Equatable, Sendable {
     private static func normalized(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCompatibilityMapping.lowercased()
     }
+}
+
+private extension CatalogTitle {
+    var hasPoster: Bool { poster != nil || textlessPoster != nil }
 }
 
 extension SearchResults {

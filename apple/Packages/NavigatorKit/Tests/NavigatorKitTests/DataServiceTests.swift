@@ -205,6 +205,16 @@ struct DataServiceTests {
         await #expect(throws: CatalogError.self) { try await metadata.title(kind: .movie, imdbID: "home") }
     }
 
+    @Test func aTitleWithNoPosterPictureGoesLast() async throws {
+        let results = try await MetadataClient(session: mockSession()).searchTitles(query: "posters")
+        // only a clear "not there" counts; a server that fails keeps its poster.
+        #expect(results.all.map(\.title.name) == ["Poster", "No answer", "Gone"])
+        #expect(results.all.map { $0.title.poster != nil } == [true, true, false])
+        // the title the viewer typed still leads.
+        let exact = SearchResults(term: "gone", movies: results.all)
+        #expect(exact.all.first?.title.name == "Gone")
+    }
+
     @Test func recentRowsAskForTheImagesTheirCardsDraw() async throws {
         let movies = try await mockService().loadRecentlyAdded(kind: .movie, libraryArtwork: true)
         #expect(movies.first?.title.poster?.absoluteString.contains("/Items/movie/Images/Primary") == true)
@@ -329,8 +339,13 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
                 return (200, #"{"metas":[{"id":"tt40","type":"movie","name":"Current"},{"id":"tt41","type":"movie","name":"Next"},{"id":"tt42","type":"movie","name":"Another"},{"id":"tt43","type":"movie","name":"Fourth"}]}"#)
             case "/catalog/movie/top/search=a%2Bb%2Fc.json":
                 return (200, #"{"metas":[{"id":"tt42","type":"movie","name":"Another"}]}"#)
+            case "/catalog/movie/top/search=posters.json":
+                return (200, #"{"metas":[{"id":"tt1","type":"movie","name":"Gone","poster":"https://images.metahub.space/poster/small/tt1/img"},{"id":"tt2","type":"movie","name":"Poster","poster":"https://images.metahub.space/poster/small/tt2/img"},{"id":"tt3","type":"movie","name":"No answer","poster":"https://images.metahub.space/poster/small/tt3/img"}]}"#)
             default: return (422, "{}")
             }
+        case "images.metahub.space":
+            guard method == "HEAD" else { return (422, "{}") }
+            return path.contains("tt1") ? (404, "") : path.contains("tt2") ? (200, "") : (503, "")
         case "cinemeta-catalogs.strem.io":
             return (503, "{}")
         case "api.mdblist.com" where value("apikey") == "fixture-key":

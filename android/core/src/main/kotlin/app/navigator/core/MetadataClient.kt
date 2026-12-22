@@ -76,7 +76,19 @@ public class MetadataClient(
     onResults: (suspend (List<CatalogTitle>) -> Unit)? = null,
   ): List<CatalogTitle> {
     selectedTMDB?.let { return it.search(kind = kind, query = query, onResults = onResults) }
-    return cinemeta.catalog(kind = kind, query = query)
+    return withoutMissingPosters(cinemeta.catalog(kind = kind, query = query))
+  }
+
+  /** The same titles, with no poster where the picture does not exist. */
+  // cinemeta makes a poster address from every id, so only the picture's own
+  // server knows. asked before the cards show, so none has to move later.
+  private suspend fun withoutMissingPosters(titles: List<CatalogTitle>): List<CatalogTitle> = coroutineScope {
+    titles.map { title ->
+      async {
+        val poster = title.poster
+        if (poster != null && http.isMissing(poster, timeout = 1.0)) title.copy(poster = null) else title
+      }
+    }.awaitAll()
   }
 
   public suspend fun related(title: CatalogTitle, limit: Int = 12): List<CatalogTitle> {
