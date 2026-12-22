@@ -101,7 +101,7 @@ Choose an AI provider or turn off the assistant in **Settings → Navigator**. O
 <summary><strong>Optional artwork and web search</strong></summary>
 
 <img src="apple/Navigator/Assets.xcassets/credit-tmdb.imageset/credit-tmdb.svg" width="22" align="absmiddle" alt=""> **TMDB artwork and title details**<br>
-Cinemeta works without a key. To use TMDB, save your [API Read Access Token](https://www.themoviedb.org/settings/api) in **Settings → Connections → Metadata and artwork**. Turn on **Prefer add-on metadata** to use your add-ons’ posters and descriptions when available.
+Cinemeta works without a key. A connected Seerr server adds TMDB’s search, text and artwork without a key. To use TMDB directly, save your [API Read Access Token](https://www.themoviedb.org/settings/api) in **Settings → Connections → Metadata and artwork**. Turn on **Prefer add-on metadata** to use your add-ons’ posters and descriptions when available.
 
 <img src="docs/media/tinyfish.png" width="22" align="absmiddle" alt=""> **TinyFish web search**<br>
 Save your [TinyFish API key](https://agent.tinyfish.ai/api-keys) in **Settings → Connections → Web search**. Then turn on **Use TinyFish web search** in **Settings → Navigator**.

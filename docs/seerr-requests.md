@@ -63,6 +63,28 @@ The state is read again whenever the tab gets focus, so a request approved somew
 
 In Jellyfin-only mode without a TMDB token, web and desktop search used to show only the library, so there was nothing to request. With Seerr connected, `GET /api/v1/search` now adds the titles that the library doesn't have.
 
+### Titles, text and artwork
+
+A connected Seerr also stands in for TMDB. Seerr reads TMDB with its own access, so nobody needs a TMDB token to get its search, text, artwork, cast photos, seasons, collections and related titles. It is not a separate choice in Settings, because the data is TMDB's own.
+
+| Order | Source | Used when |
+| --- | --- | --- |
+| 1 | The library | The title is on the Jellyfin server (iOS and Android) |
+| 2 | TMDB | There is a TMDB token |
+| 3 | Seerr | There is no token, and Seerr is connected |
+| 4 | Cinemeta | Seerr is not connected, does not answer or finds nothing |
+
+People who choose Cinemeta in Settings always get Cinemeta.
+
+Seerr sends TMDB's data under camelCase names. One small adapter per platform maps a TMDB path to Seerr's and changes the names back, so the rest of the app reads the answer as if TMDB had sent it: [`lib/server/seerr/metadata.ts`](../lib/server/seerr/metadata.ts), `SeerrMetadata.swift` and `SeerrMetadata.kt`. It sends only the parameters in Seerr's API file, because Seerr answers 400 to any other.
+
+Seerr has no image lists and no charts:
+
+- Logos come from Cinemeta's image server by IMDb ID.
+- Home and its featured titles stay on Cinemeta without a TMDB token. This also means that Home never waits for a server that may be asleep.
+
+A home server that is asleep would hold each request until it times out. When Seerr does not answer once, the app leaves it alone for 30 seconds and uses Cinemeta. The web keeps Seerr's answers for five minutes, under a key that includes the account, so one person's server never answers for another.
+
 ## Testing
 
 No public Seerr demo exists. [`scripts/seerr-mock.mjs`](../scripts/seerr-mock.mjs) is a small server shaped after Seerr's OpenAPI file (`seerr-api.yml`):
