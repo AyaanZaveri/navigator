@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, CircleSlash, Clock, Download, Loader2, Plus } from "lucide-react";
+import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { requestSeerrTitle } from "@/app/actions/seerr";
 import { Button } from "@/components/ui/button";
 import { SeerrSeasonDrawer } from "@/components/media-page/seerr-season-drawer";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
-import { IconSwap, LabelSwap } from "@/components/motion-primitives/label-swap";
+import { LabelSwap } from "@/components/motion-primitives/label-swap";
+import { StatusGlyph, type StatusGlyphPhase } from "@/components/motion-primitives/status-glyph";
 import { SEERR_STATUS_EVENT, seerrDisplayState, seerrOpenSeasons, seerrStateRequestable, seerrTimeLeft, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
 import { knownSeerrStatus, readSeerrStatus, rememberSeerrStatus } from "@/lib/seerr-client";
 import styles from "./seerr-request-button.module.css";
@@ -17,22 +18,12 @@ const LABELS: Record<SeerrState, string> = {
     declined: "Request", failed: "Request", blocked: "Blocked", requestable: "Request",
 };
 
-function StateIcon({ state }: { state: SeerrState }) {
-    const props = { "aria-hidden": true, className: "size-4", strokeWidth: 2.5 } as const;
-    if (state === "pending" || state === "processing") return <Clock {...props} />;
-    if (state === "downloading") return <Download {...props} />;
-    if (state === "available") return <Check {...props} />;
-    if (state === "blocked") return <CircleSlash {...props} />;
-    return <Plus {...props} />;
-}
-
-/** The share that arrived, at the weight of the icons it stands in for. */
-function ProgressRing({ percent }: { percent: number }) {
-    return <svg viewBox="0 0 16 16" fill="none" strokeWidth="2" className="size-4 -rotate-90">
-        <circle cx="8" cy="8" r="7" stroke="currentColor" className="opacity-25" />
-        <circle cx="8" cy="8" r="7" stroke="currentColor" strokeLinecap="round" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - percent} className={styles.arc} />
-    </svg>;
-}
+const GLYPHS: Record<SeerrState, StatusGlyphPhase> = {
+    pending: "clock", processing: "clock", blocked: "blocked", available: "icon",
+    // on its way, with no size to show progress from. a spinner here could turn for hours
+    downloading: "icon",
+    partial: "plus", declined: "plus", failed: "plus", requestable: "plus",
+};
 
 /** Requests a title through the connected Seerr server, and shows how far an earlier request got.
  * Renders nothing without a Seerr connection or when the whole title is already on the server. */
@@ -116,11 +107,8 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
             disabled={!requestable || sending} aria-busy={sending || undefined}
             aria-label={requestable ? `${label} ${name} on Seerr` : [`${name}: ${spoken}`, timeLeft].filter(Boolean).join(", ")}
             onClick={start}>
-            <IconSwap id={asking ? "asking" : progress ? "progress" : requestable ? "plus" : state === "pending" ? "processing" : state}>
-                {asking ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={2.5} />
-                    : progress ? <ProgressRing percent={progress.percent} />
-                        : <StateIcon state={requestable ? "requestable" : state} />}
-            </IconSwap>
+            <StatusGlyph phase={asking ? "waiting" : progress ? "progress" : requestable ? "plus" : GLYPHS[state]}
+                progress={progress && progress.percent / 100} icon={<Download className="size-4" strokeWidth={2.5} />} />
             <LabelSwap id={asking ? "asking" : label}>
                 {/* only the short wait shimmers. a download can take hours, and its number moves by itself */}
                 {asking ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
