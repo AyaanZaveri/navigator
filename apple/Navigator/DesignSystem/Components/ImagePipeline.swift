@@ -92,18 +92,23 @@ final class ImagePipeline {
             data = body
             fromCache = true
         } else if let cachedResponse = URLCache.shared.cachedResponse(for: request),
-           (cachedResponse.response as? HTTPURLResponse)?.statusCode == 200 {
+           (cachedResponse.response as? HTTPURLResponse)?.statusCode == 200, !Self.isStandIn(cachedResponse.response.url) {
             data = cachedResponse.data
             fromCache = true
         } else {
             guard let (body, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+                  (response as? HTTPURLResponse)?.statusCode == 200, !Self.isStandIn(response.url) else { return nil }
             data = body
             fromCache = false
         }
         guard let image = UIImage(data: data) else { return nil }
         let prepared = await image.byPreparingForDisplay() ?? image
         return LoadedImage(image: prepared, fromCache: fromCache)
+    }
+
+    /// Imgur answers for a deleted picture with one that says so in words.
+    private nonisolated static func isStandIn(_ url: URL?) -> Bool {
+        url?.host() == "i.imgur.com" && url?.lastPathComponent == "removed.png"
     }
 
     // MARK: Blur derivatives

@@ -16,6 +16,9 @@ public final class LiveGuideStore {
     public static let opening = 60
     /// Channels in every later request. A page this long is about 50 kB.
     public static let pageSize = 500
+    /// The same while groups are hidden. The list is then read from the start,
+    /// and the channels to show can be at its end, so fewer requests matter more.
+    public static let hidingPageSize = 5000
     /// Channels asked for in one schedule request.
     static let scheduleBatch = 60
     /// Rows to load schedules for beyond the ones on screen, the way the list moves.
@@ -65,7 +68,8 @@ public final class LiveGuideStore {
     }
 
     public init(group: LiveChannelGroup, source: any LiveTVSource, hidden: Set<String> = [], opening: Int = LiveGuideStore.opening,
-                pageSize: Int = LiveGuideStore.pageSize) {
+                pageSize: Int? = nil) {
+        let pageSize = pageSize ?? (hidden.isEmpty ? Self.pageSize : Self.hidingPageSize)
         self.group = group
         self.hidden = hidden
         self.source = source

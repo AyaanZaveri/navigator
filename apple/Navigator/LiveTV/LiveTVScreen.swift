@@ -76,7 +76,8 @@ private struct LiveTVBrowser: View {
 
     /// A long row of chips is slow to search, so a provider with many
     /// groups gets a list too.
-    private var hasGroupList: Bool { live.choices.count > 8 }
+    // it stays while a group is hidden, since it is the way to get one back.
+    private var hasGroupList: Bool { live.choices.count > 8 || !live.hiddenGroups.isEmpty }
 
     private var groupListButton: some View {
         Button {
@@ -125,7 +126,7 @@ private struct LiveTVBrowser: View {
     @ViewBuilder private func content(layout: LiveGuideLayout, size: CGSize, bottomInset: CGFloat) -> some View {
         let guide = live.guide
         switch guide.phase {
-        case .loading where guide.total == nil:
+        case .loading where (guide.total ?? 0) == 0:
             skeletons(layout: layout, size: size)
         case .failed:
             message(title: "Could not load channels", hint: "Check your connection and try again.") {
@@ -146,6 +147,15 @@ private struct LiveTVBrowser: View {
                         }
                         .navigatorButton(.secondary)
                         .accessibilityIdentifier("live-show-all")
+                    }
+                } else if live.selected == .all, !live.hiddenGroups.isEmpty {
+                    message(title: "All groups are hidden", hint: "Show a group to see its channels.") {
+                        Button("Edit groups") {
+                            haptics.play(.selection)
+                            showsGroups = true
+                        }
+                        .navigatorButton(.secondary)
+                        .accessibilityIdentifier("live-show-groups")
                     }
                 } else {
                     message(title: "No channels", hint: "Add a tuner or a playlist on your Jellyfin server. Then pull down to refresh.") { EmptyView() }
@@ -192,40 +202,41 @@ private struct LiveTVBrowser: View {
 }
 
 /// Every group in one list with a search field, for a provider with many.
+/// Edit turns each row into a switch that hides its group.
 private struct LiveGroupSheet: View {
     let live: LiveTVModel
 
     @Environment(\.dismiss) private var dismiss
     @Environment(HapticsService.self) private var haptics
     @State private var query = ""
+    @State private var editing = false
     @FocusState private var searching: Bool
 
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var found: [LiveChannelGroup] {
+        let groups = editing ? live.providerGroups : live.choices
+        return term.isEmpty ? groups : groups.filter { $0.label.localizedStandardContains(term) }
+    }
+
     var body: some View {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let found = term.isEmpty ? live.choices : live.choices.filter { $0.label.localizedStandardContains(term) }
+        let found = found
         NavigationStack {
             ScrollViewReader { reader in
-                List(found) { group in
-                    Button {
-                        haptics.play(.selection)
-                        live.select(group)
-                        dismiss()
-                    } label: {
-                        HStack(spacing: Spacing.m) {
-                            LiveGroupMark(icon: LiveGroupIcon(group))
-                            Text(group.label)
-                                .font(TypeRole.row.font)
+                List {
+                    if editing, !found.isEmpty {
+                        Section {
+                            hideAll(found)
+                        } footer: {
+                            Text("Hidden groups do not show in the guide or in Search. Your favorites always show.")
                                 .foregroundStyle(Palette.foreground)
-                            Spacer(minLength: 0)
-                            if group == live.selected {
-                                LucideIcon(.check, size: 18, strokeWidth: 2.5)
-                                    .foregroundStyle(Palette.primary)
-                            }
                         }
-                        .contentShape(Rectangle())
                     }
-                    .accessibilityAddTraits(group == live.selected ? .isSelected : [])
-                    .accessibilityIdentifier("live-group-row-\(group.id)")
+                    Section {
+                        ForEach(found) { group in
+                            if editing { hideRow(group) } else { chooseRow(group) }
+                        }
+                    }
                 }
                 // the list's own margin is a section's; the field above is part of this one.
                 .contentMargins(.top, Spacing.s, for: .scrollContent)
@@ -242,7 +253,7 @@ private struct LiveGroupSheet: View {
                     .padding(.horizontal, Spacing.l)
                     .padding(.bottom, Spacing.xs)
             })
-            .navigationTitle("Channel groups")
+            .navigationTitle(editing ? "Hide groups" : "Channel groups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // a tap on a group already chooses it, so there is nothing to confirm.
@@ -250,10 +261,98 @@ private struct LiveGroupSheet: View {
                     SheetCloseButton { dismiss() }
                         .accessibilityIdentifier("live-groups-close")
                 }
+                if !live.providerGroups.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        if editing {
+                            SheetConfirmButton(title: "Done") { edit(false) }
+                                .accessibilityIdentifier("live-groups-done")
+                        } else {
+                            Button("Edit") { edit(true) }
+                                .accessibilityLabel("Edit groups")
+                                .accessibilityIdentifier("live-groups-edit")
+                        }
+                    }
+                }
             }
         }
         .presentationDetents([.medium, .large])
+        // each change is saved at once, so closing the sheet any way keeps it.
+        .onDisappear { live.applyHidden() }
         .accessibilityIdentifier("live-groups-sheet")
+    }
+
+    private func edit(_ editing: Bool) {
+        haptics.play(.selection)
+        query = ""
+        self.editing = editing
+        if !editing { live.applyHidden() }
+    }
+
+    private func chooseRow(_ group: LiveChannelGroup) -> some View {
+        Button {
+            haptics.play(.selection)
+            live.select(group)
+            dismiss()
+        } label: {
+            row(group) {
+                if group == live.selected {
+                    LucideIcon(.check, size: 18, strokeWidth: 2.5)
+                        .foregroundStyle(Palette.primary)
+                }
+            }
+        }
+        .accessibilityAddTraits(group == live.selected ? .isSelected : [])
+        .accessibilityIdentifier("live-group-row-\(group.id)")
+    }
+
+    private func hideRow(_ group: LiveChannelGroup) -> some View {
+        let hidden = live.isHidden(group)
+        return Button {
+            haptics.play(hidden ? .toggleOn : .toggleOff)
+            live.setHidden(!hidden, [group])
+        } label: {
+            row(group, dimmed: hidden) {
+                LucideIcon(hidden ? .eyeOff : .eye, size: 20)
+                    .foregroundStyle(hidden ? Palette.glassMutedForeground : Palette.foreground)
+            }
+        }
+        .accessibilityValue(hidden ? "Hidden" : "Shown")
+        .accessibilityHint(hidden ? "Shows this group" : "Hides this group")
+        .accessibilityIdentifier("live-group-hide-\(group.id)")
+    }
+
+    /// One tap for every row the search found, such as all the 24/7 groups.
+    private func hideAll(_ groups: [LiveChannelGroup]) -> some View {
+        let hides = groups.contains { !live.isHidden($0) }
+        let count = "\(groups.count) \(groups.count == 1 ? "group" : "groups")"
+        return Button {
+            haptics.play(hides ? .toggleOff : .toggleOn)
+            live.setHidden(hides, groups)
+        } label: {
+            HStack(spacing: Spacing.m) {
+                // the icon says what the tap does, and lines up with the groups' own.
+                LiveGroupMark(icon: .symbol(hides ? .eyeOff : .eye))
+                Text(term.isEmpty ? (hides ? "Hide all groups" : "Show all groups") : (hides ? "Hide these \(count)" : "Show these \(count)"))
+                    .font(TypeRole.row.font)
+                    .foregroundStyle(Palette.foreground)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("live-groups-hide-all")
+    }
+
+    private func row<Mark: View>(_ group: LiveChannelGroup, dimmed: Bool = false, @ViewBuilder mark: () -> Mark) -> some View {
+        HStack(spacing: Spacing.m) {
+            LiveGroupMark(icon: LiveGroupIcon(group))
+                .opacity(dimmed ? 0.5 : 1)
+            Text(group.label)
+                .font(TypeRole.row.font)
+                .foregroundStyle(dimmed ? Palette.glassMutedForeground : Palette.foreground)
+            Spacer(minLength: 0)
+            mark()
+        }
+        .contentShape(Rectangle())
     }
 }
 
