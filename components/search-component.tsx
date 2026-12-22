@@ -15,6 +15,7 @@ import { useMetadataWarmup } from "@/components/stream-query-provider";
 import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
 import type { SearchResult } from "@/types/stremio";
 import { routePrefetchAllowed, scheduleRoutePrefetch } from "@/lib/route-prefetch";
+import { warmSeerrStatus } from "@/lib/seerr-client";
 import { useAccountAccess } from "@/contexts/account-context";
 
 interface SearchBarProps {
@@ -70,6 +71,7 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
             const metadataTimer = metadataWarmup && (type === "movie" || type === "series")
                 ? setTimeout(() => {
                     if (!routePrefetchAllowed()) return;
+                    warmSeerrStatus({ type, id });
                     const current = latestSuggestions.current.find(result => `${result.type}:${result.id}` === item.id);
                     if (current) metadataWarmup.enqueue({ id, type, name: current.name || name,
                         details: { ...current, type }, backdropUrl: current.background }, true);

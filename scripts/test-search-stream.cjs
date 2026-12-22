@@ -110,7 +110,7 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   await assert.rejects(work);
   assert.equal(upstreamSignal.aborted, true);
 
-  const h = hooks(), timers = new Map(), intentTimers = new Map(), suggestions = [], warmups = [], prefetched = [], prefetchKinds = [], metadata = [], metadataDetails = [];
+  const h = hooks(), timers = new Map(), intentTimers = new Map(), suggestions = [], warmups = [], prefetched = [], prefetchKinds = [], metadata = [], metadataDetails = [], seerr = [];
   let allowed = true, playerVisible = false;
   let progressivePublish, progressiveFinish;
   let timerId = 0;
@@ -121,6 +121,7 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
     '@/components/artwork-image': { ArtworkImage: 'artwork' },
     '@/components/stream-query-provider': { useMetadataWarmup: () => ({ enqueue: (title, intent) => { metadata.push([title.id, title.type, intent]); metadataDetails.push(title); } }) },
     '@/lib/route-prefetch': { routePrefetchAllowed: () => allowed, scheduleRoutePrefetch(href, warm) { const entry = { href, warm, cancelled: false }; warmups.push(entry); return () => { entry.cancelled = true; }; } },
+    '@/lib/seerr-client': { warmSeerrStatus: ({ type, id }) => seerr.push(`${type}:${id}`) },
     'lucide-react': { Film: 'film', Star: 'star', Tv: 'tv' },
     'next/navigation': { useRouter: () => ({ push: href => pushed.push(href), prefetch: (href, options) => { prefetched.push(href); prefetchKinds.push(options?.kind); } }), usePathname: () => pathname, useSearchParams: () => new URLSearchParams() },
     '@/lib/search-catalog-stream': { fetchSearchSuggestions: async (query, publish, signal) => {
@@ -186,6 +187,7 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   assert.equal(prefetched.at(-1), '/person/6');
   assert.deepEqual(metadata, [['tmdb:30957', 'series', true], ['tmdb:30957', 'movie', true]],
     'Warm the selected title and its artwork through the shared cache while person suggestions only warm their route');
+  assert.deepEqual(seerr, ['series:tmdb:30957', 'movie:tmdb:30957'], 'The Seerr state is read ahead only for a settled title, never for a person');
   assert.equal(intentTimers.size, 0, 'Person results do not request media metadata');
   allowed = false;
   tree.props.onItemIntent(tree.props.items[0]); flushIntent();
