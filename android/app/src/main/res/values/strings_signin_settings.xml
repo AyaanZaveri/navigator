@@ -58,6 +58,11 @@
     <string name="settings_still_watching_two">After 2 episodes</string>
     <string name="settings_still_watching_three">After 3 episodes</string>
     <string name="settings_still_watching_five">After 5 episodes</string>
+    <string name="settings_seek_intervals_header">Seek intervals</string>
+    <string name="settings_seek_intervals_footer">Controls how far the skip buttons, double-tap gestures, and media controls jump.</string>
+    <string name="settings_skip_backward">Skip backward</string>
+    <string name="settings_skip_forward">Skip forward</string>
+    <string name="settings_skip_interval_seconds">%1$d seconds</string>
     <string name="settings_skipping_header">Skipping</string>
     <string name="settings_skipping_footer">Choose Ask to see a Skip button when timings are available.</string>
     <string name="settings_skip_intros">Intros</string>

@@ -80,8 +80,8 @@ struct PlayerTimelineView: View {
         .accessibilityValue("\(PlayerClockFormat.spoken(time)) of \(PlayerClockFormat.spoken(duration))")
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: model.seek(by: PlayerTimelineMath.seekStep)
-            case .decrement: model.seek(by: -PlayerTimelineMath.seekStep)
+            case .increment: model.seek(by: model.skipForwardStep)
+            case .decrement: model.seek(by: -model.skipBackwardStep)
             @unknown default: break
             }
         }
@@ -91,8 +91,8 @@ struct PlayerTimelineView: View {
         .focusable(visible)
         .onMoveCommand { direction in
             switch direction {
-            case .left: model.seek(by: -PlayerTimelineMath.seekStep)
-            case .right: model.seek(by: PlayerTimelineMath.seekStep)
+            case .left: model.seek(by: -model.skipBackwardStep)
+            case .right: model.seek(by: model.skipForwardStep)
             default: break
             }
             model.showChrome()

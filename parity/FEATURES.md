@@ -99,6 +99,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.speed` | Speed menu | yes | yes | |
 | `player.hold-speed` | Hold for 2x speed | yes | yes | |
 | `player.double-tap-seek` | Double-tap to seek, with feedback | yes | yes | |
+| `player.skip-intervals` | Configurable skip backward and forward intervals | yes | yes | Settings, transport buttons, double taps and system media controls. |
 | `player.brightness-volume` | Swipe for brightness and volume | yes | yes | |
 | `player.scrub-keyframes` | Scrub previews from the file's keyframes | yes | yes | |
 | `player.scrub-trickplay` | Scrub previews from Jellyfin trickplay | yes | yes | |

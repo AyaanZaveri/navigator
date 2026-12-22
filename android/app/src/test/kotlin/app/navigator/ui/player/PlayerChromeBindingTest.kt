@@ -2,6 +2,7 @@ package app.navigator.ui.player
 
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
+import app.navigator.core.SkipInterval
 import app.navigator.core.SkipSegment
 import app.navigator.core.player.PlayerInsets
 import app.navigator.core.player.PlayerLayoutMetrics
@@ -219,8 +220,22 @@ class PlayerChromeBindingTest {
   }
 
   @Test
+  fun `the transport and the timeline get both skip intervals`() {
+    val state = base.copy(skipBackward = SkipInterval.five, skipForward = SkipInterval.thirty)
+    val chrome = state.chromeState(title.toMetadata())
+    assertEquals(SkipInterval.five, chrome.skipBackward)
+    assertEquals(SkipInterval.thirty, chrome.skipForward)
+    val timeline = state.timelineState(emptyList())
+    assertEquals(SkipInterval.five, timeline.skipBackward)
+    assertEquals(SkipInterval.thirty, timeline.skipForward)
+  }
+
+  @Test
   fun `seek feedback keeps direction and total`() {
-    assertEquals(PlayerSeekFeedbackState(forward = false, amount = 30), SeekFeedback(forward = false, amount = 30).toState())
+    assertEquals(
+      PlayerSeekFeedbackState(forward = false, amount = 30, step = 15),
+      SeekFeedback(forward = false, amount = 30, step = 15).toState(),
+    )
   }
 
   @Test

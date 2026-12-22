@@ -95,24 +95,30 @@ public struct PlayerLoadRequest: Sendable {
     public var externalSubtitles: [ExternalSubtitle]
     public var nowPlaying: PlayerNowPlaying
     public var autoplay: Bool
+    public var skipBackwardInterval: Double
+    public var skipForwardInterval: Double
 
-    public init(url: URL, headers: [String: String] = [:], startSeconds: Double = 0, externalSubtitles: [ExternalSubtitle] = [], nowPlaying: PlayerNowPlaying, autoplay: Bool = true) {
+    public init(url: URL, headers: [String: String] = [:], startSeconds: Double = 0, externalSubtitles: [ExternalSubtitle] = [], nowPlaying: PlayerNowPlaying, autoplay: Bool = true, skipBackwardInterval: Double = PlayerTimelineMath.seekStep, skipForwardInterval: Double = PlayerTimelineMath.seekStep) {
         self.url = url
         self.headers = headers
         self.startSeconds = startSeconds
         self.externalSubtitles = externalSubtitles
         self.nowPlaying = nowPlaying
         self.autoplay = autoplay
+        self.skipBackwardInterval = skipBackwardInterval
+        self.skipForwardInterval = skipForwardInterval
     }
 
-    public init(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Bool = true) {
+    public init(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Bool = true, skipBackwardInterval: Double = PlayerTimelineMath.seekStep, skipForwardInterval: Double = PlayerTimelineMath.seekStep) {
         self.init(
             url: session.url,
             headers: session.httpHeaders,
             startSeconds: session.startSeconds,
             externalSubtitles: session.externalSubtitles,
             nowPlaying: nowPlaying,
-            autoplay: autoplay
+            autoplay: autoplay,
+            skipBackwardInterval: skipBackwardInterval,
+            skipForwardInterval: skipForwardInterval
         )
     }
 }

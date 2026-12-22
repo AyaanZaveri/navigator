@@ -92,7 +92,11 @@ public final class AVPlayerEngine: PlayerEngine {
         observe(item)
         player.replaceCurrentItem(with: item)
         startClock()
-        publishNowPlaying(request.nowPlaying)
+        publishNowPlaying(
+            request.nowPlaying,
+            skipBackward: request.skipBackwardInterval,
+            skipForward: request.skipForwardInterval
+        )
 
         do {
             let (playable, loadedDuration) = try await asset.load(.isPlayable, .duration)
@@ -374,7 +378,7 @@ public final class AVPlayerEngine: PlayerEngine {
 
     // MARK: Now Playing
 
-    private func publishNowPlaying(_ item: PlayerNowPlaying) {
+    private func publishNowPlaying(_ item: PlayerNowPlaying, skipBackward: Double, skipForward: Double) {
         let session = MPNowPlayingSession(players: [player])
         session.automaticallyPublishesNowPlayingInfo = true
         session.nowPlayingInfoCenter.nowPlayingInfo = AetherPlayerEngine.nowPlayingInfo(item, artwork: nil)
@@ -394,20 +398,19 @@ public final class AVPlayerEngine: PlayerEngine {
             }
             return .success
         }
-        let step = NSNumber(value: PlayerTimelineMath.seekStep)
-        commands.skipForwardCommand.preferredIntervals = [step]
-        commands.skipBackwardCommand.preferredIntervals = [step]
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: skipForward)]
+        commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipBackward)]
         commands.skipForwardCommand.addTarget { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                Task { await self.seek(to: self.position + PlayerTimelineMath.seekStep) }
+                Task { await self.seek(to: self.position + skipForward) }
             }
             return .success
         }
         commands.skipBackwardCommand.addTarget { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                Task { await self.seek(to: max(0, self.position - PlayerTimelineMath.seekStep)) }
+                Task { await self.seek(to: max(0, self.position - skipBackward)) }
             }
             return .success
         }

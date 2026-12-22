@@ -32,6 +32,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
 import app.navigator.core.PlaybackPreferenceValues
 import app.navigator.core.PlaybackPreferences
+import app.navigator.core.SkipInterval
 import app.navigator.core.SkipSegment
 import app.navigator.core.SkipSegmentAction
 import app.navigator.core.StillWatchingPreset
@@ -53,6 +54,8 @@ internal data class PlaybackValues(
   val prefetchPlayback: Boolean,
   val preferTrickplay: Boolean,
   val autoChapters: Boolean,
+  val skipBackward: SkipInterval,
+  val skipForward: SkipInterval,
 ) {
   fun action(kind: SkipSegment.Kind): SkipSegmentAction =
     actions[kind] ?: PlaybackPreferenceValues.defaultActions[kind] ?: SkipSegmentAction.off
@@ -70,14 +73,18 @@ internal fun collectPlaybackValues(preferences: PlaybackPreferences): PlaybackVa
   val prefetch by preferences.prefetchPlayback.collectAsStateWithLifecycle()
   val preferTrickplay by preferences.preferTrickplay.collectAsStateWithLifecycle()
   val autoChapters by preferences.autoChapters.collectAsStateWithLifecycle()
-  return PlaybackValues(stillWatching, quality, actions, online, sources, order, prefetch, preferTrickplay, autoChapters)
+  val skipBackward by preferences.skipBackward.collectAsStateWithLifecycle()
+  val skipForward by preferences.skipForward.collectAsStateWithLifecycle()
+  return PlaybackValues(
+    stillWatching, quality, actions, online, sources, order, prefetch, preferTrickplay, autoChapters, skipBackward, skipForward,
+  )
 }
 
 /**
  * Playback settings, ported from `PlaybackSettingsSection.swift`: the
  * server's next-episode autoplay, the still watching check, streaming
- * quality, audio and subtitles, subtitle appearance, skip actions, online
- * skip timings and prefetch, in the Swift order.
+ * quality, audio and subtitles, subtitle appearance, seek intervals, skip
+ * actions, online skip timings and prefetch, in the Swift order.
  */
 internal fun LazyListScope.playbackSettingsSections(
   resources: Resources,
@@ -99,6 +106,7 @@ internal fun LazyListScope.playbackSettingsSections(
   if (signedIn) audioSubtitleSettingsSection(resources, menu, haptics, tracks, server)
   // next to the track languages, so all subtitle choices sit together.
   subtitleAppearanceSection(resources, menu, haptics, subtitles, onSubtitleAppearance)
+  skipIntervalsSection(resources, menu, haptics, preferences, values)
   skipActionsSection(resources, menu, haptics, preferences, values)
   onlineSkipTimingsSection(resources, haptics, preferences, values, providerReorder)
   prefetchSection(resources, preferences, values)
@@ -186,6 +194,47 @@ private fun LazyListScope.stillWatchingSection(
       onSelect = {
         haptics.play(HapticFeedback.selection)
         preferences.setStillWatching(it)
+      },
+    )
+  }
+}
+
+// parity: player.skip-intervals
+/** How far the player's skip buttons, double taps and the system media controls jump. */
+private fun LazyListScope.skipIntervalsSection(
+  resources: Resources,
+  menu: SettingsMenuState,
+  haptics: HapticsService,
+  preferences: PlaybackPreferences,
+  values: PlaybackValues,
+) {
+  groupedSection(
+    key = "seek-intervals",
+    header = resources.getString(R.string.settings_seek_intervals_header),
+    footer = resources.getString(R.string.settings_seek_intervals_footer),
+  ) {
+    pickerRow(
+      key = "skip-backward",
+      label = resources.getString(R.string.settings_skip_backward),
+      options = SkipInterval.entries,
+      selected = values.skipBackward,
+      optionLabel = { resources.getString(R.string.settings_skip_interval_seconds, it.rawValue) },
+      menu = menu,
+      onSelect = {
+        haptics.play(HapticFeedback.selection)
+        preferences.setSkipBackward(it)
+      },
+    )
+    pickerRow(
+      key = "skip-forward",
+      label = resources.getString(R.string.settings_skip_forward),
+      options = SkipInterval.entries,
+      selected = values.skipForward,
+      optionLabel = { resources.getString(R.string.settings_skip_interval_seconds, it.rawValue) },
+      menu = menu,
+      onSelect = {
+        haptics.play(HapticFeedback.selection)
+        preferences.setSkipForward(it)
       },
     )
   }

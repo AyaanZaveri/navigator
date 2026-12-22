@@ -23,6 +23,7 @@ struct PlaybackSettingsSection: View {
         }
         // next to the track languages, so all subtitle choices sit together
         SubtitleAppearanceSection()
+        SkipIntervalsSection()
         SkipActionsSection()
         OnlineSkipTimingsSection()
         PrefetchSection()
@@ -210,6 +211,57 @@ private struct StillWatchingSection: View {
             if showsHeader { ListHeader("Playback") }
         } footer: {
             ListFooter("Asks before the next episode plays when you have not used the app for a while.")
+        }
+        .groupedRows()
+    }
+}
+
+// parity: player.skip-intervals
+/// Configurable skip backward and skip forward intervals for the player's
+/// transport buttons, double-tap seek, and system media controls.
+private struct SkipIntervalsSection: View {
+    @Environment(PlaybackPreferences.self) private var preferences
+    @Environment(HapticsService.self) private var haptics
+
+    var body: some View {
+        Section {
+            Picker("Skip backward", selection: Binding(
+                get: { preferences.skipBackward },
+                set: { value in
+                    guard value != preferences.skipBackward else { return }
+                    haptics.play(.selection)
+                    preferences.skipBackward = value
+                }
+            )) {
+                ForEach(SkipInterval.allCases, id: \.self) { interval in
+                    Text(interval.title).tag(interval)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings-skip-backward")
+
+            Picker("Skip forward", selection: Binding(
+                get: { preferences.skipForward },
+                set: { value in
+                    guard value != preferences.skipForward else { return }
+                    haptics.play(.selection)
+                    preferences.skipForward = value
+                }
+            )) {
+                ForEach(SkipInterval.allCases, id: \.self) { interval in
+                    Text(interval.title).tag(interval)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings-skip-forward")
+        } header: {
+            ListHeader("Seek intervals")
+        } footer: {
+            #if os(iOS)
+            ListFooter("Controls how far the skip buttons, double-tap gestures, and lock screen controls jump.")
+            #else
+            ListFooter("Controls how far the skip buttons and remote controls jump.")
+            #endif
         }
         .groupedRows()
     }

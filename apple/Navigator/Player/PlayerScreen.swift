@@ -455,13 +455,14 @@ private struct PlayerContent: View {
         let canSeek = model.engine?.canSeek ?? false
         let seekIcon = (layout.seekButtonSize * 0.5).rounded()
         let playIcon = (layout.playButtonSize * 0.42).rounded()
-        let step = Int(PlayerTimelineMath.seekStep)
+        let backStep = Int(model.skipBackwardStep)
+        let forwardStep = Int(model.skipForwardStep)
         return PlayerGlassGroup(spacing: 24) {
             HStack(spacing: layout.transportGap) {
-                PlayerChromeButton(accessibilityLabel: "Back \(step) seconds", identifier: "player-back-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
-                    model.seek(by: -PlayerTimelineMath.seekStep)
+                PlayerChromeButton(accessibilityLabel: "Back \(backStep) seconds", identifier: "player-back-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
+                    model.seek(by: -model.skipBackwardStep)
                 } label: {
-                    PlayerIconView(icon: .seekBack, size: seekIcon)
+                    PlayerSeekIntervalIcon(isForward: false, seconds: backStep, size: seekIcon)
                 }
 
                 PlayerChromeButton(
@@ -484,10 +485,10 @@ private struct PlayerContent: View {
                     }
                 }
 
-                PlayerChromeButton(accessibilityLabel: "Forward \(step) seconds", identifier: "player-forward-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
-                    model.seek(by: PlayerTimelineMath.seekStep)
+                PlayerChromeButton(accessibilityLabel: "Forward \(forwardStep) seconds", identifier: "player-forward-10", size: layout.seekButtonSize, visible: visible, disabled: !canSeek) {
+                    model.seek(by: model.skipForwardStep)
                 } label: {
-                    PlayerIconView(icon: .seekForward, size: seekIcon)
+                    PlayerSeekIntervalIcon(isForward: true, seconds: forwardStep, size: seekIcon)
                 }
             }
         }
@@ -878,7 +879,7 @@ private extension PlayerVideoFit {
 
 #if os(iOS)
 /// The video's gesture plane: tap toggles the chrome, a double tap on the
-/// left or right third seeks 10 seconds (the middle plays or pauses), and a
+/// left or right third seeks by the configured skip interval (the middle plays or pauses), and a
 /// hold plays at 2× until release. The second tap must land within 220 ms,
 /// as in the mobile app. A vertical swipe changes brightness on the leading
 /// half and volume on the trailing half. SwiftUI gestures, so the chrome

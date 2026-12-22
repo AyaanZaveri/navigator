@@ -1,6 +1,22 @@
 import Foundation
 import Observation
 
+/// How far the player's skip backward / skip forward controls jump, in seconds.
+public enum SkipInterval: Int, CaseIterable, Codable, Sendable {
+    case five = 5
+    case ten = 10
+    case fifteen = 15
+    case thirty = 30
+    case fortyFive = 45
+    case sixty = 60
+
+    public static let `default`: Self = .ten
+
+    public var seconds: Double { Double(rawValue) }
+
+    public var title: String { "\(rawValue) seconds" }
+}
+
 /// A copy of the playback preferences that can cross actors, for the
 /// segment loader and the player.
 public struct PlaybackPreferenceValues: Hashable, Sendable {
@@ -38,6 +54,8 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
     public var streamingQuality: StreamingQuality
     public var preferTrickplay: Bool
     public var autoChapters: Bool
+    public var skipBackward: SkipInterval
+    public var skipForward: SkipInterval
 
     public init(actions: [SkipSegment.Kind: SkipSegmentAction] = defaultActions,
                 stillWatching: StillWatchingPreset = .default,
@@ -45,7 +63,8 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
                 enabledOnlineSources: Set<SkipSegment.Source> = Set(onlineSources),
                 onlineSourceOrder: [SkipSegment.Source] = defaultOnlineSourceOrder,
                 streamingQuality: StreamingQuality = .original,
-                preferTrickplay: Bool = true, autoChapters: Bool = true) {
+                preferTrickplay: Bool = true, autoChapters: Bool = true,
+                skipBackward: SkipInterval = .default, skipForward: SkipInterval = .default) {
         self.actions = actions
         self.stillWatching = stillWatching
         self.onlineSkipTimingsEnabled = onlineSkipTimingsEnabled
@@ -54,6 +73,8 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
         self.streamingQuality = streamingQuality
         self.preferTrickplay = preferTrickplay
         self.autoChapters = autoChapters
+        self.skipBackward = skipBackward
+        self.skipForward = skipForward
     }
 
     public func action(for kind: SkipSegment.Kind) -> SkipSegmentAction {
@@ -88,6 +109,8 @@ public final class PlaybackPreferences {
         public static let prefetchPlayback = "navigator.playback.prefetch"
         public static let autoChapters = "navigator.playback.autoChapters"
         public static let preferTrickplay = "navigator.playback.preferTrickplay"
+        public static let skipBackward = "navigator.playback.skipBackward"
+        public static let skipForward = "navigator.playback.skipForward"
     }
 
     /// The action for each kind. Set one with `setAction(_:for:)`.
@@ -134,6 +157,14 @@ public final class PlaybackPreferences {
         didSet { defaults.set(preferTrickplay, forKey: Key.preferTrickplay) }
     }
 
+    public var skipBackward: SkipInterval {
+        didSet { defaults.set(skipBackward.rawValue, forKey: Key.skipBackward) }
+    }
+
+    public var skipForward: SkipInterval {
+        didSet { defaults.set(skipForward.rawValue, forKey: Key.skipForward) }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
@@ -151,6 +182,8 @@ public final class PlaybackPreferences {
         prefetchPlayback = defaults.object(forKey: Key.prefetchPlayback) as? Bool ?? true
         autoChapters = defaults.object(forKey: Key.autoChapters) as? Bool ?? true
         preferTrickplay = defaults.object(forKey: Key.preferTrickplay) as? Bool ?? true
+        skipBackward = SkipInterval(rawValue: defaults.integer(forKey: Key.skipBackward)) ?? .default
+        skipForward = SkipInterval(rawValue: defaults.integer(forKey: Key.skipForward)) ?? .default
         if let saved = defaults.stringArray(forKey: Key.onlineSkipTimingSources) {
             enabledOnlineSources = Set(saved.compactMap(SkipSegment.Source.init(rawValue:)))
                 .intersection(PlaybackPreferenceValues.onlineSources)
@@ -208,6 +241,7 @@ public final class PlaybackPreferences {
                                  onlineSkipTimingsEnabled: onlineSkipTimingsEnabled,
                                  enabledOnlineSources: enabledOnlineSources,
                                  onlineSourceOrder: onlineSourceOrder, streamingQuality: streamingQuality,
-                                 preferTrickplay: preferTrickplay, autoChapters: autoChapters)
+                                 preferTrickplay: preferTrickplay, autoChapters: autoChapters,
+                                 skipBackward: skipBackward, skipForward: skipForward)
     }
 }

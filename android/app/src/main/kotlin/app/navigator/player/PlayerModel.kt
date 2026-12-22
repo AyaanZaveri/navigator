@@ -31,6 +31,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
@@ -320,6 +321,8 @@ class PlayerModel(
       duration = s.totalDuration,
       buffered = s.buffered,
       canSeek = s.canSeek,
+      skipBackward = preferences.skipBackward,
+      skipForward = preferences.skipForward,
       progressed = progressed,
       chromeVisible = chromeVisible,
       controlsVisible = controls,
@@ -553,7 +556,12 @@ class PlayerModel(
         engine.setRate(resume.rate)
       }
       publish()
-      engine.load(PlayerLoadRequest(ready, nowPlaying(), autoplay = resume?.autoplay ?: true, headers = headers(ready)))
+      engine.load(
+        PlayerLoadRequest(
+          ready, nowPlaying(), autoplay = resume?.autoplay ?: true, headers = headers(ready),
+          skipBackward = preferences.skipBackward, skipForward = preferences.skipForward,
+        ),
+      )
       if (closed || _engine.value !== engine) return
       qualityResume = null
       trackSelection.ready = true
@@ -600,7 +608,12 @@ class PlayerModel(
       _engine.value = engine
       scrubPreviews.attach(engine)
       publish()
-      engine.load(PlayerLoadRequest(local, nowPlaying(), headers = emptyMap()))
+      engine.load(
+        PlayerLoadRequest(
+          local, nowPlaying(), headers = emptyMap(),
+          skipBackward = preferences.skipBackward, skipForward = preferences.skipForward,
+        ),
+      )
       if (closed || _engine.value !== engine) return
       trackSelection.ready = true
       trackSelection.apply(engine, local)
@@ -882,13 +895,12 @@ class PlayerModel(
     if (!current.isFinite()) return
     val target = clampSeekTime(current + delta, s.duration) ?: return
     seek(target)
-    flashSeekFeedback(forward = delta > 0)
+    flashSeekFeedback(forward = delta > 0, step = max(1, abs(delta).roundToInt()))
   }
 
-  private fun flashSeekFeedback(forward: Boolean) {
-    val step = SEEK_STEP.toInt()
+  private fun flashSeekFeedback(forward: Boolean, step: Int) {
     val amount = seekFeedback?.let { if (it.forward == forward) it.amount + step else step } ?: step
-    seekFeedback = SeekFeedback(forward, amount)
+    seekFeedback = SeekFeedback(forward, amount, step)
     feedbackTask?.cancel()
     feedbackTask = viewModelScope.launch {
       delay(750)
@@ -912,7 +924,7 @@ class PlayerModel(
     publish(s)
   }
 
-  /** A double tap: the outer thirds seek 10 seconds, the middle plays or pauses. */
+  /** A double tap: the outer thirds seek by the skip intervals, the middle plays or pauses. */
   fun surfaceDoubleTap(x: Double, width: Double) {
     recordInput()
     val s = snapshot
@@ -925,11 +937,11 @@ class PlayerModel(
     when {
       ratio <= 0.32 -> {
         _events.tryEmit(PlayerEvent.SelectionHaptic)
-        seekBy(-SEEK_STEP)
+        seekBy(-preferences.skipBackward.seconds)
       }
       ratio >= 0.68 -> {
         _events.tryEmit(PlayerEvent.SelectionHaptic)
-        seekBy(SEEK_STEP)
+        seekBy(preferences.skipForward.seconds)
       }
       else -> {
         // the middle is play and pause, so it presses like the play button.
@@ -1543,9 +1555,6 @@ class PlayerModel(
   }
 
   companion object {
-    /** Seconds one double tap or seek button moves. */
-    const val SEEK_STEP: Double = 10.0
-
     /** Controls hide after this many seconds of uninterrupted playback. */
     const val AUTO_HIDE_DELAY: Double = 5.0
 

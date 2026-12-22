@@ -25,6 +25,7 @@ final class PlayerModel {
     struct SeekFeedback: Equatable {
         var forward: Bool
         var amount: Int
+        var step: Int
     }
 
     let item: MediaItem
@@ -264,6 +265,8 @@ final class PlayerModel {
     var hasTracks: Bool { !(engine?.audioTracks.isEmpty ?? true) || !(engine?.subtitleTracks.isEmpty ?? true) }
     var canChangeStreamingQuality: Bool { downloadID == nil }
     var canChangeSpeed: Bool { (engine?.maxRate ?? 1) >= 2 }
+    var skipBackwardStep: Double { preferences.skipBackward.seconds }
+    var skipForwardStep: Double { preferences.skipForward.seconds }
 
     private var canAutoHide: Bool {
         PlayerTimelineMath.shouldAutoHide(.init(
@@ -436,7 +439,13 @@ final class PlayerModel {
                 engine.videoFit = resume.fit
                 engine.setRate(resume.rate)
             }
-            try await engine.load(PlayerLoadRequest(session: session, nowPlaying: nowPlaying, autoplay: resume?.autoplay ?? true))
+            try await engine.load(PlayerLoadRequest(
+                session: session,
+                nowPlaying: nowPlaying,
+                autoplay: resume?.autoplay ?? true,
+                skipBackwardInterval: skipBackwardStep,
+                skipForwardInterval: skipForwardStep
+            ))
             guard !closed, !Task.isCancelled, self.engine === engine else { return }
             qualityResume = nil
             trackSelection.ready = true
@@ -484,7 +493,12 @@ final class PlayerModel {
             self.engine = engine
             scrubPreviews.attach(engine)
             let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
-            try await engine.load(PlayerLoadRequest(session: local, nowPlaying: nowPlaying))
+            try await engine.load(PlayerLoadRequest(
+                session: local,
+                nowPlaying: nowPlaying,
+                skipBackwardInterval: skipBackwardStep,
+                skipForwardInterval: skipForwardStep
+            ))
             guard !closed, !Task.isCancelled, self.engine === engine else { return }
             trackSelection.ready = true
             trackSelection.apply(engine: engine, session: local)
@@ -750,13 +764,13 @@ final class PlayerModel {
               let target = PlayerTimelineMath.seekByDelta(effectiveTime, delta: delta, duration: engine.duration)
         else { return }
         seek(to: target)
-        flashSeekFeedback(forward: delta > 0)
+        let step = max(1, Int(abs(delta).rounded()))
+        flashSeekFeedback(forward: delta > 0, step: step)
     }
 
-    private func flashSeekFeedback(forward: Bool) {
-        let step = Int(PlayerTimelineMath.seekStep)
+    private func flashSeekFeedback(forward: Bool, step: Int) {
         let amount = seekFeedback.map { $0.forward == forward ? $0.amount + step : step } ?? step
-        seekFeedback = SeekFeedback(forward: forward, amount: amount)
+        seekFeedback = SeekFeedback(forward: forward, amount: amount, step: step)
         feedbackTask?.cancel()
         feedbackTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(750))
@@ -786,10 +800,10 @@ final class PlayerModel {
         switch PlayerTimelineMath.doubleTapZone(x: x, width: width) {
         case .backward:
             PlayerHaptics.selection()
-            seek(by: -PlayerTimelineMath.seekStep)
+            seek(by: -skipBackwardStep)
         case .forward:
             PlayerHaptics.selection()
-            seek(by: PlayerTimelineMath.seekStep)
+            seek(by: skipForwardStep)
         case .center:
             // the same press as the play and pause button
             PlayerHaptics.play(.impact)

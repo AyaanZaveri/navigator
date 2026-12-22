@@ -127,9 +127,10 @@ fun PlayerSeekFeedback(
             .videoGlass(veil = PlayerColors.controlGlass, fallback = PlayerColors.controlFill),
           contentAlignment = Alignment.Center,
         ) {
-          PlayerIconView(
-            if (current.forward) PlayerIcon.seekForward else PlayerIcon.seekBack,
-            Modifier.graphicsLayer { rotationZ = angle.value },
+          PlayerSeekIntervalIcon(
+            forward = current.forward,
+            seconds = current.step,
+            modifier = Modifier.graphicsLayer { rotationZ = angle.value },
             size = (diameter * 0.5).roundToInt().dp,
           )
         }
@@ -156,7 +157,7 @@ fun PlayerSeekFeedback(
 private fun PlayerSeekFeedbackPreview() {
   NavigatorTheme(darkTheme = true) {
     PlayerSeekFeedback(
-      PlayerSeekFeedbackState(forward = true, amount = 20),
+      PlayerSeekFeedbackState(forward = true, amount = 20, step = 10),
       layout = PlayerLayoutMetrics(width = 852.0, height = 393.0, insets = PlayerInsets()),
     )
   }

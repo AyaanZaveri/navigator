@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.core.HapticFeedback
+import app.navigator.core.SkipInterval
 import app.navigator.core.SkipSegment
 import app.navigator.core.player.PlayerChapter
 import app.navigator.core.player.PlayerInsets
@@ -160,6 +161,8 @@ fun PlayerChrome(
         isPlaying = state.isPlaying,
         ended = state.ended,
         canSeek = state.canSeek,
+        skipBackward = state.skipBackward,
+        skipForward = state.skipForward,
         visible = center,
         layout = layout,
         onTogglePlay = actions.onTogglePlay,
@@ -317,7 +320,7 @@ fun PlayerStatusPills(
   }
 }
 
-/** Back 10, Play, Pause or Replay, and Forward 10, centered over the video. */
+/** Skip backward, Play, Pause or Replay, and skip forward, centered over the video. */
 @Composable
 fun PlayerTransport(
   isPlaying: Boolean,
@@ -328,9 +331,10 @@ fun PlayerTransport(
   onTogglePlay: () -> Unit,
   onSeekBy: (Double) -> Unit,
   modifier: Modifier = Modifier,
+  skipBackward: SkipInterval = SkipInterval.default,
+  skipForward: SkipInterval = SkipInterval.default,
   onWake: () -> Unit = {},
 ) {
-  val step = PlayerTimelineMath.seekStep.toInt()
   val seekIcon = (layout.seekButtonSize * 0.5).toInt().dp
   val playIcon = (layout.playButtonSize * 0.42).toInt().dp
   Row(
@@ -339,14 +343,14 @@ fun PlayerTransport(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     PlayerChromeButton(
-      contentDescription = stringResource(R.string.player_back_seconds, step),
-      onClick = { onSeekBy(-PlayerTimelineMath.seekStep) },
+      contentDescription = stringResource(R.string.player_back_seconds, skipBackward.rawValue),
+      onClick = { onSeekBy(-skipBackward.seconds) },
       size = layout.seekButtonSize.dp,
       visible = visible,
       enabled = canSeek,
       onWake = onWake,
     ) {
-      PlayerIconView(PlayerIcon.seekBack, size = seekIcon)
+      PlayerSeekIntervalIcon(forward = false, seconds = skipBackward.rawValue, size = seekIcon)
     }
     PlayerChromeButton(
       contentDescription = stringResource(
@@ -371,14 +375,14 @@ fun PlayerTransport(
       }
     }
     PlayerChromeButton(
-      contentDescription = stringResource(R.string.player_forward_seconds, step),
-      onClick = { onSeekBy(PlayerTimelineMath.seekStep) },
+      contentDescription = stringResource(R.string.player_forward_seconds, skipForward.rawValue),
+      onClick = { onSeekBy(skipForward.seconds) },
       size = layout.seekButtonSize.dp,
       visible = visible,
       enabled = canSeek,
       onWake = onWake,
     ) {
-      PlayerIconView(PlayerIcon.seekForward, size = seekIcon)
+      PlayerSeekIntervalIcon(forward = true, seconds = skipForward.rawValue, size = seekIcon)
     }
   }
 }

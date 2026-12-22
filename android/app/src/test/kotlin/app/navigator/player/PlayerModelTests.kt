@@ -10,6 +10,7 @@ import app.navigator.core.PlaybackPreferenceValues
 import app.navigator.core.PlaybackReportSchedule
 import app.navigator.core.PlaybackSession
 import app.navigator.core.PlaybackStream
+import app.navigator.core.SkipInterval
 import app.navigator.core.SkipSegment
 import app.navigator.core.SkipSegmentAction
 import app.navigator.core.StillWatchingPreset
@@ -280,6 +281,33 @@ class PlayerModelTests {
     assertTrue(model.state.value.firstFrame)
     assertTrue(model.state.value.isPlaying)
     assertEquals(PlaybackReportSchedule.Event.start, environment.reports.first().event)
+    model.close()
+  }
+
+  @Test
+  fun doubleTapsSeekByTheConfiguredIntervals() = runTest(dispatcher) {
+    val environment = FakeEnvironment(this).apply {
+      preferences = PlaybackPreferenceValues(skipBackward = SkipInterval.five, skipForward = SkipInterval.thirty)
+    }
+    val model = model(environment)
+    model.start()
+    play(1.0) { environment.engines.lastOrNull() }
+    val engine = environment.engines.single()
+    assertEquals(SkipInterval.five, engine.loads.single().skipBackward)
+    assertEquals(SkipInterval.thirty, engine.loads.single().skipForward)
+    assertEquals(SkipInterval.five, model.state.value.skipBackward)
+    assertEquals(SkipInterval.thirty, model.state.value.skipForward)
+
+    model.pause()
+    model.seek(100.0)
+    model.surfaceDoubleTap(x = 90.0, width = 100.0)
+    model.surfaceDoubleTap(x = 90.0, width = 100.0)
+    assertEquals(160.0, engine.seeks.last())
+    assertEquals(SeekFeedback(forward = true, amount = 60, step = 30), model.state.value.seekFeedback)
+
+    model.surfaceDoubleTap(x = 10.0, width = 100.0)
+    assertEquals(155.0, engine.seeks.last())
+    assertEquals(SeekFeedback(forward = false, amount = 5, step = 5), model.state.value.seekFeedback)
     model.close()
   }
 

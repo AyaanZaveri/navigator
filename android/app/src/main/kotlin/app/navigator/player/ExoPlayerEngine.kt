@@ -313,6 +313,9 @@ class ExoPlayerEngine(
         }
       }
       continuation.invokeOnCancellation { pendingLoad = null }
+      // rewind and fast forward from headsets, media keys and the system controls.
+      player.setSeekBackIncrementMs(request.skipBackward.rawValue * 1000L)
+      player.setSeekForwardIncrementMs(request.skipForward.rawValue * 1000L)
       player.setMediaSource(source, (request.startSeconds.coerceAtLeast(0.0) * 1000).toLong())
       player.playWhenReady = request.autoplay
       player.prepare()

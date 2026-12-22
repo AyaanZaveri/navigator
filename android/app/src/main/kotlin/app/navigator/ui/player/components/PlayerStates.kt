@@ -1,6 +1,7 @@
 package app.navigator.ui.player.components
 
 import androidx.compose.runtime.Immutable
+import app.navigator.core.SkipInterval
 import app.navigator.core.SkipSegment
 import app.navigator.core.player.PlayerChapter
 import app.navigator.core.player.PlayerMetadata
@@ -33,6 +34,8 @@ data class PlayerChromeState(
   val isPlaying: Boolean,
   val ended: Boolean,
   val canSeek: Boolean,
+  val skipBackward: SkipInterval = SkipInterval.default,
+  val skipForward: SkipInterval = SkipInterval.default,
   /** The 2x hold is active. */
   val speedBoost: Boolean = false,
   val buffering: Boolean = false,
@@ -70,6 +73,8 @@ data class PlayerTimelineState(
   /** Skip segments (intro, credits) drawn faintly under the fill. */
   val segments: List<SkipSegment> = emptyList(),
   val canSeek: Boolean = true,
+  val skipBackward: SkipInterval = SkipInterval.default,
+  val skipForward: SkipInterval = SkipInterval.default,
   /** The trailing label shows the total instead of the time left. */
   val showTotalDuration: Boolean = false,
   /**
@@ -211,4 +216,6 @@ data class PlayerSeekFeedbackState(
   val forward: Boolean,
   /** The running total in seconds: 10, 20, 30 while taps continue. */
   val amount: Int,
+  /** The seconds one tap moves, drawn inside the glyph. */
+  val step: Int,
 )

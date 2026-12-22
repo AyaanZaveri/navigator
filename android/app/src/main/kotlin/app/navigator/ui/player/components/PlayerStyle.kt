@@ -126,6 +126,8 @@ object PlayerType {
   val time: TextStyle = TypeRole(NavigatorFace.semibold, 13f).style.copy(fontFeatureSettings = tabular)
   val status: TextStyle = TypeRole(NavigatorFace.semibold, 13f).style.copy(fontFeatureSettings = tabular)
   val speedBadge: TextStyle = TypeRole(NavigatorFace.semibold, 12f).style.copy(fontFeatureSettings = tabular)
+  /** The number inside the seek arrow; the icon sets its size. */
+  val seekInterval: TextStyle = TypeRole(NavigatorFace.semibold, 11f).style.copy(fontFeatureSettings = tabular)
   val errorTitle: TextStyle = TypeRole(NavigatorFace.semibold, 18f).style
   val errorDetail: TextStyle = TypeRole(NavigatorFace.regular, 14f, 20f).style
   val retry: TextStyle = TypeRole(NavigatorFace.semibold, 15f).style

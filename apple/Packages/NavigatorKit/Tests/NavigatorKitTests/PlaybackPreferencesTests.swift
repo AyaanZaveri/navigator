@@ -75,6 +75,32 @@ struct PlaybackPreferencesTests {
         #expect(restored.values.activeOnlineSources == [.theIntroDB, .introDB])
         #expect(restored.values.wantedKinds == [.intro, .recap])
     }
+
+    @Test func skipIntervalsDefaultSaveAndRestore() {
+        let store = defaults()
+        let initial = PlaybackPreferences(defaults: store)
+        #expect(initial.skipBackward == .ten)
+        #expect(initial.skipForward == .ten)
+        #expect(initial.values.skipBackward == .ten)
+        #expect(initial.values.skipForward == .ten)
+
+        initial.skipBackward = .fifteen
+        initial.skipForward = .thirty
+        #expect(store.integer(forKey: PlaybackPreferences.Key.skipBackward) == 15)
+        #expect(store.integer(forKey: PlaybackPreferences.Key.skipForward) == 30)
+
+        let restored = PlaybackPreferences(defaults: store)
+        #expect(restored.skipBackward == .fifteen)
+        #expect(restored.skipForward == .thirty)
+        #expect(restored.values.skipBackward == .fifteen)
+        #expect(restored.values.skipForward == .thirty)
+
+        store.set(999, forKey: PlaybackPreferences.Key.skipBackward)
+        store.set(-5, forKey: PlaybackPreferences.Key.skipForward)
+        let repaired = PlaybackPreferences(defaults: store)
+        #expect(repaired.skipBackward == .ten)
+        #expect(repaired.skipForward == .ten)
+    }
 }
 
 // MARK: Still watching
