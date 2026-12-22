@@ -23,7 +23,7 @@ struct StreamingQualitySection: View {
             .pickerStyle(.menu)
             .accessibilityIdentifier("settings-streaming-quality")
         } footer: {
-            ListFooter("Lower quality makes your Jellyfin server convert the video when needed.")
+            ListFooter("Lower quality makes your Jellyfin server convert the video when needed. Servers that cannot convert play the original.")
         }
         .groupedRows()
     }

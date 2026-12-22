@@ -71,7 +71,7 @@ class StreamingQualityTests {
 
   @Test
   fun `capped session uses server hls only when needed`() {
-    val direct = mediaSourceFixture("""{"Bitrate":800000,"SupportsDirectPlay":true,"SupportsDirectStream":true}""")
+    val direct = mediaSourceFixture("""{"Bitrate":800000,"SupportsDirectPlay":true,"SupportsDirectStream":true,"SupportsTranscoding":true}""")
     val converted = mediaSourceFixture("""{"Bitrate":800000,"SupportsDirectPlay":false,"SupportsDirectStream":false,"TranscodingUrl":"/Videos/movie/master.m3u8"}""")
     val remux = mediaSourceFixture("""{"Bitrate":800000,"SupportsDirectPlay":false,"SupportsDirectStream":true,"TranscodingUrl":"/Videos/movie/master.m3u8"}""")
     assertEquals(PlaybackMethod.directPlay, JellyfinService.playbackMethod(converted, client = PlaybackClient.aether, streamingQuality = StreamingQuality.original))
@@ -85,6 +85,20 @@ class StreamingQualityTests {
         JellyfinService.playbackMethod(direct, client = client, streamingQuality = StreamingQuality.mbps0_42)
       }
       assertEquals(JellyfinService.ServiceError.NoPlayableSource, error)
+    }
+  }
+
+  @Test
+  fun `capped session plays the original when the server never converts`() {
+    // what aiostreams answers for every source, whatever the cap.
+    val fixed = mediaSourceFixture("""{"Bitrate":65000000,"SupportsDirectPlay":true,"SupportsDirectStream":false,"SupportsTranscoding":false}""")
+    val refused = mediaSourceFixture("""{"Bitrate":65000000,"SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":false}""")
+    for (client in listOf(PlaybackClient.aether, PlaybackClient.avPlayer)) {
+      assertEquals(PlaybackMethod.directPlay, JellyfinService.playbackMethod(fixed, client = client, streamingQuality = StreamingQuality.mbps2))
+    }
+    assertEquals(PlaybackMethod.directPlay, JellyfinService.playbackMethod(refused, client = PlaybackClient.aether, streamingQuality = StreamingQuality.mbps2))
+    assertFailsWith<JellyfinService.ServiceError> {
+      JellyfinService.playbackMethod(refused, client = PlaybackClient.avPlayer, streamingQuality = StreamingQuality.mbps2)
     }
   }
 }

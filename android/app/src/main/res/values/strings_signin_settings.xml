@@ -74,7 +74,7 @@
     <string name="settings_prefer_trickplay">Prefer trickplay</string>
     <string name="settings_prefer_trickplay_footer">Use the server\'s preview images when it has them. Otherwise previews come from the video.</string>
     <string name="settings_streaming_quality">Streaming quality</string>
-    <string name="settings_streaming_quality_footer">Lower quality makes your Jellyfin server convert the video when needed.</string>
+    <string name="settings_streaming_quality_footer">Lower quality makes your Jellyfin server convert the video when needed. Servers that cannot convert play the original.</string>
     <string name="settings_streaming_quality_original">Original</string>
     <string name="settings_streaming_quality_mbps">%1$s Mbps</string>
 

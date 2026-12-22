@@ -87,7 +87,7 @@ class PlayerModel(
   /** The engine playing now. The screen attaches its video surface and media session to it. */
   val engine: StateFlow<PlayerEngine?> = _engine.asStateFlow()
 
-  private val _state = MutableStateFlow(PlayerUiState(title = title, canChangeStreamingQuality = downloadID == null))
+  private val _state = MutableStateFlow(PlayerUiState(title = title))
 
   /** What the chrome draws. */
   val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -111,6 +111,8 @@ class PlayerModel(
    */
   private var unplayableVideoSource: String? = null
   private var streamingQuality: StreamingQuality = StreamingQuality.original
+  // kept while a quality change reopens the stream, so its button stays put.
+  private var canChangeStreamingQuality = false
 
   private data class QualityResume(
     val position: Double,
@@ -306,6 +308,7 @@ class PlayerModel(
       autoplay = autoplay,
       upNextInCredits = upNext == UpNextPhase.offered && SkipSegmentPlan.endCredits(segments, s.totalDuration) != null,
       streamingQuality = streamingQuality,
+      canChangeStreamingQuality = canChangeStreamingQuality,
       keepScreenOn = s.isPlaying,
     )
   }
@@ -362,7 +365,7 @@ class PlayerModel(
   fun selectStreamingQuality(quality: StreamingQuality) {
     val engine = _engine.value ?: return
     val session = session ?: return
-    if (downloadID != null || quality == streamingQuality || closed) return
+    if (!canChangeStreamingQuality || quality == streamingQuality || closed) return
     recordInput()
     startTask?.cancel()
     startTask = null
@@ -486,6 +489,7 @@ class PlayerModel(
       }
       trackSelection.reset(environment.trackStore(), seriesID = item.seriesID, fresh = freshTracks, carry = qualityResume?.tracks)
       session = ready
+      canChangeStreamingQuality = ready.canConvert
       schedule = PlaybackReportSchedule(resumePosition = ready.startSeconds)
       loadSegments(ready)
       _engine.value = engine

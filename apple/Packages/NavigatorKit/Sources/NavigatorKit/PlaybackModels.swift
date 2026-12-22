@@ -155,6 +155,8 @@ public struct PlaybackSession: Sendable {
     public var method: PlaybackMethod
     /// The bitrate preference used to negotiate this session.
     public var streamingQuality: StreamingQuality
+    /// The server can convert this source, so a lower quality is possible.
+    public var canConvert: Bool
     /// Where to start, from the server's resume point.
     public var startSeconds: Double
     public var durationSeconds: Double?
@@ -189,6 +191,7 @@ public struct PlaybackSession: Sendable {
         hasSegments: Bool? = nil,
         trackDefaults: ServerTrackDefaults? = nil,
         streamingQuality: StreamingQuality = .original,
+        canConvert: Bool = false,
         trickplay: TrickplaySource? = nil
     ) {
         self.itemID = itemID
@@ -208,6 +211,7 @@ public struct PlaybackSession: Sendable {
         self.hasSegments = hasSegments
         self.trackDefaults = trackDefaults
         self.streamingQuality = streamingQuality
+        self.canConvert = canConvert
         self.trickplay = trickplay
     }
 

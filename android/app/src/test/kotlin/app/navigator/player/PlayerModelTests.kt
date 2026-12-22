@@ -182,6 +182,7 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
       method = if (client == PlaybackClient.aether || !serverConverts) method else PlaybackMethod.transcode,
       durationSeconds = 1_200.0,
       streamingQuality = streamingQuality,
+      canConvert = serverConverts,
       trickplay = trickplay,
     )
   }
@@ -371,6 +372,24 @@ class PlayerModelTests {
     assertTrue(environment.savedDownloads.isNotEmpty())
     assertEquals(1, environment.flushed)
     assertFalse(model.state.value.canChangeStreamingQuality)
+  }
+
+  @Test
+  fun theQualityPickerNeedsAServerThatConverts() = runTest(dispatcher) {
+    for (converts in listOf(true, false)) {
+      val environment = FakeEnvironment(this).apply { serverConverts = converts }
+      val model = model(environment)
+      model.start()
+      play(2.0) { environment.engines.lastOrNull() }
+
+      assertEquals(converts, model.state.value.canChangeStreamingQuality)
+      model.selectStreamingQuality(StreamingQuality.mbps2)
+      runCurrent()
+      assertEquals(if (converts) StreamingQuality.mbps2 else StreamingQuality.original, model.state.value.streamingQuality)
+      assertEquals(converts, model.state.value.canChangeStreamingQuality)
+      model.close()
+      runCurrent()
+    }
   }
 
   @Test
