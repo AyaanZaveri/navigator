@@ -54,6 +54,24 @@ struct SeerrTests {
         #expect(seerrState(SeerrMediaStatus.partial, requests: [request(1, SeerrRequestStatus.approved)], season: 3) == .processing)
     }
 
+    @Test func onlyARunningDownloadReadsAsDownloading() {
+        // these lists are what Seerr 3.5.2 sent
+        #expect(seerrState(SeerrMediaStatus.processing, season: 3) == .processing)
+        for status in ["downloading", "completed"] {
+            #expect(seerrState(SeerrMediaStatus.processing, season: 3, downloads: [SeerrDownload(status: status, season: 3)]) == .downloading)
+        }
+        for status in ["paused", "queued", "warning", "failed", "delay"] {
+            #expect(seerrState(SeerrMediaStatus.processing, season: 3, downloads: [SeerrDownload(status: status, season: 3)]) == .processing)
+        }
+        let third = [SeerrDownload(status: "downloading", season: 3)]
+        #expect(seerrState(SeerrMediaStatus.processing, season: 2, downloads: third) == .processing)
+        // the jellyfin scan resets a season to unknown while it downloads
+        #expect(seerrState(SeerrMediaStatus.unknown, season: 3, downloads: third) == .downloading)
+        #expect(seerrState(SeerrMediaStatus.available, downloads: third) == .available)
+        // a movie has no episode
+        #expect(seerrState(SeerrMediaStatus.processing, downloads: [SeerrDownload(status: "downloading")]) == .downloading)
+    }
+
     @Test func ultraHdRequestsAreIgnored() {
         let requests = [request(2, SeerrRequestStatus.pending, is4K: true), request(1, SeerrRequestStatus.approved, is4K: true)]
         #expect(seerrState(SeerrMediaStatus.unknown, requests: requests) == .requestable)

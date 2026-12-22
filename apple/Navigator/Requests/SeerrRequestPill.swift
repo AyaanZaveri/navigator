@@ -127,8 +127,8 @@ extension SeerrState {
     var pillLabel: String {
         switch self {
         case .available: "Available"
-        case .processing: "Downloading"
-        case .pending: "Requested"
+        case .downloading: "Downloading"
+        case .processing, .pending: "Requested"
         case .blocked: "Blocked"
         // a declined or failed request is just another chance to ask, so it reads like a fresh one
         case .requestable, .partial, .declined, .failed: "Request"
@@ -137,8 +137,8 @@ extension SeerrState {
 
     var pillIcon: Lucide {
         switch self {
-        case .pending: .clock
-        case .processing: .download
+        case .pending, .processing: .clock
+        case .downloading: .download
         case .available: .check
         case .blocked: .circleSlash
         case .partial, .declined, .failed, .requestable: .plus
@@ -288,8 +288,8 @@ private extension SeerrSeason {
     var detail: String {
         switch state {
         case .available: "Available"
-        case .processing: "Downloading"
-        case .pending: "Requested"
+        case .downloading: "Downloading"
+        case .processing, .pending: "Requested"
         case .declined: "Declined"
         case .failed: "Failed"
         default: episodeCount > 0 ? "\(episodeCount) episode\(episodeCount == 1 ? "" : "s")" : ""

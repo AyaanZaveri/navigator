@@ -44,7 +44,9 @@ public enum SeerrState: String, Sendable, Equatable {
     case available
     /// Some seasons are on the server, more can be requested.
     case partial
-    /// Approved and downloading.
+    /// Files are on their way right now.
+    case downloading
+    /// Approved or monitored, with nothing downloading yet.
     case processing
     /// Waiting for an admin to approve.
     case pending
@@ -71,6 +73,19 @@ public struct SeerrRequestInfo: Sendable, Equatable {
         self.status = status
         self.is4K = is4K
         self.seasons = seasons
+    }
+}
+
+/// One entry of Seerr's live download list, which it reads from Radarr and
+/// Sonarr every minute.
+public struct SeerrDownload: Sendable, Equatable {
+    public var status: String?
+    /// The season of the episode on its way. Nil for a movie.
+    public var season: Int?
+
+    public init(status: String?, season: Int? = nil) {
+        self.status = status
+        self.season = season
     }
 }
 
@@ -192,12 +207,28 @@ private func requestState(_ requests: [SeerrRequestInfo], season: Int?) -> Seerr
     }
 }
 
-/// Maps Seerr's media status and request list (newest first) onto one
-/// state. Requests win over unknown so a fresh request shows as pending
-/// before Seerr updates the media row. `season` reads one season of a show.
-public func seerrState(_ status: Int?, requests: [SeerrRequestInfo] = [], season: Int? = nil) -> SeerrState {
+/// True when a file is on its way. The list also holds paused, queued and
+/// failed downloads, so a list that isn't empty is not enough. "completed" is
+/// a finished file on its way into the library.
+public func seerrDownloading(_ downloads: [SeerrDownload], season: Int? = nil) -> Bool {
+    downloads.contains { download in
+        (download.status == "downloading" || download.status == "completed") && (season == nil || download.season == season)
+    }
+}
+
+/// Maps Seerr's media status, request list (newest first) and live downloads
+/// onto one state. Requests win over unknown so a fresh request shows as
+/// pending before Seerr updates the media row. Processing only means Radarr
+/// or Sonarr has the title, such as a season that airs next year, so it never
+/// reads as downloading. `season` reads one season of a show.
+public func seerrState(_ status: Int?, requests: [SeerrRequestInfo] = [], season: Int? = nil,
+                       downloads: [SeerrDownload] = []) -> SeerrState {
     if status == SeerrMediaStatus.available { return .available }
     if status == SeerrMediaStatus.blocklisted { return .blocked }
+    if status == SeerrMediaStatus.partial, season == nil { return .partial }
+    // a download wins over the media row: seerr's jellyfin scan resets a monitored season to unknown
+    // until its next sonarr scan, even while that season downloads
+    if seerrDownloading(downloads, season: season) { return .downloading }
     let fromRequests = requestState(requests, season: season)
     switch status {
     case SeerrMediaStatus.processing: return fromRequests == .pending ? .pending : .processing

@@ -172,12 +172,15 @@ public struct SeerrClient: Sendable {
                              seasons: row["seasons"]?.array?.compactMap { season in season["seasonNumber"]?.integer })
         }
         .sorted { $0.id > $1.id }
-        let state = seerrState(media?["status"]?.integer, requests: requests)
+        let downloads = (media?["downloadStatus"]?.rows ?? []).map { row in
+            SeerrDownload(status: row["status"]?.text, season: row["episode"]?["seasonNumber"]?.integer)
+        }
+        let state = seerrState(media?["status"]?.integer, requests: requests, downloads: downloads)
         // specials (season 0) stay out, like Seerr's own season picker
         let seasons = type == .tv ? (details?["seasons"]?.rows ?? []).compactMap { row -> SeerrSeason? in
             guard let number = row["seasonNumber"]?.integer, number > 0 else { return nil }
             let info = media?["seasons"]?.rows.first { $0["seasonNumber"]?.integer == number }
-            let seasonState = state == .available ? .available : seerrState(info?["status"]?.integer, requests: requests, season: number)
+            let seasonState = state == .available ? .available : seerrState(info?["status"]?.integer, requests: requests, season: number, downloads: downloads)
             return SeerrSeason(seasonNumber: number, name: row["name"]?.text.map { String($0.prefix(120)) } ?? "Season \(number)",
                                episodeCount: row["episodeCount"]?.integer ?? 0,
                                state: seasonState == .partial || seasonState == .blocked ? .requestable : seasonState)
