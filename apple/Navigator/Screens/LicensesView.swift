@@ -111,7 +111,7 @@ struct BundledLicense: Identifiable, Sendable {
         .service("jellyfin", "Jellyfin", use: "Media server", url: "https://jellyfin.org", logo: .color("credit-jellyfin"),
                  note: "Navigator plays your library from the Jellyfin server you sign in to. The Jellyfin logo is licensed under CC BY-SA 4.0 by the Jellyfin contributors."),
         .service("tmdb", "TMDB", use: "Title details and artwork", url: "https://www.themoviedb.org", logo: .color("credit-tmdb"),
-                 note: "Navigator gets title details, artwork and logos from TMDB when you add a TMDB read access token. This product uses the TMDB API but is not endorsed or certified by TMDB."),
+                 note: "Navigator gets title details, artwork and logos from TMDB when you add a TMDB read access token or connect Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB."),
         .service("cinemeta", "Cinemeta", use: "Title details and artwork", url: "https://www.stremio.com", logo: .color("credit-cinemeta"),
                  note: "Cinemeta is the catalog service from Stremio. Depending on your metadata source, Navigator gets title details and artwork from it."),
         .service("mdblist", "MDBList", use: "Ratings", url: "https://mdblist.com", logo: .color("credit-mdblist"),
