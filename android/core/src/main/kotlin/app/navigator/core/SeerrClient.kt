@@ -254,7 +254,8 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
     val requests = details.mediaInfo?.requests.orEmpty()
       .map { SeerrRequest(id = it.id ?: 0, status = it.status, is4k = it.is4k == true, seasons = it.seasons?.mapNotNull { season -> season.seasonNumber }) }
       .sortedByDescending { it.id }
-    val state = seerrState(details.mediaInfo?.status, requests)
+    val downloads = details.mediaInfo?.downloadStatus.orEmpty().map { SeerrDownload(it.status, it.episode?.seasonNumber) }
+    val state = seerrState(details.mediaInfo?.status, requests, downloads = downloads)
     val seasons = if (type != SeerrMediaType.tv) {
       null
     } else {
@@ -263,7 +264,7 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
         // specials are season 0, and Seerr's own picker leaves them out
         if (number <= 0) return@mapNotNull null
         val info = details.mediaInfo?.seasons?.firstOrNull { it.seasonNumber == number }
-        val seasonState = if (state == SeerrState.available) SeerrState.available else seerrState(info?.status, requests, number)
+        val seasonState = if (state == SeerrState.available) SeerrState.available else seerrState(info?.status, requests, number, downloads)
         SeerrSeason(
           seasonNumber = number,
           name = season.name?.trim()?.takeIf { it.isNotEmpty() }?.take(120) ?: "Season $number",
@@ -312,10 +313,18 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
   }
 
   @Serializable
-  private data class Details(val mediaInfo: Info? = null, val seasons: List<DetailSeason>? = null)
+  private data class Details(val mediaInfo: Info? = null, val seasons: List<DetailSeason>? = null, val posterPath: String? = null)
 
   @Serializable
-  private data class Info(val status: Int? = null, val requests: List<InfoRequest>? = null, val seasons: List<InfoSeason>? = null)
+  private data class Info(
+    val status: Int? = null,
+    val requests: List<InfoRequest>? = null,
+    val seasons: List<InfoSeason>? = null,
+    val downloadStatus: List<InfoDownload>? = null,
+  )
+
+  @Serializable
+  private data class InfoDownload(val status: String? = null, val episode: InfoSeason? = null)
 
   @Serializable
   private data class InfoRequest(val id: Int? = null, val status: Int? = null, val is4k: Boolean? = null, val seasons: List<InfoSeason>? = null)

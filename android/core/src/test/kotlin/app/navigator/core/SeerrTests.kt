@@ -63,6 +63,25 @@ class SeerrTests {
   }
 
   @Test
+  fun `only a running download reads as downloading`() {
+    // these lists are what Seerr 3.5.2 sent
+    assertEquals(SeerrState.processing, seerrState(SeerrMedia.processing, season = 3))
+    for (status in listOf("downloading", "completed")) {
+      assertEquals(SeerrState.downloading, seerrState(SeerrMedia.processing, season = 3, downloads = listOf(SeerrDownload(status, 3))), status)
+    }
+    for (status in listOf("paused", "queued", "warning", "failed", "delay")) {
+      assertEquals(SeerrState.processing, seerrState(SeerrMedia.processing, season = 3, downloads = listOf(SeerrDownload(status, 3))), status)
+    }
+    val third = listOf(SeerrDownload("downloading", 3))
+    assertEquals(SeerrState.processing, seerrState(SeerrMedia.processing, season = 2, downloads = third))
+    // the jellyfin scan resets a season to unknown while it downloads
+    assertEquals(SeerrState.downloading, seerrState(SeerrMedia.unknown, season = 3, downloads = third))
+    assertEquals(SeerrState.available, seerrState(SeerrMedia.available, downloads = third))
+    // a movie has no episode
+    assertEquals(SeerrState.downloading, seerrState(SeerrMedia.processing, downloads = listOf(SeerrDownload("downloading"))))
+  }
+
+  @Test
   fun `ultra hd requests are ignored`() {
     val fourK = listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.pending, is4k = true))
     assertEquals(SeerrState.requestable, seerrState(SeerrMedia.unknown, fourK))

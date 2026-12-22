@@ -102,8 +102,8 @@ internal data class SeerrPill(
     get() = when (state) {
       // a declined or failed request is just another chance to ask, so it reads like a fresh one.
       SeerrState.requestable, SeerrState.partial, SeerrState.declined, SeerrState.failed -> Label.request
-      SeerrState.pending -> Label.requested
-      SeerrState.processing -> Label.downloading
+      SeerrState.pending, SeerrState.processing -> Label.requested
+      SeerrState.downloading -> Label.downloading
       SeerrState.blocked -> Label.blocked
       SeerrState.available -> Label.request
     }
@@ -114,8 +114,8 @@ internal data class SeerrPill(
       Lucide.plus
     } else {
       when (state) {
-        SeerrState.pending -> Lucide.clock
-        SeerrState.processing -> Lucide.download
+        SeerrState.pending, SeerrState.processing -> Lucide.clock
+        SeerrState.downloading -> Lucide.download
         SeerrState.blocked -> Lucide.circleSlash
         else -> Lucide.plus
       }
@@ -410,8 +410,8 @@ private fun SeerrSeasonSheet(
   val details = seasons.associate { season ->
     season.seasonNumber to when (season.state) {
       SeerrState.available -> stringResource(R.string.seerr_season_available)
-      SeerrState.processing -> stringResource(R.string.seerr_season_downloading)
-      SeerrState.pending -> stringResource(R.string.seerr_season_requested)
+      SeerrState.downloading -> stringResource(R.string.seerr_season_downloading)
+      SeerrState.processing, SeerrState.pending -> stringResource(R.string.seerr_season_requested)
       SeerrState.declined -> stringResource(R.string.seerr_season_declined)
       SeerrState.failed -> stringResource(R.string.seerr_season_failed)
       else -> if (season.episodeCount > 0) pluralStringResource(R.plurals.seerr_season_episodes, season.episodeCount, season.episodeCount) else ""

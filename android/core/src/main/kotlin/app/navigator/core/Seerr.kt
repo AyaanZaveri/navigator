@@ -54,7 +54,10 @@ public enum class SeerrState {
   /** Some seasons are on the server and more can be requested. */
   partial,
 
-  /** Approved and downloading. */
+  /** Files are on their way right now. */
+  downloading,
+
+  /** Approved or monitored, with nothing downloading yet. */
   processing,
 
   /** Waiting for an admin to approve. */
@@ -74,8 +77,14 @@ public enum class SeerrState {
 }
 
 /**
- * One regular season of a show. A season is never [SeerrState.partial] or
- * [SeerrState.blocked]; those read as requestable.
+ * One entry of Seerr's live download list, which it reads from Radarr and
+ * Sonarr every minute. [season] is null for a movie.
+ */
+public data class SeerrDownload(val status: String?, val season: Int? = null)
+
+/**
+ * One regular season of a show. It is never [SeerrState.blocked];
+ * [SeerrState.partial] means some episodes are on the server.
  */
 public data class SeerrSeason(
   val seasonNumber: Int,
@@ -177,13 +186,32 @@ private fun requestState(requests: List<SeerrRequest>, season: Int?): SeerrState
 }
 
 /**
- * Maps Seerr's media status and request list onto one state. Requests win
- * over unknown, so a fresh request shows as pending before Seerr updates the
- * media row. Pass [season] for one season of a show.
+ * True when a file is on its way. The list also holds paused, queued and
+ * failed downloads, so a list that isn't empty is not enough. "completed" is a
+ * finished file on its way into the library.
  */
-public fun seerrState(status: Int?, requests: List<SeerrRequest> = emptyList(), season: Int? = null): SeerrState {
+public fun seerrDownloading(downloads: List<SeerrDownload>, season: Int? = null): Boolean =
+  downloads.any { (it.status == "downloading" || it.status == "completed") && (season == null || it.season == season) }
+
+/**
+ * Maps Seerr's media status, request list and live downloads onto one state.
+ * Requests win over unknown, so a fresh request shows as pending before Seerr
+ * updates the media row. Processing only means Radarr or Sonarr has the title,
+ * such as a season that airs next year, so it never reads as downloading. Pass
+ * [season] for one season of a show.
+ */
+public fun seerrState(
+  status: Int?,
+  requests: List<SeerrRequest> = emptyList(),
+  season: Int? = null,
+  downloads: List<SeerrDownload> = emptyList(),
+): SeerrState {
   if (status == SeerrMedia.available) return SeerrState.available
   if (status == SeerrMedia.blocklisted) return SeerrState.blocked
+  if (status == SeerrMedia.partial && season == null) return SeerrState.partial
+  // a download wins over the media row: seerr's jellyfin scan resets a monitored season to unknown
+  // until its next sonarr scan, even while that season downloads
+  if (seerrDownloading(downloads, season)) return SeerrState.downloading
   val fromRequests = requestState(requests, season)
   return when (status) {
     SeerrMedia.processing -> if (fromRequests == SeerrState.pending) SeerrState.pending else SeerrState.processing

@@ -33,7 +33,8 @@ class SeerrPillTest {
       Triple(SeerrState.declined, SeerrPill.Label.request, Lucide.plus),
       Triple(SeerrState.failed, SeerrPill.Label.request, Lucide.plus),
       Triple(SeerrState.pending, SeerrPill.Label.requested, Lucide.clock),
-      Triple(SeerrState.processing, SeerrPill.Label.downloading, Lucide.download),
+      Triple(SeerrState.processing, SeerrPill.Label.requested, Lucide.clock),
+      Triple(SeerrState.downloading, SeerrPill.Label.downloading, Lucide.download),
       Triple(SeerrState.blocked, SeerrPill.Label.blocked, Lucide.circleSlash),
     )
     for ((state, label, icon) in cases) {
