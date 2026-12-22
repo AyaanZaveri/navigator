@@ -4,6 +4,7 @@ import type { SearchResultPage } from "@/lib/search-presentation";
 import { getTMDBToken } from "@/lib/tmdb-credentials";
 import { parseSeriesRouteId } from "@/lib/series-route";
 import { getTMDBArtwork } from "@/lib/tmdb-artwork";
+import type { SeerrSession } from "@/lib/server/seerr/session";
 import type { MediaItem } from "@/types/stremio";
 import type { HomeCatalogSection } from "@/lib/home-catalogs";
 import { tmdbContentRating, type TMDBCertificationData } from "@/lib/media/content-rating";
@@ -108,9 +109,27 @@ export function tmdbImage(path?: string | null, size = "w500") {
     return path && /^\/[\w.-]+\.(jpg|jpeg|png|webp)$/i.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : undefined;
 }
 
-async function tmdbRequest<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
+async function readThroughSeerr<T>(session: SeerrSession, path: string, params: Params, signal?: AbortSignal): Promise<T> {
+    const { readSeerrMetadata } = await import("@/lib/server/seerr/metadata");
+    try {
+        return await readSeerrMetadata<T>(session, path, params, signal);
+    } catch (error) {
+        signal?.throwIfAborted();
+        const status = (error as { status?: unknown } | null)?.status;
+        if (status === 404) throw new Error("This title, person, or episode was not found on TMDB.");
+        // seerr answers 403 when its session cookie has expired, and 401 for a reset API key
+        if (status === 401 || status === 403) throw new Error("Seerr no longer accepts this sign-in. Connect it again in Settings.");
+        throw new Error("Could not reach Seerr. Check that it is running and try again.");
+    }
+}
+
+/** Asks TMDB, or the connected Seerr server when there is no token. */
+export async function tmdbRequest<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted();
     const token = await getTMDBToken();
+    // loaded only when needed, because most reads have a token
+    const session = token ? null : await (await import("@/lib/server/tmdb-source")).seerrInPlaceOfTMDB();
+    if (session) return readThroughSeerr<T>(session, path, { language: "en-US", ...params }, signal);
     if (!token) throw new Error("Add a TMDB read access token in Connection settings to search titles and people");
     const query = new URLSearchParams({ language: "en-US" });
     for (const [key, value] of Object.entries(params)) if (value !== undefined) query.set(key, String(value));
