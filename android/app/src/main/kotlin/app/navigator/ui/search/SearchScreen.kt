@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -262,6 +263,15 @@ internal fun SearchContent(
 ) {
   val palette = NavigatorTheme.palette
   val showsChannels = term.isNotEmpty() && channels.isNotEmpty() && filter == SearchFilter.all
+  // the grid holds its first visible item in place, so a channel rail that
+  // came after the titles landed above the top, where nobody saw it.
+  val channelsShown = remember { mutableStateOf(showsChannels) }
+  SideEffect {
+    if (channelsShown.value != showsChannels) {
+      channelsShown.value = showsChannels
+      if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) gridState.requestScrollToItem(0)
+    }
+  }
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
   val focusManager = LocalFocusManager.current
