@@ -293,7 +293,7 @@ styles.
   looks up every slide ahead of time, 3 titles at once. The lookup starts
   with the primary logo, and a colored logo stays hidden until it answers
   (at most 4 s), so neither the colored logo nor the text title shows
-  first. It needs a TMDB token.
+  first. It needs a TMDB token or a connected Seerr.
 - The hero and cards hand their title's IMDb ID to the title page in
   `TitleArtwork`, so the page finds the saved plain logo on its first
   frame. A page opened without it passes `waitsForPlainTitle` while its
