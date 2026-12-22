@@ -7,6 +7,7 @@ import { ActivityTextShimmer } from "@/components/motion-primitives/activity-tex
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
+import { LabelSwap } from "@/components/motion-primitives/label-swap";
 import { seerrOpenSeasons, type SeerrSeason } from "@/lib/seerr";
 import floatingSurface from "@/components/arc/floating-surface.module.css";
 import accountDrawerStyles from "@/components/account-ui/drawer.module.css";
@@ -126,9 +127,11 @@ export function SeerrSeasonDrawer({ name, seasons, poster, open, sending, error,
                     onClick={() => onRequest([...chosen].sort((a, b) => a - b))}>
                     {/* full strength while sending: the disabled fade hid the shimmer.
                         always the count: "all" would be wrong once a season is already requested */}
-                    {sending ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
-                        : !chosen.length ? "Request seasons"
-                            : `Request ${chosen.length} ${chosen.length === 1 ? "season" : "seasons"}`}
+                    <LabelSwap id={sending ? "asking" : "count"}>
+                        {sending ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
+                            : !chosen.length ? "Request seasons"
+                                : `Request ${chosen.length} ${chosen.length === 1 ? "season" : "seasons"}`}
+                    </LabelSwap>
                 </Button>
             </div>
         </DrawerContent>
