@@ -130,8 +130,9 @@ extension SeerrState {
         case .downloading: "Downloading"
         case .processing, .pending: "Requested"
         case .blocked: "Blocked"
+        case .partial: "Request more"
         // a declined or failed request is just another chance to ask, so it reads like a fresh one
-        case .requestable, .partial, .declined, .failed: "Request"
+        case .requestable, .declined, .failed: "Request"
         }
     }
 
