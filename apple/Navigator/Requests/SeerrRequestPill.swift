@@ -65,7 +65,12 @@ struct SeerrRequestPill: View {
                             } else {
                                 LucideIcon(state.pillIcon, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
                             }
-                            Text(sending ? "Requesting…" : label)
+                            // only the short wait shimmers: a download can take hours, and nobody watches it here
+                            if sending {
+                                ShimmerText(text: "Requesting…", role: .action)
+                            } else {
+                                Text(label)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -74,7 +79,9 @@ struct SeerrRequestPill: View {
                     .accessibilityValue(sending ? "In progress" : "")
                 }
             }
-            .disabled(!requestable || model.isSending)
+            // a request on its way keeps full strength: the disabled fade also dimmed the shimmer until it hardly showed
+            .disabled(!requestable)
+            .allowsHitTesting(!model.isSending)
             .accessibilityIdentifier("title-request")
             .sheet(isPresented: $picking, onDismiss: { model.errorMessage = nil }) {
                 SeerrSeasonSheet(model: model, name: title.name) { seasons in
@@ -94,6 +101,7 @@ struct SeerrRequestPill: View {
     }
 
     private func start(_ status: SeerrTitleStatus) {
+        guard !model.isSending else { return }
         model.errorMessage = nil
         if type == .movie {
             Task { _ = await send([]) }
