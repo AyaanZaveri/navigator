@@ -42,9 +42,16 @@ public data class CardArtwork(
   val logo: String? = null,
 )
 
-public class TMDBClient(token: String, session: OkHttpClient = NavigatorHttp.default) {
-  private val token: String = token.trim()
-  private val http: CatalogHTTP = CatalogHTTP(session)
+public class TMDBClient private constructor(
+  private val token: String,
+  private val http: CatalogHTTP,
+  /** Answers in TMDB's place when there is no token. */
+  private val seerr: SeerrMetadata?,
+) {
+  public constructor(token: String, session: OkHttpClient = NavigatorHttp.default) : this(token.trim(), CatalogHTTP(session), null)
+
+  /** TMDB's data through a connected Seerr server. */
+  internal constructor(seerr: SeerrMetadata) : this("", CatalogHTTP(NavigatorHttp.default), seerr)
 
   public suspend fun validateToken() {
     validateCredential(token)
@@ -341,6 +348,8 @@ public class TMDBClient(token: String, session: OkHttpClient = NavigatorHttp.def
   }
 
   private suspend fun request(path: String, query: Map<String, String> = emptyMap(), timeout: Double = 4.0): ProviderJSON {
+    // seerr often runs at home and asks tmdb itself, so it gets a little longer
+    if (seerr != null) return seerr.json(path, query, timeout = timeout + 2)
     val url = providerURL(base = "https://api.themoviedb.org/3", path = path, query = query)
     return http.json(url, timeout = timeout, token = token)
   }
