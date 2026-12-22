@@ -70,7 +70,7 @@ private class FakeLiveSource : LivePlayerSource {
     gate?.await()
     return LivePlayback(streams(channelID), liveStreamID = "tuner-$channelID-${opened.size}")
   }
-  override suspend fun programs(channelID: String, from: Instant, to: Instant): List<LiveProgram> = emptyList()
+  override suspend fun programs(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> = emptyList()
   override suspend fun close(playback: LivePlayback) {
     closed += playback.liveStreamID
   }
@@ -185,12 +185,62 @@ class LivePlayerModelTests {
     val model = model(engine)
     model.start()
     advanceTimeBy(1_000)
-    model.openDrawer()
+    model.openDrawer(LiveDrawer.tracks)
     advanceTimeBy(10_000)
     assertTrue(model.state.value.controlsVisible)
     model.closeDrawer()
     advanceTimeBy(6_000)
     assertFalse(model.state.value.controlsVisible)
+  }
+
+  @Test
+  fun `the channel list opens while a channel loads, the tracks do not`() = runTest {
+    source.gate = CompletableDeferred()
+    val model = model(FakeLiveEngine(broken = emptySet()))
+    model.start()
+    advanceTimeBy(1_000)
+    model.openDrawer(LiveDrawer.tracks)
+    assertNull(model.state.value.drawer)
+    model.openDrawer(LiveDrawer.channels)
+    source.gate?.complete(Unit)
+    advanceTimeBy(1_000)
+    // the picture came, and the viewer is still choosing.
+    assertTrue(model.state.value.live)
+    assertEquals(LiveDrawer.channels, model.state.value.drawer)
+  }
+
+  @Test
+  fun `a choice in the channel list closes it and changes the channel`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    model.openDrawer(LiveDrawer.channels)
+    model.selectChannel(two)
+    assertNull(model.state.value.drawer)
+    advanceTimeBy(1_000)
+    assertEquals("http://tv/2.ts", engine.loads.last())
+    // the channel on screen does not start over.
+    model.openDrawer(LiveDrawer.channels)
+    model.selectChannel(two)
+    assertNull(model.state.value.drawer)
+    advanceTimeBy(1_000)
+    assertEquals(2, engine.loads.size)
+  }
+
+  @Test
+  fun `the channel list stays when the channel fails, and the same choice tries again`() = runTest {
+    val broken = mutableSetOf("http://tv/1.ts", "http://tv/1.m3u8")
+    val model = model(FakeLiveEngine(broken))
+    model.start()
+    model.openDrawer(LiveDrawer.channels)
+    advanceTimeBy(1_000)
+    assertTrue(model.state.value.failed)
+    assertEquals(LiveDrawer.channels, model.state.value.drawer)
+    broken.clear()
+    model.selectChannel(one)
+    advanceTimeBy(1_000)
+    assertTrue(model.state.value.live)
   }
 
   @Test

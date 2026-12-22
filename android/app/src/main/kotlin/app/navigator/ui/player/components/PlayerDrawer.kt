@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -83,6 +84,8 @@ import app.navigator.core.player.PlayerInsets
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.components.ProgressCapsule
+import app.navigator.ui.components.ProgressCapsuleGap
 import app.navigator.ui.streams.StreamFormatLogo
 import app.navigator.ui.streams.hasStreamFormatLogo
 import app.navigator.ui.theme.Motion
@@ -103,7 +106,9 @@ object PlayerDrawerMetrics {
   /** Choice rows. */
   val rowRadius: Dp = 12.dp
 
-  /** Chapter frames. */
+  val listPadding: PaddingValues = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp)
+
+  /** Chapter frames and channel tiles. */
   val frameRadius: Dp = 6.dp
 
   /** Opens on a 240ms ease with a 200ms dim; closes on 180ms with a 150ms dim. */
@@ -345,7 +350,8 @@ sealed interface PlayerDrawerLeading {
  * detail, and a checkmark when selected. An audio [format] with artwork
  * (Dolby Digital Plus, Atmos, TrueHD, DTS:X) draws its logo in place of the
  * codec words, with [formatDetail] beside it, as the swift drawer does. A selected row keeps its weight;
- * the fill and the check mark it. A press draws the bounded white ripple,
+ * the fill and the check mark it. A [progress] draws the Continue Watching
+ * capsule before the detail, and [spokenDetail] is what TalkBack says for both. A press draws the bounded white ripple,
  * as the expo android player drawer rows do.
  */
 @Composable
@@ -355,6 +361,9 @@ fun PlayerDrawerRow(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   detail: String? = null,
+  labelLines: Int = 2,
+  progress: Float? = null,
+  spokenDetail: String? = detail,
   format: String? = null,
   formatDetail: String? = null,
   leading: PlayerDrawerLeading = PlayerDrawerLeading.None,
@@ -364,7 +373,7 @@ fun PlayerDrawerRow(
   val haptics = LocalHaptics.current
   val interaction = remember { MutableInteractionSource() }
   val shape = RoundedCornerShape(PlayerDrawerMetrics.rowRadius)
-  val spoken = if (detail != null) stringResource(R.string.player_row_with_detail, label, detail) else label
+  val spoken = if (spokenDetail != null) stringResource(R.string.player_row_with_detail, label, spokenDetail) else label
   Row(
     modifier
       .fillMaxWidth()
@@ -405,7 +414,7 @@ fun PlayerDrawerRow(
       }
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(label, style = PlayerType.drawerRow, color = if (selected) Color.White else PlayerColors.drawerRow, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(label, style = PlayerType.drawerRow, color = if (selected) Color.White else PlayerColors.drawerRow, maxLines = labelLines, overflow = TextOverflow.Ellipsis)
       if (format != null && hasStreamFormatLogo(format)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
           // the same artwork as the stream filters, so a format reads the same everywhere.
@@ -414,7 +423,11 @@ fun PlayerDrawerRow(
           Text(formatDetail ?: " ", style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       } else if (detail != null) {
-        Text(detail, style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(ProgressCapsuleGap), verticalAlignment = Alignment.CenterVertically) {
+          // the text's own gray, so the bar does not outshine the channel's name.
+          if (progress != null) ProgressCapsule(progress, fill = PlayerColors.drawerDetail, track = PlayerColors.drawerProgressTrack)
+          Text(detail, style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
       }
     }
     Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
@@ -532,6 +545,14 @@ fun ColumnScope.PlayerTracksPanel(
   }
 }
 
+/** Puts a row in the middle: scrolls to it, then back by half the viewport. */
+internal suspend fun LazyListState.centerItem(index: Int) {
+  scrollToItem(index)
+  val viewport = layoutInfo.viewportSize.height
+  val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: 0
+  scrollToItem(index, -(viewport - item) / 2)
+}
+
 /**
  * The Chapters drawer content: a frame, the title and the start time for
  * each chapter, the current one selected and scrolled to the middle when
@@ -552,19 +573,14 @@ fun ColumnScope.PlayerChaptersPanel(
   val frameWidth = PlayerDrawerMetrics.chapterThumbnailWidth(drawerWidth).dp
   val frameShape = RoundedCornerShape(PlayerDrawerMetrics.frameRadius)
   LaunchedEffect(Unit) {
-    // center the current chapter: scroll to it, then back by half the viewport.
-    val index = activeIndex ?: return@LaunchedEffect
-    list.scrollToItem(index)
-    val viewport = list.layoutInfo.viewportSize.height
-    val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: 0
-    list.scrollToItem(index, -(viewport - item) / 2)
+    activeIndex?.let { list.centerItem(it) }
   }
   LazyColumn(
     state = list,
     modifier = Modifier
       .weight(1f, fill = false)
       .selectableGroup(),
-    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
+    contentPadding = PlayerDrawerMetrics.listPadding,
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     itemsIndexed(chapters, key = { index, chapter -> "$index-${chapter.time}" }) { index, chapter ->
