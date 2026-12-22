@@ -26,6 +26,7 @@ class PlayerTrackLanguageTests {
     assertEquals(listOf("English", "Closed Captions", "en"), display("Closed Captions", "eng", "eia_608"))
     assertEquals(listOf("Track 3", null, null), display(null, null, index = 2))
     assertEquals(listOf("Track 1", "Dolby Digital", null), display(null, "und", "ac3"))
+    assertEquals(listOf("Track 1", "Dolby Digital", null), display("UND (ac3)", "und", "ac3"))
     assertEquals(listOf("Commentary", null, null), display("Commentary", "und"))
   }
 

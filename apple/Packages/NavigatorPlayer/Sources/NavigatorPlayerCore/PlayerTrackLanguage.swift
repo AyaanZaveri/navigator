@@ -179,7 +179,9 @@ public enum PlayerTrackLanguage {
     public static func display(name: String?, language: String?, codec: String?, index: Int, flags: Set<String> = flagCountries) -> PlayerTrackDisplay {
         let codecLabel = codecName(codec)
         guard let info = info(language, flags: flags) else {
-            let plain = plainDisplay(name: name, language: language, index: index)
+            // "UND (ac3)" says nothing, but a real name such as "Track (pgs)" stays whole.
+            let named = name.flatMap { unknownCodes.contains(ownName($0, codec: codec).lowercased()) ? nil : $0 }
+            let plain = plainDisplay(name: named, language: language, index: index)
             // a channel's captions often carry no language, so their kind is all there is to say.
             if let codecLabel, plain.label.lowercased() == codecLabel.lowercased() {
                 return PlayerTrackDisplay(label: codecLabel, detail: plain.detail)
@@ -195,14 +197,7 @@ public enum PlayerTrackLanguage {
             .compactMap { $0?.lowercased() })
         var details: [String] = []
         if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            // Engines name untitled tracks "ENG (eac3)". The codec is shown separately.
-            var base = name
-            if let open = name.lastIndex(of: "("), name.hasSuffix(")") {
-                let suffix = name[name.index(after: open)..<name.index(before: name.endIndex)].trimmingCharacters(in: .whitespaces).lowercased()
-                if suffix == codec?.trimmingCharacters(in: .whitespaces).lowercased() || codecNames[suffix] != nil {
-                    base = name[..<open].trimmingCharacters(in: .whitespaces)
-                }
-            }
+            let base = ownName(name, codec: codec)
             if !base.isEmpty, !redundant.contains(base.lowercased()) {
                 // "English SDH" and similar labels already include the primary name.
                 let prefix = [info.label, info.baseName].compactMap { $0 }
@@ -219,6 +214,15 @@ public enum PlayerTrackLanguage {
         let format = formatKey(codec: codec, name: name)
         return PlayerTrackDisplay(label: info.label, detail: details.isEmpty ? nil : details.joined(separator: " · "), language: info.canonical, flag: info.flag,
                                   format: format, formatDetail: formatDetail(details, format: format, codecLabel: codecLabel))
+    }
+
+    /// Engines name untitled tracks "ENG (eac3)" or "UND (ac3)". The codec is shown separately.
+    private static func ownName(_ name: String, codec: String?) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let open = name.lastIndex(of: "("), name.hasSuffix(")") else { return name }
+        let suffix = name[name.index(after: open)..<name.index(before: name.endIndex)].trimmingCharacters(in: .whitespaces).lowercased()
+        guard suffix == codec?.trimmingCharacters(in: .whitespaces).lowercased() || codecNames[suffix] != nil else { return name }
+        return name[..<open].trimmingCharacters(in: .whitespaces)
     }
 
     /// The fallback when the language is unknown: the track's name, or `Track 2`.

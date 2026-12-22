@@ -207,7 +207,8 @@ public object PlayerTrackLanguage {
     val codecLabel = codecName(codec)
     val info = info(language, flags)
     if (info == null) {
-      val plain = plainDisplay(name, language, index)
+      // "UND (ac3)" says nothing, but a real name such as "Track (pgs)" stays whole.
+      val plain = plainDisplay(name?.takeUnless { ownName(it, codec).lowercase() in unknownCodes }, language, index)
       // a channel's captions often carry no language, so their kind is all there is to say.
       if (codecLabel != null && plain.first.equals(codecLabel, ignoreCase = true)) return PlayerTrackDisplay(label = codecLabel, detail = plain.second)
       val parts = listOfNotNull(plain.second, codecLabel)
@@ -226,15 +227,7 @@ public object PlayerTrackLanguage {
     val details = mutableListOf<String>()
     val trimmedName = name?.trim()
     if (!trimmedName.isNullOrEmpty()) {
-      // Engines name untitled tracks "ENG (eac3)". The codec is shown separately.
-      var base = trimmedName
-      val open = trimmedName.lastIndexOf('(')
-      if (open >= 0 && trimmedName.endsWith(")")) {
-        val suffix = trimmedName.substring(open + 1, trimmedName.length - 1).trim().lowercase()
-        if (suffix == codec?.trim()?.lowercase() || codecNames[suffix] != null) {
-          base = trimmedName.substring(0, open).trim()
-        }
-      }
+      val base = ownName(trimmedName, codec)
       if (base.isNotEmpty() && base.lowercase() !in redundant) {
         // "English SDH" and similar labels already include the primary name.
         val prefix = listOfNotNull(info.label, info.baseName).firstOrNull { base.lowercase().startsWith(it.lowercase() + " ") }
@@ -252,6 +245,15 @@ public object PlayerTrackLanguage {
       format = format,
       formatDetail = formatDetail(details, format, codecLabel),
     )
+  }
+
+  /** Engines name untitled tracks "ENG (eac3)" or "UND (ac3)". The codec is shown separately. */
+  private fun ownName(name: String, codec: String?): String {
+    val trimmed = name.trim()
+    val open = trimmed.lastIndexOf('(')
+    if (open < 0 || !trimmed.endsWith(")")) return trimmed
+    val suffix = trimmed.substring(open + 1, trimmed.length - 1).trim().lowercase()
+    return if (suffix == codec?.trim()?.lowercase() || codecNames[suffix] != null) trimmed.substring(0, open).trim() else trimmed
   }
 
   /** The fallback when the language is unknown: the track's name, or `Track 2`. Returns the label and detail. */

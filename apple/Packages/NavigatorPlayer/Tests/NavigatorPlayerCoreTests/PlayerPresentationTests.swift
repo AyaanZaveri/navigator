@@ -163,6 +163,7 @@ struct PlayerTrackLanguageTests {
         #expect(display("en", "en", "aac") == ["English", "AAC", "en"])
         #expect(display("Commentary", nil) == ["Commentary", nil, nil])
         #expect(display(nil, "und", "ac3") == ["Track 1", "Dolby Digital", nil])
+        #expect(display("UND (ac3)", "und", "ac3") == ["Track 1", "Dolby Digital", nil])
         #expect(display("Commentary", "und") == ["Commentary", nil, nil])
         // a channel's captions seldom say their language.
         #expect(display("Closed Captions", nil, "eia_608") == ["Closed captions", nil, nil])
