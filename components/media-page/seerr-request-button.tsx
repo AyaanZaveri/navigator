@@ -1,21 +1,17 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, CircleSlash, Clock, Download, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { getSeerrTitleStatus, requestSeerrTitle } from "@/app/actions/seerr";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SeerrSeasonDrawer } from "@/components/media-page/seerr-season-drawer";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
-import { SEERR_STATUS_EVENT, seerrDisplayState, seerrOpenSeasons, seerrStateRequestable, type SeerrSeason, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
+import { SEERR_STATUS_EVENT, seerrDisplayState, seerrOpenSeasons, seerrStateRequestable, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
 
 const LABELS: Record<SeerrState, string> = {
     available: "Available", partial: "Request more", downloading: "Downloading", processing: "Requested", pending: "Requested",
     declined: "Request", failed: "Request", blocked: "Blocked", requestable: "Request",
-};
-const SEASON_LABELS: Record<SeerrSeason["state"], string> = {
-    available: "Available", partial: "Partly available", downloading: "Downloading", processing: "Requested", pending: "Requested", declined: "Declined", failed: "Failed", requestable: "",
 };
 
 function StateIcon({ state }: { state: SeerrState }) {
@@ -32,10 +28,8 @@ function StateIcon({ state }: { state: SeerrState }) {
 export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" | "series"; id: string; tmdbId?: number; name: string }) {
     const [status, setStatus] = useState<SeerrTitleStatus | null>(null);
     const [picking, setPicking] = useState(false);
-    const [chosen, setChosen] = useState<number[]>([]);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const titleId = useId();
 
     useEffect(() => {
         let active = true;
@@ -76,8 +70,6 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
 
     function start() {
         if (type === "movie") { void send(); return; }
-        // every season that can still be requested starts checked, like Seerr's own picker
-        setChosen(open.map(season => season.seasonNumber));
         setError(null);
         setPicking(true);
     }
@@ -90,42 +82,10 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
             aria-label={requestable ? `${label} ${name} on Seerr` : `${name}: ${label.toLowerCase()} on Seerr`}
             onClick={start}>
             <StateIcon state={requestable ? "requestable" : state} />
-            {sending && type === "movie" ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer> : label}
+            {sending && type === "movie" ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
+                : label}
         </Button>
-        {type === "series" && <Dialog open={picking} onOpenChange={value => { if (!sending) setPicking(value); }}>
-            <DialogContent className="max-w-sm">
-                <DialogHeader>
-                    <DialogTitle id={titleId}>Request {name}</DialogTitle>
-                    <DialogDescription>Choose the seasons to add to your server</DialogDescription>
-                </DialogHeader>
-                <ul aria-labelledby={titleId} className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto">
-                    {status.seasons?.map(season => {
-                        const choosable = open.includes(season);
-                        const checked = choosable ? chosen.includes(season.seasonNumber) : season.state !== "requestable";
-                        const inputId = `${titleId}-season-${season.seasonNumber}`;
-                        return <li key={season.seasonNumber} className="flex min-h-10 items-center gap-3 rounded-[10px] px-2">
-                            <Checkbox id={inputId} checked={checked} disabled={!choosable || sending}
-                                onCheckedChange={value => setChosen(previous => value === true
-                                    ? [...previous, season.seasonNumber] : previous.filter(number => number !== season.seasonNumber))} />
-                            <label htmlFor={inputId} className="flex min-w-0 flex-1 items-baseline justify-between gap-3 text-sm">
-                                <span className="truncate font-medium">{season.name}</span>
-                                <span className="shrink-0 text-[.8125rem] text-muted-foreground tabular-nums">
-                                    {SEASON_LABELS[season.state] || (season.episodeCount ? `${season.episodeCount} episodes` : "")}
-                                </span>
-                            </label>
-                        </li>;
-                    })}
-                </ul>
-                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-                <DialogFooter>
-                    <Button type="button" variant="ghost" size="sm" disabled={sending} onClick={() => setPicking(false)}>Cancel</Button>
-                    <Button type="button" size="sm" disabled={sending || !chosen.length} aria-busy={sending || undefined}
-                        onClick={() => void send(chosen)}>
-                        {sending ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
-                            : chosen.length === open.length && open.length > 1 ? "Request all" : `Request ${chosen.length} season${chosen.length === 1 ? "" : "s"}`}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>}
+        {type === "series" && <SeerrSeasonDrawer name={name} seasons={status.seasons ?? []} poster={status.poster} open={picking}
+            sending={sending} error={error} onOpenChange={setPicking} onRequest={seasons => void send(seasons)} />}
     </>;
 }

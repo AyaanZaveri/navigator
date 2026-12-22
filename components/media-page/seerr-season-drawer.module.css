@@ -1,0 +1,144 @@
+.list {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  /* room for the focus ring, which the scroll edge would cut */
+  padding: 8px 16px;
+  scroll-padding-block: 16px;
+}
+
+/* 4:5, cut from the foot: the blur covers that part of the poster anyway, and two rows fit at once. */
+.season {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  aspect-ratio: 4 / 5;
+  padding: 12px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #171717;
+  color: #fff;
+  cursor: pointer;
+  user-select: none;
+  content-visibility: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.season[data-locked] { cursor: default; }
+.season::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 1px solid #ffffff1f;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.season:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.art,
+.art img,
+.shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.art { z-index: 0; }
+.art img { object-fit: cover; object-position: 50% 0; }
+.season[data-locked] .art { filter: saturate(.25); }
+
+/* each copy blurs more and starts lower, so the art melts away instead of meeting an edge */
+.soft { filter: blur(3px); mask-image: linear-gradient(transparent 50%, #000 64%); }
+.medium { filter: blur(10px) saturate(1.08); mask-image: linear-gradient(transparent 56%, #000 74%); }
+/* larger than the card, since a blur fades out at its own edges and the sharp poster showed there */
+.art .deep {
+  inset: 0 -12%;
+  width: 124%;
+  height: 124%;
+  filter: blur(24px) saturate(1.08);
+  mask-image: linear-gradient(transparent 52%, #000 69%);
+}
+/* the episode card's charcoal veil, at the depth it uses for bright art, so text keeps 4.5:1 */
+.art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 50%, rgb(36 36 40 / 34%) 62%, rgb(36 36 40 / 60%) 74%, rgb(36 36 40 / 72%) 84%);
+}
+
+.shade {
+  z-index: 1;
+  background: #000;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+/* a season left out steps back, and the empty box says why */
+.season:has([data-state="unchecked"]) .shade { opacity: .48; }
+.season[data-locked] .shade { opacity: .4; }
+@media (hover: hover) and (pointer: fine) {
+  .season:not([data-locked]):hover .shade { opacity: .2; }
+  .season:has([data-state="unchecked"]):hover .shade { opacity: .36; }
+}
+
+.copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.detail {
+  color: #dedede;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.125rem;
+}
+
+.slot {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: #dedede;
+}
+.checkbox[data-slot="checkbox"] {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.checkbox[data-state="unchecked"] {
+  border-color: rgb(255 255 255 / 72%);
+  background: rgb(0 0 0 / 28%);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .soft, .medium, .deep { display: none; }
+  .art::after { background: linear-gradient(transparent 56%, #171717 80%); }
+}
