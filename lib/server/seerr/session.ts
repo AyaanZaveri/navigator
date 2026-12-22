@@ -1,4 +1,5 @@
 import "server-only";
+import { cookies } from "next/headers";
 import { EncryptJWT, jwtDecrypt } from "jose";
 import { sessionKey } from "@/lib/server/session";
 
@@ -49,4 +50,9 @@ export async function readSeerrSession(value: string | undefined): Promise<Seerr
         };
         return validSession(session) && String(session.userId) === payload.sub ? session : null;
     } catch { return null; }
+}
+
+/** The connected Seerr server from this request's cookie, or null. */
+export async function currentSeerrSession(): Promise<SeerrSession | null> {
+    return readSeerrSession((await cookies()).get(SEERR_COOKIE)?.value);
 }

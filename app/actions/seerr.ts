@@ -14,7 +14,7 @@ import {
     confirmSeerrServer, normalizeSeerrServer, seerr, SeerrError, seerrKeyUser, seerrUserName,
     signInToSeerr, signOutOfSeerr, type SeerrUser,
 } from "@/lib/server/seerr/api";
-import { readSeerrSession, sealSeerrSession, SEERR_COOKIE, SEERR_COOKIE_SECONDS, type SeerrSession } from "@/lib/server/seerr/session";
+import { currentSeerrSession, sealSeerrSession, SEERR_COOKIE, SEERR_COOKIE_SECONDS, type SeerrSession } from "@/lib/server/seerr/session";
 
 export type SeerrConnectInput =
     | { server: string; method: "account"; username: string; password: string }
@@ -23,10 +23,6 @@ type Result<T> = ({ success: true } & T) | { success: false; error: string };
 
 async function signedIn() {
     return Boolean(await getUser().catch(() => null));
-}
-
-async function current() {
-    return readSeerrSession((await cookies()).get(SEERR_COOKIE)?.value);
 }
 
 function connectionOf(session: SeerrSession | null): SeerrConnection {
@@ -48,7 +44,7 @@ function addressError(error: unknown): string {
 
 export async function getSeerrConnection(): Promise<SeerrConnection> {
     if (!await signedIn()) throw new Error("Sign in first.");
-    return connectionOf(await current());
+    return connectionOf(await currentSeerrSession());
 }
 
 export async function connectSeerr(input: SeerrConnectInput): Promise<Result<{ connection: SeerrConnection }>> {
@@ -87,7 +83,7 @@ export async function connectSeerr(input: SeerrConnectInput): Promise<Result<{ c
 }
 
 export async function disconnectSeerr(): Promise<Result<{ connection: SeerrConnection }>> {
-    const session = await current();
+    const session = await currentSeerrSession();
     // ends the seerr session when the server is reachable, and forgets it either way
     if (session) await signOutOfSeerr(session).catch(() => {});
     (await cookies()).delete(SEERR_COOKIE);
@@ -122,7 +118,7 @@ function sessionError(error: unknown): { connected: true; error: string; expired
 /** Availability and request state of one title on the connected Seerr server. */
 export async function getSeerrTitleStatus(input: { type: "movie" | "series"; id: string; tmdbId?: number }): Promise<SeerrTitleStatus> {
     if (!await signedIn()) return { connected: false };
-    const session = await current();
+    const session = await currentSeerrSession();
     if (!session) return { connected: false };
     const type = input?.type === "series" ? "tv" : "movie";
     const tmdbId = await titleId(input?.type === "series" ? "series" : "movie", input?.id, input?.tmdbId);
@@ -159,7 +155,7 @@ export async function getSeerrTitleStatus(input: { type: "movie" | "series"; id:
 export async function requestSeerrTitle(input: { type: "movie" | "series"; id: string; tmdbId?: number; seasons?: number[] }):
     Promise<Result<{ status: SeerrTitleStatus }>> {
     if (!await signedIn()) return { success: false, error: "Sign in again to request titles" };
-    const session = await current();
+    const session = await currentSeerrSession();
     if (!session) return { success: false, error: "Connect Seerr in Settings first" };
     const type = input?.type === "series" ? "tv" : "movie";
     const tmdbId = await titleId(input?.type === "series" ? "series" : "movie", input?.id, input?.tmdbId);
