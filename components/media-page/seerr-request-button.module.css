@@ -1,0 +1,8 @@
+.arc { transition: stroke-dashoffset 500ms linear; }
+
+.late { animation: arrive var(--duration-standard) var(--ease-out) both; }
+@keyframes arrive { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .arc { transition: none; }
+}

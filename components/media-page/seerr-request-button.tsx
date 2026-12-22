@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, CircleSlash, Clock, Download, Plus } from "lucide-react";
+import { Check, CircleSlash, Clock, Download, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { requestSeerrTitle } from "@/app/actions/seerr";
 import { Button } from "@/components/ui/button";
 import { SeerrSeasonDrawer } from "@/components/media-page/seerr-season-drawer";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
+import { IconSwap, LabelSwap } from "@/components/motion-primitives/label-swap";
 import { SEERR_STATUS_EVENT, seerrDisplayState, seerrOpenSeasons, seerrStateRequestable, seerrTimeLeft, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
 import { knownSeerrStatus, readSeerrStatus, rememberSeerrStatus } from "@/lib/seerr-client";
+import styles from "./seerr-request-button.module.css";
 
 const LABELS: Record<SeerrState, string> = {
     available: "Available", partial: "Request more", downloading: "Downloading", processing: "Requested", pending: "Requested",
@@ -24,10 +26,20 @@ function StateIcon({ state }: { state: SeerrState }) {
     return <Plus {...props} />;
 }
 
+/** The share that arrived, at the weight of the icons it stands in for. */
+function ProgressRing({ percent }: { percent: number }) {
+    return <svg viewBox="0 0 16 16" fill="none" strokeWidth="2" className="size-4 -rotate-90">
+        <circle cx="8" cy="8" r="7" stroke="currentColor" className="opacity-25" />
+        <circle cx="8" cy="8" r="7" stroke="currentColor" strokeLinecap="round" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - percent} className={styles.arc} />
+    </svg>;
+}
+
 /** Requests a title through the connected Seerr server, and shows how far an earlier request got.
  * Renders nothing without a Seerr connection or when the whole title is already on the server. */
 export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" | "series"; id: string; tmdbId?: number; name: string }) {
     const [status, setStatus] = useState<SeerrTitleStatus | null>(() => knownSeerrStatus({ type, id }));
+    // a button that was not there on the first frame fades in; one that was does not
+    const [late] = useState(() => !status);
     const [picking, setPicking] = useState(false);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -83,16 +95,28 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
     }
 
     const label = LABELS[state];
+    const asking = sending && type === "movie";
+    const progress = state === "downloading" ? status.progress : undefined;
+    const timeLeft = progress?.minutesLeft ? seerrTimeLeft(progress.minutesLeft) : "";
+    const spoken = [label.toLowerCase(), progress && `${progress.percent}%`].filter(Boolean).join(" ") + " on Seerr";
     return <>
         {/* "Requested" is news, not an action that is switched off, so it keeps readable text instead of fading */}
         <Button type="button" variant="media-secondary" size="lg"
-            className="h-10 min-w-0 gap-2 rounded-full px-4 text-[15px] font-semibold has-[>svg]:px-4 disabled:text-muted-foreground disabled:opacity-100"
+            className={`h-10 min-w-0 gap-2 rounded-full px-4 text-[15px] font-semibold disabled:opacity-100 ${progress ? "disabled:text-foreground/85" : "disabled:text-muted-foreground"} ${late ? styles.late : ""}`}
             disabled={!requestable || sending} aria-busy={sending || undefined}
-            aria-label={requestable ? `${label} ${name} on Seerr` : `${name}: ${label.toLowerCase()} on Seerr`}
+            aria-label={requestable ? `${label} ${name} on Seerr` : [`${name}: ${spoken}`, timeLeft].filter(Boolean).join(", ")}
             onClick={start}>
-            <StateIcon state={requestable ? "requestable" : state} />
-            {sending && type === "movie" ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
-                : label}
+            <IconSwap id={asking ? "asking" : progress ? "progress" : requestable ? "plus" : state === "pending" ? "processing" : state}>
+                {asking ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={2.5} />
+                    : progress ? <ProgressRing percent={progress.percent} />
+                        : <StateIcon state={requestable ? "requestable" : state} />}
+            </IconSwap>
+            <LabelSwap id={asking ? "asking" : label}>
+                {/* only the short wait shimmers. a download can take hours, and its number moves by itself */}
+                {asking ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
+                    : progress ? <span className="tabular-nums">{label} {progress.percent}%{timeLeft && ` · ${timeLeft}`}</span>
+                        : label}
+            </LabelSwap>
         </Button>
         {type === "series" && <SeerrSeasonDrawer name={name} seasons={status.seasons ?? []} poster={status.poster} open={picking}
             sending={sending} error={error} onOpenChange={setPicking} onRequest={seasons => void send(seasons)} />}
