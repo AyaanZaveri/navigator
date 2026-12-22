@@ -24,7 +24,7 @@ export type SeerrSeason = {
     seasonNumber: number;
     name: string;
     episodeCount: number;
-    state: Exclude<SeerrState, "partial" | "blocked">;
+    state: Exclude<SeerrState, "blocked">;
 };
 
 export type SeerrTitleStatus =
@@ -70,10 +70,12 @@ function requestState(requests: RequestLike[] | undefined, season?: number): See
 export function seerrState(status: unknown, requests?: RequestLike[], season?: number): SeerrState {
     if (status === SEERR_MEDIA.AVAILABLE) return "available";
     if (status === SEERR_MEDIA.BLOCKLISTED) return "blocked";
+    if (status === SEERR_MEDIA.PARTIAL && season === undefined) return "partial";
     const fromRequests = requestState(requests, season);
     if (status === SEERR_MEDIA.PROCESSING) return fromRequests === "pending" ? "pending" : "processing";
     if (status === SEERR_MEDIA.PENDING) return fromRequests ?? "pending";
-    if (status === SEERR_MEDIA.PARTIAL) return season === undefined ? "partial" : fromRequests ?? "requestable";
+    // seerr takes no new request for a season that is partly on the server, so it isn't offered
+    if (status === SEERR_MEDIA.PARTIAL) return fromRequests === "pending" || fromRequests === "processing" ? fromRequests : "partial";
     return fromRequests === "declined" || fromRequests === "failed" ? fromRequests : fromRequests ?? "requestable";
 }
 

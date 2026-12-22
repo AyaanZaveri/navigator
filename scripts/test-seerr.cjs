@@ -29,7 +29,8 @@ assert.equal(seerr.seerrState(M.UNKNOWN, [{ status: R.PENDING, is4k: true }]), '
 const requests = [{ status: R.PENDING, seasons: [{ seasonNumber: 3 }] }];
 assert.equal(seerr.seerrState(undefined, requests, 3), 'pending');
 assert.equal(seerr.seerrState(undefined, requests, 4), 'requestable');
-assert.equal(seerr.seerrState(M.PARTIAL, [], 2), 'requestable');
+assert.equal(seerr.seerrState(M.PARTIAL, [], 2), 'partial', 'seerr takes no request for a season that is partly on the server');
+assert.equal(seerr.seerrState(M.PARTIAL, [{ status: R.PENDING, seasons: [{ seasonNumber: 2 }] }], 2), 'pending');
 
 assert.equal(seerr.seerrCanRequest(2, 'tv'), true, 'admins can request');
 assert.equal(seerr.seerrCanRequest(32, 'movie'), true);

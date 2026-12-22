@@ -15,7 +15,7 @@ const LABELS: Record<SeerrState, string> = {
     declined: "Request", failed: "Request", blocked: "Blocked", requestable: "Request",
 };
 const SEASON_LABELS: Record<SeerrSeason["state"], string> = {
-    available: "Available", processing: "Downloading", pending: "Requested", declined: "Declined", failed: "Failed", requestable: "",
+    available: "Available", partial: "Partly available", processing: "Downloading", pending: "Requested", declined: "Declined", failed: "Failed", requestable: "",
 };
 
 function StateIcon({ state }: { state: SeerrState }) {

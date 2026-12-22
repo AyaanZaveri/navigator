@@ -149,7 +149,7 @@ export async function getSeerrTitleStatus(input: { type: "movie" | "series"; id:
             seasonNumber: number,
             name: typeof season.name === "string" && season.name.trim() ? season.name.trim().slice(0, 120) : `Season ${number}`,
             episodeCount: typeof season.episodeCount === "number" ? season.episodeCount : 0,
-            state: seasonState === "partial" || seasonState === "blocked" ? "requestable" : seasonState,
+            state: seasonState === "blocked" ? "requestable" : seasonState,
         }];
     }) : undefined;
     return {
