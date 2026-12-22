@@ -185,7 +185,7 @@ public class MetadataClient(
   }
 
   public suspend fun searchDiscovery(index: JellyfinLibraryIndex? = null): CatalogSection? {
-    val selected = selectedTMDB
+    val selected = titleTMDB
     if (selected != null) {
       val trending = runCatchingCancellable { selected.discovery(TMDBClient.Feed.trendingMovies) }.getOrNull()
       currentCoroutineContext().ensureActive()
