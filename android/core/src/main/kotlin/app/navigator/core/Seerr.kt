@@ -235,7 +235,8 @@ public fun seerrState(
   return when (status) {
     SeerrMedia.processing -> if (fromRequests == SeerrState.pending) SeerrState.pending else SeerrState.processing
     SeerrMedia.pending -> fromRequests ?: SeerrState.pending
-    SeerrMedia.partial -> if (season == null) SeerrState.partial else fromRequests ?: SeerrState.requestable
+    // seerr takes no new request for a season that is partly on the server, so it isn't offered
+    SeerrMedia.partial -> fromRequests?.takeIf { it == SeerrState.pending || it == SeerrState.processing } ?: SeerrState.partial
     else -> fromRequests ?: SeerrState.requestable
   }
 }

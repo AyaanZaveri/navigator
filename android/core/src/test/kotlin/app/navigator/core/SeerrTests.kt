@@ -54,12 +54,14 @@ class SeerrTests {
   }
 
   @Test
-  fun `a partial season with no request is requestable`() {
-    assertEquals(SeerrState.requestable, seerrState(SeerrMedia.partial, emptyList(), season = 3))
+  fun `a partly available season is not requestable`() {
+    // seerr answers 202 and creates nothing for a season with some episodes on the server
+    assertEquals(SeerrState.partial, seerrState(SeerrMedia.partial, emptyList(), season = 3))
+    assertEquals(emptyList(), show(SeerrState.partial, SeerrState.partial).openSeasons)
     val requested = listOf(SeerrRequest(id = 1, status = SeerrRequestStatus.pending, seasons = listOf(3)))
     assertEquals(SeerrState.pending, seerrState(SeerrMedia.partial, requested, season = 3))
     // a request for season 3 says nothing about season 4
-    assertEquals(SeerrState.requestable, seerrState(SeerrMedia.partial, requested, season = 4))
+    assertEquals(SeerrState.partial, seerrState(SeerrMedia.partial, requested, season = 4))
   }
 
   private fun show(state: SeerrState, vararg seasons: SeerrState) = SeerrTitleStatus.Ready(

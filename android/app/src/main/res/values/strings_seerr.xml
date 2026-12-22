@@ -39,6 +39,7 @@
     <string name="seerr_seasons_open">Seasons to request</string>
     <string name="seerr_seasons_settled">Available or requested</string>
     <string name="seerr_season_available">Available</string>
+    <string name="seerr_season_partial">Partly available</string>
     <string name="seerr_season_downloading">Downloading</string>
     <string name="seerr_season_requested">Requested</string>
     <string name="seerr_season_declined">Declined</string>

@@ -269,7 +269,7 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
           seasonNumber = number,
           name = season.name?.trim()?.takeIf { it.isNotEmpty() }?.take(120) ?: "Season $number",
           episodeCount = season.episodeCount ?: 0,
-          state = if (seasonState == SeerrState.partial || seasonState == SeerrState.blocked) SeerrState.requestable else seasonState,
+          state = if (seasonState == SeerrState.blocked) SeerrState.requestable else seasonState,
         )
       }
     }
