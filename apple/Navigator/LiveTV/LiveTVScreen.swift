@@ -362,20 +362,6 @@ private struct LiveGroupSheet: View {
     }
 }
 
-/// Holds a view over a list, which scrolls under it and fades there.
-private struct PinnedOnTop<Bar: View>: ViewModifier {
-    @ViewBuilder let bar: () -> Bar
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.safeAreaBar(edge: .top, spacing: 0, content: bar)
-                .scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            content.safeAreaInset(edge: .top, spacing: 0) { bar().background(.bar) }
-        }
-    }
-}
-
 /// A country's flag, or a Lucide icon in the same space so the names line up.
 private struct LiveGroupMark: View {
     let icon: LiveGroupIcon

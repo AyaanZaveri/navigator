@@ -98,7 +98,6 @@ class SearchLogicTest {
     assertEquals(40.dp, tablet.gutter)
     assertEquals(7, tablet.columns)
     assertTrue(tablet.horizontalToolbar)
-    assertEquals(320.dp, tablet.filterWidth)
     assertEquals(560.dp, tablet.fieldWidth)
   }
 

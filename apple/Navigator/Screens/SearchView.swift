@@ -20,6 +20,8 @@ struct SearchView: View {
     @FocusState private var editing: Bool
     #if os(iOS)
     @State private var channels: [LiveChannel] = []
+    @State private var scrolled = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     var body: some View {
@@ -28,47 +30,31 @@ struct SearchView: View {
                                     service: model.service.map(ObjectIdentifier.init), attempt: searchAttempt)
         GeometryReader { proxy in
             let layout = SearchLayout(metrics: LayoutMetrics(size: proxy.size), textScale: textScale)
-            VStack(spacing: 0) {
-                toolbar(layout: layout, phase: phase(for: request))
-                    .padding(.top, Spacing.m + windowTopInset)
-                    .padding(.bottom, Spacing.xxl)
-                    .padding(.horizontal, layout.gutter)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.m) {
-                        if term.isEmpty {
-                            Text(discoveryTitle)
-                                .navigatorFont(.sectionTitle)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier("search-discovery-heading")
-                        }
-                        #if os(iOS)
-                        channelResults(layout: layout)
-                        #endif
-                        results(layout: layout, phase: phase(for: request), discoveryReady: finishedDiscovery?.revision == discovery.revision)
-                        .task(id: cardTitles.map(\.id)) {
-                            // card art for the grid as results arrive, so cards draw composed.
-                            let client = model.metadataSettings.client
-                            await client.prefetchCardArtwork(cardTitles)
-                            guard !Task.isCancelled else { return }
-                            // the grid is one long row, so decode the first two screens.
-                            await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth,
-                                                                     scale: displayScale, memory: 24, lookedUp: true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, layout.gutter)
-                    .padding(.bottom, Spacing.xxl)
+            let shown = phase(for: request)
+            #if os(iOS)
+            page(layout: layout, phase: shown, discoveryReady: finishedDiscovery?.revision == discovery.revision)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y > -geometry.contentInsets.top + 1
+                } action: { _, away in
+                    scrolled = away
                 }
-                .scrollPosition($scrollPosition)
-                .scrollDismissesKeyboard(.immediately)
-                .accessibilityIdentifier("search-results")
+                .tabRootCollapses(scrolled)
+                // the field and the chips stay put, as live tv's groups do, and
+                // the results scroll under them.
+                .modifier(PinnedOnTop { header(layout: layout, phase: shown) })
+            #else
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: Spacing.l) {
+                    ScreenHeader(title: "Search")
+                    toolbar(layout: layout, phase: shown)
+                }
+                .padding(.top, Spacing.m)
+                .padding(.bottom, Spacing.xxl)
+                .padding(.horizontal, layout.gutter)
+                page(layout: layout, phase: shown, discoveryReady: finishedDiscovery?.revision == discovery.revision)
             }
+            #endif
         }
-        #if os(iOS)
-        // Mobile pads Search by the window's inset (the status bar) only, so
-        // on iPad the heading sits level with the floating tab bar.
-        .ignoresSafeArea(.container, edges: .top)
-        #endif
         .foregroundStyle(Palette.foreground)
         .background(Palette.background)
         .task(id: discovery) { await loadDiscovery(discovery) }
@@ -87,8 +73,12 @@ struct SearchView: View {
             if tab != .search { editing = false }
         }
         #if os(iOS)
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbarVisibility(editing ? .hidden : .automatic, for: .tabBar)
+        .toolbar { if sizeClass != .regular { AccountToolbarItem() } }
+        .tabBarRowControls { AccountPill() }
+        .tabRootTitle("Search")
+        // a phone's keyboard comes up where the tab bar is. ipad's is at the
+        // top, over the title, and hiding it would pull the page up.
+        .toolbarVisibility(editing && sizeClass != .regular ? .hidden : .automatic, for: .tabBar)
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("search")
@@ -96,15 +86,40 @@ struct SearchView: View {
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The window's top safe area, without the iPad tab bar's inset.
-    private var windowTopInset: CGFloat {
-        #if os(iOS)
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        return scene?.keyWindow?.safeAreaInsets.top ?? 0
-        #else
-        0
-        #endif
+    /// The scrolling part of the page: a heading or the channels, then the grid.
+    private func page(layout: SearchLayout, phase: SearchStore.Phase, discoveryReady: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                if term.isEmpty {
+                    Text(discoveryTitle)
+                        .navigatorFont(.sectionTitle)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("search-discovery-heading")
+                }
+                #if os(iOS)
+                channelResults(layout: layout)
+                #endif
+                results(layout: layout, phase: phase, discoveryReady: discoveryReady)
+                    .task(id: cardTitles.map(\.id)) {
+                        // card art for the grid as results arrive, so cards draw composed.
+                        let client = model.metadataSettings.client
+                        await client.prefetchCardArtwork(cardTitles)
+                        guard !Task.isCancelled else { return }
+                        // the grid is one long row, so decode the first two screens.
+                        await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth,
+                                                 scale: displayScale, memory: 24, lookedUp: true)
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, layout.gutter)
+            #if os(iOS)
+            .padding(.top, Spacing.l)
+            #endif
+            .padding(.bottom, Spacing.xxl)
+        }
+        .scrollPosition($scrollPosition)
+        .scrollDismissesKeyboard(.immediately)
+        .accessibilityIdentifier("search-results")
     }
 
     private var discoveryTitle: String {
@@ -118,27 +133,99 @@ struct SearchView: View {
         return store.phase
     }
 
-    private func toolbar(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
-        let toolbarLayout = layout.horizontalToolbar
-            ? AnyLayout(HStackLayout(spacing: Spacing.xl))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.l))
-        return VStack(alignment: .leading, spacing: Spacing.l) {
-            ScreenHeader(title: "Search")
-            toolbarLayout {
-                field.frame(width: layout.fieldWidth)
-                if !term.isEmpty, store.results.term == term, [.results, .empty, .filteredEmpty].contains(store.phase) {
-                    filters.frame(width: layout.filterWidth)
-                } else if phase == .loading {
-                    // A skeleton the filters' own size, so the results grid
-                    // does not drop when the filters arrive.
-                    filters.frame(width: layout.filterWidth)
-                        .hidden()
-                        .overlay { Capsule().fill(Palette.skeleton) }
-                        .accessibilityHidden(true)
+    #if os(iOS)
+    // parity: platform.page-headers
+    /// What stays over the results: iPad's title, as on the other tab roots,
+    /// then the field and the type chips.
+    private func header(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TabRootLargeTitle(gutter: layout.gutter)
+            if layout.horizontalToolbar {
+                HStack(spacing: Spacing.xl) {
+                    field.frame(width: layout.fieldWidth)
+                    typeChips(phase)
+                }
+                .padding(.horizontal, layout.gutter)
+                .padding(.top, Spacing.m)
+            } else {
+                field
+                    .frame(maxWidth: layout.fieldWidth)
+                    .padding(.horizontal, layout.gutter)
+                    .padding(.top, Spacing.m)
+                if showsFilters(phase) {
+                    ScrollView(.horizontal) {
+                        typeChips(phase).padding(.horizontal, layout.gutter)
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
+                    .padding(.top, Spacing.m)
                 }
             }
         }
+        .padding(.bottom, Spacing.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// The type filter in the chips every tab uses. While a search runs,
+    /// skeletons hold the row's place, so the grid does not drop when the
+    /// chips arrive.
+    @ViewBuilder private func typeChips(_ phase: SearchStore.Phase) -> some View {
+        if showsFilters(phase) {
+            let ready = hasFilters
+            HStack(spacing: Spacing.s) {
+                ForEach(SearchFilter.allCases, id: \.self) { filter in
+                    let (label, spoken) = filterNames(filter)
+                    if ready {
+                        FilterChip(selected: store.filter == filter, accessibilityLabel: spoken, identifier: "search-filter-\(filter.rawValue)") {
+                            // the chip animates itself; the grid swaps at once.
+                            withAnimation(nil) { selectFilter(filter) }
+                        } label: { ink in
+                            FilterChipText(title: label, ink: ink)
+                        }
+                    } else {
+                        FilterChipText(title: label, ink: .clear)
+                            .padding(.horizontal, Spacing.l)
+                            .frame(minHeight: ControlMetrics.minHeight)
+                            .background(Palette.skeleton, in: Capsule())
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Result type")
+            .accessibilityIdentifier("search-filters")
+        }
+    }
+    #else
+    private func toolbar(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
+        HStack(spacing: Spacing.xl) {
+            field.frame(width: layout.fieldWidth)
+            if showsFilters(phase) {
+                HStack(spacing: Spacing.s) {
+                    ForEach(SearchFilter.allCases, id: \.self) { filter in
+                        let (label, spoken) = filterNames(filter)
+                        Button { selectFilter(filter) } label: { Text(label).navigatorFont(.control) }
+                            .navigatorButton(store.filter == filter ? .secondary : .outline)
+                            .accessibilityLabel(spoken)
+                            .accessibilityIdentifier("search-filter-\(filter.rawValue)")
+                    }
+                }
+                .frame(width: layout.filterWidth)
+                .accessibilityIdentifier("search-filters")
+                // holds the filters' place while a search runs.
+                .opacity(hasFilters ? 1 : 0)
+                .disabled(!hasFilters)
+            }
+        }
+    }
+    #endif
+
+    /// Whether the results on screen can be filtered.
+    private var hasFilters: Bool {
+        !term.isEmpty && store.results.term == term && [.results, .empty, .filteredEmpty].contains(store.phase)
+    }
+
+    private func showsFilters(_ phase: SearchStore.Phase) -> Bool { hasFilters || phase == .loading }
 
     private var field: some View {
         SearchField(
@@ -149,30 +236,8 @@ struct SearchView: View {
         )
     }
 
-    private var filters: some View {
-        #if os(iOS)
-        Picker("Result type", selection: Binding(get: { store.filter }, set: selectFilter)) {
-            ForEach(SearchFilter.allCases, id: \.self) { filter in
-                filterLabel(filter)
-                    .tag(filter)
-            }
-        }
-        .pickerStyle(.segmented)
-        .controlSize(.large)
-        .frame(minHeight: ControlMetrics.railHeight)
-        .accessibilityIdentifier("search-filters")
-        #else
-        HStack(spacing: Spacing.s) {
-            ForEach(SearchFilter.allCases, id: \.self) { filter in
-                Button { selectFilter(filter) } label: { filterLabel(filter) }
-                    .navigatorButton(store.filter == filter ? .secondary : .outline)
-            }
-        }
-        .accessibilityIdentifier("search-filters")
-        #endif
-    }
-
-    private func filterLabel(_ filter: SearchFilter) -> some View {
+    /// A type's label, and what VoiceOver reads with its count.
+    private func filterNames(_ filter: SearchFilter) -> (label: String, spoken: String) {
         let label: String
         let count: Int
         switch filter {
@@ -180,15 +245,11 @@ struct SearchView: View {
         case .movie: (label, count) = ("Movies", store.results.movieCount)
         case .series: (label, count) = ("TV shows", store.results.seriesCount)
         }
-        return Text(label)
-            .navigatorFont(.control)
-            .accessibilityLabel("\(label), \(count) \(count == 1 ? "title" : "titles")")
-            .accessibilityIdentifier("search-filter-\(filter.rawValue)")
+        return (label, "\(label), \(count) \(count == 1 ? "title" : "titles")")
     }
 
     private func selectFilter(_ filter: SearchFilter) {
         guard filter != store.filter else { return }
-        haptics.play(.selection)
         store.selectFilter(filter)
         scrollPosition.scrollTo(edge: .top)
     }
@@ -350,7 +411,10 @@ struct SearchView: View {
                         .accessibilityIdentifier("search-retry")
                 }
                 if phase == .filteredEmpty {
-                    Button("Show all types") { selectFilter(.all) }
+                    Button("Show all types") {
+                        haptics.play(.selection)
+                        selectFilter(.all)
+                    }
                         .navigatorButton(.outline)
                         .accessibilityIdentifier("search-show-all")
                 }
@@ -418,12 +482,9 @@ private struct SearchLayout {
         return max(3, Int(ceil(metrics.height / row)))
     }
 
-    var horizontalToolbar: Bool { width >= 720 && textScale <= 1.3 }
-    var filterWidth: CGFloat {
-        if LayoutMetrics.isTV { return 530 }
-        if horizontalToolbar { return 320 }
-        return min(width, width >= 600 ? 360 * max(1, textScale) : 560)
-    }
+    var horizontalToolbar: Bool { LayoutMetrics.isTV || (width >= 720 && textScale <= 1.3) }
+    /// Room for the type filter beside the field.
+    var filterWidth: CGFloat { LayoutMetrics.isTV ? 530 : 320 }
     var fieldWidth: CGFloat {
         min(560, horizontalToolbar ? width - filterWidth - Spacing.xl : width)
     }

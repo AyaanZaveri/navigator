@@ -137,7 +137,7 @@ defaults through NativeWind) or from the inline mobile style.
 
 | Role | Face | Size / line height | Tracking (em) | Mobile source |
 | --- | --- | --- | --- | --- |
-| `largeTitle` | SemiBold | 30 / 36 | -0.025 | Settings and Search titles, `text-3xl` |
+| `largeTitle` | SemiBold | 30 / 36 | -0.025 | Tab root titles, `text-3xl` |
 | `pageHeading` | SemiBold | 28 / 34 | | "Sign in to Jellyfin" |
 | `code` | SemiBold | 44 / 52 | 0.12 | Quick Connect code (native only) |
 | `title` | SemiBold | 24 / 32 | -0.025 | Section titles on roomy windows, `text-2xl` |
@@ -427,6 +427,13 @@ iOS 26; the custom floating pill is Android only. The system `TabView` is
 that same bar. It becomes the top tab bar on iPad and Apple TV.
 `.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
 
+Library, Live TV, Downloads and Search share one header: `tabRootTitle`,
+`AccountToolbarItem` (or `tabBarRowControls` on iPad) and
+`TabRootLargeTitle`. Controls that stay over the content, such as Live TV's
+groups or Search's field and type chips, start 12 points under the title.
+A filter under a tab's title is always `FilterChip`, never a segmented
+control.
+
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in
 Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it
@@ -440,7 +447,7 @@ change shape at launch. The Home hero never features a program. Home shows
 the viewer's favorite channels in one rail after Continue Watching.
 Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
 the mark and the inset avatar in one glass capsule of two 44-point slots, at
-the top trailing edge of Home, Library and Downloads) and from the round
+the top trailing edge of every tab) and from the round
 button across from Back on title pages (`AskTitleControl`). Both call the
 `openAskNavigator` environment action, which is nil when Ask is off or not
 supported, so the buttons hide.

@@ -15,7 +15,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.TypeRole
 
 /**
- * Where a tab root (Home, Library, Downloads) puts its header: one 48dp row
+ * Where a tab root (Home, Library, Live TV, Downloads, Search) puts its header: one 48dp row
  * [top] under the status bar, with the large title at the gutter and the
  * account pill at the trailing end. Home has no title, so it puts its pill
  * on the same row, and the pill stays still when the tab changes.
