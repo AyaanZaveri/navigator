@@ -427,13 +427,16 @@ public struct TMDBClient: Sendable {
 
 func providerURL(base: String, path: String, query: [String: String]) -> URL {
     var components = URLComponents(url: URL(string: base)!.appending(path: path), resolvingAgainstBaseURL: false)!
-    if !query.isEmpty {
-        components.percentEncodedQueryItems = query.sorted { $0.key < $1.key }.map { key, value in
-            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-            return URLQueryItem(name: key, value: value.addingPercentEncoding(withAllowedCharacters: allowed))
-        }
-    }
+    if !query.isEmpty { components.percentEncodedQuery = encodedQuery(query) }
     return components.url!
+}
+
+/// Encodes every reserved character, in key order.
+func encodedQuery(_ query: [String: String]) -> String {
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    return query.sorted { $0.key < $1.key }.map { key, value in
+        "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")"
+    }.joined(separator: "&")
 }
 
 func validateCredential(_ value: String) throws {
