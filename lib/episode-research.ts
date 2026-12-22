@@ -1,6 +1,6 @@
 import "server-only";
 import type { LanguageModel } from "ai";
-import { hasTMDBDiscovery } from "@/lib/discovery";
+import { hasTMDBTitles } from "@/lib/discovery";
 import { readEpisodeCatalog, readEpisodeCatalogTitle } from "@/lib/server/episode-catalog";
 import { getTinyfishConfig } from "@/lib/tinyfish-credentials";
 import { searchTinyfish, fetchMediaWebSources, type WebEvidence } from "@/lib/tinyfish";
@@ -33,7 +33,7 @@ export function createEpisodeResearch(model?: LanguageModel, originalRequest = "
         if (!pending) {
             pending = (async () => {
                 onProgress?.({ stage: "episodes", state: "running" });
-                const useTMDB = await hasTMDBDiscovery();
+                const useTMDB = await hasTMDBTitles();
                 const series = await readEpisodeCatalogTitle(seriesId, useTMDB, signal);
                 const { numbers, episodes: raw } = await readEpisodeCatalog(series, useTMDB, undefined, signal);
                 const source = useTMDB || series.id.startsWith("tmdb:") ? "TMDB" : "Cinemeta";
