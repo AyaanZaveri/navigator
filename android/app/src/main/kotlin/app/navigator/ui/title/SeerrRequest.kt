@@ -523,11 +523,8 @@ private fun SeerrSeasonSheet(
         }
       }
     }
-    val label = if (chosen.size == open.size && open.size > 1) {
-      stringResource(R.string.seerr_request_all)
-    } else {
-      pluralStringResource(R.plurals.seerr_request_seasons, chosen.size, chosen.size)
-    }
+    // always a count: "all" is wrong once some seasons are already requested.
+    val label = pluralStringResource(R.plurals.seerr_request_seasons, chosen.size, chosen.size)
     PillButton(
       onClick = { if (!sending) onRequest(chosen.toList().sorted()) },
       enabled = chosen.isNotEmpty(),

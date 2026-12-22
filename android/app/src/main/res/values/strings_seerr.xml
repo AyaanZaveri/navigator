@@ -49,7 +49,6 @@
         <item quantity="one">%d episode</item>
         <item quantity="other">%d episodes</item>
     </plurals>
-    <string name="seerr_request_all">Request all</string>
     <plurals name="seerr_request_seasons">
         <item quantity="one">Request %d season</item>
         <item quantity="other">Request %d seasons</item>
