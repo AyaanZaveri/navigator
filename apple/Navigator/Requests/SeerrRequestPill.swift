@@ -286,11 +286,10 @@ struct SeerrSeasonSheet: View {
         .accessibilityIdentifier("seerr-seasons-submit")
     }
 
-    /// What the confirm button sends, for VoiceOver: "Request all" when
-    /// every open season is checked, else the count.
+    /// What the confirm button sends, for VoiceOver. Always a count: "all" is
+    /// wrong once some seasons are already requested.
     private var buttonLabel: String {
-        if chosen.count == open.count && open.count > 1 { return "Request all seasons" }
-        return chosen.count == 1 ? "Request 1 season" : "Request \(chosen.count) seasons"
+        chosen.count == 1 ? "Request 1 season" : "Request \(chosen.count) seasons"
     }
 }
 
