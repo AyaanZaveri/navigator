@@ -86,10 +86,11 @@ final class LiveLogoTiles {
 
         // most servers' logos are too small, and slow: many only point to the
         // provider's own host. so a sharp logo of the same channel does not
-        // wait. a white one does, since the server's may have its color.
-        if let url = guide ?? match.flatMap({ $0.isSeries ? nil : $0.url }), let image = await ImagePipeline.shared.image(for: url),
-           var sharp = await Self.make(image), !sharp.tile.isWhite {
-            sharp.url = url
+        // wait. a white one waits a moment, since the server's may have its color.
+        let first = guide ?? match.flatMap { $0.isSeries ? nil : $0.url }
+        var sharp = if let image = await Self.image(first) { await Self.make(image) } else { LiveLogoTile?.none }
+        sharp?.url = first
+        if let sharp, !sharp.tile.isWhite {
             if guide == nil {
                 cache.setObject(Box(sharp), forKey: key, cost: sharp.cost)
                 Task { await settle(sharp, server: server, file: file, key: key) }
@@ -100,27 +101,48 @@ final class LiveLogoTiles {
             return sharp
         }
 
+        let better = [guide, match?.url].compactMap(\.self)
+        let finished = Task { await finish(better: better, guide: guide, match: match, sharp: sharp, server: server, file: file, key: key) }
+        guard let sharp else { return await finished.value }
+        // a host can take ten seconds or more, and an empty tile says nothing.
+        // the tile with its color is for the next look.
+        let (results, result) = AsyncStream<LiveLogoTile>.makeStream()
+        Task { result.yield(await finished.value ?? sharp); result.finish() }
+        Task {
+            try? await Task.sleep(for: Self.colorWait)
+            result.yield(sharp)
+            result.finish()
+        }
+        var iterator = results.makeAsyncIterator()
+        let shown = await iterator.next() ?? sharp
+        if cache.object(forKey: key) == nil { cache.setObject(Box(shown), forKey: key, cost: shown.cost) }
+        return shown
+    }
+
+    private static let colorWait: Duration = .milliseconds(1500)
+
+    /// The best tile once the server's own logo is here.
+    private func finish(better: [URL], guide: URL?, match: ChannelLogoCatalog.Match?, sharp: LiveLogoTile?, server: URL?,
+                        file: Task<UIImage?, Never>, key: NSString) async -> LiveLogoTile? {
         let own = await file.value
         var made = if let own { await Self.make(own) } else { LiveLogoTile?.none }
         made?.url = server
-        var better: [URL] = []
-        if let guide { better.append(guide) }
-        if let match, (own?.cgImage?.width ?? 0) < ChannelLogoCatalog.sharpWidth, made == nil || !match.isSeries {
-            better.append(match.url)
-        }
         // these hosts refuse a request now and then during a fast scroll, so try the next one.
         var missed = own == nil && server != nil
         for url in better {
-            guard let image = await ImagePipeline.shared.image(for: url), var sharp = await Self.make(image) else {
+            if url != guide, let match, (own?.cgImage?.width ?? 0) >= ChannelLogoCatalog.sharpWidth || (made != nil && match.isSeries) { continue }
+            var ready = sharp?.url == url ? sharp : nil
+            if ready == nil, let image = await Self.image(url) { ready = await Self.make(image) }
+            guard var found = ready else {
                 missed = true
                 continue
             }
             // a white logo has no color to give the tile, but the banner it replaces often does.
-            if made?.tile.route == .border, let color = made?.tile.color, let tile = sharp.tile.recolored(color) {
-                sharp = LiveLogoTile(tile: tile, image: sharp.image)
+            if made?.tile.route == .border, let color = made?.tile.color, let tile = found.tile.recolored(color) {
+                found = LiveLogoTile(tile: tile, image: found.image)
             }
-            sharp.url = url
-            made = sharp
+            found.url = url
+            made = found
             break
         }
         // a second choice is shown but not kept, so the next look can find the first.

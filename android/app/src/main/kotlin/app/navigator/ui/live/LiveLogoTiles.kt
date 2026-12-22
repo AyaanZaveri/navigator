@@ -37,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -138,21 +139,38 @@ class LiveLogoTiles private constructor(private val context: Context) {
 
     // most servers' logos are too small, and slow: many only point to the
     // provider's own host. so a sharp logo of the same channel does not
-    // wait. a white one does, since the server's may have its color.
+    // wait. a white one waits a moment, since the server's may have its color.
     val first = guide ?: match?.takeUnless { it.isSeries }?.url
-    val sharp = first?.let { load(it) }?.let { make(it) }
+    val sharp = first?.let { load(it) }?.let { make(it) }?.from(first)
     if (sharp != null && !sharp.tile.isWhite) {
-      val shown = sharp.from(first)
       if (guide == null) {
-        cache.put(key, shown)
-        scope.launch { settle(shown, server, file, key) }
+        cache.put(key, sharp)
+        scope.launch { settle(sharp, server, file, key) }
       } else {
         file.cancel()
-        keep(shown, key)
+        keep(sharp, key)
       }
-      return shown
+      return sharp
     }
 
+    val finished = scope.async { finish(guide, match, sharp, server, file, key) }
+    if (sharp == null) return finished.await()
+    // a host can take ten seconds or more, and an empty tile says nothing.
+    // the tile with its color is for the next look.
+    val shown = withTimeoutOrNull(COLOR_WAIT_MILLIS) { finished.await() } ?: sharp
+    if (cache.get(key) == null) cache.put(key, shown)
+    return shown
+  }
+
+  /** The best tile once the server's own logo is here. [sharp] is the first better one, already loaded. */
+  private suspend fun finish(
+    guide: String?,
+    match: ChannelLogoCatalog.Match?,
+    sharp: LiveLogoTile?,
+    server: String?,
+    file: Deferred<Found?>,
+    key: String,
+  ): LiveLogoTile? {
     val own = file.await()
     var made = own?.let { make(it) }?.from(server)
     val better = ArrayList<String>()
@@ -161,7 +179,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
     // these hosts refuse a request now and then during a fast scroll, so try the next one.
     var missed = own == null && server != null
     for (url in better) {
-      val found = if (url == first && sharp != null) sharp else load(url)?.let { make(it) }
+      val found = if (url == sharp?.url) sharp else load(url)?.let { make(it) }
       if (found == null) {
         missed = true
         continue
@@ -251,6 +269,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
 
   companion object {
     private const val WORKER_LIMIT = 10
+    private const val COLOR_WAIT_MILLIS = 1500L
 
     /** Set once by `AppContainer.create`. Null in previews and JVM tests. */
     var shared: LiveLogoTiles? = null
