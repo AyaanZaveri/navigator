@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
@@ -299,6 +300,8 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
     } catch (_: SeerrError) {
       throw SeerrError.Refused("Couldn’t reach Seerr. Try again in a moment.")
     }
+    // seerr answers 202 with only a message when every season is on the server or already asked for
+    if (reply.ok && (reply.json?.get("id") as? JsonPrimitive)?.intOrNull == null) throw SeerrError.Refused("Seerr has nothing left to request here.")
     if (reply.ok) return
     throw SeerrError.Refused(
       when {

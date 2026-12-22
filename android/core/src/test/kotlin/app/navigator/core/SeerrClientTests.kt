@@ -98,6 +98,13 @@ class SeerrClientTests {
   }
 
   @Test
+  fun `a request that creates nothing is an error`() = runTest {
+    val http = StubHttp { request -> if (request.path == "/api/v1/request") StubResponse(202, """{"message":"No seasons available to request"}""") else null }
+    val error = assertFailsWith<SeerrError.Refused> { SeerrClient(http.client).request(session(), SeerrMediaType.tv, 95480, listOf(1)) }
+    assertEquals("Seerr has nothing left to request here.", error.message)
+  }
+
+  @Test
   fun `a server without a version is rejected`() = runTest {
     val http = StubHttp { request -> if (request.path == "/api/v1/status") StubResponse(200, """{"hello":"world"}""") else null }
     assertFailsWith<SeerrError.NotSeerr> { SeerrClient(http.client).confirmServer(server) }
