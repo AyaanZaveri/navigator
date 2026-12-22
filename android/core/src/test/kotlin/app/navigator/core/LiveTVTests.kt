@@ -2,18 +2,25 @@ package app.navigator.core
 
 import java.io.IOException
 import java.time.Instant
+import java.util.Base64
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 
 private fun at(hours: Double): Instant = Instant.ofEpochSecond(1_800_000_000L + (hours * 3600).roundToLong())
 
@@ -513,5 +520,170 @@ class LiveChannelInSearchTests {
     // a home video has a wide picture, but also a length.
     val video = item("""{"Id":"${jf("3")}","Name":"Beach","PrimaryImageAspectRatio":1.78,"RunTimeTicks":600000000,"Type":"Movie"}""")
     assertEquals(listOf("Dune", "Beach"), JellyfinService.searchEntries(listOf(channel, movie, video)).map { it.title.name })
+  }
+}
+
+class LogoTileTests {
+  private val clear = intArrayOf(0, 0, 0, 0)
+
+  private fun color(red: Int, green: Int, blue: Int) = intArrayOf(red, green, blue, 255)
+
+  /** A 60 by 30 logo from a rule for each pixel. */
+  private fun logo(pixel: (Int, Int) -> IntArray): LogoTile? {
+    val rgba = ByteArray(60 * 30 * 4)
+    for (y in 0 until 30) {
+      for (x in 0 until 60) pixel(x, y).forEachIndexed { channel, value -> rgba[(y * 60 + x) * 4 + channel] = value.toByte() }
+    }
+    return LogoTile.make(rgba, width = 60, height = 30)
+  }
+
+  private fun inside(x: Int, y: Int, inset: Int) = x >= inset && x < 60 - inset && y >= inset && y < 30 - inset
+
+  private fun rgb(pixels: ByteArray, index: Int) = List(3) { pixels[index * 4 + it].toInt() and 0xFF }
+
+  @Test fun `a one color mark turns white on its color`() {
+    // a red ring with a white hole.
+    val tile = assertNotNull(
+      logo { x, y -> if (inside(x, y, 10)) color(255, 255, 255) else if (inside(x, y, 4)) color(220, 0, 0) else clear },
+    )
+    assertEquals(LogoTile.Route.redrawn, tile.route)
+    assertEquals(LogoTile.RGB(220, 0, 0), tile.color)
+    val pixels = assertNotNull(tile.pixels)
+    assertEquals(listOf(255, 255, 255), rgb(pixels, 5 * 60 + 30))
+    assertEquals(listOf(220, 0, 0), rgb(pixels, 15 * 60 + 30))
+    // the app keeps finished tiles on disk.
+    val saved = NavigatorJson.decodeFromString<LogoTile>(NavigatorJson.encodeToString(LogoTile.serializer(), tile))
+    assertEquals(tile, saved)
+    assertContentEquals(tile.pixels, saved.pixels)
+  }
+
+  @Test fun `a pale color darkens until white reads on it`() {
+    assertTrue(LogoTile.whiteContrast(LogoTile.darkened(LogoTile.RGB(255, 230, 0))) >= 3)
+    assertEquals(LogoTile.RGB(200, 0, 0), LogoTile.darkened(LogoTile.RGB(200, 0, 0)))
+  }
+
+  @Test fun `a filled logo gives the tile its edge color`() {
+    val tile = assertNotNull(logo { x, y -> if (inside(x, y, 10)) color(255, 255, 255) else color(20, 40, 120) })
+    assertEquals(LogoTile.Route.border, tile.route)
+    assertNotNull(tile.pixels)
+    assertEquals(LogoTile.RGB(20, 40, 120), tile.color)
+    assertTrue(abs(tile.ink.left - 10.0 / 60) < 0.001)
+  }
+
+  @Test fun `white lettering stays as it is`() {
+    val tile = assertNotNull(
+      logo { x, y -> if (!inside(x, y, 8)) clear else if (x > 48) color(250, 180, 0) else color(255, 255, 255) },
+    )
+    assertEquals(LogoTile.Route.plain, tile.route)
+    assertNull(tile.pixels)
+  }
+
+  @Test fun `black ink turns white on the neutral tile`() {
+    val tile = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(0, 0, 0) else clear })
+    assertEquals(LogoTile.Route.whitened, tile.route)
+    assertNull(tile.color)
+  }
+
+  @Test fun `dark lettering on a colored box keeps its colors`() {
+    val tile = assertNotNull(
+      logo { x, y -> if (!inside(x, y, 6)) clear else if (x % 8 < 3 && inside(x, y, 10)) color(0, 0, 0) else color(250, 200, 30) },
+    )
+    assertEquals(LogoTile.Route.plain, tile.route)
+    assertNull(tile.pixels)
+  }
+
+  @Test fun `a small second color does not decide the tile`() {
+    // three quarters yellow and one quarter pink.
+    val tile = assertNotNull(
+      logo { x, y -> if (!inside(x, y, 6)) clear else if (x > 41) color(255, 40, 80) else color(240, 240, 0) },
+    )
+    assertEquals(LogoTile.Route.plain, tile.route)
+  }
+
+  @Test fun `only white logos take another color`() {
+    val white = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(255, 255, 255) else clear })
+    assertEquals(LogoTile.RGB(0, 90, 170), white.recolored(LogoTile.RGB(0, 90, 170))?.color)
+    // white does not read on yellow, and a gray banner has no color to give.
+    assertNull(white.recolored(LogoTile.RGB(250, 220, 0)))
+    assertNull(white.recolored(LogoTile.RGB(60, 60, 64)))
+    val red = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(220, 0, 0) else clear })
+    assertNull(red.recolored(LogoTile.RGB(0, 90, 170)))
+  }
+}
+
+class ChannelLogoCatalogTests {
+  private fun path(name: String, region: String? = "US"): String? =
+    ChannelLogoCatalog.shared.match(name, region = region)?.url?.toHttpUrl()?.pathSegments?.last()
+
+  @ParameterizedTest
+  @CsvSource(
+    delimiter = ';',
+    value = [
+      "CNN;cnn-us.png", "CNN (SD);cnn-us.png", "HBO (WEST);hbo-us.png", "US | A&E (West);a-and-e-us.png",
+      "UK | SyFy [UHD];syfy-uk.png", "PT | SPORT TV 2 HD;sport-tv-2-pt.png", "FR | CANAL+ FOOT;canal-plus-foot-fr.png",
+      "NBA: ESPN (GAMES ONLY);espn-us.png", "NAT GEO;national-geographic-us.png",
+    ],
+  )
+  fun `finds a channel behind its provider tags`(name: String, file: String) {
+    assertEquals(file, path(name))
+  }
+
+  @Test fun `a local station uses its own logo or its networks`() {
+    assertEquals("abc-7-kabc-us.png", path("ABC (KABC) Los Angeles CA"))
+    // CA is California here.
+    assertEquals("fox-5-kswb-us.png", path("CA | SAN DIEGO | FOX - KSWB"))
+    assertEquals("nbc-us.png", path("TX | EL PASO | NBC - KTSM"))
+  }
+
+  @Test fun `the country decides between channels with one name`() {
+    assertEquals("abc-au.png", path("AU: ABC", region = "US"))
+    assertEquals("abc-au.png", path("ABC", region = "AU"))
+  }
+
+  @Test fun `a numbered feed is only a match for its series`() {
+    val match = assertNotNull(ChannelLogoCatalog.shared.match("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET", region = "US"))
+    assertTrue(match.isSeries)
+    assertEquals("espn-plus-us.png", match.url.toHttpUrl().pathSegments.last())
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
+  fun `an unknown name finds nothing`(name: String) {
+    assertNotEquals(false, ChannelLogoCatalog.shared.match(name, region = "US")?.isSeries)
+  }
+
+  @Test fun `searches past both ends of the index`() {
+    assertTrue(ChannelLogoCatalog.shared.lookup("0").isEmpty())
+    assertTrue(ChannelLogoCatalog.shared.lookup("zzzzzz").isEmpty())
+    assertEquals("https", ChannelLogoCatalog.url("t:united-states/cnn-us")?.toHttpUrl()?.scheme)
+  }
+}
+
+class EPGLogoDirectoryTests {
+  @ParameterizedTest
+  @ValueSource(ints = [40, 100_000])
+  fun `reads the channel list from the start of a guide`(pieceSize: Int) {
+    val file = Base64.getDecoder().decode(guide)
+    val head = GuideHead()
+    for (start in file.indices step pieceSize) head.add(file, start, minOf(file.size - start, pieceSize))
+    assertTrue(head.isComplete)
+
+    val logos = EPGLogoDirectory.channels(head.xml)
+    // not the one with "4K" drawn on.
+    assertEquals("https://e.org/cnn", logos["cnn"])
+    assertEquals("https://e.org/ae", logos["aande"])
+    assertEquals("https://e.org/wabc", logos["wabc"])
+    assertNull(logos["nologo"])
+  }
+
+  @Test fun `refuses a file that is not gzip`() {
+    val head = GuideHead()
+    assertFailsWith<Exception> { head.add("<!DOCTYPE html><html></html>".encodeToByteArray()) }
+  }
+
+  private companion object {
+    /** A guide file cut off inside its first program, gzipped with its file name in the header. */
+    const val guide =
+      "H4sICPmtKWsAA2d1aWRlLnhtbACN0T0LwjAQgOG/cmRwa6PQSdOI1uogdBFxjmlog/koSWj13ytYkEoL3Y47eJ/hyPapFbTCeWlNilbxEm0pCS0lvGbGCAWyTFGGKCmlbxR7RYZpQa8XiCArCkjOBA8uRHJrwDueojqExq8xFrF1FU4eCFOC++ywf5jqz41zY6br+Wh9t2C62eRzBSamgeM4sM8gZz7A7TPNZTp259PQaRQqrLKV/Rd+hcbZyjGtBfSr70ODDErQQnT+DXSorFgFAgAA"
   }
 }

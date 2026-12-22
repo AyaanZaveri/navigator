@@ -17,6 +17,7 @@ import unicodedata
 import urllib.request
 
 OUT = pathlib.Path(__file__).resolve().parents[2] / "Packages/NavigatorKit/Sources/NavigatorKit/Resources/ChannelLogos.tsv"
+ANDROID_OUT = pathlib.Path(__file__).resolve().parents[3] / "android/core/src/main/resources/ChannelLogos.tsv"
 # keep in step with ChannelLogoCatalog.tvLogosRevision. pinned, so a renamed file does not break the app.
 REVISION = "d32e347bb7c4c640dceec23957802ad9182f58a6"
 MIN_WIDTH = 300
@@ -126,6 +127,8 @@ def main():
     rows = iptv_org() | tv_logos() | CHOSEN
     lines = sorted(f"{name}\t{country}\t{address}\n".encode() for (name, country), address in rows.items())
     OUT.write_bytes(b"".join(lines))
+    # the kotlin core reads its own copy.
+    ANDROID_OUT.write_bytes(OUT.read_bytes())
     print(f"{len(lines)} names, {OUT.stat().st_size // 1024} KB")
 
 

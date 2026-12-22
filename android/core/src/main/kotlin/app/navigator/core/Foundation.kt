@@ -153,6 +153,11 @@ public object NavigatorResources {
     checkNotNull(NavigatorResources::class.java.classLoader.getResourceAsStream(name)) { "missing resource $name" }
       .bufferedReader()
       .use { it.readText() }
+
+  /** The same file as bytes, for a large one that is searched without decoding it. */
+  public fun bytes(name: String): ByteArray =
+    checkNotNull(NavigatorResources::class.java.classLoader.getResourceAsStream(name)) { "missing resource $name" }
+      .use { it.readBytes() }
 }
 
 // MARK: Jellyfin ids

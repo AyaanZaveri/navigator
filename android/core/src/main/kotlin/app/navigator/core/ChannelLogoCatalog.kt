@@ -1,0 +1,375 @@
+package app.navigator.core
+
+import java.text.Normalizer
+import java.util.Locale
+
+// iptv providers often send logos under 300 pixels wide, or none. two public
+// collections hold sharp ones, but they know channels by name only, so the
+// match must be exact: a soft logo is better than another channel's logo.
+/**
+ * Finds a sharp logo for a channel by its name.
+ *
+ * The index is `resources/ChannelLogos.tsv`, a copy of the Swift app's file from
+ * `scripts/channel-logos/build_index.py`. Pictures stay on their own hosts.
+ * The first use of [shared] reads the file, so keep it off the main thread.
+ */
+class ChannelLogoCatalog private constructor() {
+  data class Match(
+    val url: String,
+    /**
+     * The logo of the service or league and not the channel itself:
+     * Peacock for "Peacock 12: Lakers at Nets". Better than no logo only.
+     */
+    val isSeries: Boolean,
+  )
+
+  /**
+   * Sorted rows of key, country and address, searched in place: a
+   * dictionary of 22,000 names would cost far more time and memory.
+   */
+  private val rows: ByteArray = NavigatorResources.bytes("ChannelLogos.tsv")
+
+  /** `region` is the viewer's own country, for a name that does not say its own. */
+  fun match(name: String, region: String? = currentRegion()): Match? {
+    val parsed = ChannelName(name)
+    for (key in parsed.keys) {
+      address(key, parsed.country, region)?.let { return Match(it, isSeries = false) }
+    }
+    for (key in parsed.seriesKeys) {
+      address(key, parsed.country, region)?.let { return Match(it, isSeries = true) }
+    }
+    return null
+  }
+
+  private fun address(key: String, country: String?, region: String?): String? {
+    if (key.length <= 1) return null
+    val found = lookup(key)
+    if (found.isEmpty()) return null
+    val order = mutableListOf<String>()
+    if (country != null) {
+      order += country
+      if (country in ChannelName.latin) order += "lam"
+      // a brand such as MTV looks the same abroad. "Canal 5" does not.
+      if (key.all { it.isLetter() } && listOf("canal", "channel", "kanal", "television").none { key.startsWith(it) }) {
+        order += listOf("int", "us", "uk")
+      }
+    } else {
+      order += listOfNotNull(region?.let { code(it) }, "us", "uk", "int")
+    }
+    val address = order.firstNotNullOfOrNull { found[it] }
+      ?: if (country == null && found.size == 1) found.values.first() else null
+    return address?.let { url(it) }
+  }
+
+  /** Every address for one key, by country. */
+  internal fun lookup(key: String): Map<String, String> {
+    val wanted = (key + "\t").encodeToByteArray()
+    var low = 0
+    var high = rows.size
+    while (low < high) {
+      val start = lineStart((low + high) / 2)
+      if (precedes(start, wanted)) {
+        val end = newline(start)
+        low = (if (end < 0) rows.size - 1 else end) + 1
+      } else {
+        high = start
+      }
+    }
+    val found = LinkedHashMap<String, String>()
+    while (low < rows.size && startsWith(low, wanted)) {
+      val newline = newline(low)
+      val end = if (newline < 0) rows.size else newline
+      val fields = rows.decodeToString(low, end).split('\t').filter { it.isNotEmpty() }
+      if (fields.size == 3) found[fields[1]] = fields[2]
+      low = end + 1
+    }
+    return found
+  }
+
+  private fun lineStart(index: Int): Int {
+    var start = index
+    while (start > 0 && rows[start - 1] != NEWLINE) start -= 1
+    return start
+  }
+
+  private fun newline(from: Int): Int {
+    for (index in from until rows.size) if (rows[index] == NEWLINE) return index
+    return -1
+  }
+
+  /** Whether the row's first bytes sort before `wanted`, byte by byte as unsigned values. */
+  private fun precedes(start: Int, wanted: ByteArray): Boolean {
+    for (index in wanted.indices) {
+      if (start + index >= rows.size) return true
+      val here = rows[start + index].toInt() and 0xFF
+      val there = wanted[index].toInt() and 0xFF
+      if (here != there) return here < there
+    }
+    return false
+  }
+
+  private fun startsWith(start: Int, wanted: ByteArray): Boolean =
+    start + wanted.size <= rows.size && wanted.indices.all { rows[start + it] == wanted[it] }
+
+  companion object {
+    val shared: ChannelLogoCatalog by lazy { ChannelLogoCatalog() }
+
+    /** Under this width a server's logo looks soft on the guide's tile. */
+    const val sharpWidth: Int = 400
+
+    // keep in step with build_index.py.
+    private const val tvLogosRevision = "d32e347bb7c4c640dceec23957802ad9182f58a6"
+
+    private const val NEWLINE = '\n'.code.toByte()
+
+    private fun currentRegion(): String? = Locale.getDefault().country.ifEmpty { null }
+
+    private fun code(region: String): String = if (region == "GB") "uk" else region.lowercase(Locale.ROOT)
+
+    internal fun url(address: String): String? {
+      val rest = address.drop(2)
+      return when (address.take(2)) {
+        "t:" -> "https://cdn.jsdelivr.net/gh/tv-logo/tv-logos@$tvLogosRevision/countries/$rest.png"
+        "i:" -> "https://i.imgur.com/$rest"
+        "w:" -> "https://upload.wikimedia.org/wikipedia/commons/$rest"
+        else -> null
+      }?.let { encodedURL(it) }
+    }
+
+    /** The name with only its letters and digits. The same steps as `key` in build_index.py. */
+    internal fun key(name: String): String {
+      val plain = Normalizer.normalize(name.replace("℠", " "), Normalizer.Form.NFKD).lowercase(Locale.ROOT)
+      val key = StringBuilder()
+      for (character in plain) {
+        when (character) {
+          in 'a'..'z', in '0'..'9' -> key.append(character)
+          '&' -> key.append("and")
+          '+' -> key.append("plus")
+        }
+      }
+      return key.toString()
+    }
+  }
+}
+
+/** Percent-encodes the spaces and non-ASCII letters of an address, as Swift's `URL(string:)` does. */
+internal fun encodedURL(address: String): String {
+  if (address.all { it.code in 0x21..0x7E }) return address
+  val encoded = StringBuilder()
+  for (byte in address.encodeToByteArray()) {
+    val value = byte.toInt() and 0xFF
+    if (value in 0x21..0x7E) encoded.append(value.toChar()) else encoded.append("%%%02X".format(Locale.ROOT, value))
+  }
+  return encoded.toString()
+}
+
+/**
+ * What a provider's channel name says: "UK | Sky Cinema Comedy [UHD]" is
+ * Sky Cinema Comedy, from the UK.
+ */
+internal class ChannelName(name: String) {
+  var country: String? = null
+    private set
+
+  /** The names to look for, best first. */
+  val keys: List<String> get() = names
+  val seriesKeys: List<String> get() = series
+
+  private val names = mutableListOf<String>()
+  private val series = mutableListOf<String>()
+
+  init {
+    parse(name)
+  }
+
+  private fun parse(name: String) {
+    val parts = name.split('|').filter { it.isNotEmpty() }.map { trimmed(it) }
+      .filter { ChannelLogoCatalog.key(withoutTags(it)).isNotEmpty() }
+    var body = parts.lastOrNull() ?: return
+    if (parts.size > 1) country = country(parts[0])
+
+    // "NBA: ESPN" and "NFL 02: 8:15PM Patriots at Chiefs" both name the channel around the colon.
+    var before: String? = null
+    val colon = body.indexOf(':')
+    if (colon >= 0) {
+      val head = body.substring(0, colon)
+      val rest = trimmed(body.substring(colon + 1))
+      val known = country(head)
+      if (known != null) {
+        country = known
+        body = rest
+      } else {
+        before = head
+        if (rest.isNotEmpty()) body = rest
+      }
+    }
+
+    // a local station: "AK | FAIRBANKS | ABC - KATN" or "ABC (KABC) Los Angeles CA".
+    val found = firstWord(callSign, body)
+    val station = found?.groupValues?.get(1)
+    if (found != null && station != null && station != "WEST") {
+      // the first part is a state here, and CA is not Canada.
+      country = "us"
+      names += station.lowercase(Locale.ROOT)
+      add(body.substring(0, found.range.first))
+    }
+    add(body)
+    before?.let { addSeries(it) }
+    if (parts.size > 1 && country(parts[0]) == null) addSeries(parts[0])
+  }
+
+  private fun add(name: String) {
+    val key = ChannelLogoCatalog.key(withoutTags(name))
+    if (key.length <= 1) return
+    val found = mutableListOf(key)
+    for (ending in listOf("tv", "channel", "network")) {
+      if (key.endsWith(ending)) {
+        if (key.length > ending.length + 2) found += key.dropLast(ending.length)
+      } else {
+        found += key + ending
+      }
+    }
+    found += if (key.startsWith("the")) key.drop(3) else "the$key"
+    names += found.filter { it !in names }
+  }
+
+  /** "Peacock 12" is one of many numbered feeds of Peacock. */
+  private fun addSeries(name: String) {
+    val key = ChannelLogoCatalog.key(withoutTags(name).replace(feedNumber, ""))
+    if (key.length <= 2) return
+    series += listOf(key, key + "tv", key + "network")
+  }
+
+  companion object {
+    // swift sees a bracket with an accent or emoji selector on it as another character.
+    private val brackets = Regex("[(\\[](?!\\p{M})(?:[^)\\]]|[)\\]](?=\\p{M}))*[)\\]](?!\\p{M})")
+    private val pictureSize = Regex(
+      "(?:hd|fhd|uhd|sd|4k|8k|hevc|h\\.?26[45]|raw|vip|720p|1080p|2160p|50fps|60fps)",
+      RegexOption.IGNORE_CASE,
+    )
+    // swift's \s and \d cover all of unicode, and java's cover ascii only.
+    private val coast = Regex("[\\s\\p{Z}]+(?:east|west)[\\s\\p{Z}]*$", RegexOption.IGNORE_CASE)
+    private val feedNumber = Regex("[\\s\\p{Z}]*\\p{N}+[\\s\\p{Z}]*$")
+    // the word boundary before the sign is given: a dash, a space or a bracket.
+    private val callSign = Regex("(?:- *|\\()([KW][A-Z]{2,3})")
+
+    /** The name without the picture size, the coast and notes in brackets. */
+    fun withoutTags(name: String): String = replacingWords(pictureSize, name.replace(brackets, " "), " ").replace(coast, "")
+
+    private fun trimmed(text: String): String = text.trim { it == '\t' || Character.getType(it) == Character.SPACE_SEPARATOR.toInt() }
+
+    private fun country(tag: String): String? {
+      val lower = trimmed(tag).lowercase(Locale.ROOT)
+      tags[lower]?.let { return it }
+      return lower.takeIf { it.length == 2 && it.all { letter -> letter in 'a'..'z' } }
+    }
+
+    val latin: Set<String> = setOf(
+      "ar", "bo", "cl", "co", "cr", "cu", "do", "ec", "gt", "hn", "lam", "mx", "ni", "pa", "pe", "pr", "py", "sv", "uy", "ve",
+    )
+
+    /** The tags that are not a country's own two letters. */
+    private val tags = mapOf(
+      "usa" to "us", "gb" to "uk", "sp-uk" to "uk", "can" to "ca", "ca-fr" to "ca", "aus" to "au", "arg" to "ar", "mex" to "mx",
+      "ecu" to "ec", "nic" to "ni", "r.do" to "do", "lat" to "lam", "latam" to "lam", "car" to "car", "cur" to "car",
+      "carib-amp" to "car", "carib-hub" to "car", "ger" to "de", "ita" to "it", "esp" to "es", "fra" to "fr", "por" to "pt",
+      "bra" to "br", "ind" to "in", "tur" to "tr", "pol" to "pl",
+    )
+  }
+}
+
+// MARK: Words
+
+// swift's \b breaks words the unicode way (UAX 29), so "ESPN.HD" and "A:HD" are one
+// word each. java's \b splits them, and android's differs again, so the rule is here.
+
+/** The first match that ends where a word ends. */
+private fun firstWord(regex: Regex, text: String): MatchResult? {
+  var match = regex.find(text)
+  while (match != null && !isWordBoundary(text, match.range.last + 1)) match = regex.find(text, match.range.first + 1)
+  return match
+}
+
+/** `regex` matched only as whole words, each match replaced. */
+internal fun replacingWords(regex: Regex, text: String, replacement: String): String {
+  val result = StringBuilder()
+  var copied = 0
+  var match = regex.find(text)
+  while (match != null) {
+    val start = match.range.first
+    val end = match.range.last + 1
+    if (isWordBoundary(text, start) && isWordBoundary(text, end)) {
+      result.append(text, copied, start).append(replacement)
+      copied = end
+      match = regex.find(text, end)
+    } else {
+      match = regex.find(text, start + 1)
+    }
+  }
+  return if (copied == 0) text else result.append(text, copied, text.length).toString()
+}
+
+/** Whether `regex` matches a whole word somewhere in `text`. */
+internal fun containsWord(regex: Regex, text: String): Boolean = replacingWords(regex, text, "") != text
+
+private enum class WordClass { letter, digit, katakana, joiner, midLetter, midNumber, midBoth, mark, other }
+
+private fun wordClass(code: Int): WordClass = when {
+  code == ':'.code || code == 0xB7 || code == 0x387 || code == 0x5F4 || code == 0x2027 || code == 0xFE13 || code == 0xFE55 ||
+    code == 0xFF1A -> WordClass.midLetter
+  code == ','.code || code == ';'.code || code == 0x37E || code == 0x589 || code == 0x66C || code == 0x2044 || code == 0xFE50 ||
+    code == 0xFE54 || code == 0xFF0C || code == 0xFF1B -> WordClass.midNumber
+  code == '.'.code || code == '\''.code || code == 0x2018 || code == 0x2019 || code == 0x2024 || code == 0xFE52 ||
+    code == 0xFF07 || code == 0xFF0E -> WordClass.midBoth
+  // thai, lao, myanmar, khmer, hiragana and chinese characters do not run into a latin word.
+  code in 0x0E00..0x0EFF || code in 0x1000..0x109F || code in 0x1780..0x17FF || code in 0x3040..0x309F ||
+    Character.isIdeographic(code) -> WordClass.other
+  code in 0x30A0..0x30FF -> WordClass.katakana
+  else -> when (Character.getType(code).toByte()) {
+    Character.DECIMAL_DIGIT_NUMBER -> WordClass.digit
+    Character.CONNECTOR_PUNCTUATION -> WordClass.joiner
+    Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> WordClass.mark
+    // a soft hyphen or a direction mark is unseen, and so is a zero width space, which does end a word.
+    Character.FORMAT -> if (code == 0x200B) WordClass.other else WordClass.mark
+    else -> if (Character.isLetter(code)) WordClass.letter else WordClass.other
+  }
+}
+
+/** Whether a word can begin or end at `index`, for a match of latin letters and digits on one side. */
+private fun isWordBoundary(text: String, index: Int): Boolean {
+  if (index <= 0 || index >= text.length) return true
+  // an accent or an unseen mark belongs to the character before it.
+  if (wordClass(text.codePointAt(index)) == WordClass.mark) return false
+  var at = index
+  fun previous(): WordClass? {
+    while (at > 0) {
+      val code = text.codePointBefore(at)
+      at -= Character.charCount(code)
+      val found = wordClass(code)
+      if (found != WordClass.mark) return found
+    }
+    return null
+  }
+  val left = previous() ?: return true
+  val leftmost = previous()
+  val code = text.codePointAt(index)
+  val right = wordClass(code)
+  var next = index + Character.charCount(code)
+  while (next < text.length && wordClass(text.codePointAt(next)) == WordClass.mark) next += Character.charCount(text.codePointAt(next))
+  val rightmost = if (next < text.length) wordClass(text.codePointAt(next)) else null
+
+  val joinsLetters = setOf(WordClass.midLetter, WordClass.midBoth)
+  val joinsDigits = setOf(WordClass.midNumber, WordClass.midBoth)
+  val word = setOf(WordClass.letter, WordClass.digit)
+  return when {
+    left in word && right in word -> false
+    left == WordClass.katakana && right == WordClass.katakana -> false
+    right == WordClass.joiner && (left in word || left == WordClass.joiner || left == WordClass.katakana) -> false
+    left == WordClass.joiner && (right in word || right == WordClass.katakana) -> false
+    left == WordClass.letter && right in joinsLetters && rightmost == WordClass.letter -> false
+    leftmost == WordClass.letter && left in joinsLetters && right == WordClass.letter -> false
+    left == WordClass.digit && right in joinsDigits && rightmost == WordClass.digit -> false
+    leftmost == WordClass.digit && left in joinsDigits && right == WordClass.digit -> false
+    else -> true
+  }
+}

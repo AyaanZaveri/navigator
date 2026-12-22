@@ -65,6 +65,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `circle-arrow-down` (`CircleArrowDown` in the Android hold menus, after the iOS symbol). */
   @SerialName("circle-arrow-down")
   circleArrowDown("circle-arrow-down"),
+  /** Lucide `church` (`Church` in the Apple app only). */
+  @SerialName("church")
+  church("church"),
   /** Lucide `circle-question-mark` (`CircleHelp` in mobile). */
   @SerialName("circle-help")
   circleHelp("circle-help"),
@@ -86,6 +89,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `crop` (`Crop` in mobile). */
   @SerialName("crop")
   crop("crop"),
+  /** Lucide `crown` (`Crown` in the Apple app only). */
+  @SerialName("crown")
+  crown("crown"),
   /** Lucide `dices` (`Dices` in the Apple app only). */
   @SerialName("dices")
   dices("dices"),
@@ -122,6 +128,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `ghost` (`Ghost` in the Apple app only). */
   @SerialName("ghost")
   ghost("ghost"),
+  /** Lucide `globe` (`Globe` in the Apple app only). */
+  @SerialName("globe")
+  globe("globe"),
   /** Lucide `earth` (`Globe2` in mobile). */
   @SerialName("globe-2")
   globe2("globe-2"),
@@ -149,6 +158,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `library` (`Library` in the Android Library tab). */
   @SerialName("library")
   library("library"),
+  /** Lucide `layout-grid` (`LayoutGrid` in the Apple app only). */
+  @SerialName("layout-grid")
+  layoutGrid("layout-grid"),
   /** Lucide `list` (`List` in the Android hold menus, after the iOS symbol). */
   @SerialName("list")
   list("list"),
@@ -188,9 +200,15 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `plus` (`Plus`, for a Seerr request). */
   @SerialName("plus")
   plus("plus"),
+  /** Lucide `radio-tower` (`RadioTower` in the Apple app only). */
+  @SerialName("radio-tower")
+  radioTower("radio-tower"),
   /** Lucide `refresh-cw` (`RefreshCw` in mobile). */
   @SerialName("refresh-cw")
   refreshCw("refresh-cw"),
+  /** Lucide `repeat` (`Repeat` in the Apple app only). */
+  @SerialName("repeat")
+  repeat("repeat"),
   /** Lucide `rocket` (`Rocket` in the Apple app only). */
   @SerialName("rocket")
   rocket("rocket"),
@@ -239,9 +257,15 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `swords` (`Swords` in the Apple app only). */
   @SerialName("swords")
   swords("swords"),
+  /** Lucide `ticket` (`Ticket` in the Apple app only). */
+  @SerialName("ticket")
+  ticket("ticket"),
   /** Lucide `toy-brick` (`ToyBrick` in the Apple app only). */
   @SerialName("toy-brick")
   toyBrick("toy-brick"),
+  /** Lucide `tree-pine` (`TreePine` in the Apple app only). */
+  @SerialName("tree-pine")
+  treePine("tree-pine"),
   /** Lucide `trophy` (`Trophy` in the Apple app only). */
   @SerialName("trophy")
   trophy("trophy"),
@@ -269,6 +293,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide Lab `cactus`. */
   @SerialName("lab-cactus")
   cactus("lab-cactus"),
+  /** Navigator glyph from `apple/scripts/generate-lucide-icons.mjs`. */
+  @SerialName("navigator-ultra-hd")
+  ultraHd("navigator-ultra-hd"),
   /** Navigator glyph from `mobile/components/playback/player-icons.tsx`. */
   @SerialName("navigator-seek-10-backward")
   seek10Backward("navigator-seek-10-backward"),
@@ -371,6 +398,14 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M12 8v8"),
             IconElement.Path("m8 12 4 4 4-4"),
           )
+        church ->
+          listOf(
+            IconElement.Path("M10 9h4"),
+            IconElement.Path("M12 7v5"),
+            IconElement.Path("M14 21v-3a2 2 0 0 0-4 0v3"),
+            IconElement.Path("m18 9 3.52 2.147a1 1 0 0 1 .48.854V19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6.999a1 1 0 0 1 .48-.854L6 9"),
+            IconElement.Path("M6 21V7a1 1 0 0 1 .376-.782l5-3.999a1 1 0 0 1 1.249.001l5 4A1 1 0 0 1 18 7v14"),
+          )
         circleHelp ->
           listOf(
             IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
@@ -408,6 +443,11 @@ enum class Lucide(val rawValue: String) {
           listOf(
             IconElement.Path("M6 2v14a2 2 0 0 0 2 2h14"),
             IconElement.Path("M18 22V8a2 2 0 0 0-2-2H2"),
+          )
+        crown ->
+          listOf(
+            IconElement.Path("M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"),
+            IconElement.Path("M5 21h14"),
           )
         dices ->
           listOf(
@@ -496,6 +536,12 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M7.528 20.472a1.6 1.6 0 012.277 0l1.057 1.056a1.6 1.6 0 002.276 0l1.057-1.056a1.6 1.6 0 012.277 0l1.114 1.114a1.4 1.4 0 002.414-1V10a8 8 0 00-16 0v10.586a1.4 1.4 0 002.414 1z"),
             IconElement.Path("M9 10v1"),
           )
+        globe ->
+          listOf(
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+            IconElement.Path("M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"),
+            IconElement.Path("M2 12h20"),
+          )
         globe2 ->
           listOf(
             IconElement.Path("M21.54 15H17a2 2 0 0 0-2 2v4.54"),
@@ -551,6 +597,13 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M12 6v14"),
             IconElement.Path("M8 8v12"),
             IconElement.Path("M4 4v16"),
+          )
+        layoutGrid ->
+          listOf(
+            IconElement.Rect(x = 3.0, y = 3.0, width = 7.0, height = 7.0, rx = 1.0, ry = 1.0),
+            IconElement.Rect(x = 14.0, y = 3.0, width = 7.0, height = 7.0, rx = 1.0, ry = 1.0),
+            IconElement.Rect(x = 14.0, y = 14.0, width = 7.0, height = 7.0, rx = 1.0, ry = 1.0),
+            IconElement.Rect(x = 3.0, y = 14.0, width = 7.0, height = 7.0, rx = 1.0, ry = 1.0),
           )
         list ->
           listOf(
@@ -632,12 +685,29 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M5 12h14"),
             IconElement.Path("M12 5v14"),
           )
+        radioTower ->
+          listOf(
+            IconElement.Path("M4.9 16.1C1 12.2 1 5.8 4.9 1.9"),
+            IconElement.Path("M7.8 4.7a6.14 6.14 0 0 0-.8 7.5"),
+            IconElement.Circle(cx = 12.0, cy = 9.0, r = 2.0),
+            IconElement.Path("M16.2 4.8c2 2 2.26 5.11.8 7.47"),
+            IconElement.Path("M19.1 1.9a9.96 9.96 0 0 1 0 14.1"),
+            IconElement.Path("M9.5 18h5"),
+            IconElement.Path("m8 22 4-11 4 11"),
+          )
         refreshCw ->
           listOf(
             IconElement.Path("M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"),
             IconElement.Path("M21 3v5h-5"),
             IconElement.Path("M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"),
             IconElement.Path("M8 16H3v5"),
+          )
+        repeat ->
+          listOf(
+            IconElement.Path("m17 2 4 4-4 4"),
+            IconElement.Path("M3 11v-1a4 4 0 0 1 4-4h14"),
+            IconElement.Path("m7 22-4-4 4-4"),
+            IconElement.Path("M21 13v1a4 4 0 0 1-4 4H3"),
           )
         rocket ->
           listOf(
@@ -760,11 +830,23 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("m5 21-2-2"),
             IconElement.Path("M7.5 16.5 4 20"),
           )
+        ticket ->
+          listOf(
+            IconElement.Path("M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"),
+            IconElement.Path("M13 5v2"),
+            IconElement.Path("M13 17v2"),
+            IconElement.Path("M13 11v2"),
+          )
         toyBrick ->
           listOf(
             IconElement.Rect(x = 3.0, y = 8.0, width = 18.0, height = 12.0, rx = 1.0, ry = 1.0),
             IconElement.Path("M10 8V5c0-.6-.4-1-1-1H6a1 1 0 0 0-1 1v3"),
             IconElement.Path("M19 8V5c0-.6-.4-1-1-1h-3a1 1 0 0 0-1 1v3"),
+          )
+        treePine ->
+          listOf(
+            IconElement.Path("m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7H17Z"),
+            IconElement.Path("M12 22v-3"),
           )
         trophy ->
           listOf(
@@ -823,6 +905,15 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M15 14h2a2 2 0 0 0 2-2V6"),
             IconElement.Path("M9 22V5a3 3 0 1 1 6 0v17"),
             IconElement.Path("M7 22h10"),
+          )
+        ultraHd ->
+          listOf(
+            IconElement.Rect(x = 2.0, y = 5.0, width = 20.0, height = 14.0, rx = 2.0, ry = 2.0),
+            IconElement.Path("M10 12H6V9"),
+            IconElement.Path("M10 15V9"),
+            IconElement.Path("M14 15V9"),
+            IconElement.Path("m18 9-4 4"),
+            IconElement.Path("m15 12 3 3"),
           )
         seek10Backward ->
           listOf(
