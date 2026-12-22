@@ -531,20 +531,6 @@ public class SeerrAccount(
     return status?.poster
   }
 
-  public suspend fun titleStatus(type: SeerrMediaType, tmdbID: Int): SeerrTitleStatus {
-    val current = _session.value ?: return SeerrTitleStatus.NotConnected
-    return client.titleStatus(current, type, tmdbID)
-  }
-
-  public suspend fun tmdbID(imdbID: String, type: SeerrMediaType): Int? =
-    _session.value?.let { client.tmdbID(it, imdbID, type) }
-
-  public suspend fun request(type: SeerrMediaType, tmdbID: Int, seasons: List<Int> = emptyList()): SeerrTitleStatus {
-    val current = _session.value ?: return SeerrTitleStatus.NotConnected
-    client.request(current, type, tmdbID, seasons)
-    return client.titleStatus(current, type, tmdbID)
-  }
-
   private suspend fun tmdbID(title: SeerrTitle, metadata: MetadataClient): Int? {
     (title.tmdbID ?: tmdbIDs[title.key])?.let { return it }
     if (!title.id.startsWith("tt")) return null

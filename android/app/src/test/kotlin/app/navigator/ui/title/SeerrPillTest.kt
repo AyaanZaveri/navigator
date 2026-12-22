@@ -2,9 +2,11 @@ package app.navigator.ui.title
 
 import app.navigator.core.Lucide
 import app.navigator.core.SeerrMediaType
+import app.navigator.core.SeerrProgress
 import app.navigator.core.SeerrSeason
 import app.navigator.core.SeerrState
 import app.navigator.core.SeerrTitleStatus
+import app.navigator.ui.components.StatusPhase
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -28,19 +30,19 @@ class SeerrPillTest {
   @Test
   fun `each state reads with its label and icon`() {
     val cases = listOf(
-      Triple(SeerrState.requestable, SeerrPill.Label.request, Lucide.plus),
-      Triple(SeerrState.partial, SeerrPill.Label.requestMore, Lucide.plus),
-      Triple(SeerrState.declined, SeerrPill.Label.request, Lucide.plus),
-      Triple(SeerrState.failed, SeerrPill.Label.request, Lucide.plus),
-      Triple(SeerrState.pending, SeerrPill.Label.requested, Lucide.clock),
-      Triple(SeerrState.processing, SeerrPill.Label.requested, Lucide.clock),
-      Triple(SeerrState.downloading, SeerrPill.Label.downloading, Lucide.download),
-      Triple(SeerrState.blocked, SeerrPill.Label.blocked, Lucide.circleSlash),
+      Triple(SeerrState.requestable, SeerrPill.Label.request, StatusPhase.Plus),
+      Triple(SeerrState.partial, SeerrPill.Label.requestMore, StatusPhase.Plus),
+      Triple(SeerrState.declined, SeerrPill.Label.request, StatusPhase.Plus),
+      Triple(SeerrState.failed, SeerrPill.Label.request, StatusPhase.Plus),
+      Triple(SeerrState.pending, SeerrPill.Label.requested, StatusPhase.Clock),
+      Triple(SeerrState.processing, SeerrPill.Label.requested, StatusPhase.Clock),
+      Triple(SeerrState.downloading, SeerrPill.Label.downloading, StatusPhase.Icon(Lucide.download)),
+      Triple(SeerrState.blocked, SeerrPill.Label.blocked, StatusPhase.Blocked),
     )
-    for ((state, label, icon) in cases) {
+    for ((state, label, glyph) in cases) {
       val pill = assertNotNull(SeerrPill.of(ready(state), SeerrMediaType.movie), "$state")
       assertEquals(label, pill.label, "$state")
-      assertEquals(icon, pill.icon, "$state")
+      assertEquals(glyph, pill.glyph, "$state")
     }
   }
 
@@ -73,5 +75,18 @@ class SeerrPillTest {
     assertEquals(SeerrPill.Label.requestMore, pill.label)
     assertTrue(pill.requestable)
     assertEquals(listOf(2, 3), pill.openSeasons.map { it.seasonNumber })
+  }
+
+  @Test
+  fun `a download shows its progress only while the pill reads as downloading`() {
+    val progress = SeerrProgress(40, 12)
+    val movie = assertNotNull(SeerrPill.of(ready(SeerrState.downloading).copy(progress = progress), SeerrMediaType.movie))
+    assertEquals(progress, movie.progress)
+    assertEquals(StatusPhase.Progress(0.4f), movie.glyph)
+    // one season downloads while another can still be asked for, so the pill offers that
+    val seasons = listOf(season(1, SeerrState.downloading), season(2, SeerrState.requestable))
+    val show = assertNotNull(SeerrPill.of(ready(SeerrState.downloading, seasons = seasons).copy(progress = progress), SeerrMediaType.tv))
+    assertNull(show.progress)
+    assertEquals(StatusPhase.Plus, show.glyph)
   }
 }
