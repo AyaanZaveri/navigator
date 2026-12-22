@@ -196,12 +196,15 @@ struct PlayerStatusPill<Content: View>: View {
     var compact = false
     @ViewBuilder let content: () -> Content
 
+    /// The air above and below the text of a compact pill.
+    static var compactPadding: CGFloat { 3 }
+
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let inner = HStack(spacing: 6) { content() }
             .padding(.horizontal, compact ? 8 : 12)
-            .padding(.vertical, compact ? 3 : 6)
+            .padding(.vertical, compact ? Self.compactPadding : 6)
             .opacity(visible ? 1 : 0)
             .animation(PlayerStyle.ease(visible ? 0.14 : 0.12), value: visible)
         #if os(iOS)

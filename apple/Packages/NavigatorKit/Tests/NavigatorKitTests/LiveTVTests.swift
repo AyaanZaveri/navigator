@@ -357,22 +357,22 @@ private final class LiveTVStubProtocol: URLProtocol, @unchecked Sendable {
 struct LiveRecoveryTests {
     @Test func aDeadChannelRunsOutOfTries() {
         var recovery = LiveRecovery()
-        #expect((0..<4).map { recovery.next(at: Double($0)) } == [0.5, 2, 5, nil])
+        #expect((0..<6).map { recovery.next(at: Double($0)) } == [0.5, 2, 5, 10, 15, nil])
     }
 
-    @Test func onlyAMinuteOfPlaybackGivesTheTriesBack() {
+    @Test func onlyHalfAMinuteOfPlaybackGivesTheTriesBack() {
         var recovery = LiveRecovery()
         _ = recovery.next(at: 0)
         recovery.played(at: 1)
         recovery.played(at: 30)
         #expect(recovery.next(at: 31) == 2)
-        // the minute counts from the last break, not from the first picture.
+        // the time counts from the last break, not from the first picture.
         recovery.played(at: 40)
-        recovery.played(at: 95)
-        #expect(recovery.next(at: 96) == 5)
+        recovery.played(at: 65)
+        #expect(recovery.next(at: 66) == 5)
         recovery.played(at: 100)
-        recovery.played(at: 160)
-        #expect(recovery.next(at: 161) == 0.5)
+        recovery.played(at: 130)
+        #expect(recovery.next(at: 131) == 0.5)
     }
 }
 
@@ -397,6 +397,15 @@ struct LiveEdgeTests {
         #expect(run(&edge, from: 240, seconds: 120) == [false])
     }
 
+    @Test func aStreamThatOpensWithABurstIsLive() {
+        var edge = LiveEdge()
+        for step in 0..<240 { edge.update(distance: min(22, Double(step) * 5), playing: true, buffering: false, at: Double(step) / 4) }
+        #expect(!edge.isBehind)
+        // it can still fall behind from there.
+        for step in 240..<280 { edge.update(distance: 40, playing: true, buffering: false, at: Double(step) / 4) }
+        #expect(edge.isBehind)
+    }
+
     @Test func onlyALongPausePutsTheViewerBehind() {
         var edge = LiveEdge()
         _ = run(&edge, from: 0, seconds: 20)
@@ -412,6 +421,19 @@ struct LiveEdgeTests {
         #expect(edge.reachesLive(by: 10))
         edge.update(distance: 34, playing: true, buffering: false, at: 20.25)
         #expect(!edge.reachesLive(by: 10))
+    }
+}
+
+struct ChannelInitialsTests {
+    @Test func aNoteWithTheNamesInitialsIsAName() {
+        #expect(ChannelName("CA | Cable Pulse 24 (CP24)").keys.last == "cp24")
+        #expect(ChannelName("CA | Cable Pulse 24 (CP24) [HD]").keys.last == "cp24")
+        #expect(ChannelLogoCatalog.shared.match("CA | Cable Pulse 24 (CP24)", region: "US")?.url.lastPathComponent == "cp24-ca.png")
+    }
+
+    @Test(arguments: ["US | Bravo (EAST)", "Telemundo (KOREAN)", "ESPN (2)", "Fox News (FOX)", "BBC One (BO)"])
+    func anyOtherNoteIsNot(_ name: String) {
+        #expect(ChannelName(name).keys == ChannelName(String(name.prefix { $0 != "(" })).keys)
     }
 }
 

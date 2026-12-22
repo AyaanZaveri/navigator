@@ -11,6 +11,10 @@ public struct LiveEdge: Equatable, Sendable {
     /// A stream that stalled this far past its usual distance is behind too.
     static let drift: TimeInterval = 12
     static let driftHold: TimeInterval = 4
+    // a provider sends the last 20 seconds or so in one burst when a stream opens,
+    // so playback starts that far from the newest byte though nobody went back.
+    /// How long a stream plays before its usual distance is known.
+    static let settle: TimeInterval = 10
     /// Landing this close to live counts as live. Nobody wants to stay two seconds behind.
     static let snap: TimeInterval = 3
 
@@ -21,6 +25,7 @@ public struct LiveEdge: Equatable, Sendable {
     private var distance: TimeInterval = 0
     private var paused: TimeInterval = 0
     private var drifting: TimeInterval = 0
+    private var played: TimeInterval = 0
     private var lastTime: TimeInterval?
 
     public init() {}
@@ -42,7 +47,8 @@ public struct LiveEdge: Equatable, Sendable {
             if paused >= Self.pause { isBehind = true }
             return
         }
-        if distance < usual + Self.drift {
+        played += elapsed
+        if played < Self.settle || distance < usual + Self.drift {
             usual = max(usual, distance)
             drifting = 0
         } else {

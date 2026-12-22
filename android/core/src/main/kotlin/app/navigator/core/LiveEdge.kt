@@ -20,6 +20,7 @@ public class LiveEdge {
   private var distance = 0.0
   private var paused = 0.0
   private var drifting = 0.0
+  private var played = 0.0
   private var lastTime: Double? = null
 
   /** Call a few times a second with the system uptime. All times are seconds. */
@@ -39,7 +40,8 @@ public class LiveEdge {
       if (paused >= pause) isBehind = true
       return
     }
-    if (distance < usual + drift) {
+    played += elapsed
+    if (played < settle || distance < usual + drift) {
       usual = maxOf(usual, distance)
       drifting = 0.0
     } else {
@@ -67,10 +69,11 @@ public class LiveEdge {
     it.distance = distance
     it.paused = paused
     it.drifting = drifting
+    it.played = played
     it.lastTime = lastTime
   }
 
-  private fun state(): List<Any?> = listOf(isBehind, usual, distance, paused, drifting, lastTime)
+  private fun state(): List<Any?> = listOf(isBehind, usual, distance, paused, drifting, played, lastTime)
 
   override fun equals(other: Any?): Boolean = other is LiveEdge && other.state() == state()
 
@@ -83,6 +86,11 @@ public class LiveEdge {
     /** A stream that stalled this far past its usual distance is behind too. */
     internal const val drift = 12.0
     internal const val driftHold = 4.0
+
+    // a provider sends the last 20 seconds or so in one burst when a stream opens,
+    // so playback starts that far from the newest byte though nobody went back.
+    /** How long a stream plays before its usual distance is known. */
+    internal const val settle = 10.0
 
     /** Landing this close to live counts as live. Nobody wants to stay two seconds behind. */
     internal const val snap = 3.0

@@ -9,6 +9,8 @@ struct LiveChannelLogo: View {
     let channel: LiveChannel
     let size: CGSize
     var cornerRadius: CGFloat = Radius.large
+    /// A line around the tile, for a page. Over video it only looks like a dark frame.
+    var hasEdge = true
 
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
@@ -47,7 +49,7 @@ struct LiveChannelLogo: View {
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
         // black tiles on the dark page and white ones on the light page need an edge.
-        .overlay { shape.strokeBorder(Palette.border, lineWidth: 1) }
+        .overlay { if hasEdge { shape.strokeBorder(Palette.border, lineWidth: 1) } }
         .task(id: key) { await load() }
         .accessibilityHidden(true)
     }

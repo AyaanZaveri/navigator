@@ -190,6 +190,9 @@ fun PlayerChromePill(
   }
 }
 
+/** The air above and below the text of a compact [PlayerStatusPill]. */
+val PlayerStatusPillCompactPadding = 3.dp
+
 /**
  * A small status capsule, such as "2× speed" or "Buffering…": video glass
  * (or a static fill), 12dp by 6dp padding. Decorative layout only; give it semantics
@@ -213,7 +216,7 @@ fun PlayerStatusPill(
       .graphicsLayer { this.alpha = alpha }
       .clip(CircleShape)
       .videoGlass(veil = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
-      .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 3.dp else 6.dp),
+      .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) PlayerStatusPillCompactPadding else 6.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,
     content = content,

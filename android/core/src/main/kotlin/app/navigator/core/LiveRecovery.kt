@@ -38,10 +38,13 @@ public class LiveRecovery {
   override fun hashCode(): Int = 31 * tries + healthySince.hashCode()
 
   public companion object {
+    // a provider that allows one connection refuses the next one until it has
+    // noticed that the last one ended, and that can take over ten seconds.
     /** Tries in a row, each after a longer wait. In seconds. */
-    public val delays: List<Double> = listOf(0.5, 2.0, 5.0)
+    public val delays: List<Double> = listOf(0.5, 2.0, 5.0, 10.0, 15.0)
 
+    // some providers end every connection after 40 seconds or so. that channel works.
     /** A channel that plays this long has recovered, and gets all its tries back. In seconds. */
-    public const val healthyAfter: Double = 60.0
+    public const val healthyAfter: Double = 30.0
   }
 }

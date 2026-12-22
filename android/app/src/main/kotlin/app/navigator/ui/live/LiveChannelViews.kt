@@ -74,9 +74,17 @@ import kotlinx.coroutines.launch
 /**
  * A channel's logo on a tile in the channel's own color ([LogoTile]), or its
  * name when it has none. Decorative: the control around it names the channel.
+ *
+ * [hasEdge] draws a line around the tile, for a page. Over video it only looks like a dark frame.
  */
 @Composable
-fun LiveChannelLogo(channel: LiveChannel, size: DpSize, modifier: Modifier = Modifier, cornerRadius: Dp = Radius.large) {
+fun LiveChannelLogo(
+  channel: LiveChannel,
+  size: DpSize,
+  modifier: Modifier = Modifier,
+  cornerRadius: Dp = Radius.large,
+  hasEdge: Boolean = true,
+) {
   val container = LocalAppContainer.current
   val source by container.appSettings.channelLogoSource.collectAsStateWithLifecycle()
   val tiles = LiveLogoTiles.shared
@@ -113,7 +121,7 @@ fun LiveChannelLogo(channel: LiveChannel, size: DpSize, modifier: Modifier = Mod
       .clip(shape)
       .background((logo?.tile?.color ?: LogoTile.base).toColor())
       // black tiles on the dark page and white ones on the light page need an edge.
-      .border(1.dp, NavigatorTheme.palette.border, shape)
+      .then(if (hasEdge) Modifier.border(1.dp, NavigatorTheme.palette.border, shape) else Modifier)
       .clearAndSetSemantics { },
     contentAlignment = Alignment.Center,
   ) {

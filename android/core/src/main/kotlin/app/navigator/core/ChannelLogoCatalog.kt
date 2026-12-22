@@ -214,6 +214,7 @@ internal class ChannelName(name: String) {
       add(body.substring(0, found.range.first))
     }
     add(body)
+    addInitials(body)
     before?.let { addSeries(it) }
     if (parts.size > 1 && country(parts[0]) == null) addSeries(parts[0])
   }
@@ -233,6 +234,16 @@ internal class ChannelName(name: String) {
     names += found.filter { it !in names }
   }
 
+  // most notes in brackets are a coast, a language or a date, and some of those
+  // are channels too, so only the name's own initials count.
+  /** "Cable Pulse 24 (CP24)" is CP24 to everybody else. */
+  private fun addInitials(name: String) {
+    val words = withoutTags(name).split(notASCIIWord).filter { it.isNotEmpty() }
+    val initials = words.joinToString("") { if (it[0].isDigit()) it else it.take(1) }.lowercase(Locale.ROOT)
+    if (initials.length <= 2 || initials in names) return
+    if (brackets.findAll(name).any { ChannelLogoCatalog.key(it.value) == initials }) names += initials
+  }
+
   /** "Peacock 12" is one of many numbered feeds of Peacock. */
   private fun addSeries(name: String) {
     val key = ChannelLogoCatalog.key(withoutTags(name).replace(feedNumber, ""))
@@ -243,6 +254,7 @@ internal class ChannelName(name: String) {
   companion object {
     // swift sees a bracket with an accent or emoji selector on it as another character.
     private val brackets = Regex("[(\\[](?!\\p{M})(?:[^)\\]]|[)\\]](?=\\p{M}))*[)\\]](?!\\p{M})")
+    private val notASCIIWord = Regex("[^A-Za-z0-9]+")
     private val pictureSize = Regex(
       "(?:hd|fhd|uhd|sd|4k|8k|hevc|h\\.?26[45]|raw|vip|720p|1080p|2160p|50fps|60fps)",
       RegexOption.IGNORE_CASE,

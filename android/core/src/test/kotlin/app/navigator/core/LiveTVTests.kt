@@ -434,23 +434,39 @@ class LiveRecoveryTests {
   @Test
   fun `a dead channel runs out of tries`() {
     val recovery = LiveRecovery()
-    assertEquals(listOf(0.5, 2.0, 5.0, null), (0 until 4).map { recovery.next(at = it.toDouble()) })
+    assertEquals(listOf(0.5, 2.0, 5.0, 10.0, 15.0, null), (0 until 6).map { recovery.next(at = it.toDouble()) })
   }
 
   @Test
-  fun `only a minute of playback gives the tries back`() {
+  fun `only half a minute of playback gives the tries back`() {
     val recovery = LiveRecovery()
     recovery.next(at = 0.0)
     recovery.played(at = 1.0)
     recovery.played(at = 30.0)
     assertEquals(2.0, recovery.next(at = 31.0))
-    // the minute counts from the last break, not from the first picture.
+    // the time counts from the last break, not from the first picture.
     recovery.played(at = 40.0)
-    recovery.played(at = 95.0)
-    assertEquals(5.0, recovery.next(at = 96.0))
+    recovery.played(at = 65.0)
+    assertEquals(5.0, recovery.next(at = 66.0))
     recovery.played(at = 100.0)
-    recovery.played(at = 160.0)
-    assertEquals(0.5, recovery.next(at = 161.0))
+    recovery.played(at = 130.0)
+    assertEquals(0.5, recovery.next(at = 131.0))
+  }
+}
+
+class ChannelInitialsTests {
+  @Test
+  fun `a note with the name's initials is a name`() {
+    assertEquals("cp24", ChannelName("CA | Cable Pulse 24 (CP24)").keys.last())
+    assertEquals("cp24", ChannelName("CA | Cable Pulse 24 (CP24) [HD]").keys.last())
+    assertTrue(assertNotNull(ChannelLogoCatalog.shared.match("CA | Cable Pulse 24 (CP24)", region = "US")).url.endsWith("/cp24-ca.png"))
+  }
+
+  @Test
+  fun `any other note is not`() {
+    for (name in listOf("US | Bravo (EAST)", "Telemundo (KOREAN)", "ESPN (2)", "Fox News (FOX)", "BBC One (BO)")) {
+      assertEquals(ChannelName(name.substringBefore('(')).keys, ChannelName(name).keys, name)
+    }
   }
 }
 
@@ -474,6 +490,16 @@ class LiveEdgeTests {
     assertEquals(setOf(true), run(edge, from = 120.0, seconds = 120.0, offset = 10.0))
     edge.returnedToLive()
     assertEquals(setOf(false), run(edge, from = 240.0, seconds = 120.0))
+  }
+
+  @Test
+  fun `a stream that opens with a burst is live`() {
+    val edge = LiveEdge()
+    for (step in 0 until 240) edge.update(distance = minOf(22.0, step * 5.0), playing = true, buffering = false, at = step / 4.0)
+    assertFalse(edge.isBehind)
+    // it can still fall behind from there.
+    for (step in 240 until 280) edge.update(distance = 40.0, playing = true, buffering = false, at = step / 4.0)
+    assertTrue(edge.isBehind)
   }
 
   @Test

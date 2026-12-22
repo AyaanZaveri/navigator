@@ -282,6 +282,7 @@ The Edit groups sheet is the reference: `LiveGroupSheet` in `LiveGroupSheet.kt` 
 ### Information sheets
 
 - Put small artwork, such as a 72 by 48 channel logo, beside a short group of two lines. Do not leave empty space under it.
+- Over video, take the logo's size from the text beside it: from the top of the first line's capitals to the baseline of the title. Do not draw the tile's edge line there. That line is for tiles on a page.
 - Give the two lines different weight. The name uses `bodyMedium` in the foreground color. The time uses `caption` in the glass gray. Keep them close, with no extra spacing.
 - Give the main title the full width below that group. Then put the action, then the description.
 

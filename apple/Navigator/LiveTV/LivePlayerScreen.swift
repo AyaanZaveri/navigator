@@ -268,14 +268,15 @@ private struct LivePlayerContent: View {
         let slack = (48 - layout.chromeButtonSize) / 2
         // each part fades alone: glass inside a fading group turns flat.
         let fade = LiveChromeFade(visible: visible, reduceMotion: reduceMotion)
+        let text = LiveIdentityMetrics(titleSize: layout.titleFontSize, dynamicTypeSize: dynamicTypeSize)
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 12) {
                 HStack(spacing: Spacing.m) {
                     // the guide's tile, so the channel looks the same in both places.
-                    LiveChannelLogo(channel: model.channel, size: CGSize(width: 72, height: 48), cornerRadius: 10)
+                    LiveChannelLogo(channel: model.channel, size: text.tile, cornerRadius: 10, hasEdge: false)
                         .modifier(fade)
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: LiveIdentityMetrics.gap) {
                         // the channel over the program, as an episode sits over its show.
                         HStack(spacing: Spacing.s) {
                             if model.program != nil {
@@ -288,6 +289,8 @@ private struct LivePlayerContent: View {
                             }
                             if live, let facts = model.engine?.videoFacts { LiveQualityBadge(facts: facts, visible: visible) }
                         }
+                        // as tall as the quality pill from the start, or the text would move when the pill comes.
+                        .frame(minHeight: text.nameRow)
                         Text(model.program?.name ?? model.channel.name)
                             .playerFont(.title(layout.titleFontSize))
                             .foregroundStyle(.white)
@@ -296,6 +299,8 @@ private struct LivePlayerContent: View {
                             .accessibilityIdentifier("player-title")
                             .modifier(fade)
                     }
+                    // centered on the letters and not on their line boxes, so both edges line up. a second title line moves the center down.
+                    .alignmentGuide(VerticalAlignment.center) { (text.capTop + $0[.lastTextBaseline]) / 2 }
                 }
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -437,6 +442,31 @@ private struct LiveChromeFade: ViewModifier {
             .opacity(visible ? 1 : 0)
             .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.18 : 0.12), value: visible)
             .accessibilityHidden(!visible)
+    }
+}
+
+/// The size of the logo tile, from the text beside it: as tall as the space
+/// from the top of the channel name's capitals to the baseline of the title.
+private struct LiveIdentityMetrics {
+    static let gap: CGFloat = 3
+
+    let tile: CGSize
+    /// The row of the channel name and the quality pill.
+    let nameRow: CGFloat
+    /// From the top of that row to the top of the name's capitals.
+    let capTop: CGFloat
+
+    init(titleSize: CGFloat, dynamicTypeSize: DynamicTypeSize) {
+        func font(_ style: PlayerFont) -> UIFont {
+            let size = style.scaledSize(dynamicTypeSize)
+            return UIFont(name: style.face.rawValue, size: size) ?? .systemFont(ofSize: size)
+        }
+        let name = font(.metadata)
+        nameRow = max(name.lineHeight, font(.speedBadge).lineHeight + PlayerStatusPill<EmptyView>.compactPadding * 2)
+        capTop = (nameRow - name.lineHeight) / 2 + name.ascender - name.capHeight
+        // at the largest text sizes the title needs the width more than the logo does.
+        let height = min(56, (nameRow - capTop + Self.gap + font(.title(titleSize)).ascender).rounded())
+        tile = CGSize(width: height * 1.5, height: height)
     }
 }
 

@@ -155,6 +155,7 @@ struct ChannelName {
             add(String(body[..<station.range.lowerBound]))
         }
         add(body)
+        addInitials(body)
         if let before { addSeries(before) }
         if parts.count > 1, Self.country(parts[0]) == nil { addSeries(parts[0]) }
     }
@@ -172,6 +173,19 @@ struct ChannelName {
         }
         found.append(key.hasPrefix("the") ? String(key.dropFirst(3)) : "the" + key)
         keys += found.filter { !keys.contains($0) }
+    }
+
+    // most notes in brackets are a coast, a language or a date, and some of those
+    // are channels too, so only the name's own initials count.
+    /// "Cable Pulse 24 (CP24)" is CP24 to everybody else.
+    private mutating func addInitials(_ name: String) {
+        let words = Self.withoutTags(name).split { !$0.isASCII || !($0.isLetter || $0.isNumber) }
+        let initials = words.map { $0.first?.isNumber == true ? String($0) : String($0.prefix(1)) }.joined().lowercased()
+        guard initials.count > 2, !keys.contains(initials) else { return }
+        for note in name.matches(of: /[\(\[]([^\)\]]*)[\)\]]/) where ChannelLogoCatalog.key(for: String(note.1)) == initials {
+            keys.append(initials)
+            return
+        }
     }
 
     /// "Peacock 12" is one of many numbered feeds of Peacock.

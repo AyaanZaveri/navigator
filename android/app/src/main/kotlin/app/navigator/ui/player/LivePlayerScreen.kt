@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -38,7 +39,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,8 +51,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -91,6 +97,7 @@ import app.navigator.ui.player.components.PlayerMotion
 import app.navigator.ui.player.components.PlayerScrim
 import app.navigator.ui.player.components.PlayerSeekFeedback
 import app.navigator.ui.player.components.PlayerStatusPill
+import app.navigator.ui.player.components.PlayerStatusPillCompactPadding
 import app.navigator.ui.player.components.PlayerStatusText
 import app.navigator.ui.player.components.PlayerTopBar
 import app.navigator.ui.player.components.PlayerTransport
@@ -98,8 +105,10 @@ import app.navigator.ui.player.components.PlayerType
 import app.navigator.ui.player.components.framingLabel
 import app.navigator.ui.player.components.rememberPlayerBackdrop
 import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
+import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
+import kotlin.math.roundToInt
 
 // parity: browse.live-tv
 /**
@@ -322,12 +331,23 @@ private fun LiveBottomBar(state: LivePlayerState, model: LivePlayerModel, layout
 @Composable
 private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, visible: Boolean, alpha: () -> Float, modifier: Modifier = Modifier) {
   val fade = Modifier.graphicsLayer { this.alpha = alpha() }
-  Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
+  val titleStyle = PlayerType.title(layout.titleFontSize.toFloat(), layout.titleLineHeight.toFloat())
+  val text = rememberLiveIdentityMetrics(titleStyle)
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
     // the guide's tile, so the channel looks the same in both places.
-    LiveChannelLogo(state.channel, DpSize(72.dp, 48.dp), fade)
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    LiveChannelLogo(state.channel, text.tile, fade.alignBy { it.measuredHeight / 2 }, hasEdge = false)
+    // centered on the letters and not on their line boxes, so both edges line up. a second title line moves the center down.
+    Column(
+      Modifier.alignBy { (text.capTop + it[LastBaseline]) / 2 },
+      verticalArrangement = Arrangement.spacedBy(IDENTITY_GAP),
+    ) {
       val program = state.program
-      Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+      // as tall as the quality pill from the start, or the text would move when the pill comes.
+      Row(
+        Modifier.heightIn(min = text.nameRow),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         if (program != null) {
           Text(
             state.channel.name,
@@ -353,11 +373,43 @@ private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, vi
       Text(
         program?.name ?: state.channel.name,
         fade.semantics { heading() }.testTag("player-title"),
-        style = PlayerType.title(layout.titleFontSize.toFloat(), layout.titleLineHeight.toFloat()),
+        style = titleStyle,
         color = Color.White,
         maxLines = layout.titleMaxLines,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+  }
+}
+
+private val IDENTITY_GAP = 3.dp
+
+/**
+ * The size of the logo tile, from the text beside it: as tall as the space
+ * from the top of the channel name's capitals to the baseline of the title.
+ */
+private class LiveIdentityMetrics(
+  val tile: DpSize,
+  /** The row of the channel name and the quality pill. */
+  val nameRow: Dp,
+  /** From the top of that row to the top of the name's capitals, in pixels. */
+  val capTop: Int,
+)
+
+@Composable
+private fun rememberLiveIdentityMetrics(title: TextStyle): LiveIdentityMetrics {
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  return remember(measurer, density, title) {
+    with(density) {
+      val name = measurer.measure("H", PlayerType.metadata, maxLines = 1)
+      val pill = measurer.measure("H", PlayerType.speedBadge, maxLines = 1).size.height + PlayerStatusPillCompactPadding.toPx() * 2
+      val row = maxOf(name.size.height.toFloat(), pill)
+      val capTop = (row - name.size.height) / 2 + name.firstBaseline - PlayerType.metadata.fontSize.toPx() * NavigatorFace.capHeight
+      val height = row - capTop + IDENTITY_GAP.toPx() + measurer.measure("H", title, maxLines = 1).firstBaseline
+      // at the largest text sizes the title needs the width more than the logo does.
+      val tile = height.toDp().coerceAtMost(56.dp)
+      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), row.toDp(), capTop.roundToInt())
     }
   }
 }
