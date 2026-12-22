@@ -82,8 +82,9 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
 
     const label = LABELS[state];
     return <>
+        {/* "Requested" is news, not an action that is switched off, so it keeps readable text instead of fading */}
         <Button type="button" variant="media-secondary" size="lg"
-            className="h-10 min-w-0 gap-2 rounded-full px-4 text-[15px] font-semibold has-[>svg]:px-4"
+            className="h-10 min-w-0 gap-2 rounded-full px-4 text-[15px] font-semibold has-[>svg]:px-4 disabled:text-muted-foreground disabled:opacity-100"
             disabled={!requestable || sending} aria-busy={sending || undefined}
             aria-label={requestable ? `${label} ${name} on Seerr` : `${name}: ${label.toLowerCase()} on Seerr`}
             onClick={start}>
