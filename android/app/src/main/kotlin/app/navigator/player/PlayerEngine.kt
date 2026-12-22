@@ -64,6 +64,11 @@ data class PlayerLoadRequest(
   val autoplay: Boolean = true,
   /** A direct play url, so the engine reads warmed opening bytes from the prefetch cache. */
   val readsWarmBytes: Boolean = false,
+  /**
+   * A TV channel: it has no length, and the player can go back only as far
+   * as it has watched.
+   */
+  val isLive: Boolean = false,
 ) {
   constructor(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Boolean = true, headers: Map<String, String> = session.httpHeaders) : this(
     url = session.url,
@@ -104,10 +109,29 @@ data class PlayerEngineSnapshot(
   val supportsSubtitleDelay: Boolean = false,
   val audioDelay: Double = 0.0,
   val supportsAudioDelay: Boolean = false,
+  /** The picture's size and rate, once the stream has said. */
+  val videoFacts: PlayerVideoFacts? = null,
+  /** The times a live stream can seek to, or null when it cannot go back. */
+  val liveRange: ClosedFloatingPointRange<Double>? = null,
+  /** How far behind the broadcast playback is, in seconds. */
+  val secondsBehindLive: Double = 0.0,
+  /** The live stream broke, and only a new load can bring it back. */
+  val liveBroken: Boolean = false,
 ) {
   val isPlaying: Boolean get() = status == PlayerStatus.Playing
   val ended: Boolean get() = status == PlayerStatus.Ended
   val failed: Boolean get() = status.isFailed
+}
+
+/** What the picture on screen is. */
+data class PlayerVideoFacts(val width: Int, val height: Int, val frameRate: Double? = null) {
+  /** Such as "1080p · 60 fps". 4K goes by width, since a wide film has fewer lines. */
+  val label: String
+    get() {
+      val size = if (width >= 3840 || height >= 2160) "4K" else "${height}p"
+      val rate = frameRate?.takeIf { it >= 1 } ?: return size
+      return "$size · ${Math.round(rate)} fps"
+    }
 }
 
 /** The engine could not open the stream. */
@@ -155,6 +179,12 @@ interface PlayerEngine {
 
   /** Opens what the engine's first thumbnail reads from. */
   fun prewarmThumbnails() = Unit
+
+  /** Back to what is on air now. */
+  fun seekToLive() = Unit
+
+  /** Stops the stream and drops its picture, but keeps the engine for another [load]. */
+  fun unload() = Unit
 
   /** Stops playback and releases the decoder. The engine cannot load again. */
   fun stop()
