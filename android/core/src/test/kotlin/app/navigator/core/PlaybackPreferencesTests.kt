@@ -101,6 +101,33 @@ class PlaybackPreferencesTests {
     assertEquals(setOf(SkipSegment.Source.theIntroDB, SkipSegment.Source.introDB), restored.values.activeOnlineSources)
     assertEquals(setOf(SkipSegment.Kind.intro, SkipSegment.Kind.recap), restored.values.wantedKinds)
   }
+
+  @Test
+  fun `skip intervals default save and restore`() {
+    val store = defaults()
+    val initial = PlaybackPreferences(defaults = store)
+    assertEquals(SkipInterval.ten, initial.skipBackward.value)
+    assertEquals(SkipInterval.ten, initial.skipForward.value)
+    assertEquals(SkipInterval.ten, initial.values.skipBackward)
+    assertEquals(SkipInterval.ten, initial.values.skipForward)
+
+    initial.setSkipBackward(SkipInterval.fifteen)
+    initial.setSkipForward(SkipInterval.thirty)
+    assertEquals(15, store.getInt(PlaybackPreferences.Key.skipBackward))
+    assertEquals(30, store.getInt(PlaybackPreferences.Key.skipForward))
+
+    val restored = PlaybackPreferences(defaults = store)
+    assertEquals(SkipInterval.fifteen, restored.skipBackward.value)
+    assertEquals(SkipInterval.thirty, restored.skipForward.value)
+    assertEquals(SkipInterval.fifteen, restored.values.skipBackward)
+    assertEquals(SkipInterval.thirty, restored.values.skipForward)
+
+    store.setInt(PlaybackPreferences.Key.skipBackward, 999)
+    store.setInt(PlaybackPreferences.Key.skipForward, -5)
+    val repaired = PlaybackPreferences(defaults = store)
+    assertEquals(SkipInterval.ten, repaired.skipBackward.value)
+    assertEquals(SkipInterval.ten, repaired.skipForward.value)
+  }
 }
 
 // MARK: Still watching

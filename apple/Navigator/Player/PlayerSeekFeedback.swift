@@ -49,7 +49,7 @@ struct PlayerSeekFeedback: View {
         let edgeCenter = max(layout.horizontalInset + diameter / 2, size.width * 0.16)
         let x = current.forward ? size.width - edgeCenter : edgeCenter
 
-        return PlayerIconView(icon: current.forward ? .seekForward : .seekBack, size: (diameter * 0.5).rounded())
+        return PlayerSeekIntervalIcon(isForward: current.forward, seconds: current.step, size: (diameter * 0.5).rounded())
             .keyframeAnimator(initialValue: 0.0, trigger: taps) { content, angle in
                 content.rotationEffect(.degrees(reduceMotion ? 0 : angle))
             } keyframes: { _ in

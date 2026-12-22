@@ -57,6 +57,7 @@ public final class AetherPlayerEngine: PlayerEngine {
     @ObservationIgnored private var failure: String?
     @ObservationIgnored private var pipSource: ObjectIdentifier?
     @ObservationIgnored private var bitmapIDs: [String] = []
+    @ObservationIgnored private var skipBackwardInterval: Double = PlayerTimelineMath.seekStep
 
     /// The app keeps one engine for its lifetime, as AetherEngine asks.
     @ObservationIgnored private static var sharedEngine: AetherEngine?
@@ -94,6 +95,16 @@ public final class AetherPlayerEngine: PlayerEngine {
         setSubtitleDelay(0)
         setAudioDelay(0)
         wantsPlayback = request.autoplay
+        skipBackwardInterval = request.skipBackwardInterval
+        engine.remoteSkipInterval = request.skipForwardInterval
+        engine.nowPlayingCommandInterceptor = { [weak self] command in
+            guard let self, case .skip(let seconds) = command, seconds < 0 else { return false }
+            let target = max(0, self.position - self.skipBackwardInterval)
+            Task { @MainActor [weak self] in
+                await self?.seek(to: target)
+            }
+            return true
+        }
         failure = nil
         hasFirstFrame = false
         status = .loading
@@ -136,6 +147,7 @@ public final class AetherPlayerEngine: PlayerEngine {
                 engine.play()
             }
             if rate != 1 { engine.setRate(Float(rate)) }
+            syncRemoteSkipBackwardInterval()
             tick()
         } catch is CancellationError {
             throw CancellationError()
@@ -230,6 +242,7 @@ public final class AetherPlayerEngine: PlayerEngine {
         timer = nil
         loadTask?.cancel()
         loadTask = nil
+        engine.nowPlayingCommandInterceptor = nil
         engine.stop()
         dropExtractor()
         request = nil
@@ -398,6 +411,15 @@ public final class AetherPlayerEngine: PlayerEngine {
         update(\.codedVideoSize, CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight)))
         updateSubtitles()
         updatePictureInPictureSource()
+        syncRemoteSkipBackwardInterval()
+    }
+
+    private func syncRemoteSkipBackwardInterval() {
+        let center = engine.videoNowPlayingSession?.remoteCommandCenter ?? MPRemoteCommandCenter.shared()
+        let current = center.skipBackwardCommand.preferredIntervals.first?.doubleValue
+        if current != skipBackwardInterval {
+            center.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipBackwardInterval)]
+        }
     }
 
     private func updateSubtitles() {

@@ -4,6 +4,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** How far the player's skip backward / skip forward controls jump, in seconds. */
+public enum class SkipInterval(public val rawValue: Int) {
+  five(5),
+  ten(10),
+  fifteen(15),
+  thirty(30),
+  fortyFive(45),
+  sixty(60);
+
+  public val seconds: Double get() = rawValue.toDouble()
+  public val title: String get() = "$rawValue seconds"
+
+  public companion object {
+    public val default: SkipInterval = ten
+
+    public fun fromRawValue(rawValue: Int): SkipInterval? = entries.firstOrNull { it.rawValue == rawValue }
+  }
+}
+
 /**
  * A copy of the playback preferences that can cross threads, for the
  * segment loader and the player.
@@ -25,6 +44,8 @@ public data class PlaybackPreferenceValues(
   /** Use server trickplay tiles for seek previews when available. On by default. */
   val preferTrickplay: Boolean = true,
   val autoChapters: Boolean = true,
+  val skipBackward: SkipInterval = SkipInterval.default,
+  val skipForward: SkipInterval = SkipInterval.default,
 ) {
   // swift normalizes the order in init; a data class val cannot be reassigned,
   // so PlaybackPreferences saves a normalized list and merge normalizes again.
@@ -87,6 +108,8 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
     public const val prefetchPlayback: String = "navigator.playback.prefetch"
     public const val autoChapters: String = "navigator.playback.autoChapters"
     public const val preferTrickplay: String = "navigator.playback.preferTrickplay"
+    public const val skipBackward: String = "navigator.playback.skipBackward"
+    public const val skipForward: String = "navigator.playback.skipForward"
   }
 
   // MARK: Streaming quality
@@ -172,6 +195,26 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
     defaults.setBoolean(Key.preferTrickplay, value)
   }
 
+  private val _skipBackward = MutableStateFlow(
+    defaults.getInt(Key.skipBackward)?.let { SkipInterval.fromRawValue(it) } ?: SkipInterval.default,
+  )
+  public val skipBackward: StateFlow<SkipInterval> = _skipBackward.asStateFlow()
+
+  public fun setSkipBackward(value: SkipInterval) {
+    _skipBackward.value = value
+    defaults.setInt(Key.skipBackward, value.rawValue)
+  }
+
+  private val _skipForward = MutableStateFlow(
+    defaults.getInt(Key.skipForward)?.let { SkipInterval.fromRawValue(it) } ?: SkipInterval.default,
+  )
+  public val skipForward: StateFlow<SkipInterval> = _skipForward.asStateFlow()
+
+  public fun setSkipForward(value: SkipInterval) {
+    _skipForward.value = value
+    defaults.setInt(Key.skipForward, value.rawValue)
+  }
+
   private val _enabledOnlineSources = MutableStateFlow(
     defaults.getStringList(Key.onlineSkipTimingSources)?.let { saved ->
       saved.mapNotNull { SkipSegment.Source.fromRawValue(it) }.toSet()
@@ -241,5 +284,7 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
       streamingQuality = _streamingQuality.value,
       preferTrickplay = _preferTrickplay.value,
       autoChapters = _autoChapters.value,
+      skipBackward = _skipBackward.value,
+      skipForward = _skipForward.value,
     )
 }
