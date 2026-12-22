@@ -1,6 +1,7 @@
 import "server-only";
 import { seerr } from "./api";
 import type { SeerrSession } from "./session";
+import type { MediaItem } from "@/types/stremio";
 
 type SearchRow = {
     id?: unknown; mediaType?: unknown; title?: unknown; name?: unknown; releaseDate?: unknown; firstAirDate?: unknown;
@@ -19,4 +20,28 @@ export async function seerrTMDBId(session: SeerrSession, imdbId: string, type: "
     const page = await seerr<SearchPage>(session, "/search", { query: { query: `imdb:${imdbId}` }, signal });
     const mediaType = type === "series" ? "tv" : "movie";
     return tmdbId(page?.results?.find(row => row.mediaType === mediaType)?.id);
+}
+
+/** Movies and shows from Seerr's search, which covers every title and not just the server's. Each gets
+ * its IMDb ID, so it opens without a TMDB token and matches the same title in the library. */
+export async function searchSeerrTitles(session: SeerrSession, query: string, limit: number, signal?: AbortSignal): Promise<MediaItem[]> {
+    const timeout = AbortSignal.timeout(8000);
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    // "imdb:" and similar prefixes are lookups in seerr, not words to search for
+    const term = query.trim().replace(/\b(imdb|tmdb|tvdb|year):/gi, "$1 ");
+    if (!term) return [];
+    const page = await seerr<SearchPage>(session, "/search", { query: { query: term, page: 1 }, signal: combined });
+    const rows = (page?.results ?? []).filter(row => (row.mediaType === "movie" || row.mediaType === "tv") && tmdbId(row.id)).slice(0, limit);
+    return Promise.all(rows.map(async (row): Promise<MediaItem> => {
+        const id = tmdbId(row.id)!;
+        const details = await seerr<{ externalIds?: { imdbId?: unknown } }>(session, `/${row.mediaType}/${id}`, { signal: combined }).catch(() => null);
+        const imdbId = text(details?.externalIds?.imdbId);
+        const year = Number((text(row.releaseDate) ?? text(row.firstAirDate))?.slice(0, 4)) || undefined;
+        return {
+            id: imdbId && /^tt\d+$/.test(imdbId) ? imdbId : `tmdb:${id}`, tmdbId: id,
+            type: row.mediaType === "tv" ? "series" : "movie",
+            name: text(row.title) ?? text(row.name) ?? "Untitled", year,
+            poster: seerrImage(row.posterPath, "w500"), background: seerrImage(row.backdropPath, "w1280"), description: text(row.overview),
+        };
+    }));
 }

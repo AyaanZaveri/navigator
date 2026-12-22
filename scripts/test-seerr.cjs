@@ -122,6 +122,39 @@ assert.equal(desktop(() => api.normalizeSeerrServer('192.168.1.20:5055')), 'http
     ] } : {}));
     assert.equal(await titles.seerrTMDBId(connected, 'tt0137523', 'movie'), 550, 'the type picks the right match');
     assert.equal(calls[0].url, 'https://r.example.com/api/v1/search?query=imdb%3Att0137523');
+
+    // Search leaves people out and gives each title its IMDb ID, or its TMDB ID when it has none.
+    calls.length = 0;
+    reply = url => new Response(JSON.stringify(url.includes('/search') ? { results: [
+        { id: 1, mediaType: 'person', name: 'Someone' },
+        { id: 87739, mediaType: 'tv', name: "The Queen's Gambit", firstAirDate: '2020-10-23', posterPath: '/a.jpg' },
+        { id: 784047, mediaType: 'movie', title: 'Creating', releaseDate: '2021-04-26', posterPath: '//evil.test/a.jpg' },
+    ] } : url.endsWith('/tv/87739') ? { externalIds: { imdbId: 'tt10048342' } } : { externalIds: { imdbId: null } }));
+    const found = plain(await titles.searchSeerrTitles(connected, "queen's gambit", 20));
+    assert.equal(calls[0].url, 'https://r.example.com/api/v1/search?query=queen%27s%20gambit&page=1');
+    assert.deepEqual(found.map(item => [item.id, item.tmdbId, item.type, item.year, item.poster]), [
+        ['tt10048342', 87739, 'series', 2020, 'https://image.tmdb.org/t/p/w500/a.jpg'], ['tmdb:784047', 784047, 'movie', 2021, undefined],
+    ]);
+
+    // Search shows the library first, then what only Seerr knows, and stands alone when Seerr is down.
+    const owned = { id: 'tt0137523', type: 'movie', name: 'Fight Club', year: 1999 };
+    const search = async (session, answer) => {
+        const { GET } = load('app/api/search/results/stream/route.ts', {
+            '@/lib/discovery': {}, '@/lib/addon-search': {},
+            '@/lib/server/jellyfin/library': { jellyfinOnlySession: async () => ({}),
+                jellyfinOnlySearchPage: async () => ({ results: [owned], provider: 'Cinemeta' }) },
+            '@/lib/server/seerr/session': { currentSeerrSession: async () => session },
+            '@/lib/server/seerr/titles': { searchSeerrTitles: answer },
+        }, { ...globals, ReadableStream, TextEncoder });
+        const events = (await (await GET(new Request('https://app/api/search/results/stream?q=fight'))).text()).trim().split('\n').map(line => JSON.parse(line));
+        return events.filter(event => event.filter === 'all').map(event => [event.partial === true, event.page.results.map(item => item.id)]);
+    };
+    const other = { id: 'tt9999999', type: 'movie', name: 'Fight Night', year: 2024 };
+    const copy = { id: 'tmdb:550', tmdbId: 550, type: 'movie', name: 'Fight Club', year: 1999 };
+    assert.deepEqual(await search(connected, async () => [copy, other]), [[true, ['tt0137523']], [false, ['tt0137523', 'tt9999999']]]);
+    assert.deepEqual(await search(connected, async () => { throw new Error('down'); }), [[true, ['tt0137523']], [false, ['tt0137523']]]);
+    assert.deepEqual(await search(null, () => assert.fail('no Seerr')), [[false, ['tt0137523']]]);
+
     assert.equal(api.seerrUserName({ displayName: ' ', jellyfinUsername: 'mark' }), 'mark');
     console.log('seerr ok');
 })().catch(error => { console.error(error); process.exit(1); });
