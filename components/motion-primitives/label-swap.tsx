@@ -31,17 +31,3 @@ export function LabelSwap({ id, children }: { id: string; children: ReactNode })
         </AnimatePresence>
     </motion.span>;
 }
-
-/** The icon beside a LabelSwap: the old one shrinks away as the new one grows in its place. */
-export function IconSwap({ id, children }: { id: string; children: ReactNode }) {
-    const reduce = useReducedMotion();
-    const hidden = reduce ? { opacity: 0 } : { opacity: 0, scale: .25, filter: `blur(${motionTokens.blur.soft}px)` };
-    return <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
-        <AnimatePresence initial={false}>
-            <motion.span key={id} className="col-start-1 row-start-1 grid place-items-center" initial={hidden}
-                animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1, filter: "blur(0px)" }} exit={hidden} transition={motionTokens.spring.snappy}>
-                {children}
-            </motion.span>
-        </AnimatePresence>
-    </span>;
-}
