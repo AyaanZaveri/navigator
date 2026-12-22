@@ -62,6 +62,16 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
         return () => { active = false; clearTimeout(retry); window.removeEventListener(SEERR_STATUS_EVENT, load); window.removeEventListener("focus", load); };
     }, [type, id, tmdbId]);
 
+    // seerr reads the download clients once a minute, so an open page follows along at half that
+    const downloading = !!status?.connected && status.error === undefined && !!status.progress;
+    useEffect(() => {
+        if (!downloading) return;
+        const timer = setInterval(() => {
+            if (!document.hidden) void readSeerrStatus({ type, id, tmdbId }).then(next => { if (next?.connected && next.error === undefined) setStatus(next); });
+        }, 30_000);
+        return () => clearInterval(timer);
+    }, [downloading, type, id, tmdbId]);
+
     // an expired sign-in or an unreachable server stays quiet on the title page; settings explains it
     if (!status?.connected || status.error !== undefined) return null;
     const open = seerrOpenSeasons(status.seasons);
