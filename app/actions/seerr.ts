@@ -173,10 +173,12 @@ export async function requestSeerrTitle(input: { type: "movie" | "series"; id: s
         ? [...new Set(input.seasons.filter(value => Number.isSafeInteger(value) && value > 0 && value < 1000))] : [];
     if (type === "tv" && !seasons.length) return { success: false, error: "Choose at least one season" };
     try {
-        await seerr(session, "/request", {
+        const created = await seerr<{ id?: unknown }>(session, "/request", {
             method: "POST",
             body: type === "movie" ? { mediaType: "movie", mediaId: tmdbId } : { mediaType: "tv", mediaId: tmdbId, seasons },
         });
+        // seerr answers 202 with only a message when every season is on the server or already asked for
+        if (typeof created?.id !== "number") return { success: false, error: "Seerr has nothing left to request here." };
     } catch (error) {
         if (error instanceof SeerrError) {
             if (error.status === 409) return { success: false, error: "This title is already requested." };
