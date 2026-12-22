@@ -172,7 +172,7 @@ public struct MetadataClient: Sendable {
     }
 
     public func movieCollection(for title: CatalogTitle) async throws -> MovieCollection? {
-        try await tmdb?.movieCollection(for: title)
+        try await (tmdb ?? seerrTMDB)?.movieCollection(for: title)
     }
 
     /// The title's TMDB ID: the one it carries, else a lookup by its IMDb
