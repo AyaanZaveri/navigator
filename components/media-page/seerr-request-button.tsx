@@ -112,7 +112,7 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
     return <>
         {/* "Requested" is news, not an action that is switched off, so it keeps readable text instead of fading */}
         <Button type="button" variant="media-secondary" size="lg"
-            className={`h-10 min-w-0 gap-2 rounded-full px-4 text-[15px] font-semibold disabled:opacity-100 ${progress ? "disabled:text-foreground/85" : "disabled:text-muted-foreground"} ${late ? styles.late : ""}`}
+            className={`h-10 min-w-0 gap-2 rounded-full px-4 text-[15px] font-semibold disabled:opacity-100 ${progress ? "disabled:text-foreground/85" : "disabled:text-muted-foreground"} ${timeLeft ? styles.timed : ""} ${late ? styles.late : ""}`}
             disabled={!requestable || sending} aria-busy={sending || undefined}
             aria-label={requestable ? `${label} ${name} on Seerr` : [`${name}: ${spoken}`, timeLeft].filter(Boolean).join(", ")}
             onClick={start}>
@@ -124,9 +124,11 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
             <LabelSwap id={asking ? "asking" : label}>
                 {/* only the short wait shimmers. a download can take hours, and its number moves by itself */}
                 {asking ? <ActivityTextShimmer>Requesting…</ActivityTextShimmer>
-                    : progress ? <span className="tabular-nums">{label} {progress.percent}%{timeLeft && ` · ${timeLeft}`}</span>
+                    : progress ? <span className="tabular-nums">{label} {progress.percent}%</span>
                         : label}
             </LabelSwap>
+            {/* apart from the status and quieter, so a long wait such as "1h 5m left" does not crowd it */}
+            {timeLeft && <span className="ms-auto ps-4 font-medium text-muted-foreground">{timeLeft}</span>}
         </Button>
         {type === "series" && <SeerrSeasonDrawer name={name} seasons={status.seasons ?? []} poster={status.poster} open={picking}
             sending={sending} error={error} onOpenChange={setPicking} onRequest={seasons => void send(seasons)} />}
