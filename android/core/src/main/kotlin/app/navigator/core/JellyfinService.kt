@@ -286,7 +286,7 @@ public class JellyfinService internal constructor(
       http: OkHttpClient = NavigatorHttp.default,
       timeout: Double = requestTimeout,
     ): ApiClient {
-      val factory = OkHttpFactory(base = http)
+      val factory = OkHttpFactory(base = http.newBuilder().addInterceptor(NavigatorHttp.jsonBodyInterceptor).build())
       val jellyfin = createJellyfin {
         clientInfo = SdkClientInfo(name = info.name, version = info.version)
         deviceInfo = DeviceInfo(id = deviceID, name = info.deviceName)

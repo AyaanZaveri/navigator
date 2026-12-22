@@ -17,6 +17,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.jellyfin.sdk.model.serializer.toUUID
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 
@@ -47,6 +48,22 @@ public object NavigatorHttp {
       chain.proceed(request)
     } else {
       chain.proceed(request.newBuilder().header("User-Agent", SkipTimingProviders.userAgent).build())
+    }
+  }
+
+  /**
+   * Reads a JSON answer in full on okhttp's own thread. The Jellyfin SDK reads the body on the thread
+   * of its caller, which is android's main thread, where a network read throws. A small answer has
+   * often arrived by then, so only a slower or longer one failed, as from Jellyfin 12.
+   */
+  internal val jsonBodyInterceptor: Interceptor = Interceptor { chain ->
+    val response = chain.proceed(chain.request())
+    val type = response.body.contentType()
+    // files, images and sockets keep streaming.
+    if (type?.subtype?.endsWith("json") != true) {
+      response
+    } else {
+      response.newBuilder().body(response.body.use { it.bytes() }.toResponseBody(type)).build()
     }
   }
 
