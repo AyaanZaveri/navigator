@@ -65,6 +65,7 @@ import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.SubtitleRow
 import app.navigator.ui.components.focusRing
 import app.navigator.ui.components.groupedSection
@@ -345,9 +346,10 @@ internal fun SeerrRequestPill(
   }
   Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
     PillButton(
-      onClick = onClick,
+      // the sender ignores a second tap, so the pill keeps full strength: the disabled fade hid the shimmer
+      onClick = { if (!sending) onClick() },
       kind = PillKind.secondary,
-      enabled = pill.requestable && !sending,
+      enabled = pill.requestable,
       haptic = HapticFeedback.impact,
       modifier = Modifier
         .fillMaxWidth()
@@ -356,7 +358,7 @@ internal fun SeerrRequestPill(
     ) {
       if (sending && pill.type == SeerrMediaType.movie) {
         CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
-        Text(stringResource(R.string.seerr_requesting), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        RequestingText()
       } else {
         LucideIcon(pill.icon, size = ControlMetrics.iconSize)
         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -372,6 +374,20 @@ internal fun SeerrRequestPill(
       )
     }
   }
+}
+
+/** "Requesting…" with the app's shimmer: a short wait, so it moves. A download can take hours, so it stays still. */
+@Composable
+private fun RequestingText() {
+  val color = LocalContentColor.current
+  ShimmerText(
+    stringResource(R.string.seerr_requesting),
+    role = TypeRole.action,
+    color = color.copy(alpha = color.alpha * 0.55f),
+    highlight = color,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+  )
 }
 
 /**
@@ -490,8 +506,8 @@ private fun SeerrSeasonSheet(
       pluralStringResource(R.plurals.seerr_request_seasons, chosen.size, chosen.size)
     }
     PillButton(
-      onClick = { onRequest(chosen.toList().sorted()) },
-      enabled = chosen.isNotEmpty() && !sending,
+      onClick = { if (!sending) onRequest(chosen.toList().sorted()) },
+      enabled = chosen.isNotEmpty(),
       haptic = HapticFeedback.impact,
       modifier = Modifier
         .fillMaxWidth()
@@ -499,8 +515,12 @@ private fun SeerrSeasonSheet(
         .padding(top = Spacing.m, bottom = Spacing.xl)
         .testTag("seerr-season-request"),
     ) {
-      if (sending) CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
-      Text(label, maxLines = 1)
+      if (sending) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+        RequestingText()
+      } else {
+        Text(label, maxLines = 1)
+      }
     }
   }
 }

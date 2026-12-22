@@ -31,7 +31,7 @@
     <string name="seerr_requested">Requested</string>
     <string name="seerr_downloading">Downloading</string>
     <string name="seerr_blocked">Blocked</string>
-    <string name="seerr_requesting">Requesting</string>
+    <string name="seerr_requesting">Requesting…</string>
     <string name="seerr_request_spoken">%1$s %2$s on Seerr</string>
     <string name="seerr_status_spoken">%1$s: %2$s on Seerr</string>
 
