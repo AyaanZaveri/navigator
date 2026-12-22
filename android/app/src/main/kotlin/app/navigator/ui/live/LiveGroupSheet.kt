@@ -93,6 +93,8 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
   val all = remember(live, groups, hidden, editing) { if (editing) live.providerGroups else live.choices }
   val found = remember(all, term) { if (term.isEmpty()) all else all.filter { it.label.containsLoosely(term) } }
   val list = rememberLazyListState()
+  // read from the observed set: a question to the model does not redraw the row when its answer changes.
+  val isGroupHidden = { group: LiveChannelGroup -> group is LiveChannelGroup.Named && group.name in hidden }
 
   // each change is saved at once, so closing the sheet any way keeps it.
   DisposableEffect(live) { onDispose { live.applyHidden() } }
@@ -173,7 +175,7 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
         }
       } else if (editing) {
         item(key = "hide-all", contentType = "row") {
-          val hides = found.any { !live.isHidden(it) }
+          val hides = found.any { !isGroupHidden(it) }
           // one tap for every row the search found, such as all the 24/7 groups.
           val label = when {
             term.isEmpty() -> stringResource(if (hides) R.string.live_groups_hide_all else R.string.live_groups_show_all)
@@ -201,7 +203,7 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
       }
       items(found, key = { it.id }, contentType = { "row" }) { group ->
         if (editing) {
-          val isHidden = live.isHidden(group)
+          val isHidden = isGroupHidden(group)
           val state = stringResource(if (isHidden) R.string.live_group_hidden else R.string.live_group_shown)
           GroupRow(
             icon = LiveGroupIcon.of(group),
