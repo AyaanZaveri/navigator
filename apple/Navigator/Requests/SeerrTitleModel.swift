@@ -27,23 +27,27 @@ final class SeerrTitleModel {
             status = nil
             return
         }
-        guard let tmdbID = await tmdbID(for: title, metadata: metadata) else {
-            status = nil
-            return
+        // seerr asks tmdb for every title, and one dropped answer hid the pill for the whole visit, so ask twice
+        for attempt in 0..<2 {
+            do {
+                if attempt > 0 { try await Task.sleep(for: .seconds(3)) }
+                var next: SeerrTitleStatus?
+                if let tmdbID = try await tmdbID(for: title, type: type, account: account, metadata: metadata) {
+                    next = try await account?.client.titleStatus(session, type: type, tmdbID: tmdbID)
+                }
+                guard !Task.isCancelled else { return }
+                status = next
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+            }
         }
-        do {
-            let next = try await account?.client.titleStatus(session, type: type, tmdbID: tmdbID)
-            guard !Task.isCancelled else { return }
-            status = next
-        } catch {
-            guard !Task.isCancelled else { return }
-            status = nil
-        }
+        status = nil
     }
 
     /// Sends a request and reads the state again. Returns whether it went through.
     func send(account: SeerrAccount?, title: CatalogTitle, metadata: MetadataClient, type: SeerrMediaType, seasons: [Int] = []) async -> Bool {
-        guard !isSending, let session = account?.session, let tmdbID = await tmdbID(for: title, metadata: metadata) else { return false }
+        guard !isSending, let session = account?.session, let tmdbID = try? await tmdbID(for: title, type: type, account: account, metadata: metadata) else { return false }
         isSending = true
         errorMessage = nil
         defer { isSending = false }
@@ -58,10 +62,15 @@ final class SeerrTitleModel {
         return true
     }
 
-    private func tmdbID(for title: CatalogTitle, metadata: MetadataClient) async -> Int? {
+    private func tmdbID(for title: CatalogTitle, type: SeerrMediaType, account: SeerrAccount?, metadata: MetadataClient) async throws -> Int? {
         let key = "\(title.kind)-\(title.id)-\(title.tmdbID ?? 0)"
         if let resolved, resolved.key == key { return resolved.tmdbID }
-        guard let id = await metadata.tmdbID(for: title) else { return nil }
+        var found = await metadata.tmdbID(for: title)
+        // without a TMDB token a Cinemeta title has only its IMDb ID, which Seerr can look up itself
+        if found == nil, let account, let session = account.session {
+            found = try await account.client.tmdbID(session, imdbID: title.id, type: type)
+        }
+        guard let id = found else { return nil }
         resolved = (key, id)
         return id
     }
