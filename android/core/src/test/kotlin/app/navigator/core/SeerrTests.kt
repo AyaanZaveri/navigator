@@ -62,6 +62,13 @@ class SeerrTests {
     assertEquals(SeerrState.requestable, seerrState(SeerrMedia.partial, requested, season = 4))
   }
 
+  private fun show(state: SeerrState, vararg seasons: SeerrState) = SeerrTitleStatus.Ready(
+    state = state,
+    canRequest = true,
+    seasons = seasons.mapIndexed { index, season -> SeerrSeason(index + 1, "Season", 15, season) },
+    url = "",
+  )
+
   @Test
   fun `only a running download reads as downloading`() {
     // these lists are what Seerr 3.5.2 sent
@@ -79,6 +86,18 @@ class SeerrTests {
     assertEquals(SeerrState.available, seerrState(SeerrMedia.available, downloads = third))
     // a movie has no episode
     assertEquals(SeerrState.downloading, seerrState(SeerrMedia.processing, downloads = listOf(SeerrDownload("downloading"))))
+  }
+
+  @Test
+  fun `the pill follows the seasons`() {
+    fun display(state: SeerrState, vararg seasons: SeerrState) = show(state, *seasons).displayState(SeerrMediaType.tv)
+    assertEquals(SeerrState.processing, display(SeerrState.partial, SeerrState.available, SeerrState.available, SeerrState.processing))
+    assertEquals(SeerrState.downloading, display(SeerrState.partial, SeerrState.available, SeerrState.available, SeerrState.downloading))
+    // season 2 can still be requested after season 1
+    assertEquals(SeerrState.partial, display(SeerrState.processing, SeerrState.processing, SeerrState.requestable))
+    // nothing is left to request
+    assertEquals(SeerrState.available, display(SeerrState.partial, SeerrState.available, SeerrState.partial))
+    assertEquals(SeerrState.requestable, display(SeerrState.requestable, SeerrState.requestable))
   }
 
   @Test

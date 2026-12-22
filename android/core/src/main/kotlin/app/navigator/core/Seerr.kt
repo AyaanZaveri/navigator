@@ -109,7 +109,26 @@ public sealed interface SeerrTitleStatus {
     val seasons: List<SeerrSeason>? = null,
     /** Opens the title in Seerr's own web app. */
     val url: String,
-  ) : SeerrTitleStatus
+  ) : SeerrTitleStatus {
+    /** Seasons a new request can ask for. */
+    public val openSeasons: List<SeerrSeason>
+      get() = seasons.orEmpty().filter { it.state == SeerrState.requestable || it.state == SeerrState.declined || it.state == SeerrState.failed }
+
+    /**
+     * The state the Request pill shows. A show follows its seasons: with some
+     * left to ask for it reads [SeerrState.partial] even when another season is
+     * requested, and otherwise as far as its furthest request got.
+     */
+    public fun displayState(type: SeerrMediaType): SeerrState {
+      if (type != SeerrMediaType.tv || seasons.isNullOrEmpty() || state == SeerrState.available || state == SeerrState.blocked) return state
+      val inFlight = listOf(SeerrState.downloading, SeerrState.processing, SeerrState.pending)
+      if (openSeasons.isNotEmpty()) return if (state in inFlight) SeerrState.partial else state
+      val states = seasons.map { it.state }.toSet()
+      return inFlight.firstOrNull { it == state || it in states }
+        // some episodes are missing, but seerr has nothing left to request
+        ?: if (state == SeerrState.partial) SeerrState.available else state
+    }
+  }
 }
 
 /** How the Seerr session signs in. */

@@ -93,10 +93,9 @@ internal data class SeerrPill(
   val seasons: List<SeerrSeason>,
   /** Whether the pill sends a request, not just reports one. */
   val requestable: Boolean,
-) {
   /** Seasons a new request can ask for. */
-  val openSeasons: List<SeerrSeason> get() = seasons.filter { it.state in openStates }
-
+  val openSeasons: List<SeerrSeason>,
+) {
   /** The label the pill reads. */
   val label: Label
     get() = when (state) {
@@ -124,27 +123,14 @@ internal data class SeerrPill(
   enum class Label { request, requested, downloading, blocked }
 
   companion object {
-    private val openStates = setOf(SeerrState.requestable, SeerrState.declined, SeerrState.failed)
-
-    /** The pill for [status], or null to hide it: not ready, or the title is already on the server. */
+    /** The pill for [status], or null to hide it: not ready, or nothing is left to request. */
     fun of(status: SeerrTitleStatus, type: SeerrMediaType): SeerrPill? {
       val ready = status as? SeerrTitleStatus.Ready ?: return null
-      if (ready.state == SeerrState.available) return null
-      val seasons = ready.seasons
-      val open = seasons.orEmpty().filter { it.state in openStates }
-      // a show whose missing seasons are all requested reads as requested, not as "request more"
-      val state = if (type == SeerrMediaType.tv && seasons != null && open.isEmpty() && seerrStateRequestable(ready.state)) {
-        val states = seasons.map { it.state }.toSet()
-        when {
-          SeerrState.processing in states -> SeerrState.processing
-          SeerrState.pending in states -> SeerrState.pending
-          else -> ready.state
-        }
-      } else {
-        ready.state
-      }
+      val state = ready.displayState(type)
+      if (state == SeerrState.available) return null
+      val open = ready.openSeasons
       val requestable = ready.canRequest && seerrStateRequestable(state) && (type == SeerrMediaType.movie || open.isNotEmpty())
-      return SeerrPill(state, ready.state, ready.canRequest, type, seasons.orEmpty(), requestable)
+      return SeerrPill(state, ready.state, ready.canRequest, type, ready.seasons.orEmpty(), requestable, open)
     }
   }
 }

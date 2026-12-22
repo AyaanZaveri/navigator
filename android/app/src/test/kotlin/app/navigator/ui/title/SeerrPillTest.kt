@@ -62,8 +62,8 @@ class SeerrPillTest {
     assertEquals(SeerrPill.Label.requested, pill.label)
     assertFalse(pill.requestable)
 
-    val downloading = seasons + season(4, SeerrState.processing)
-    assertEquals(SeerrState.processing, SeerrPill.of(ready(SeerrState.partial, seasons = downloading), SeerrMediaType.tv)!!.state)
+    val downloading = seasons + season(4, SeerrState.downloading)
+    assertEquals(SeerrState.downloading, SeerrPill.of(ready(SeerrState.partial, seasons = downloading), SeerrMediaType.tv)!!.state)
   }
 
   @Test
