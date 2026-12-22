@@ -11,17 +11,17 @@ import { ActivityTextShimmer } from "@/components/motion-primitives/activity-tex
 import { SEERR_STATUS_EVENT, seerrStateRequestable, type SeerrSeason, type SeerrState, type SeerrTitleStatus } from "@/lib/seerr";
 
 const LABELS: Record<SeerrState, string> = {
-    available: "Available", partial: "Request more", processing: "Downloading", pending: "Requested",
+    available: "Available", partial: "Request more", downloading: "Downloading", processing: "Requested", pending: "Requested",
     declined: "Request", failed: "Request", blocked: "Blocked", requestable: "Request",
 };
 const SEASON_LABELS: Record<SeerrSeason["state"], string> = {
-    available: "Available", partial: "Partly available", processing: "Downloading", pending: "Requested", declined: "Declined", failed: "Failed", requestable: "",
+    available: "Available", partial: "Partly available", downloading: "Downloading", processing: "Requested", pending: "Requested", declined: "Declined", failed: "Failed", requestable: "",
 };
 
 function StateIcon({ state }: { state: SeerrState }) {
     const props = { "aria-hidden": true, className: "size-4", strokeWidth: 2.5 } as const;
-    if (state === "pending") return <Clock {...props} />;
-    if (state === "processing") return <Download {...props} />;
+    if (state === "pending" || state === "processing") return <Clock {...props} />;
+    if (state === "downloading") return <Download {...props} />;
     if (state === "available") return <Check {...props} />;
     if (state === "blocked") return <CircleSlash {...props} />;
     return <Plus {...props} />;

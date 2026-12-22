@@ -8,7 +8,7 @@ import { getTMDBToken } from "@/lib/tmdb-credentials";
 import { resolveTMDBId } from "@/lib/tmdb";
 import {
     seerrCanRequest, seerrState,
-    type SeerrConnection, type SeerrSeason, type SeerrTitleStatus,
+    type SeerrConnection, type SeerrDownload, type SeerrSeason, type SeerrTitleStatus,
 } from "@/lib/seerr";
 import {
     confirmSeerrServer, normalizeSeerrServer, seerr, SeerrError, seerrKeyUser, seerrUserName,
@@ -93,6 +93,7 @@ export async function disconnectSeerr(): Promise<Result<{ connection: SeerrConne
 
 type MediaInfo = {
     status?: unknown;
+    downloadStatus?: SeerrDownload[];
     requests?: { id?: number; status?: unknown; is4k?: unknown; seasons?: { seasonNumber?: unknown }[] }[];
     seasons?: { seasonNumber?: unknown; status?: unknown }[];
 };
@@ -139,12 +140,13 @@ export async function getSeerrTitleStatus(input: { type: "movie" | "series"; id:
     }
     // newest request first, so a fresh request decides the state
     const requests = [...(details?.mediaInfo?.requests ?? [])].sort((a, b) => (b.id ?? 0) - (a.id ?? 0));
-    const state = seerrState(details?.mediaInfo?.status, requests);
+    const downloads = details?.mediaInfo?.downloadStatus;
+    const state = seerrState(details?.mediaInfo?.status, requests, undefined, downloads);
     const seasons = type === "tv" ? (details?.seasons ?? []).flatMap((season): SeerrSeason[] => {
         const number = season.seasonNumber;
         if (typeof number !== "number" || number <= 0) return [];
         const info = details.mediaInfo?.seasons?.find(item => item.seasonNumber === number);
-        const seasonState = state === "available" ? "available" : seerrState(info?.status, requests, number);
+        const seasonState = state === "available" ? "available" : seerrState(info?.status, requests, number, downloads);
         return [{
             seasonNumber: number,
             name: typeof season.name === "string" && season.name.trim() ? season.name.trim().slice(0, 120) : `Season ${number}`,

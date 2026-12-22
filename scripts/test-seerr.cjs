@@ -32,6 +32,20 @@ assert.equal(seerr.seerrState(undefined, requests, 4), 'requestable');
 assert.equal(seerr.seerrState(M.PARTIAL, [], 2), 'partial', 'seerr takes no request for a season that is partly on the server');
 assert.equal(seerr.seerrState(M.PARTIAL, [{ status: R.PENDING, seasons: [{ seasonNumber: 2 }] }], 2), 'pending');
 
+// Only a download that is running reads as downloading. These lists are what Seerr 3.5.2 sent.
+const queue = (status, seasonNumber = 3) => [{ status, episode: { seasonNumber } }];
+assert.equal(seerr.seerrState(M.PROCESSING, [], 3, []), 'processing', 'a monitored season that has not aired');
+assert.equal(seerr.seerrState(M.PROCESSING, [], 3, queue('downloading')), 'downloading');
+assert.equal(seerr.seerrState(M.PROCESSING, [], 3, queue('completed')), 'downloading', 'a finished file is still on its way in');
+for (const status of ['paused', 'queued', 'warning', 'failed', 'delay']) {
+    assert.equal(seerr.seerrState(M.PROCESSING, [], 3, queue(status)), 'processing', `${status} is not downloading`);
+}
+assert.equal(seerr.seerrState(M.PROCESSING, [], 2, queue('downloading')), 'processing', 'another season is downloading');
+assert.equal(seerr.seerrState(M.UNKNOWN, [], 3, queue('downloading')), 'downloading', 'the jellyfin scan reset the season mid-download');
+assert.equal(seerr.seerrState(M.PROCESSING, [{ status: R.APPROVED }], undefined, [{ status: 'downloading' }]), 'downloading', 'a movie has no episode');
+assert.equal(seerr.seerrState(M.AVAILABLE, [], undefined, queue('downloading')), 'available', 'a better copy of a title that can play');
+
+
 assert.equal(seerr.seerrCanRequest(2, 'tv'), true, 'admins can request');
 assert.equal(seerr.seerrCanRequest(32, 'movie'), true);
 assert.equal(seerr.seerrCanRequest(262144, 'movie'), true);

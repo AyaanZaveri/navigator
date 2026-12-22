@@ -13,7 +13,8 @@ export type SeerrMediaType = "movie" | "tv";
 export type SeerrState =
     | "available" // everything is on the server
     | "partial" // some seasons are on the server, more can be requested
-    | "processing" // approved and downloading
+    | "downloading" // files are on their way right now
+    | "processing" // approved or monitored, with nothing downloading yet
     | "pending" // waiting for an admin to approve
     | "declined" // an admin declined the last request
     | "failed" // the download service rejected it
@@ -51,6 +52,16 @@ export type SeerrConnection = {
     localNetwork: boolean;
 };
 
+/** One entry of Seerr's live download list, which it reads from Radarr and Sonarr every minute. */
+export type SeerrDownload = { status?: unknown; episode?: { seasonNumber?: unknown } | null };
+
+/** True when a file is on its way. The list also holds paused, queued and failed downloads, so a list
+ * that isn't empty is not enough. "completed" is a finished file on its way into the library. */
+export function seerrDownloading(downloads: SeerrDownload[] | undefined, season?: number): boolean {
+    return (downloads ?? []).some(item => (item.status === "downloading" || item.status === "completed")
+        && (season === undefined || item.episode?.seasonNumber === season));
+}
+
 type RequestLike = { status?: unknown; is4k?: unknown; seasons?: { seasonNumber?: unknown }[] };
 
 /** The state a non-4K request list reports, newest request first. */
@@ -65,12 +76,16 @@ function requestState(requests: RequestLike[] | undefined, season?: number): See
     return last === SEERR_REQUEST.DECLINED ? "declined" : last === SEERR_REQUEST.FAILED ? "failed" : null;
 }
 
-/** Maps Seerr's media status and request list onto one state. Requests win over UNKNOWN so a fresh
- * request shows as pending even before Seerr updates the media row. */
-export function seerrState(status: unknown, requests?: RequestLike[], season?: number): SeerrState {
+/** Maps Seerr's media status, request list and live downloads onto one state. Requests win over UNKNOWN
+ * so a fresh request shows as pending even before Seerr updates the media row. PROCESSING only means
+ * Radarr or Sonarr has the title, such as a season that airs next year, so it never reads as downloading. */
+export function seerrState(status: unknown, requests?: RequestLike[], season?: number, downloads?: SeerrDownload[]): SeerrState {
     if (status === SEERR_MEDIA.AVAILABLE) return "available";
     if (status === SEERR_MEDIA.BLOCKLISTED) return "blocked";
     if (status === SEERR_MEDIA.PARTIAL && season === undefined) return "partial";
+    // a download wins over the media row: seerr's jellyfin scan resets a monitored season to UNKNOWN
+    // until its next sonarr scan, even while that season downloads
+    if (seerrDownloading(downloads, season)) return "downloading";
     const fromRequests = requestState(requests, season);
     if (status === SEERR_MEDIA.PROCESSING) return fromRequests === "pending" ? "pending" : "processing";
     if (status === SEERR_MEDIA.PENDING) return fromRequests ?? "pending";
