@@ -288,6 +288,7 @@ private extension SeerrSeason {
     var detail: String {
         switch state {
         case .available: "Available"
+        case .partial: "Partly available"
         case .downloading: "Downloading"
         case .processing, .pending: "Requested"
         case .declined: "Declined"

@@ -183,7 +183,7 @@ public struct SeerrClient: Sendable {
             let seasonState = state == .available ? .available : seerrState(info?["status"]?.integer, requests: requests, season: number, downloads: downloads)
             return SeerrSeason(seasonNumber: number, name: row["name"]?.text.map { String($0.prefix(120)) } ?? "Season \(number)",
                                episodeCount: row["episodeCount"]?.integer ?? 0,
-                               state: seasonState == .partial || seasonState == .blocked ? .requestable : seasonState)
+                               state: seasonState == .blocked ? .requestable : seasonState)
         } : nil
         return SeerrTitleStatus(state: state, canRequest: seerrCanRequest(permissions: saved.permissions, type: type),
                                 seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)")

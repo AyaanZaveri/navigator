@@ -44,11 +44,13 @@ struct SeerrTests {
         #expect(seerrState(SeerrMediaStatus.partial, requests: [request(1, SeerrRequestStatus.pending, seasons: [3])]) == .partial)
     }
 
-    @Test func aPartialSeasonWithNoRequestIsRequestable() {
-        #expect(seerrState(SeerrMediaStatus.partial, season: 3) == .requestable)
+    @Test func aPartlyAvailableSeasonIsNotRequestable() {
+        // seerr answers 202 and creates nothing for a season with some episodes on the server
+        #expect(seerrState(SeerrMediaStatus.partial, season: 3) == .partial)
+        #expect(!SeerrSeason(seasonNumber: 3, name: "Season 3", episodeCount: 6, state: .partial).isOpen)
         // a request for another season does not count
         let other = [request(1, SeerrRequestStatus.pending, seasons: [2])]
-        #expect(seerrState(SeerrMediaStatus.partial, requests: other, season: 3) == .requestable)
+        #expect(seerrState(SeerrMediaStatus.partial, requests: other, season: 3) == .partial)
         #expect(seerrState(SeerrMediaStatus.partial, requests: other, season: 2) == .pending)
         // a request that lists no seasons covers all of them
         #expect(seerrState(SeerrMediaStatus.partial, requests: [request(1, SeerrRequestStatus.approved)], season: 3) == .processing)

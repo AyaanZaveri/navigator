@@ -93,7 +93,7 @@ public struct SeerrSeason: Sendable, Equatable, Identifiable {
     public var seasonNumber: Int
     public var name: String
     public var episodeCount: Int
-    /// Never `partial` or `blocked`: a season is either on the server or not.
+    /// Never `blocked`. `partial` means some episodes are on the server.
     public var state: SeerrState
 
     public var id: Int { seasonNumber }
@@ -233,7 +233,8 @@ public func seerrState(_ status: Int?, requests: [SeerrRequestInfo] = [], season
     switch status {
     case SeerrMediaStatus.processing: return fromRequests == .pending ? .pending : .processing
     case SeerrMediaStatus.pending: return fromRequests ?? .pending
-    case SeerrMediaStatus.partial: return season == nil ? .partial : fromRequests ?? .requestable
+    // seerr takes no new request for a season that is partly on the server, so it isn't offered
+    case SeerrMediaStatus.partial: return fromRequests == .pending || fromRequests == .processing ? fromRequests ?? .partial : .partial
     default: return fromRequests ?? .requestable
     }
 }
