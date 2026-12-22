@@ -279,12 +279,15 @@ struct LiveProgramSheet: View {
         // beside the logo, very large text would break in the middle of words.
         let header = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.m))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.m))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.m))
         return VStack(alignment: .leading, spacing: Spacing.xl) {
-            header {
-                LiveChannelLogo(channel: info.channel, size: CGSize(width: 88, height: 54))
-                    // the bar already says the channel's name.
-                    .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                header {
+                    LiveChannelLogo(channel: info.channel, size: CGSize(width: 72, height: 48))
+                        // the bar already says the channel's name.
+                        .accessibilityHidden(true)
+                    airing
+                }
                 about
             }
             Button {
@@ -307,6 +310,22 @@ struct LiveProgramSheet: View {
         }
     }
 
+    /// Two lines, as high as the logo for every program. The title has its
+    /// own full width below, since beside the logo a long one left the space
+    /// under it empty.
+    private var airing: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(LiveTime.day(info.program.start))
+                .navigatorFont(.metadata)
+            Text(LiveTime.range(info.program))
+                .navigatorFont(.caption)
+                .monospacedDigit()
+        }
+        .foregroundStyle(Palette.foreground)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
     private var about: some View {
         let program = info.program
         return VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -316,9 +335,6 @@ struct LiveProgramSheet: View {
             if let episode = program.episodeTitle {
                 Text(episode).navigatorFont(.bodyMedium)
             }
-            Text("\(LiveTime.day(program.start)), \(LiveTime.range(program))")
-                .navigatorFont(.caption)
-                .monospacedDigit()
         }
         .foregroundStyle(Palette.foreground)
         .fixedSize(horizontal: false, vertical: true)

@@ -52,29 +52,33 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
         .padding(top = Spacing.s, bottom = FloatingSheetDefaults.ContentBottomPadding),
       verticalArrangement = Arrangement.spacedBy(Spacing.xl),
     ) {
-      val logo = @Composable { LiveChannelLogo(info.channel, DpSize(88.dp, 54.dp)) }
-      val about = @Composable {
+      Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        val logo = @Composable { LiveChannelLogo(info.channel, DpSize(72.dp, 48.dp)) }
+        // two lines are as high as the logo for every program. the title has its own full width below,
+        // since beside the logo a long one left the space under it empty.
+        val airing = @Composable {
+          Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(info.channel.name, style = TypeRole.metadata.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+              "${time.day(program.start)}, ${time.range(program)}",
+              style = TypeRole.caption.style.copy(fontFeatureSettings = "tnum"),
+              color = palette.foreground,
+            )
+          }
+        }
+        // beside the logo, very large text would break in the middle of words.
+        if (LocalDensity.current.fontScale >= 1.6f) {
+          logo()
+          airing()
+        } else {
+          Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
+            logo()
+            airing()
+          }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-          Text(info.channel.name, style = TypeRole.metadata.style, color = palette.glassMutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
           Text(program.name, Modifier.semantics { heading() }, style = TypeRole.sheetHeading.style, color = palette.foreground)
           program.episodeTitle?.let { Text(it, style = TypeRole.bodyMedium.style, color = palette.foreground) }
-          Text(
-            "${time.day(program.start)}, ${time.range(program)}",
-            style = TypeRole.caption.style.copy(fontFeatureSettings = "tnum"),
-            color = palette.foreground,
-          )
-        }
-      }
-      // beside the logo, very large text would break in the middle of words.
-      if (LocalDensity.current.fontScale >= 1.6f) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-          logo()
-          about()
-        }
-      } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.Top) {
-          logo()
-          about()
         }
       }
       PillButton(

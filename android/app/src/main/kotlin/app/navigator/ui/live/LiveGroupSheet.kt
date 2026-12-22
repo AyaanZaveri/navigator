@@ -5,8 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -123,7 +125,9 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
         val label = stringResource(if (editing) R.string.live_groups_done else R.string.live_groups_edit_label)
         PillButton(
           onClick = { edit(!editing) },
-          kind = if (editing) PillKind.action else PillKind.secondary,
+          // each change is already saved, so done only leaves the mode. the white pill is for an answer.
+          kind = PillKind.secondary,
+          compact = true,
           modifier = Modifier.semantics { contentDescription = label }.testTag(if (editing) "live-groups-done" else "live-groups-edit"),
         ) {
           Text(stringResource(if (editing) R.string.live_groups_done else R.string.live_groups_edit), Modifier.clearAndSetSemantics { }, maxLines = 1)
@@ -133,7 +137,7 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
     val clearLabel = stringResource(R.string.live_groups_search_clear)
     NavigatorTextField(
       state = query,
-      modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(bottom = Spacing.s).testTag("live-groups-search"),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.xs, bottom = Spacing.s).testTag("live-groups-search"),
       placeholder = stringResource(R.string.live_groups_search),
       style = NavigatorFieldStyle.capsule,
       fill = palette.muted,
@@ -174,7 +178,7 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
           ) { }
         }
       } else if (editing) {
-        item(key = "hide-all", contentType = "row") {
+        item(key = "hide-all", contentType = "hide-all") {
           val hides = found.any { !isGroupHidden(it) }
           // one tap for every row the search found, such as all the 24/7 groups.
           val label = when {
@@ -186,19 +190,14 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
             icon = LiveGroupIcon.Symbol(if (hides) Lucide.eyeOff else Lucide.eye),
             label = label,
             tag = "live-groups-hide-all",
+            // what hiding does, under the words it explains. a search needs the room for its results.
+            note = if (term.isEmpty()) stringResource(R.string.live_groups_note) else null,
             onClick = {
               haptics.play(if (hides) HapticFeedback.toggleOff else HapticFeedback.toggleOn)
               live.setHidden(hides, found)
             },
           )
-        }
-        item(key = "note", contentType = "note") {
-          Text(
-            stringResource(R.string.live_groups_note),
-            Modifier.padding(horizontal = Spacing.xl).padding(top = Spacing.xs, bottom = Spacing.m),
-            style = TypeRole.listNote.style,
-            color = palette.foreground,
-          )
+          if (term.isEmpty()) Spacer(Modifier.height(Spacing.m))
         }
       }
       items(found, key = { it.id }, contentType = { "row" }) { group ->
@@ -248,6 +247,7 @@ private fun GroupRow(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   dimmed: Boolean = false,
+  note: String? = null,
   clickLabel: String? = null,
   mark: @Composable () -> Unit = {},
 ) {
@@ -261,17 +261,20 @@ private fun GroupRow(
       .then(modifier)
       .testTag(tag),
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-    verticalAlignment = Alignment.CenterVertically,
+    // the icon stays with the label's line when a note follows it.
+    verticalAlignment = if (note == null) Alignment.CenterVertically else Alignment.Top,
   ) {
     GroupMark(icon, Modifier.alpha(if (dimmed) 0.5f else 1f))
-    Text(
-      label,
-      Modifier.weight(1f),
-      style = TypeRole.row.style,
-      color = if (dimmed) palette.glassMutedForeground else palette.foreground,
-      maxLines = 2,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+      Text(
+        label,
+        style = TypeRole.row.style,
+        color = if (dimmed) palette.glassMutedForeground else palette.foreground,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+      note?.let { Text(it, style = TypeRole.listNote.style, color = palette.glassMutedForeground) }
+    }
     mark()
   }
 }

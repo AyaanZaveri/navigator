@@ -28,6 +28,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.core.HapticFeedback
@@ -78,6 +80,9 @@ enum class PillKind {
  * semibold text, fully rounded, 24dp of side padding. A disabled pill fades
  * its label to 50%.
  *
+ * [compact] draws a 40dp pill with a smaller label in the same 48dp touch
+ * area, for a quiet button beside a sheet's title.
+ *
  *     PillButton(onClick = play, haptic = HapticFeedback.impact) { PlayActionLabel(detail = "S1 E3") }
  */
 @Composable
@@ -88,6 +93,7 @@ fun PillButton(
   minWidth: Dp = Dp.Unspecified,
   enabled: Boolean = true,
   haptic: HapticFeedback = HapticFeedback.none,
+  compact: Boolean = false,
   content: @Composable RowScope.() -> Unit,
 ) {
   val palette = NavigatorTheme.palette
@@ -97,7 +103,8 @@ fun PillButton(
   val label = if (action) palette.action.label else palette.foreground
   Row(
     modifier = modifier
-      .defaultMinSize(minWidth = minWidth, minHeight = ControlMetrics.minHeight)
+      .then(if (compact) Modifier.minimumInteractiveComponentSize() else Modifier)
+      .defaultMinSize(minWidth = minWidth, minHeight = if (compact) ControlMetrics.compactHeight else ControlMetrics.minHeight)
       .clip(CircleShape)
       .background(fill, CircleShape)
       .glassRim(CircleShape)
@@ -110,7 +117,7 @@ fun PillButton(
         haptics.play(haptic)
         onClick()
       }
-      .padding(horizontal = ControlMetrics.pillPadding),
+      .padding(horizontal = if (compact) Spacing.l else ControlMetrics.pillPadding),
     horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -118,7 +125,7 @@ fun PillButton(
       LocalContentColor provides label,
       LocalPillDetail provides if (action) palette.action.detail else palette.mutedForeground,
     ) {
-      ProvideTextStyle(TypeRole.action.style) {
+      ProvideTextStyle(if (compact) TypeRole.control.style.copy(fontWeight = FontWeight.SemiBold) else TypeRole.action.style) {
         Row(
           modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
           horizontalArrangement = Arrangement.spacedBy(Spacing.s),
