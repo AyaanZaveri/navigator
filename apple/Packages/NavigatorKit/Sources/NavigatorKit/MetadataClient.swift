@@ -87,6 +87,12 @@ public struct MetadataClient: Sendable {
 
     public func search(kind: CatalogKind, query: String, onResults: (@Sendable ([CatalogTitle]) async -> Void)? = nil) async throws -> [CatalogTitle] {
         if let selectedTMDB { return try await selectedTMDB.search(kind: kind, query: query, onResults: onResults) }
+        if let titleTMDB {
+            // seerr can be off or signed out, and search must still answer then
+            let results = try? await titleTMDB.search(kind: kind, query: query, onResults: onResults)
+            try Task.checkCancellation()
+            if let results, !results.isEmpty { return results }
+        }
         return try await cinemeta.catalog(kind: kind, query: query)
     }
 
