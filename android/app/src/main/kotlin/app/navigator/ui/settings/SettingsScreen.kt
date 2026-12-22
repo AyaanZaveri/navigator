@@ -323,7 +323,7 @@ private fun SettingsContent(
 
       metadataSettingsSection(
         resources = resources,
-        state = MetadataSectionState(metadataStatus, metadataPreferences, metadataSaving, pendingProvider, metadataError),
+        state = MetadataSectionState(metadataStatus, metadataPreferences, metadataSaving, pendingProvider, metadataError, seerrConnected = seerrSession != null),
         onRetry = metadataSettings::restore,
         onSelect = selectProvider,
         onOpenCredential = { router.open(Route.MetadataCredential(it.rawValue)) },

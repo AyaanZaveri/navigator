@@ -135,6 +135,7 @@
     <string name="settings_metadata_needs_tmdb">Needs a TMDB token</string>
     <string name="settings_metadata_open_tmdb">open the TMDB token page</string>
     <string name="settings_metadata_jellyfin_selected">Library titles use Jellyfin. Other titles use Cinemeta.</string>
+    <string name="settings_metadata_jellyfin_seerr_selected">Library titles use Jellyfin. Other titles use Seerr.</string>
     <string name="settings_metadata_provider_selected">Title details and discovery use %1$s.</string>
     <string name="settings_metadata_keys_header">API keys</string>
     <string name="settings_metadata_keys_footer">TMDB adds catalogs, title details and artwork. MDBList adds Rotten Tomatoes scores. Keys stay on this device.</string>
