@@ -18,6 +18,7 @@ import SwiftUI
 /// poster.
 struct MediaCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics
     @Environment(\.displayScale) private var displayScale
@@ -147,7 +148,7 @@ struct MediaCard: View {
                     .environment(\.colorScheme, .dark)
                     .transition(.opacity)
             } else {
-                ArtworkImage(sources: posterSources, identity: item.id)
+                ArtworkImage(sources: posterSources, identity: item.id, fallback: seerrPoster)
             }
         }
         .frame(width: width, height: (width * (landscape ? 9 / 16 : 1.5)).rounded())
@@ -254,6 +255,17 @@ struct MediaCard: View {
     private var posterSources: [URL] {
         ArtworkURL.candidates([catalogPoster ?? catalog?.title.poster], usage: .poster, pixelWidth: width * displayScale)
             + [model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }
+    }
+
+    /// Cinemeta has no poster for many titles. Seerr sends TMDB's, without a
+    /// TMDB token, so a card with nothing to draw asks it before it gives up.
+    private var seerrPoster: (() async -> URL?)? {
+        guard let title = catalog?.title, let seerr, seerr.session != nil else { return nil }
+        let metadata = model.metadataSettings.client
+        let pixels = width * displayScale
+        return {
+            ArtworkURL.candidates([await seerr.poster(for: title, metadata: metadata)], usage: .poster, pixelWidth: pixels).first
+        }
     }
 
     /// A landscape card's textless backdrop and logo, when the title has both.
