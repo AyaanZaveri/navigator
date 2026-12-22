@@ -203,7 +203,8 @@ public struct SeerrClient: Sendable {
         return SeerrTitleStatus(state: state, canRequest: seerrCanRequest(permissions: saved.permissions, type: type),
                                 seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)",
                                 // a show with some seasons on the server reads as partial while another one downloads
-                                progress: state == .available ? nil : seerrProgress(downloads))
+                                progress: state == .available ? nil : seerrProgress(downloads),
+                                poster: Self.poster(details?["posterPath"]?.text))
     }
 
     /// The TMDB ID behind an IMDb ID. Seerr looks it up with its own TMDB

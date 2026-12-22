@@ -151,6 +151,7 @@ struct SeerrClientTests {
         #expect(status.url == "http://\(stub.host)/tv/1399")
         // every open season is already requested, so the title reads as requested
         #expect(status.displayState(for: .tv) == .pending)
+        #expect(status.poster?.absoluteString == "https://image.tmdb.org/t/p/w342/show.jpg")
         #expect(stub.requests.last?.url?.path == "/api/v1/tv/1399")
     }
 

@@ -144,13 +144,16 @@ public struct SeerrTitleStatus: Sendable, Equatable {
     /// Opens the title in Seerr's own web app.
     public var url: String
     public var progress: SeerrProgress?
+    /// TMDB's poster, for a title whose own source has none.
+    public var poster: URL?
 
-    public init(state: SeerrState, canRequest: Bool, seasons: [SeerrSeason]? = nil, url: String, progress: SeerrProgress? = nil) {
+    public init(state: SeerrState, canRequest: Bool, seasons: [SeerrSeason]? = nil, url: String, progress: SeerrProgress? = nil, poster: URL? = nil) {
         self.state = state
         self.canRequest = canRequest
         self.seasons = seasons
         self.url = url
         self.progress = progress
+        self.poster = poster
     }
 
     /// The seasons a new request can still include.
