@@ -40,6 +40,24 @@ class PlayerAutoChaptersTests {
     assertEquals(listOf(Mark(0.0, "Blue Bookcase 0"), Mark(200.0, "Blue Bookcase 20")), ChapterNamer.name(engine, plan, "Film"))
   }
 
+  @Test fun `a busy model is asked again and its second look decides`() = runTest {
+    val cues = List(10) { PlayerTextCue(it * 10.0, it * 10.0 + 2, listOf("Bring the green umbrella.", "Meet me at the harbor.")[it % 2]) }
+    val plan = AutoChapters(listOf(Mark(0.0, "1")), cues, emptyList(), 100.0, true)
+    var asked = 0
+    val engine = object : AskEngine {
+      override suspend fun prewarm() = Unit
+      override fun openSession(instructions: String, tools: List<AskTool>) = object : AskSession {
+        override fun respond(prompt: String, options: AskGenerationOptions) = flow {
+          if (asked++ % 3 != 2) throw AskEngineException(AskEngineException.Reason.busy)
+          emit(if ("Phrases:" in prompt) "at the harbor\n" else "The green umbrella\nAt the harbor")
+        }
+        override fun close() = Unit
+      }
+    }
+    assertEquals(listOf(Mark(0.0, "At The Harbor")), ChapterNamer.name(engine, plan, "Film"))
+    assertEquals(6, asked)
+  }
+
   @Test fun `only English openings reach the model and the same cut is cached`() = runTest {
     var sessions = 0
     val engine = object : AskEngine {

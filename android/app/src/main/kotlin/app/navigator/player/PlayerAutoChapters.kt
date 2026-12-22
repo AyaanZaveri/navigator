@@ -44,7 +44,7 @@ internal class PlayerAutoChapters(
     val times = original.joinToString(",") { "${it.startSeconds}:${AutoChapters.generic(it.name.orEmpty())}" }
     val edges = skips.joinToString(",") { "${it.text} ${it.start}-${it.end}" }
     val identity = listOf(account, session.itemID, session.mediaSourceID, duration, times, edges).joinToString("|")
-    val key = "navigator.chapters.v1." + identity.sha256Hex()
+    val key = "navigator.chapters.v2." + identity.sha256Hex()
     store.getString(key)?.let { data ->
       runCatching { NavigatorJson.decodeFromString<List<Mark>>(data) }.getOrNull()?.let { return it }
     }
@@ -59,7 +59,7 @@ internal class PlayerAutoChapters(
         AutoChapters(if (markers == null) existing else emptyList(), cues, skips, duration, item.kind == MediaKind.episode)
       }
       val title = listOfNotNull(item.seriesName, item.episodeCode, item.name, item.year).joinToString(" · ").take(200)
-      val marks = ChapterNamer.name(engine, plan, "$title · ${duration.toInt()}s · $edges")
+      val marks = ChapterNamer.name(engine, plan, title)
       currentCoroutineContext().ensureActive()
       if (marks.isNotEmpty()) store.setString(key, NavigatorJson.encodeToString(marks))
       return marks
