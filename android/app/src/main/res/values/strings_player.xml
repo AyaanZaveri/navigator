@@ -35,8 +35,6 @@
     <string name="player_remaining">Time remaining %1$s</string>
     <string name="player_total">Total duration %1$s</string>
     <string name="player_time_toggle">switch between remaining time and total duration</string>
-    <string name="player_seek_back_action">Back 10 seconds</string>
-    <string name="player_seek_forward_action">Forward 10 seconds</string>
 
     <!-- seek feedback -->
     <string name="player_seek_feedback_back">-%1$ds</string>

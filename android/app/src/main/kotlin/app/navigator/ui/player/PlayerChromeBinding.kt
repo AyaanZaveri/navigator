@@ -72,6 +72,8 @@ internal fun PlayerUiState.chromeState(metadata: PlayerMetadata, upNextCoversTra
     isPlaying = isPlaying,
     ended = ended,
     canSeek = canSeek,
+    skipBackward = skipBackward,
+    skipForward = skipForward,
     speedBoost = speedBoost,
     buffering = isBuffering,
     nextEpisodeName = nextEpisode?.name,
@@ -97,6 +99,8 @@ internal fun PlayerUiState.timelineState(chapters: List<PlayerChapter>): PlayerT
   chapters = chapters,
   segments = timelineSegments,
   canSeek = canSeek,
+  skipBackward = skipBackward,
+  skipForward = skipForward,
   showTotalDuration = showTotalDuration,
   previewsEnabled = previewsEnabled,
 )
@@ -193,7 +197,7 @@ internal fun PlayerUiState.upNextState(stillSources: List<String>, received: Ins
 }
 
 /** The double-tap seek flash. */
-internal fun SeekFeedback.toState(): PlayerSeekFeedbackState = PlayerSeekFeedbackState(forward = forward, amount = amount)
+internal fun SeekFeedback.toState(): PlayerSeekFeedbackState = PlayerSeekFeedbackState(forward = forward, amount = amount, step = step)
 
 /** The Up Next card's vertical center from the stage bottom, in dp. */
 internal object PlayerContinuationPlacement {

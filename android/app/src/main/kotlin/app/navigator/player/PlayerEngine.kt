@@ -3,6 +3,7 @@ package app.navigator.player
 import app.navigator.core.ExternalSubtitle
 import app.navigator.core.PlaybackClient
 import app.navigator.core.PlaybackSession
+import app.navigator.core.SkipInterval
 import app.navigator.core.TrackOption
 import app.navigator.core.player.PlayerTrackDisplay
 import app.navigator.core.player.PlayerTrackLanguage
@@ -64,8 +65,18 @@ data class PlayerLoadRequest(
   val autoplay: Boolean = true,
   /** A direct play url, so the engine reads warmed opening bytes from the prefetch cache. */
   val readsWarmBytes: Boolean = false,
+  /** How far the media session's rewind and fast forward commands jump. */
+  val skipBackward: SkipInterval = SkipInterval.default,
+  val skipForward: SkipInterval = SkipInterval.default,
 ) {
-  constructor(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Boolean = true, headers: Map<String, String> = session.httpHeaders) : this(
+  constructor(
+    session: PlaybackSession,
+    nowPlaying: PlayerNowPlaying,
+    autoplay: Boolean = true,
+    headers: Map<String, String> = session.httpHeaders,
+    skipBackward: SkipInterval = SkipInterval.default,
+    skipForward: SkipInterval = SkipInterval.default,
+  ) : this(
     url = session.url,
     headers = headers,
     startSeconds = session.startSeconds,
@@ -73,6 +84,8 @@ data class PlayerLoadRequest(
     nowPlaying = nowPlaying,
     autoplay = autoplay,
     readsWarmBytes = PlaybackPrefetch.canWarmBytes(session),
+    skipBackward = skipBackward,
+    skipForward = skipForward,
   )
 }
 

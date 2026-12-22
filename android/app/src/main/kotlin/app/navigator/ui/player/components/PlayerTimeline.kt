@@ -136,7 +136,7 @@ object PlayerTimelineMetrics {
  * otherwise a small time bubble.
  *
  * While [visible] is false the bar takes no touches but stays reachable by
- * TalkBack, which adjusts it in 10 second steps through [onSeekBy].
+ * TalkBack, which adjusts it by the skip intervals through [onSeekBy].
  */
 @Composable
 fun PlayerTimeline(
@@ -194,8 +194,8 @@ fun PlayerTimeline(
 
   val timelineLabel = stringResource(R.string.player_timeline)
   val value = stringResource(R.string.player_timeline_value, PlayerClockFormat.spoken(state.currentTime), PlayerClockFormat.spoken(duration))
-  val backLabel = stringResource(R.string.player_seek_back_action)
-  val forwardLabel = stringResource(R.string.player_seek_forward_action)
+  val backLabel = stringResource(R.string.player_back_seconds, state.skipBackward.rawValue)
+  val forwardLabel = stringResource(R.string.player_forward_seconds, state.skipForward.rawValue)
 
   Box(
     modifier = modifier
@@ -208,14 +208,14 @@ fun PlayerTimeline(
         stateDescription = value
         progressBarRangeInfo = ProgressBarRangeInfo(playback.toFloat(), 0f..1f)
         if (state.canSeek && duration > 0) {
-          // talkback's adjust gestures move 10 seconds, the swift adjustable action.
+          // talkback's adjust gestures move by the skip intervals, the swift adjustable action.
           setProgress { target ->
-            onSeekBy(if (target >= playback) PlayerTimelineMath.seekStep else -PlayerTimelineMath.seekStep)
+            onSeekBy(if (target >= playback) state.skipForward.seconds else -state.skipBackward.seconds)
             true
           }
           customActions = listOf(
-            CustomAccessibilityAction(backLabel) { onSeekBy(-PlayerTimelineMath.seekStep); true },
-            CustomAccessibilityAction(forwardLabel) { onSeekBy(PlayerTimelineMath.seekStep); true },
+            CustomAccessibilityAction(backLabel) { onSeekBy(-state.skipBackward.seconds); true },
+            CustomAccessibilityAction(forwardLabel) { onSeekBy(state.skipForward.seconds); true },
           )
         }
       }

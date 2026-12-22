@@ -3,6 +3,7 @@ package app.navigator.player
 import app.navigator.core.HapticFeedback
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
+import app.navigator.core.SkipInterval
 import app.navigator.core.SkipSegment
 import app.navigator.core.StreamingQuality
 import app.navigator.core.player.PlayerTrackDisplay
@@ -18,7 +19,7 @@ enum class PlayerDrawer {
 }
 
 /** The transient pill after a double tap: "10" back or forward, adding up on repeats. */
-data class SeekFeedback(val forward: Boolean, val amount: Int)
+data class SeekFeedback(val forward: Boolean, val amount: Int, val step: Int)
 
 /** The names and artwork the loading screen and the chrome show. */
 data class PlayerTitle(
@@ -103,6 +104,8 @@ data class PlayerUiState(
   /** The end of the buffered range, in seconds. */
   val buffered: Double = 0.0,
   val canSeek: Boolean = false,
+  val skipBackward: SkipInterval = SkipInterval.default,
+  val skipForward: SkipInterval = SkipInterval.default,
   /** The clock moved a second past the first frame. */
   val progressed: Boolean = false,
 
@@ -113,7 +116,7 @@ data class PlayerUiState(
   val controlsVisible: Boolean = true,
   /** The title and utility row; hidden while scrubbing. */
   val secondaryVisible: Boolean = true,
-  /** Back 10, play and forward 10. */
+  /** Skip backward, play and skip forward. */
   val centerVisible: Boolean = false,
   val drawer: PlayerDrawer? = null,
   val scrubbing: Boolean = false,
