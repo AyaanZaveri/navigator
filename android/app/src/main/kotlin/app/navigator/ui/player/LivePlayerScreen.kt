@@ -88,6 +88,7 @@ import app.navigator.ui.player.components.PlayerIcon
 import app.navigator.ui.player.components.PlayerIconView
 import app.navigator.ui.player.components.PlayerLoadingView
 import app.navigator.ui.player.components.PlayerMotion
+import app.navigator.ui.player.components.PlayerScrim
 import app.navigator.ui.player.components.PlayerSeekFeedback
 import app.navigator.ui.player.components.PlayerStatusPill
 import app.navigator.ui.player.components.PlayerStatusText
@@ -187,8 +188,10 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
   val backdrop = rememberPlayerBackdrop()
   PlayerBackdropCopier(
     backdrop,
+    engine,
     active = !pictureInPicture.active &&
       (state.controlsVisible || state.seekFeedback != null || state.isBuffering || state.reconnecting || adjustments.kind != null),
+    covered = !state.live,
   )
 
   CompositionLocalProvider(LocalPlayerBackdrop provides backdrop) {
@@ -236,7 +239,7 @@ private fun BoxScope.LiveOverlay(
       if (reduceMotion) snap() else PlayerMotion.ease(if (state.controlsVisible) PlayerMotion.chromeIn else PlayerMotion.chromeOut),
       label = "live scrim",
     )
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = scrim }.background(PlayerColors.scrim))
+    PlayerScrim { scrim }
     PlayerTransport(
       isPlaying = state.isPlaying,
       ended = false,

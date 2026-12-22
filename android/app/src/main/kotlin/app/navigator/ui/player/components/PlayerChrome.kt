@@ -150,12 +150,7 @@ fun PlayerChrome(
       .then(if (state.openDrawer != null) Modifier.clearAndSetSemantics { } else Modifier),
   ) {
     if (state.live) {
-      Box(
-        Modifier
-          .fillMaxSize()
-          .graphicsLayer { alpha = if (reduceMotion) (if (controls) 1f else 0f) else scrimAlpha }
-          .background(PlayerColors.scrim),
-      )
+      PlayerScrim { if (reduceMotion) (if (controls) 1f else 0f) else scrimAlpha }
       PlayerTransport(
         isPlaying = state.isPlaying,
         ended = state.ended,

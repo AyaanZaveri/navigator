@@ -282,7 +282,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
       state.upNextVisible || state.skipPillVisible || state.seekFeedback != null ||
       state.speedBoost || state.isBuffering || adjustments.kind != null
     )
-  PlayerBackdropCopier(backdrop, active = glassVisible)
+  PlayerBackdropCopier(backdrop, engine, active = glassVisible, covered = state.loading || state.failed)
 
   CompositionLocalProvider(LocalPlayerBackdrop provides backdrop) {
     BoxWithConstraints(

@@ -38,13 +38,22 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object PlayerColors {
   /** The top and bottom legibility gradient behind the chrome. */
-  val scrim: Brush = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.49f),
-    0.22f to Color.Black.copy(alpha = 0.22f),
-    0.56f to Color.Black.copy(alpha = 0.22f),
-    0.78f to Color.Black.copy(alpha = 0.56f),
-    1f to Color.Black.copy(alpha = 0.88f),
-  )
+  val scrim: Brush by lazy { scrim(0f, Float.POSITIVE_INFINITY) }
+
+  /** [scrim] from [top] to [bottom], in px, for a surface that covers only a part of it. */
+  fun scrim(top: Float, bottom: Float): Brush =
+    Brush.verticalGradient(*scrimStops.map { (at, alpha) -> at to Color.Black.copy(alpha = alpha) }.toTypedArray(), startY = top, endY = bottom)
+
+  private val scrimStops = listOf(0f to 0.49f, 0.22f to 0.22f, 0.56f to 0.22f, 0.78f to 0.56f, 1f to 0.88f)
+
+  /** How dark [scrim] is [at] of the way down, 0 to 1. */
+  fun scrimAlpha(at: Float): Float {
+    val y = at.coerceIn(0f, 1f)
+    val next = scrimStops.indexOfFirst { it.first >= y }.coerceAtLeast(1)
+    val (from, a) = scrimStops[next - 1]
+    val (to, b) = scrimStops[next]
+    return a + (b - a) * (y - from) / (to - from)
+  }
 
   val time: Color = Color.White.copy(alpha = 0.72f)
   val metadata: Color = Color.White.copy(alpha = 0.78f)

@@ -191,4 +191,11 @@ class FrameRateMeterTests {
     }
     assertEquals(60, Math.round(meter.rate!!))
   }
+
+  @Test
+  fun unevenStampsReadAsTheRateTheyAreNear() {
+    val meter = FrameRateMeter()
+    repeat(40) { meter.add(it * 16_900L) }
+    assertEquals(60.0, meter.rate)
+  }
 }

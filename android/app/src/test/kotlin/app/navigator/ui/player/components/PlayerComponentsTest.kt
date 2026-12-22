@@ -291,4 +291,12 @@ class PlayerVideoGlassTest {
     val c = channel.toDouble()
     return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
   }
+
+  @Test
+  fun `the scrim's darkness follows its gradient`() {
+    assertEquals(0.49f, PlayerColors.scrimAlpha(-1f), 1e-4f)
+    assertEquals(0.22f, PlayerColors.scrimAlpha(0.4f), 1e-4f)
+    assertEquals(0.39f, PlayerColors.scrimAlpha(0.67f), 1e-4f)
+    assertEquals(0.88f, PlayerColors.scrimAlpha(1f), 1e-4f)
+  }
 }

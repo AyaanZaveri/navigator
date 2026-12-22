@@ -103,8 +103,16 @@ class ExoPlayerEngine(
 
   /** The channel being recorded, for a live stream that is not a playlist. */
   private var recording: LiveRecording? = null
-  private var isLive = false
+  @Volatile private var isLive = false
   private val frameRate = FrameRateMeter()
+
+  /** Told when a frame goes to the surface, with the `System.nanoTime` it shows at. Called off the main thread. */
+  @Volatile var onFrameReleased: ((Long) -> Unit)? = null
+  // the player takes one listener, so the meter and the glass share it.
+  private val frameListener = VideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, _, _ ->
+    if (isLive) frameRate.add(presentationTimeUs)
+    onFrameReleased?.invoke(releaseTimeNs)
+  }
 
   private val listener = object : Player.Listener {
     override fun onRenderedFirstFrame() {
@@ -147,6 +155,8 @@ class ExoPlayerEngine(
   }
 
   init {
+    // films need it too: the glass over the video copies each frame as it goes out.
+    player.setVideoFrameMetadataListener(frameListener)
     player.addListener(listener)
   }
 
@@ -351,7 +361,6 @@ class ExoPlayerEngine(
     recording = null
     firstFrame = false
     frameRate.reset()
-    player.setVideoFrameMetadataListener(frameRate)
     // a channel's captions have no control yet, as on ios.
     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
     val item = MediaItem.Builder().setUri(request.url).setMediaMetadata(metadata(request.nowPlaying))
@@ -559,8 +568,7 @@ class ExoPlayerEngine(
 }
 
 /** Counts frames from the times the renderer shows them at. */
-@OptIn(UnstableApi::class)
-internal class FrameRateMeter : VideoFrameMetadataListener {
+internal class FrameRateMeter {
   private val gaps = ArrayDeque<Long>()
   private var last = C.TIME_UNSET
 
@@ -568,16 +576,15 @@ internal class FrameRateMeter : VideoFrameMetadataListener {
   @Volatile var rate: Double? = null
     private set
 
-  override fun onVideoFrameAboutToBeRendered(presentationTimeUs: Long, releaseTimeNs: Long, format: Format, mediaFormat: android.media.MediaFormat?) =
-    add(presentationTimeUs)
-
   @Synchronized fun add(presentationTimeUs: Long) {
     val gap = presentationTimeUs - last
     if (last != C.TIME_UNSET && gap in 1..200_000) gaps.addLast(gap)
     last = presentationTimeUs
     if (gaps.size < SAMPLE) return
     // the middle gap, since a dropped frame doubles one.
-    val found = 1_000_000.0 / gaps.sorted()[SAMPLE / 2]
+    val measured = 1_000_000.0 / gaps.sorted()[SAMPLE / 2]
+    // some channels stamp their frames a little unevenly, which made 60 frames read as 59.
+    val found = STANDARD.minBy { Math.abs(it - measured) }.takeIf { Math.abs(it - measured) < it * 0.03 } ?: measured
     gaps.clear()
     // a change of one frame is the clock's rounding, and would make the badge flicker.
     if (rate.let { it == null || Math.abs(it - found) > 1.5 }) rate = found
@@ -591,6 +598,7 @@ internal class FrameRateMeter : VideoFrameMetadataListener {
 
   private companion object {
     const val SAMPLE = 25
+    val STANDARD = listOf(24.0, 25.0, 30.0, 50.0, 60.0)
   }
 }
 
