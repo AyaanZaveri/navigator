@@ -247,6 +247,15 @@ internal val BaseItemDto.catalogKind: CatalogKind?
     else -> null
   }
 
+/**
+ * Some servers, such as AIOStreams, also list each live channel as a
+ * movie. It has nothing a movie has, not even a length, and its picture
+ * is a square or wide logo in place of a tall poster.
+ */
+internal val BaseItemDto.looksLikeLiveChannel: Boolean
+  get() = type == BaseItemKind.MOVIE && providerIds.isNullOrEmpty() && productionYear == null && premiereDate == null &&
+    runTimeTicks == null && (primaryImageAspectRatio ?: 0.0) >= 1
+
 public suspend fun JellyfinService.loadTitleDetails(id: String, metadata: MetadataClient? = null): TitleDetails {
   val dto = client.libraryApi.getItem(itemId = id.jellyfinUUID(), userId = session.userID.jellyfinUUID()).content
   var details = TitleDetails(dto) ?: throw JellyfinService.ServiceError.NoPlayableSource

@@ -73,6 +73,7 @@ public class JellyfinService internal constructor(
   internal val libraryIndexMemory: LibraryIndexMemory = LibraryIndexMemory()
   internal val seriesProviderIDMemory: SeriesProviderIDMemory = SeriesProviderIDMemory()
   internal val userConfigurationWriter: UserConfigurationWriter = UserConfigurationWriter()
+  internal val liveGroupMemory: LiveGroupMemory = LiveGroupMemory()
 
   private val timedClients = ConcurrentHashMap<Double, ApiClient>()
 

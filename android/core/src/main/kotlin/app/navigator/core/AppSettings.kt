@@ -125,6 +125,24 @@ public enum class AppearancePreference(public val rawValue: String) {
   }
 }
 
+/** Where channel logos come from. */
+// swift keeps this in EPGLogoDirectory.swift. it is here because the setting needs it.
+public enum class ChannelLogoSource(public val rawValue: String) {
+  /** The server's logos, with sharper ones for those that are small or missing. */
+  automatic("automatic"),
+
+  /** iptv-epg.org first, then as `automatic`. */
+  iptvEPG("iptv-epg"),
+
+  /** Only what the server has. */
+  server("server"),
+  ;
+
+  public companion object {
+    public fun fromRawValue(raw: String): ChannelLogoSource? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
 /**
  * Person-facing preferences, saved in a `SettingsStore`. The app reads one
  * shared instance and applies it app-wide.
@@ -135,6 +153,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     public const val hapticsEnabled: String = "navigator.haptics.enabled"
     public const val liquidGlassEnabled: String = "navigator.liquidGlass.enabled"
     public const val askNavigatorEnabled: String = "navigator.askNavigator.enabled"
+    public const val channelLogoSource: String = "navigator.liveTV.channelLogos"
     public const val subtitleSize: String = "navigator.subtitles.size"
     public const val subtitleColor: String = "navigator.subtitles.color"
     public const val subtitleOutline: String = "navigator.subtitles.outline"
@@ -187,6 +206,18 @@ public class AppSettings(private val defaults: SettingsStore) {
   public fun setAskNavigatorEnabled(value: Boolean) {
     _askNavigatorEnabled.value = value
     defaults.setBoolean(Key.askNavigatorEnabled, value)
+  }
+
+  private val _channelLogoSource = MutableStateFlow(
+    defaults.getString(Key.channelLogoSource)?.let { ChannelLogoSource.fromRawValue(it) } ?: ChannelLogoSource.automatic,
+  )
+
+  /** Where channel logos come from. Automatic by default: it needs no download. */
+  public val channelLogoSource: StateFlow<ChannelLogoSource> = _channelLogoSource.asStateFlow()
+
+  public fun setChannelLogoSource(value: ChannelLogoSource) {
+    _channelLogoSource.value = value
+    defaults.setString(Key.channelLogoSource, value.rawValue)
   }
 
   private val _subtitleSize = MutableStateFlow(
