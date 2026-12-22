@@ -23,6 +23,7 @@ struct LiveRows: Decodable {
         let start: Date?
         let end: Date?
         let current: Airing?
+        let genres: [String]?
 
         /// What a channel in the list has on now.
         struct Airing: Decodable {
@@ -61,6 +62,7 @@ struct LiveRows: Decodable {
             case start = "StartDate"
             case end = "EndDate"
             case current = "CurrentProgram"
+            case genres = "Genres"
         }
 
         var channel: LiveChannel? {
@@ -68,7 +70,7 @@ struct LiveRows: Decodable {
             return LiveChannel(id: id, name: name, number: number?.nonBlank,
                                logo: imageTags?["Primary"].map { ImageRef(itemID: id, kind: .primary, tag: $0) },
                                isFavorite: userData?.isFavorite ?? false,
-                               current: current?.program(channelID: id))
+                               current: current?.program(channelID: id), group: genres?.first?.nonBlank)
         }
 
         var program: LiveProgram? {
@@ -161,6 +163,8 @@ extension JellyfinService: LiveTVSource {
             ("enableUserData", "true"),
             // a row can then say what is on before its schedule arrives.
             ("addCurrentProgram", "true"),
+            // a playlist server keeps the provider's group here, for the hidden ones.
+            ("fields", "Genres"),
         ] + filter)
         let reply = try await client.send(request).value
         let channels = (reply.items ?? []).compactMap(\.channel)
@@ -190,17 +194,18 @@ extension JellyfinService: LiveTVSource {
 
     /// Channels whose name matches, with what is on now.
     // the channel list has no search of its own; the item search covers channels.
-    public func searchLiveChannels(_ term: String, limit: Int = 20) async throws -> [LiveChannel] {
+    public func searchLiveChannels(_ term: String, hiding hidden: Set<String> = [], limit: Int = 20) async throws -> [LiveChannel] {
         let request = Request<LiveRows>(path: "/Items", query: [
             ("userId", session.userID),
             ("searchTerm", term),
             ("includeItemTypes", "TvChannel"),
             ("recursive", "true"),
+            ("fields", "Genres"),
             // the server's own order is not by match, so the best ones can be far down.
             ("limit", String(max(limit, 300))),
             ("enableTotalRecordCount", "false"),
         ])
-        let found = (try await client.send(request).value.items ?? []).compactMap(\.channel)
+        let found = (try await client.send(request).value.items ?? []).compactMap(\.channel).filter { !$0.isIn(hidden) }
         return Array(found.bestMatches(for: term).prefix(limit))
     }
 

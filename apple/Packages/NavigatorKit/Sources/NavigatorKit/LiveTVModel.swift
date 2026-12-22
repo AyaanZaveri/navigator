@@ -11,6 +11,9 @@ public final class LiveTVModel {
     /// The provider's groups or the kinds of program. Nil while they load.
     public private(set) var groups: [LiveChannelGroup]?
     public private(set) var selected: LiveChannelGroup
+    /// The names of the provider's groups the viewer does not want to see.
+    /// Their channels leave the guide and Search. Favorites always stay.
+    public private(set) var hiddenGroups: Set<String>
     public private(set) var guide: LiveGuideStore
     /// The favorite channels, each with what is on now.
     public private(set) var favorites: [LiveChannel] = []
@@ -18,6 +21,8 @@ public final class LiveTVModel {
     public let source: any LiveTVSource
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let accountKey: String
+    /// What the guide on screen leaves out.
+    @ObservationIgnored private var guideHides: Set<String>
 
     /// Enough for a Home rail and for channel up and down.
     static let favoriteLimit = 100
@@ -30,11 +35,38 @@ public final class LiveTVModel {
         isAvailable = defaults.bool(forKey: "livetv.available.\(accountKey)")
         let group = Self.savedGroup(defaults.string(forKey: "livetv.group.\(accountKey)"))
         selected = group
-        guide = LiveGuideStore(group: group, source: source)
+        let hidden = Set(defaults.stringArray(forKey: "livetv.hidden.\(accountKey)") ?? [])
+        hiddenGroups = hidden
+        guideHides = hidden
+        guide = LiveGuideStore(group: group, source: source, hidden: group == .all ? hidden : [])
     }
 
     /// Every group the guide offers, in order.
-    public var choices: [LiveChannelGroup] { [.all, .favorites] + (groups ?? []) }
+    public var choices: [LiveChannelGroup] { [.all, .favorites] + (groups ?? []).filter { !isHidden($0) } }
+
+    /// The groups the viewer can hide.
+    public var providerGroups: [LiveChannelGroup] {
+        (groups ?? []).filter { if case .named = $0 { true } else { false } }
+    }
+
+    public func isHidden(_ group: LiveChannelGroup) -> Bool {
+        if case let .named(name) = group { hiddenGroups.contains(name) } else { false }
+    }
+
+    /// Hides or shows groups. The guide follows with `applyHidden()`, so
+    /// that a viewer who hides ten groups loads the list once.
+    public func setHidden(_ hidden: Bool, _ groups: [LiveChannelGroup]) {
+        let names = groups.compactMap { if case let .named(name) = $0 { name } else { nil } }
+        if hidden { hiddenGroups.formUnion(names) } else { hiddenGroups.subtract(names) }
+        defaults.set(hiddenGroups.sorted(), forKey: "livetv.hidden.\(accountKey)")
+    }
+
+    /// Loads the guide again without the groups hidden since the last time.
+    public func applyHidden() {
+        if isHidden(selected) { return select(.all) }
+        guard selected == .all, guideHides != hiddenGroups else { return }
+        openGuide(.all)
+    }
 
     /// Asks whether the server has live TV. A failure keeps the last answer.
     public func checkAvailability() async {
@@ -58,8 +90,14 @@ public final class LiveTVModel {
     public func select(_ group: LiveChannelGroup) {
         guard group != selected else { return }
         selected = group
-        guide = LiveGuideStore(group: group, source: source)
+        openGuide(group)
         defaults.set(group.id, forKey: "livetv.group.\(accountKey)")
+    }
+
+    private func openGuide(_ group: LiveChannelGroup) {
+        guideHides = hiddenGroups
+        // a group on its own has nothing to leave out, and favorites always show.
+        guide = LiveGuideStore(group: group, source: source, hidden: group == .all ? hiddenGroups : [])
         let guide = guide
         Task { await guide.start() }
     }

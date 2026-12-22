@@ -49,6 +49,14 @@ public final class LiveGuideStore {
     @ObservationIgnored private var changedFavorites: [String: Bool] = [:]
     /// A reload makes answers to older requests stale.
     @ObservationIgnored private var generation = 0
+    /// Groups left out of the list. No server can leave out a group, so the
+    /// store reads the pages in order and keeps the other channels.
+    @ObservationIgnored private let hidden: Set<String>
+    @ObservationIgnored private var kept: [LiveChannel] = []
+    /// The next page to read for `kept`. Nil when all are in.
+    @ObservationIgnored private var unread: Int?
+    /// A reload reads from the start, and the old rows stay until it is as far.
+    @ObservationIgnored private var catchesUp = false
     @ObservationIgnored private var shown: (rows: Range<Int>, from: Date, to: Date)?
 
     private struct ScheduleKey: Hashable {
@@ -56,8 +64,10 @@ public final class LiveGuideStore {
         let chunk: Int
     }
 
-    public init(group: LiveChannelGroup, source: any LiveTVSource, opening: Int = LiveGuideStore.opening, pageSize: Int = LiveGuideStore.pageSize) {
+    public init(group: LiveChannelGroup, source: any LiveTVSource, hidden: Set<String> = [], opening: Int = LiveGuideStore.opening,
+                pageSize: Int = LiveGuideStore.pageSize) {
         self.group = group
+        self.hidden = hidden
         self.source = source
         self.opening = min(opening, pageSize)
         self.pageSize = pageSize
@@ -116,7 +126,8 @@ public final class LiveGuideStore {
         do {
             let page = try await source.liveChannels(in: group, startIndex: 0, limit: pageSize)
             guard mine == generation else { return }
-            pages = [:]
+            if hidden.isEmpty { pages = [:] }
+            catchesUp = !hidden.isEmpty
             programs = [:]
             loadedChunks = [:]
             fullPages = []
@@ -144,15 +155,21 @@ public final class LiveGuideStore {
         for (number, page) in pages {
             for (index, channel) in page.enumerated() where channel.id == channelID { pages[number]?[index].isFavorite = favorite }
         }
+        for index in kept.indices where kept[index].id == channelID { kept[index].isFavorite = favorite }
     }
 
     // MARK: Loading
 
     /// Sends the most useful requests the limit allows. Each answer calls it again.
     private func loadNext() {
-        guard let total, total > 0, retryTask == nil else { return }
+        guard let total, retryTask == nil else { return }
+        if let unread, pagesInFlight.isEmpty {
+            pagesInFlight.insert(unread)
+            Task { [weak self] in await self?.loadPage(unread, limit: self?.pageSize ?? 0) }
+        }
+        guard total > 0 else { return }
         let rows = (shown?.rows ?? 0..<0).clamped(to: 0..<total)
-        while pagesInFlight.count < Self.requestLimit, let page = nextPage(rows: rows, total: total) {
+        while hidden.isEmpty, pagesInFlight.count < Self.requestLimit, let page = nextPage(rows: rows, total: total) {
             pagesInFlight.insert(page)
             Task { [weak self] in await self?.loadPage(page, limit: self?.pageSize ?? 0) }
         }
@@ -225,7 +242,7 @@ public final class LiveGuideStore {
     private func take(_ answer: LiveChannelPage, page: Int, limit: Int) {
         // the reply often says what is on now, so a row has its program at once.
         var next = programs
-        pages[page] = answer.channels.map { channel in
+        let channels = answer.channels.map { channel in
             var channel = channel
             if let favorite = changedFavorites[channel.id] { channel.isFavorite = favorite }
             if let current = channel.current, next[channel.id] == nil { next[channel.id] = [current] }
@@ -233,9 +250,28 @@ public final class LiveGuideStore {
             return channel
         }
         programs = next
+        guard hidden.isEmpty else { return keep(channels, page: page, limit: limit, total: answer.total) }
+        pages[page] = channels
         if limit >= pageSize || answer.total <= limit { fullPages.insert(page) }
         total = answer.total
         phase = .loaded
+    }
+
+    /// Adds a page's channels that are not hidden to the end of the list, so
+    /// no row moves while the list is read.
+    private func keep(_ channels: [LiveChannel], page: Int, limit: Int, total serverTotal: Int) {
+        if page == 0 { kept = [] }
+        kept += channels.filter { !$0.isIn(hidden) }
+        // the opening page is only its first few, so it is read again in full.
+        let read = limit >= pageSize ? page + 1 : 0
+        unread = (limit >= pageSize ? read * pageSize : limit) < serverTotal ? read : nil
+        if catchesUp, unread != nil, kept.count < total ?? 0 { return }
+        catchesUp = false
+        pages = Dictionary(uniqueKeysWithValues: stride(from: 0, to: kept.count, by: pageSize).map {
+            ($0 / pageSize, Array(kept[$0..<min(kept.count, $0 + pageSize)]))
+        })
+        total = kept.count
+        phase = kept.isEmpty && unread != nil ? .loading : .loaded
     }
 
     private func loadSchedule(_ ids: [String], chunk: Int) async {

@@ -76,7 +76,8 @@ private actor FakeLiveTV: LiveTVSource {
 
     func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
         channelRequests.append(startIndex)
-        let all = (0..<150).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", isFavorite: favorites.contains("c\($0)"), current: airing["c\($0)"]) }
+        let all = (0..<150).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", isFavorite: favorites.contains("c\($0)"), current: airing["c\($0)"],
+                                               group: $0 < 60 ? "NEWS" : $0 < 100 ? "SPORTS" : nil) }
         let listed = group == .favorites ? all.filter(\.isFavorite) : all
         return LiveChannelPage(channels: Array(listed.dropFirst(startIndex).prefix(limit)), total: listed.count)
     }
@@ -189,6 +190,45 @@ struct LiveTVStoreTests {
         let other = LiveTVModel(source: FakeLiveTV(), accountKey: "b", defaults: defaults)
         #expect(!other.isAvailable)
         #expect(other.selected == .all)
+    }
+
+    @Test func hiddenGroupsLeaveTheListWithoutMovingARow() async {
+        let store = LiveGuideStore(group: .all, source: FakeLiveTV(), hidden: ["NEWS"], opening: 10, pageSize: 50)
+        await store.start()
+        // the first channels are all hidden, which is not an empty list.
+        #expect(store.phase == .loading)
+        store.show(rows: 0..<10, from: at(0), to: at(1))
+        await until { store.total == 40 || store.total == 90 }
+        #expect(store.channel(at: 0)?.id == "c60")
+        await until { store.total == 90 }
+        #expect(store.channel(at: 0)?.id == "c60")
+        #expect(store.channel(at: 40)?.id == "c100")
+        #expect(store.channel(at: 89)?.id == "c149")
+        await until { store.program(on: "c60", at: at(0.5)) != nil }
+        #expect(store.program(on: "c60", at: at(0.5)) != nil)
+        // a reload keeps the rows it has not read again yet.
+        await store.reload()
+        #expect(store.total == 90)
+    }
+
+    @Test func hiddenGroupsAreSavedAndLeaveTheChoices() async {
+        let defaults = defaults()
+        let model = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
+        await model.start()
+        model.select(.named("SPORTS"))
+        model.setHidden(true, [.named("SPORTS"), .favorites])
+        model.applyHidden()
+        #expect(model.choices == [.all, .favorites, .named("NEWS")])
+        #expect(model.selected == .all)
+        await until { model.guide.total == 110 }
+        #expect(model.guide.total == 110)
+
+        let next = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
+        #expect(next.hiddenGroups == ["SPORTS"])
+        next.setHidden(false, next.hiddenGroups.map { .named($0) })
+        next.applyHidden()
+        await until { next.guide.total == 150 }
+        #expect(next.guide.total == 150)
     }
 
     @Test func aGroupTheProviderDroppedFallsBackToEveryChannel() async {

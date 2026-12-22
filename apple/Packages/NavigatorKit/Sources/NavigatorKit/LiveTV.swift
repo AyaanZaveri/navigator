@@ -9,15 +9,21 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     public var isFavorite: Bool
     /// What is on, when the reply that made the channel asked for it.
     public var current: LiveProgram?
+    /// The provider's group the channel is in.
+    public var group: String?
 
-    public init(id: String, name: String, number: String? = nil, logo: ImageRef? = nil, isFavorite: Bool = false, current: LiveProgram? = nil) {
+    public init(id: String, name: String, number: String? = nil, logo: ImageRef? = nil, isFavorite: Bool = false, current: LiveProgram? = nil,
+                group: String? = nil) {
         self.id = id
         self.name = name
         self.number = number
         self.logo = logo
         self.isFavorite = isFavorite
         self.current = current
+        self.group = group
     }
+
+    func isIn(_ groups: Set<String>) -> Bool { group.map(groups.contains) ?? false }
 }
 
 extension [LiveChannel] {
