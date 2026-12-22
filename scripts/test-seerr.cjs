@@ -137,6 +137,38 @@ assert.equal(desktop(() => api.normalizeSeerrServer('192.168.1.20:5055')), 'http
     assert.equal(await titles.seerrTMDBId(connected, 'tt0137523', 'movie'), 550, 'the type picks the right match');
     assert.equal(calls[0].url, 'https://r.example.com/api/v1/search?query=imdb%3Att0137523');
 
+    // Titles from Seerr read like TMDB's own answers.
+    const metadata = load('lib/server/seerr/metadata.ts', { 'server-only': {}, './api': api,
+        '@/lib/server/metadata-cache': load('lib/server/metadata-cache.ts', { 'server-only': {} }, { ...fixture, Buffer }) }, fixture);
+    const { seerrRoute, toTMDB, readSeerrMetadata } = metadata;
+    const asked = (path, params) => { const route = seerrRoute(path, params); return route && plain({ path: route.path, query: route.query }); };
+    assert.deepEqual(asked('movie/550', { language: 'en-US', append_to_response: 'credits' }), { path: '/movie/550', query: { language: 'en-US' } }, 'seerr answers 400 to a parameter it does not know');
+    assert.deepEqual(asked('find/tt0137523', { external_source: 'imdb_id' }), { path: '/search', query: { query: 'imdb:tt0137523' } });
+    assert.deepEqual(asked('search/tv', { query: 'imdb:tt1 alien', include_adult: false }).query, { query: 'imdb tt1 alien', page: 1 }, 'a typed prefix is not a lookup');
+    assert.equal(asked('tv/1396/season/2/episode/3').path, '/tv/1396/season/2');
+    for (const path of ['movie/550/images', 'discover/movie', 'trending/movie/week', 'movie/../auth/me', 'person/1/images', 'tv/1396/season/x']) assert.equal(seerrRoute(path), null, path);
+    assert.deepEqual(plain(toTMDB({ posterPath: '/a.jpg', collection: { id: 10 }, releases: { results: [] }, mediaInfo: { id: 1 },
+        episodes: [{ stillPath: 'https://image.tmdb.org/t/p/original//s.jpg', episodeNumber: 1 }, { stillPath: null }] })), {
+        poster_path: '/a.jpg', belongs_to_collection: { id: 10 }, release_dates: { results: [] },
+        episodes: [{ still_path: '/s.jpg', episode_number: 1 }, { still_path: null }],
+    });
+    calls.length = 0;
+    reply = () => new Response(JSON.stringify({ id: 1, episodes: [{ episodeNumber: 2, name: 'Second' }], externalIds: { imdbId: 'tt1' } }));
+    assert.equal((await readSeerrMetadata(connected, 'tv/1396/season/2/episode/2')).name, 'Second', 'the season answers for one episode');
+    await assert.rejects(readSeerrMetadata(connected, 'tv/1396/season/2/episode/9'), error => error.status === 404);
+    assert.equal((await readSeerrMetadata(connected, 'tv/1396/external_ids')).imdb_id, 'tt1');
+    await readSeerrMetadata(connected, 'tv/1396');
+    assert.equal(calls.length, 2, 'one season and one title');
+    await readSeerrMetadata({ ...connected, secret: 'other' }, 'tv/1396');
+    assert.equal(calls.length, 3, 'another account never gets this answer');
+
+    calls.length = 0;
+    const asleep = { ...connected, server: 'https://asleep.example.com' };
+    reply = () => { throw new TypeError('fetch failed'); };
+    await assert.rejects(readSeerrMetadata(asleep, 'movie/550'));
+    await assert.rejects(readSeerrMetadata(asleep, 'movie/551'), /did not answer/);
+    assert.equal(calls.length, 1, 'a server that did not answer is left alone for a while');
+
     // Search leaves people out and gives each title its IMDb ID, or its TMDB ID when it has none.
     calls.length = 0;
     reply = url => new Response(JSON.stringify(url.includes('/search') ? { results: [
