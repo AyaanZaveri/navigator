@@ -4,7 +4,8 @@ import Security
 
 public enum MetadataProvider: String, CaseIterable, Codable, Sendable {
     /// The signed-in library's own details and artwork. Titles outside the
-    /// library, and every title while signed out, use Cinemeta.
+    /// library use a connected Seerr, then Cinemeta, and every title while
+    /// signed out uses Cinemeta.
     case jellyfin
     case tmdb
     case cinemeta
@@ -41,6 +42,12 @@ public final class MetadataSettings {
     /// screens that cache titles can load them again.
     @ObservationIgnored public var onTitleRevisionChange: (@MainActor () -> Void)?
 
+    /// The connected Seerr server, which supplies titles outside the library
+    /// while the source is Jellyfin.
+    public private(set) var seerr: SeerrSession?
+    /// The server the saved titles came from, or nil for Cinemeta.
+    @ObservationIgnored private var seerrServer: String?
+
     private let service: String
     private let session: URLSession
 
@@ -51,7 +58,26 @@ public final class MetadataSettings {
 
     public var client: MetadataClient {
         MetadataClient(preferences: preferences, session: session, cache: .shared, titleRevision: titleRevision,
-                       tmdbRevision: tmdbRevision)
+                       tmdbRevision: tmdbRevision, seerr: seerr)
+    }
+
+    /// Follows the Seerr connection. A different server, or none, starts new
+    /// title caches, so a page does not keep the old source's text and artwork.
+    public func useSeerr(_ connected: SeerrSession?) {
+        seerr = connected
+        if status == .ready, matchSeerrServer() { onTitleRevisionChange?() }
+    }
+
+    /// True when the change replaces titles that are on screen.
+    private func matchSeerrServer() -> Bool {
+        guard seerrServer != seerr?.server else { return false }
+        let replaces = preferences.usesLibraryMetadata
+        let saved = Record(version: Record.currentVersion, preferences: preferences, titleRevision: titleRevision + (replaces ? 1 : 0),
+                           tmdbRevision: tmdbRevision, ratingsRevision: ratingsRevision, seerrServer: seerr?.server)
+        // when secure storage fails, this launch still uses the new source and the next one tries again
+        try? write(saved)
+        apply(saved)
+        return replaces
     }
 
     public func restore() {
@@ -69,6 +95,8 @@ public final class MetadataSettings {
         } else {
             status = .unavailable
         }
+        // seerr connects before this storage opens, and the app has not drawn a title yet
+        if status == .ready { _ = matchSeerrServer() }
     }
 
     public func save(_ updated: MetadataPreferences) async throws {
@@ -91,7 +119,8 @@ public final class MetadataSettings {
             titleRevision: titleRevision + (next.provider != preferences.provider ||
                 (next.provider == .tmdb && next.tmdbToken != preferences.tmdbToken) ? 1 : 0),
             tmdbRevision: tmdbRevision + (next.tmdbToken != preferences.tmdbToken ? 1 : 0),
-            ratingsRevision: ratingsRevision + (next.mdbListKey != preferences.mdbListKey ? 1 : 0)
+            ratingsRevision: ratingsRevision + (next.mdbListKey != preferences.mdbListKey ? 1 : 0),
+            seerrServer: seerrServer
         )
         let titlesChanged = saved.titleRevision != titleRevision
         try write(saved)
@@ -157,6 +186,8 @@ public final class MetadataSettings {
         let titleRevision: Int
         let tmdbRevision: Int
         let ratingsRevision: Int
+        /// Absent in records from before Seerr supplied titles.
+        var seerrServer: String?
     }
 
     private var keychainQuery: [String: Any] {
@@ -175,6 +206,7 @@ public final class MetadataSettings {
         titleRevision = max(0, record.titleRevision) + (migrates ? 1 : 0)
         tmdbRevision = max(0, record.tmdbRevision)
         ratingsRevision = max(0, record.ratingsRevision)
+        seerrServer = record.seerrServer
         status = .ready
     }
 

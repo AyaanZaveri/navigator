@@ -59,6 +59,8 @@ struct NavigatorApp: App {
                 .environment(DownloadManager.shared)
                 #endif
                 .preferredColorScheme(settings.appearance.colorScheme)
+                // titles outside the library come from a connected seerr
+                .onChange(of: seerr.session, initial: true) { _, session in model.metadataSettings.useSeerr(session) }
         }
     }
 }
