@@ -196,6 +196,16 @@ public struct SeerrClient: Sendable {
                                 seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)")
     }
 
+    /// The TMDB ID behind an IMDb ID. Seerr looks it up with its own TMDB
+    /// access, so it works without a token in Navigator. One IMDb ID can match
+    /// both a movie and an unrelated show, so the type decides.
+    public func tmdbID(_ saved: SeerrSession, imdbID: String, type: SeerrMediaType) async throws -> Int? {
+        guard imdbID.wholeMatch(of: /tt\d+/) != nil else { return nil }
+        // seerr answers 400 to a bare colon in a query, which URLComponents leaves as it is
+        let body = try await send(server: saved.server, path: "/search?query=imdb%3A\(imdbID)", session: saved, timeout: 6).body
+        return body?["results"]?.rows.first { $0["mediaType"]?.text == type.rawValue }?["id"]?.positiveInteger
+    }
+
     /// Sends a request. Shows need the season numbers to ask for.
     public func request(_ saved: SeerrSession, type: SeerrMediaType, tmdbID: Int, seasons: [Int] = []) async throws {
         let wanted = Array(Set(seasons.filter { $0 > 0 && $0 < 1000 })).sorted()

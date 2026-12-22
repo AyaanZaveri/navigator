@@ -101,6 +101,19 @@ struct SeerrClientTests {
         }
     }
 
+    @Test func seerrFindsTheTmdbIdForAnImdbId() async throws {
+        let stub = SeerrStub { _ in
+            (200, [:], #"{"results":[{"id":344851,"mediaType":"tv"},{"id":550,"mediaType":"movie"}]}"#)
+        }
+        let session = SeerrSession(server: "http://\(stub.host)", method: .key, secret: "key", userId: 1, userName: "admin", permissions: 2)
+        let client = SeerrClient(session: stub.session)
+        #expect(try await client.tmdbID(session, imdbID: "tt0137523", type: .movie) == 550)
+        // seerr rejects a bare colon
+        #expect(stub.requests.last?.url?.absoluteString.hasSuffix("/api/v1/search?query=imdb%3Att0137523") == true)
+        #expect(try await client.tmdbID(session, imdbID: "tmdb:550", type: .movie) == nil)
+        #expect(stub.requests.count == 1)
+    }
+
     @Test func aServerWithoutAVersionIsRejected() async throws {
         let stub = SeerrStub { _ in (200, [:], "{}") }
         let client = SeerrClient(session: stub.session)
