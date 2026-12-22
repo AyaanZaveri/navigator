@@ -12,7 +12,7 @@ struct SeerrClientTests {
             switch request.url?.path {
             case "/api/v1/status": (200, [:], Self.version)
             case "/api/v1/auth/jellyfin": (200, ["Set-Cookie": Self.cookie], Self.user)
-            default: (200, [:], "{}")
+            default: (200, [:], #"{"id":1}"#)
             }
         }
         let client = SeerrClient(session: stub.session)
@@ -90,6 +90,14 @@ struct SeerrClientTests {
         #expect(try stub.body(of: sent) == ["mediaType": "tv", "mediaId": 1399, "seasons": [3]])
         await #expect(throws: SeerrError("Choose at least one season")) {
             try await client.request(session, type: .tv, tmdbID: 1399, seasons: [0])
+        }
+    }
+
+    @Test func aRequestThatCreatesNothingIsAnError() async throws {
+        let stub = SeerrStub { _ in (202, [:], #"{"message":"No seasons available to request"}"#) }
+        let session = SeerrSession(server: "http://\(stub.host)", method: .key, secret: "key", userId: 1, userName: "admin", permissions: 2)
+        await #expect(throws: SeerrError("Seerr has nothing left to request here.", status: 202)) {
+            try await SeerrClient(session: stub.session).request(session, type: .tv, tmdbID: 95480, seasons: [1])
         }
     }
 

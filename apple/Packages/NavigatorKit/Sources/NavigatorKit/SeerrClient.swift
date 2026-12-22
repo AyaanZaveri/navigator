@@ -203,8 +203,9 @@ public struct SeerrClient: Sendable {
         let body: [String: Any] = type == .movie
             ? ["mediaType": "movie", "mediaId": tmdbID]
             : ["mediaType": "tv", "mediaId": tmdbID, "seasons": wanted]
+        let created: ProviderJSON?
         do {
-            _ = try await send(server: saved.server, path: "/request", method: "POST", body: body, session: saved)
+            created = try await send(server: saved.server, path: "/request", method: "POST", body: body, session: saved).body
         } catch let error as SeerrError {
             switch error.status {
             case 409: throw SeerrError("This title is already requested.", status: 409)
@@ -218,6 +219,8 @@ public struct SeerrClient: Sendable {
             default: throw SeerrError("Couldn’t reach Seerr. Try again in a moment.")
             }
         }
+        // seerr answers 202 with only a message when every season is on the server or already asked for
+        if created?["id"]?.integer == nil { throw SeerrError("Seerr has nothing left to request here.", status: 202) }
     }
 
     // MARK: HTTP
