@@ -173,17 +173,18 @@ struct SeerrClientTests {
 
 /// Answers Seerr requests for one test. Each stub has its own host name, so tests
 /// that run together never see each other's requests.
-private final class SeerrStub: @unchecked Sendable {
+final class SeerrStub: @unchecked Sendable {
     typealias Handler = @Sendable (URLRequest) -> (Int, [String: String], String)
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var stubs: [String: SeerrStub] = [:]
 
-    let host = "seerr-\(UUID().uuidString.prefix(8).lowercased()).test"
+    let host: String
     private let handler: Handler
     private var log: [URLRequest] = []
 
-    init(_ handler: @escaping Handler) {
+    init(host: String = "seerr-\(UUID().uuidString.prefix(8).lowercased()).test", _ handler: @escaping Handler) {
+        self.host = host
         self.handler = handler
         Self.lock.withLock { Self.stubs[host] = self }
     }
