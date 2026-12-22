@@ -368,17 +368,27 @@ struct SheetConfirmButton: View {
     let title: String
     /// What VoiceOver reads, when it says more than the title.
     var spoken: String?
+    /// Turns the mark into a spinner inside the same button, so nothing in
+    /// the toolbar comes or goes while it works.
+    var isBusy = false
     let action: () -> Void
 
     var body: some View {
         Group {
             if #available(iOS 26, tvOS 26, *) {
-                Button(role: .confirm, action: action) { LucideIcon(.check, size: 20) }
+                Button(role: .confirm, action: action) { StatusGlyph(phase: isBusy ? .waiting : .check, strokeWidth: Lucide.check.defaultStrokeWidth) }
             } else {
-                Button(title, action: action)
-                    .fontWeight(.semibold)
+                Button(action: action) {
+                    Text(title)
+                        .fontWeight(.semibold)
+                        .opacity(isBusy ? 0 : 1)
+                        .overlay { ProgressView().opacity(isBusy ? 1 : 0) }
+                        .animation(Motion.easeOut(0.2), value: isBusy)
+                }
             }
         }
+        .allowsHitTesting(!isBusy)
+        .accessibilityValue(isBusy ? "In progress" : "")
         .accessibilityLabel(spoken ?? title)
     }
 }
