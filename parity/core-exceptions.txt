@@ -91,3 +91,4 @@ android/core/src/test/kotlin/app/navigator/core/SecondarySubtitleTests.kt::unkno
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryCueLookupFollowsTheSubtitleDelay  # todo
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerPresentationTests.swift::secondaryTopPlacementStaysInsideTheSafeArea  # todo
 android/core/src/test/kotlin/app/navigator/core/SeerrClientTests.kt::the account keeps an answer until the connection goes away  # skip: SeerrAccount is in the app target on iOS, not in NavigatorKit
+android/core/src/test/kotlin/app/navigator/core/SeerrMetadataTests.kt::connecting seerr starts new title caches once  # todo
