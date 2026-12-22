@@ -151,15 +151,25 @@
 .pickerToolbar .pickerControl[data-state="open"],
 .pickerToolbar .pickerControl[aria-expanded="true"] { background: var(--stream-control-hover-surface); }
 
+/* Fill the drawer's side gutters so the scrollbar sits on the drawer edge, as it
+   does for Chapters and Episodes, instead of against the stream cards. */
 .pickerResults {
   min-height: 0;
   flex: 1;
   margin-block-start: var(--space-3);
+  margin-inline: calc(-1 * var(--space-4));
+  padding-inline-start: var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding-block-end: var(--space-4);
   scroll-padding-block: var(--space-2);
+}
+
+/* Match the toolbar's width. The scrollbar then takes its space from the end
+   gutter, so the cards stay aligned with the search field at any scrollbar width. */
+.pickerResults > * {
+  width: 100cqi;
 }
 
 .pickerResults .streamList {
