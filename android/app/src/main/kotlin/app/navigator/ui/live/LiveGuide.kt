@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.core.HapticDetent
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
 import app.navigator.core.LiveGuideBlock
@@ -90,6 +93,7 @@ import app.navigator.core.LiveGuideStore
 import app.navigator.core.LiveGuideTimeline
 import app.navigator.core.LiveProgram
 import app.navigator.core.Lucide
+import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.cardButton
@@ -110,8 +114,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Every size in the guide, from the window width and the text size. */
@@ -291,6 +297,17 @@ fun LiveGuide(
     }
   }
 
+  val haptics = LocalHaptics.current
+  val drags = remember { MutableInteractionSource() }
+  LaunchedEffect(drags, scroll, slotPx, haptics) {
+    // a tick for each half hour that passes the logos, as in a picker. only under the finger: a fling would rattle.
+    drags.interactions.map { it is DragInteraction.Start }.collectLatest { dragging ->
+      if (!dragging) return@collectLatest
+      val detent = HapticDetent()
+      snapshotFlow { scroll.x }.collect { if (detent.passed((it / slotPx).toDouble())) haptics.play(HapticFeedback.guideTime) }
+    }
+  }
+
   val direction = LocalLayoutDirection.current
   Column(
     modifier
@@ -300,6 +317,7 @@ fun LiveGuide(
         orientation = Orientation.Horizontal,
         enabled = !loading,
         reverseDirection = ScrollableDefaults.reverseDirection(direction, Orientation.Horizontal, reverseScrolling = false),
+        interactionSource = drags,
       )
       .semantics {
         horizontalScrollAxisRange = ScrollAxisRange(value = { scroll.x }, maxValue = { scroll.max })

@@ -42,6 +42,8 @@ struct LiveGuideLayout: Equatable {
 @Observable
 final class LiveGuideScroll {
     var x: CGFloat = 0
+    /// The half hours a drag passes. Nil while no finger moves the guide.
+    @ObservationIgnored var detent: HapticDetent?
 }
 
 // the rows are placed by hand, not in a lazy stack. a row needs the channel
@@ -59,6 +61,7 @@ struct LiveGuide: View {
 
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
+    @Environment(HapticsService.self) private var haptics
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var now = Date.now
@@ -89,6 +92,13 @@ struct LiveGuide: View {
                     .scrollIndicators(.hidden)
                     .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.x) } action: { _, x in
                         scroll.x = x
+                        if scroll.detent?.passed(x / layout.x(LiveGuideTimeline.slot)) == true { haptics.play(.guideTime) }
+                    }
+                    // a tick for each half hour that passes the logos, as in a
+                    // picker. only under the finger: a fling would rattle.
+                    .onScrollPhaseChange { _, phase in
+                        scroll.detent = phase == .interacting ? HapticDetent() : nil
+                        if phase == .interacting { haptics.prepare(.guideTime) }
                     }
                     .onScrollGeometryChange(for: Range<Int>.self) { visibleSlots($0) } action: { _, slots in
                         self.slots = slots

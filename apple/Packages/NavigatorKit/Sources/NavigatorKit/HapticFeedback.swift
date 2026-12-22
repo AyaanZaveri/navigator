@@ -12,6 +12,8 @@ public enum HapticFeedback: Sendable, Equatable {
     case railPress
     /// A scrub across the dot rail reached another dot.
     case railDot
+    /// A half hour of the live TV guide passed the logos under the finger.
+    case guideTime
     /// Something the person waited on worked: a download finished, sign-in or
     /// Quick Connect went through, Ask Navigator opened a page or started playback.
     case success
@@ -44,7 +46,7 @@ public enum HapticFeedback: Sendable, Equatable {
         case .impact: return .lightImpact
         case .success: return .success
         case .endStop: return .rigidImpact
-        case .reveal: return .tick
+        case .reveal, .guideTime: return .tick
         case .toggleOn: return .toggleOn
         case .toggleOff: return .toggleOff
         case .hold: return .mediumImpact
@@ -122,5 +124,30 @@ public struct HapticEndStop: Sendable, Equatable {
         }
         if value > Self.release && value < 1 - Self.release { resting = false }
         return false
+    }
+}
+
+/// Decides when a value dragged along evenly spaced lines, at 0, 1, 2 and so
+/// on, passes one, so a haptic marks it as a picker does. A line plays again
+/// only after the value was `release` away from it, so a finger that rests on
+/// a line never buzzes. Start a new one with each drag.
+public struct HapticDetent: Sendable, Equatable {
+    public static let release = 0.1
+
+    private var last: Double?
+    private var line: Double?
+
+    public init() {}
+
+    /// Feeds the next value and returns true when the haptic should play.
+    public mutating func passed(_ value: Double) -> Bool {
+        defer { last = value }
+        if let line, abs(value - line) > Self.release { self.line = nil }
+        guard let last, value != last else { return false }
+        // reaching a line counts and leaving it does not, so a drag that starts on one is quiet.
+        let near = value > last ? value.rounded(.down) : value.rounded(.up)
+        guard value > last ? near > last : near < last, near != line else { return false }
+        line = near
+        return true
     }
 }

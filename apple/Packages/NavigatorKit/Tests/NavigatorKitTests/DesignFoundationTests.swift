@@ -150,6 +150,7 @@ struct HapticFeedbackTests {
         (.success, .success),
         (.endStop, .rigidImpact),
         (.reveal, .tick),
+        (.guideTime, .tick),
         (.toggleOn, .toggleOn),
         (.toggleOff, .toggleOff),
         (.hold, .mediumImpact),
@@ -164,7 +165,7 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop, .reveal,
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .guideTime, .success, .endStop, .reveal,
                          .toggleOn, .toggleOff, .hold, .drop, .failure, .remove, .summon] {
             #expect(feedback.effect(enabled: false) == nil)
         }
@@ -188,6 +189,32 @@ struct HapticThrottleTests {
         #expect(throttle.gap == .milliseconds(70))
         let plays = throttle.allows(at: .now)
         #expect(plays)
+    }
+}
+
+struct HapticDetentTests {
+    private func ticks(_ values: [Double]) -> Int {
+        var detent = HapticDetent()
+        return values.count { detent.passed($0) }
+    }
+
+    @Test func playsForEachLineItPassesBothWays() {
+        #expect(ticks([0, 0.4, 0.9, 1.1, 1.6, 2.2]) == 2)
+        #expect(ticks([2.2, 1.6, 1.1, 0.9, 0.4, 0]) == 2 + 1)
+    }
+
+    @Test func aDragThatStartsOnALineIsQuietUntilTheNext() {
+        #expect(ticks([1, 0.8, 0.5]) == 0)
+        #expect(ticks([1, 1.3, 1.9]) == 0)
+    }
+
+    @Test func aFingerThatRestsOnALinePlaysOnce() {
+        #expect(ticks([0.9, 1.02, 0.98, 1.01, 0.99, 1]) == 1)
+        #expect(ticks([0.9, 1.02, 1.3, 0.8]) == 2)
+    }
+
+    @Test func aFastDragOverManyLinesPlaysOnce() {
+        #expect(ticks([0.2, 4.6]) == 1)
     }
 }
 

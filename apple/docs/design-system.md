@@ -382,7 +382,9 @@ Read `HapticsService` from the environment and play a `HapticFeedback`:
 haptics.play(.impact)
 ```
 
-The kinds are `selection`, `impact`, `carousel`, `railPress` and `railDot`.
+The kinds are the cases of `HapticFeedback` in NavigatorKit. A drag that passes
+evenly spaced marks, such as the half hours of the live TV guide, uses
+`HapticDetent` and plays only while the finger is down.
 `.haptic(_:trigger:)` plays one when a value changes. Nothing plays while
 the Haptic feedback setting is off, and tvOS has no haptics.
 

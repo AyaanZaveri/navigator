@@ -124,6 +124,7 @@ class HapticFeedbackTests {
       HapticFeedback.carousel,
       HapticFeedback.railPress,
       HapticFeedback.railDot,
+      HapticFeedback.guideTime,
       HapticFeedback.success,
       HapticFeedback.endStop,
       HapticFeedback.reveal,
@@ -145,6 +146,7 @@ class HapticFeedbackTests {
       Stream.of(
         Arguments.of(HapticFeedback.selection, HapticEffect.selection),
         Arguments.of(HapticFeedback.reveal, HapticEffect.tick),
+        Arguments.of(HapticFeedback.guideTime, HapticEffect.tick),
         Arguments.of(HapticFeedback.carousel, HapticEffect.selection),
         Arguments.of(HapticFeedback.railDot, HapticEffect.selection),
         Arguments.of(HapticFeedback.railPress, HapticEffect.softImpact),
@@ -179,6 +181,32 @@ class HapticThrottleTests {
     val throttle = HapticThrottle()
     assertEquals(70.milliseconds, throttle.gap)
     assertTrue(throttle.allows(TimeSource.Monotonic.markNow()))
+  }
+}
+
+class HapticDetentTests {
+  private fun ticks(vararg values: Double): Int {
+    val detent = HapticDetent()
+    return values.count { detent.passed(it) }
+  }
+
+  @Test fun `plays for each line it passes both ways`() {
+    assertEquals(2, ticks(0.0, 0.4, 0.9, 1.1, 1.6, 2.2))
+    assertEquals(3, ticks(2.2, 1.6, 1.1, 0.9, 0.4, 0.0))
+  }
+
+  @Test fun `a drag that starts on a line is quiet until the next`() {
+    assertEquals(0, ticks(1.0, 0.8, 0.5))
+    assertEquals(0, ticks(1.0, 1.3, 1.9))
+  }
+
+  @Test fun `a finger that rests on a line plays once`() {
+    assertEquals(1, ticks(0.9, 1.02, 0.98, 1.01, 0.99, 1.0))
+    assertEquals(2, ticks(0.9, 1.02, 1.3, 0.8))
+  }
+
+  @Test fun `a fast drag over many lines plays once`() {
+    assertEquals(1, ticks(0.2, 4.6))
   }
 }
 
