@@ -33,14 +33,20 @@ export function SeerrRequestButton({ type, id, tmdbId, name }: { type: "movie" |
 
     useEffect(() => {
         let active = true;
-        const load = () => void getSeerrTitleStatus({ type, id, tmdbId })
-            .then(next => { if (active) setStatus(next); })
-            .catch(() => { if (active) setStatus(null); });
+        let retry: ReturnType<typeof setTimeout> | undefined;
+        // seerr asks tmdb for every title, and one dropped answer hid the button for the whole visit, so ask twice
+        const read = (last: boolean) => void getSeerrTitleStatus({ type, id, tmdbId }).catch(() => null).then(next => {
+            if (!active) return;
+            const failed = !next || (next.connected && next.error !== undefined);
+            if (failed && !last) retry = setTimeout(() => read(true), 3000);
+            else setStatus(next);
+        });
+        const load = () => { clearTimeout(retry); read(false); };
         load();
         // a request approved or finished elsewhere shows when the person comes back to the tab
         window.addEventListener(SEERR_STATUS_EVENT, load);
         window.addEventListener("focus", load);
-        return () => { active = false; window.removeEventListener(SEERR_STATUS_EVENT, load); window.removeEventListener("focus", load); };
+        return () => { active = false; clearTimeout(retry); window.removeEventListener(SEERR_STATUS_EVENT, load); window.removeEventListener("focus", load); };
     }, [type, id, tmdbId]);
 
     // an expired sign-in or an unreachable server stays quiet on the title page; settings explains it
