@@ -201,6 +201,7 @@ struct SeerrSeasonSheet: View {
                     Section {
                         ForEach(settled) { season in
                             HStack(spacing: Spacing.m) {
+                                SeasonPoster(season: season)
                                 Text(season.name)
                                     .foregroundStyle(Palette.foreground)
                                 Spacer(minLength: 0)
@@ -247,6 +248,7 @@ struct SeerrSeasonSheet: View {
             if isOn { chosen.remove(season.seasonNumber) } else { chosen.insert(season.seasonNumber) }
         } label: {
             HStack(spacing: Spacing.m) {
+                SeasonPoster(season: season)
                 if season.detail.isEmpty {
                     Text(season.name).foregroundStyle(Palette.foreground)
                 } else {
@@ -289,6 +291,22 @@ struct SeerrSeasonSheet: View {
     private var buttonLabel: String {
         if chosen.count == open.count && open.count > 1 { return "Request all seasons" }
         return chosen.count == 1 ? "Request 1 season" : "Request \(chosen.count) seasons"
+    }
+}
+
+/// A season's poster at the start of its row, in the style of an Ask
+/// Navigator result. Small, so a phone still shows five or six seasons at once.
+private struct SeasonPoster: View {
+    let season: SeerrSeason
+
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        ArtworkImage(sources: ArtworkURL.candidates([season.poster], usage: .poster, pixelWidth: 40 * displayScale), symbol: false)
+            .frame(width: 40, height: 60)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+            // the row's name says it all
+            .accessibilityHidden(true)
     }
 }
 
