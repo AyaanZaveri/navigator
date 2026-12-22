@@ -76,6 +76,8 @@ import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // parity: browse.requests
@@ -166,8 +168,9 @@ internal fun titleSeerrRequest(state: TitleState, missing: Boolean): (@Composabl
   var resolved by remember(imdbID) { mutableStateOf<Int?>(null) }
   LaunchedEffect(connected, known, imdbID) {
     if (!connected || known != null || imdbID == null || resolved != null) return@LaunchedEffect
-    // the app's own TMDB lookup finds the id from the IMDb one; it needs a TMDB token.
+    // the app's own TMDB lookup needs a token. without one, seerr finds the id with its own TMDB access.
     resolved = runCatchingCancellable { container.metadataSettings.client.tmdbID(catalogKind(type), imdbID) }.getOrNull()
+      ?: askTwice { runCatchingCancellable { account.tmdbID(imdbID, type) }.getOrNull() }
   }
   val tmdbID = known ?: resolved
 
@@ -183,7 +186,8 @@ internal fun titleSeerrRequest(state: TitleState, missing: Boolean): (@Composabl
     status = if (id == null || !connected) {
       SeerrTitleStatus.NotConnected
     } else {
-      runCatchingCancellable { account.titleStatus(type, id) }.getOrDefault(SeerrTitleStatus.Failed("Couldn’t reach Seerr."))
+      askTwice { runCatchingCancellable { account.titleStatus(type, id) }.getOrNull()?.takeUnless { it is SeerrTitleStatus.Failed && !it.expired } }
+        ?: SeerrTitleStatus.Failed("Couldn’t reach Seerr.")
     }
   }
 
@@ -300,6 +304,13 @@ private fun SeerrSeasonsAction(contentDescription: String, onClick: () -> Unit, 
     Text(stringResource(R.string.seerr_request_seasons_action), style = TypeRole.control.style, color = palette.mutedForeground, maxLines = 1)
   }
 }
+
+/** Seerr asks TMDB for every title, and one dropped answer hid the pill for the whole visit, so a miss is asked again. */
+private suspend fun <T : Any> askTwice(ask: suspend () -> T?): T? =
+  ask() ?: run {
+    delay(3.seconds)
+    ask()
+  }
 
 private fun catalogKind(type: SeerrMediaType): CatalogKind = if (type == SeerrMediaType.movie) CatalogKind.movie else CatalogKind.series
 
