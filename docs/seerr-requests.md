@@ -43,7 +43,11 @@ Seerr's Jellyfin scan sets a monitored season back to `UNKNOWN` until its next S
 
 A movie request is `POST /api/v1/request {mediaType: "movie", mediaId}`. For a show, a drawer opens from the right, or from the foot on a phone. It shows the regular seasons (specials are left out, as in Seerr's own picker) on their posters, with each season's state. A season without a poster uses the show's. Every season that can still be requested starts out checked, and the request sends `{mediaType: "tv", mediaId, seasons: [...]}`. Errors become plain messages: 409 means it's already requested, 403 means a quota or permission problem, and 5xx means Seerr couldn't reach Radarr or Sonarr. A 202 with only a message means that Seerr created nothing, so it is an error too. Seerr answers that way for a season with some episodes on the server, which is why such a season reads "Partly available" and can't be picked.
 
-The state is read again whenever the tab gets focus, so a request approved somewhere else shows up when the person comes back. An expired Seerr session or an unreachable server hides the button rather than showing an error on the title page.
+The state is read again whenever the tab gets focus, so a request approved somewhere else shows up when the person comes back. An expired Seerr session or an unreachable server hides the button rather than showing an error on the title page. Navigator asks twice, three seconds apart, before it hides the button, because Seerr itself fails when one TMDB call fails.
+
+### Search
+
+In Jellyfin-only mode without a TMDB token, web and desktop search used to show only the library, so there was nothing to request. With Seerr connected, `GET /api/v1/search` now adds the titles that the library doesn't have.
 
 ## Testing
 
