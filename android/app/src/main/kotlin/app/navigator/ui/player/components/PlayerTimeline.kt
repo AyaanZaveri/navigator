@@ -341,7 +341,10 @@ fun PlayerTimeline(
         ) {
           if (state.chapters.isNotEmpty()) {
             val chapterTitle = PlayerTimelineMath.activeChapterIndex(state.chapters, scrubSecondTime)
-              ?.let { state.chapters.getOrNull(it)?.title?.trim()?.ifEmpty { null } }
+              ?.let { index ->
+                // number untitled chapters, so the scrub label matches the drawer, iOS and desktop.
+                state.chapters.getOrNull(index)?.title?.trim()?.ifEmpty { stringResource(R.string.player_chapter_number, index + 1) }
+              }
             Crossfade(
               targetState = chapterTitle,
               animationSpec = if (reduceMotion) snap() else PlayerMotion.ease(120),

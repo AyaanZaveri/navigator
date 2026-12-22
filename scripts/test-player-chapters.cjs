@@ -27,6 +27,8 @@ const corrupt = chapterCues([{ time: 60 }, { time: -1 }, { time: Infinity }, { t
 assert.equal(corrupt.length, 2);
 assert.equal(corrupt[0].text, 'Intro');
 assert.equal(corrupt[1].text, 'Chapter 2');
+assert.deepEqual(Array.from(chapterCues([{ time: 0, title: '(unnamed)' }, { time: 60, title: ' ' }, { time: 90 }], 120), cue => cue.text),
+    ['Chapter 1', 'Chapter 2', 'Chapter 3'], 'Number untitled chapters, including the mpv placeholder');
 assert.equal(chapterCues(markers, NaN).length, 0);
 const ordered = el(0x1043a770, el(0x45b9, bytes(uint(0x45dd, 1), atom(5, 'Virtual'))));
 assert.equal(parseMatroskaChapters(ordered).length, 0, 'Do not mislabel virtual ordered-edition times');
