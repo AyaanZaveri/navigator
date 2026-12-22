@@ -93,8 +93,9 @@ public final class LiveGuideStore {
     }
 
     /// The loaded channels around a row, in order and without holes, for
-    /// the player's channel up and down.
-    public func lineup(around index: Int, reach: Int = 200) -> [LiveChannel] {
+    /// the player's channel up and down. Each carries what the guide knows is
+    /// on it now, so the player can name the program before it asks the server.
+    public func lineup(around index: Int, reach: Int = 200, now: Date = .now) -> [LiveChannel] {
         guard let channel = channel(at: index) else { return [] }
         var lineup = [channel]
         for step in 1...reach {
@@ -106,7 +107,12 @@ public final class LiveGuideStore {
             guard let previous = self.channel(at: index - step) else { break }
             before.append(previous)
         }
-        return before.reversed() + lineup
+        return (before.reversed() + lineup).map { channel in
+            guard let airing = program(on: channel.id, at: now) else { return channel }
+            var channel = channel
+            channel.current = airing
+            return channel
+        }
     }
 
     /// Loads the first channels. Does nothing once they are there.

@@ -114,8 +114,16 @@ private struct LivePlayerContent: View {
                 .accessibilityElement()
                 .accessibilityLabel("Video")
                 .accessibilityIdentifier("player-video")
+            LiveHeldPicture(still: model.held, fit: engine.videoFit, covers: !model.pictureUp, faded: model.slow, dimmed: !live)
             if live, !engine.subtitleBitmaps.isEmpty { PlayerSubtitleBitmaps(engine: engine) }
         }
+
+        // on through a channel change, for the controls over the held picture.
+        LinearGradient(stops: PlayerStyle.scrimStops, startPoint: .top, endPoint: .bottom)
+            .opacity(model.controlsVisible ? 1 : 0)
+            .animation(reduceMotion ? nil : PlayerStyle.ease(model.controlsVisible ? 0.2 : 0.16), value: model.controlsVisible)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
 
         if live {
             PlayerGesturePlane(
@@ -137,31 +145,19 @@ private struct LivePlayerContent: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
 
-            LinearGradient(stops: PlayerStyle.scrimStops, startPoint: .top, endPoint: .bottom)
-                .opacity(model.controlsVisible ? 1 : 0)
-                .animation(reduceMotion ? nil : PlayerStyle.ease(model.controlsVisible ? 0.2 : 0.16), value: model.controlsVisible)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-
             if let text = model.engine?.subtitleText, !text.isEmpty { subtitles(text, layout: layout, size: size) }
 
-            transport(layout: layout)
             PlayerSeekFeedback(feedback: model.seekFeedback, layout: layout, size: size)
         }
+        transport(layout: layout, live: live)
 
         if model.failed { errorOverlay(layout: layout) }
-
-        PlayerLoadingView(metadata: loadingMetadata, active: !live && !model.failed)
-            // another channel brings its own logo.
-            .id(model.channel.id)
-            .opacity(!live && !model.failed ? 1 : 0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(live || model.failed)
-            .animation(reduceMotion ? nil : PlayerStyle.ease(0.24), value: live)
 
         topBar(layout: layout, live: live)
         // stays through a channel change, so a viewer can keep moving through the list.
         bottomChrome(layout: layout, live: live, size: size)
+            // the error speaks for a channel that did not open.
+            .accessibilityHidden(model.failed)
 
         // parity: player.tracks
         if live, model.drawerOpen, let engine = model.engine {
@@ -204,10 +200,6 @@ private struct LivePlayerContent: View {
         .offset(y: -lift)
         .animation(reduceMotion ? nil : PlayerStyle.ease(0.2), value: lift)
         .allowsHitTesting(false)
-    }
-
-    private var loadingMetadata: PlayerMetadata {
-        PlayerMetadata(title: model.channel.name, logo: LiveLogoTiles.shared.artworkURL(model.channel, service: app.service))
     }
 
     // MARK: Top bar
@@ -268,35 +260,40 @@ private struct LivePlayerContent: View {
 
     // MARK: Transport
 
-    private func transport(layout: PlayerLayoutMetrics) -> some View {
-        let visible = model.controlsVisible && !model.drawerOpen
+    private func transport(layout: PlayerLayoutMetrics, live: Bool) -> some View {
+        let visible = live && model.controlsVisible && !model.drawerOpen
         let seekIcon = (layout.seekButtonSize * 0.5).rounded()
         let playIcon = (layout.playButtonSize * 0.42).rounded()
         let step = Int(PlayerTimelineMath.seekStep)
-        return PlayerGlassGroup(spacing: 24) {
-            HStack(spacing: layout.transportGap) {
-                PlayerChromeButton(accessibilityLabel: "Back \(step) seconds", identifier: "player-back-10", size: layout.seekButtonSize,
-                                   visible: visible, disabled: !model.canGoBack) {
-                    model.seek(by: -PlayerTimelineMath.seekStep)
-                } label: {
-                    PlayerIconView(icon: .seekBack, size: seekIcon)
-                }
-                PlayerChromeButton(accessibilityLabel: model.isPlaying ? "Pause" : "Play", identifier: "player-play-pause",
-                                   size: layout.playButtonSize, visible: visible, prominent: true, haptic: .impact) {
-                    model.togglePlay()
-                } label: {
-                    if model.isPlaying {
-                        PlayerIconView(icon: .pause, size: playIcon)
-                    } else {
-                        // the triangle's optical center sits right of its box.
-                        PlayerIconView(icon: .play, size: playIcon).padding(.leading, 3)
+        // the old channel stops as its buttons fade, and must not flip the icon on its way out.
+        let showsPause = model.isPlaying || !live
+        // unmounted once hidden, as in the main player: its hidden glass leaves a faint pill on ipad.
+        return PlayerGlassMount(visible: visible) { shown in
+            PlayerGlassGroup(spacing: 24) {
+                HStack(spacing: layout.transportGap) {
+                    PlayerChromeButton(accessibilityLabel: "Back \(step) seconds", identifier: "player-back-10", size: layout.seekButtonSize,
+                                       visible: shown, disabled: !model.canGoBack) {
+                        model.seek(by: -PlayerTimelineMath.seekStep)
+                    } label: {
+                        PlayerIconView(icon: .seekBack, size: seekIcon)
                     }
-                }
-                PlayerChromeButton(accessibilityLabel: "Forward \(step) seconds", identifier: "player-forward-10", size: layout.seekButtonSize,
-                                   visible: visible, disabled: !model.isBehind) {
-                    model.seek(by: PlayerTimelineMath.seekStep)
-                } label: {
-                    PlayerIconView(icon: .seekForward, size: seekIcon)
+                    PlayerChromeButton(accessibilityLabel: showsPause ? "Pause" : "Play", identifier: "player-play-pause",
+                                       size: layout.playButtonSize, visible: shown, prominent: true, haptic: .impact) {
+                        model.togglePlay()
+                    } label: {
+                        if showsPause {
+                            PlayerIconView(icon: .pause, size: playIcon)
+                        } else {
+                            // the triangle's optical center sits right of its box.
+                            PlayerIconView(icon: .play, size: playIcon).padding(.leading, 3)
+                        }
+                    }
+                    PlayerChromeButton(accessibilityLabel: "Forward \(step) seconds", identifier: "player-forward-10", size: layout.seekButtonSize,
+                                       visible: shown, disabled: !model.isBehind) {
+                        model.seek(by: PlayerTimelineMath.seekStep)
+                    } label: {
+                        PlayerIconView(icon: .seekForward, size: seekIcon)
+                    }
                 }
             }
         }
@@ -331,7 +328,7 @@ private struct LivePlayerContent: View {
                                 Text(model.channel.name)
                                     .accessibilityIdentifier("live-player-channel")
                             }
-                            LiveQualityText(facts: live ? model.engine?.videoFacts : nil, joins: model.program != nil, reduceMotion: reduceMotion)
+                            LiveStatusText(status: status(live: live), joins: model.program != nil, reduceMotion: reduceMotion)
                         }
                         .playerFont(.metadata)
                         .foregroundStyle(PlayerStyle.metadataColor)
@@ -357,6 +354,12 @@ private struct LivePlayerContent: View {
         .padding(.horizontal, layout.horizontalInset)
         .padding(.bottom, layout.chromeBottomPadding)
         .accessibilityElement(children: .contain)
+    }
+
+    /// What the line under the title says about the picture.
+    private func status(live: Bool) -> LiveStatusText.Status? {
+        if live { return (model.engine?.videoFacts).map { .quality($0) } }
+        return model.slow ? .connecting : nil
     }
 
     private func utilities(layout: PlayerLayoutMetrics, visible: Bool, live: Bool) -> some View {
@@ -387,25 +390,22 @@ private struct LivePlayerContent: View {
                         PlayerIconView(icon: .skipForward, size: layout.chromeIconSize)
                     }
                 }
-                if live, let fit = model.engine?.videoFit {
-                    PlayerChromeButton(accessibilityLabel: "Video framing: \(fit.label). Switch to \(fit.next.label)",
-                                       identifier: "player-fit", size: layout.chromeButtonSize, visible: visible) {
-                        model.cycleVideoFit()
-                    } label: {
-                        PlayerIconView(icon: fit.icon, size: layout.chromeIconSize)
-                    }
+                // both are here before the picture is, or they would push next channel away from the finger when it comes.
+                let fit = model.engine?.videoFit ?? .fit
+                PlayerChromeButton(accessibilityLabel: "Video framing: \(fit.label). Switch to \(fit.next.label)",
+                                   identifier: "player-fit", size: layout.chromeButtonSize, visible: visible, disabled: !live) {
+                    model.cycleVideoFit()
+                } label: {
+                    PlayerIconView(icon: fit.icon, size: layout.chromeIconSize)
                 }
-                if live, let engine = model.engine {
-                    // always here, so the row does not move when a channel's captions turn up.
-                    let on = engine.selectedSubtitleTrackID != nil
-                    PlayerChromeButton(accessibilityLabel: "Audio & subtitles", identifier: "player-tracks", size: layout.chromeButtonSize,
-                                       visible: visible, on: on) {
-                        model.openDrawer()
-                    } label: {
-                        PlayerIconView(icon: .captions, size: layout.chromeIconSize + 1, color: PlayerChromeButtonStyle.glyphColor(on: on))
-                    }
-                    .accessibilityValue("\(on ? "Subtitles on" : "Subtitles off"), \(model.drawerOpen ? "Expanded" : "Collapsed")")
+                let on = live && model.engine?.selectedSubtitleTrackID != nil
+                PlayerChromeButton(accessibilityLabel: "Audio & subtitles", identifier: "player-tracks", size: layout.chromeButtonSize,
+                                   visible: visible, on: on, disabled: !live) {
+                    model.openDrawer()
+                } label: {
+                    PlayerIconView(icon: .captions, size: layout.chromeIconSize + 1, color: PlayerChromeButtonStyle.glyphColor(on: on))
                 }
+                .accessibilityValue("\(on ? "Subtitles on" : "Subtitles off"), \(model.drawerOpen ? "Expanded" : "Collapsed")")
             }
         }
     }
@@ -413,47 +413,34 @@ private struct LivePlayerContent: View {
     /// How far the program has run, between its start and end times. It is
     /// a gauge and not a slider: a viewer can go back only over what they
     /// have watched, which the program's length does not show.
-    @ViewBuilder private func progress(visible: Bool, live: Bool) -> some View {
-        let rewind = live && model.program == nil ? model.rewind : nil
-        Group {
-            if let program = model.program {
-                gauge(from: LiveTime.clock(program.start), to: LiveTime.clock(program.end),
-                      progress: program.progress(at: model.playheadTime), loaded: program.progress(at: model.now))
-            } else if let rewind {
-                // no guide data: the bar shows how far back the viewer can go.
-                gauge(from: LiveTime.clock(rewind.start), to: "Live", progress: rewind.progress, loaded: 1)
-            } else {
-                Color.clear
-            }
-        }
+    ///
+    /// While the channel loads, the same bar is the loader.
+    private func progress(visible: Bool, live: Bool) -> some View {
+        let program = model.program
+        // no guide data: the bar shows how far back the viewer can go.
+        let rewind = live && program == nil ? model.rewind : nil
+        let loading = !live && !model.failed
+        return LiveBar(
+            start: LiveTime.clock(program?.start ?? rewind?.start ?? model.now),
+            end: program.map { LiveTime.clock($0.end) } ?? "Live",
+            showsStart: program != nil || rewind != nil,
+            showsEnd: program != nil || live,
+            progress: program?.progress(at: model.playheadTime) ?? rewind?.progress ?? 1,
+            loaded: program?.progress(at: model.now) ?? 1,
+            loading: loading,
+            reduceMotion: reduceMotion
+        )
         .frame(maxHeight: .infinity)
         .opacity(visible ? 1 : 0)
         .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.18 : 0.12), value: visible)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.program == nil ? (model.isBehind ? "Behind live" : "Live") : "Program progress")
-        .accessibilityValue(model.program.map { "\(Int(($0.progress(at: model.playheadTime) * 100).rounded())) percent, ends at \(LiveTime.clock($0.end))" }
+        .accessibilityLabel(loading ? "Loading \(model.channel.name)" : program == nil ? (model.isBehind ? "Behind live" : "Live") : "Program progress")
+        .accessibilityValue(loading ? "" : program.map { "\(Int(($0.progress(at: model.playheadTime) * 100).rounded())) percent, ends at \(LiveTime.clock($0.end))" }
             ?? rewind.map { "You can go back to \(LiveTime.clock($0.start))" } ?? "")
-        .accessibilityHidden(!visible || (model.program == nil && rewind == nil))
-    }
-
-    /// The film player's bar at rest, without its touch. `loaded` is what the viewer can jump ahead over.
-    private func gauge(from start: String, to end: String, progress: Double, loaded: Double) -> some View {
-        HStack(spacing: PlayerTimelineMath.timeGap) {
-            Text(start)
-            GeometryReader { proxy in
-                Capsule()
-                    .fill(PlayerStyle.trackColor)
-                    .overlay(alignment: .leading) { Rectangle().fill(PlayerStyle.trackLoadedColor).frame(width: proxy.size.width * loaded) }
-                    .overlay(alignment: .leading) { Rectangle().fill(.white).frame(width: proxy.size.width * progress) }
-                    .clipShape(Capsule())
-            }
-            .frame(height: PlayerTimelineView.restTrack)
-            Text(end)
-        }
-        .playerFont(.time)
-        .foregroundStyle(PlayerStyle.timeColor)
-        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityAddTraits(loading ? .updatesFrequently : [])
+        .accessibilityIdentifier(loading ? "player-loading" : "live-player-progress")
+        .accessibilityHidden(!visible)
     }
 
     // MARK: Error
@@ -531,24 +518,177 @@ private struct LiveIdentityMetrics {
     }
 }
 
-/// The picture's size and frame rate, at the end of the line under the title.
-/// They come a moment after the picture. Until then a space holds the line's
-/// height, so the title does not move.
-private struct LiveQualityText: View {
-    let facts: PlayerVideoFacts?
+/// The end of the line under the title: the picture's size and frame rate,
+/// or that a slow channel is still coming. Until there is one, a space holds
+/// the line's height, so the title does not move.
+private struct LiveStatusText: View {
+    enum Status {
+        case quality(PlayerVideoFacts)
+        case connecting
+
+        var text: String {
+            switch self {
+            case .quality(let facts): facts.label
+            case .connecting: "Still connecting…"
+            }
+        }
+
+        var spoken: String {
+            switch self {
+            case .quality(let facts): "Picture quality: \(facts.label.replacing(" ·", with: ","))"
+            case .connecting: "Still connecting"
+            }
+        }
+    }
+
+    let status: Status?
     /// The channel's name comes before it on the line.
     let joins: Bool
     let reduceMotion: Bool
 
     var body: some View {
-        Text(facts.map { joins ? " · \($0.label)" : $0.label } ?? " ")
-            // a long channel name gets shorter, the facts never do.
+        Text(status.map { joins ? " · \($0.text)" : $0.text } ?? " ")
+            // a long channel name gets shorter, this never does.
             .fixedSize()
-            .opacity(facts == nil ? 0 : 1)
-            .animation(reduceMotion ? nil : PlayerStyle.ease(0.18), value: facts == nil)
-            .accessibilityLabel(facts.map { "Picture quality: \($0.label.replacing(" ·", with: ","))" } ?? "")
+            .opacity(status == nil ? 0 : 1)
+            // leaves at once: the old channel's words would fade out under the new channel's name.
+            .animation(reduceMotion || status == nil ? nil : PlayerStyle.ease(0.18), value: status == nil)
+            .accessibilityLabel(status?.spoken ?? "")
             .accessibilityIdentifier("live-player-quality")
-            .accessibilityHidden(facts == nil)
+            .accessibilityHidden(status == nil)
+    }
+}
+
+/// What the video surface shows until the next picture: the last one,
+/// dimmed, so a channel change does not flash black. Black when there is
+/// none, or when the wait gets long enough for an old picture to mislead.
+private struct LiveHeldPicture: View {
+    let still: PlayerStill?
+    let fit: PlayerVideoFit
+    /// The surface itself has no picture.
+    let covers: Bool
+    let faded: Bool
+    let dimmed: Bool
+
+    var body: some View {
+        ZStack {
+            ZStack {
+                Color.black
+                if let still {
+                    picture(still)
+                        .opacity(faded ? 0 : 1)
+                        .animation(.easeOut(duration: 0.6), value: faded)
+                }
+            }
+            .opacity(covers ? 1 : 0)
+            // it takes over from the paused picture between two frames, and gives way to the new one slowly.
+            .animation(covers ? nil : PlayerStyle.ease(0.24), value: covers)
+            Color.black
+                .opacity(dimmed ? 0.65 : 0)
+                .animation(PlayerStyle.ease(0.24), value: dimmed)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Where the video was, so the copy does not shift.
+    @ViewBuilder private func picture(_ still: PlayerStill) -> some View {
+        let image = Image(decorative: still.image, scale: 1).resizable()
+        switch fit {
+        case .fit: image.aspectRatio(still.aspect, contentMode: .fit)
+        case .fill: Color.clear.overlay { image.aspectRatio(still.aspect, contentMode: .fill) }
+        case .stretch: image
+        }
+    }
+}
+
+/// The film player's bar at rest, without its touch. While a channel loads,
+/// a light runs along the empty track, and then the bar fills to the time.
+private struct LiveBar: View {
+    let start: String
+    let end: String
+    let showsStart: Bool
+    let showsEnd: Bool
+    let progress: Double
+    /// What the viewer can jump ahead over.
+    let loaded: Double
+    let loading: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        HStack(spacing: PlayerTimelineMath.timeGap) {
+            // both times keep their place while hidden, or the track would change its width.
+            Text(start).opacity(showsStart ? 1 : 0).animation(PlayerStyle.ease(0.18), value: showsStart)
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(PlayerStyle.trackColor)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(PlayerStyle.trackLoadedColor)
+                            .frame(width: proxy.size.width * loaded)
+                            .opacity(loading ? 0 : 1)
+                            .animation(loading ? nil : PlayerStyle.ease(0.18), value: loading)
+                    }
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(.white)
+                            .frame(width: proxy.size.width * (loading && !reduceMotion ? 0 : progress))
+                            .opacity(loading ? 0 : 1)
+                            // the old channel's time goes at once, the new one's grows from the start.
+                            .animation(loading ? nil : PlayerStyle.ease(reduceMotion ? 0.18 : 0.4), value: loading)
+                    }
+                    .overlay { LiveBarSweep(active: loading, reduceMotion: reduceMotion) }
+                    .clipShape(Capsule())
+            }
+            .frame(height: PlayerTimelineView.restTrack)
+            Text(end).opacity(showsEnd ? 1 : 0).animation(PlayerStyle.ease(0.18), value: showsEnd)
+        }
+        .playerFont(.time)
+        .foregroundStyle(PlayerStyle.timeColor)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One light that runs from start to end, as in the film loader, but calmer
+/// on this longer track. With Reduce Motion the track pulses instead, and
+/// stays dim: a bright full bar means live.
+private struct LiveBarSweep: View {
+    let active: Bool
+    let reduceMotion: Bool
+
+    @State private var shown = false
+
+    private static let period = 1.8
+    private static let pulse = 2.4
+    private static let head = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.38, y: 0.1), endControlPoint: UnitPoint(x: 0.38, y: 1))
+    private static let tail = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.62, y: 0), endControlPoint: UnitPoint(x: 0.62, y: 0.9))
+
+    var body: some View {
+        TimelineView(.animation(paused: !active)) { context in
+            // the wall clock, so quick channel changes do not start it over.
+            let time = context.date.timeIntervalSinceReferenceDate
+            GeometryReader { proxy in
+                if reduceMotion {
+                    let wave = (1 - cos(time.truncatingRemainder(dividingBy: Self.pulse) / Self.pulse * 2 * .pi)) / 2
+                    Color.white.opacity(0.2 * wave)
+                } else {
+                    let phase = time.truncatingRemainder(dividingBy: Self.period) / Self.period
+                    let front = Self.head.value(at: phase) * proxy.size.width
+                    let back = Self.tail.value(at: phase) * proxy.size.width
+                    Capsule()
+                        .fill(.white.opacity(0.9))
+                        .frame(width: max(0, front - back))
+                        .offset(x: back)
+                }
+            }
+        }
+        .opacity(shown ? 1 : 0)
+        .task(id: active) {
+            // most channels change faster than this, and need no loader.
+            if active { guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return } }
+            withAnimation(.easeOut(duration: active ? 0.3 : 0.16)) { shown = active }
+        }
     }
 }
 #endif

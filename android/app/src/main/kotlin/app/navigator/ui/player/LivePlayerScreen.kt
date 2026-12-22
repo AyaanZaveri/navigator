@@ -3,6 +3,8 @@ package app.navigator.ui.player
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -25,14 +27,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -67,7 +71,6 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
 import app.navigator.core.PlaybackClient
 import app.navigator.core.player.PlayerLayoutMetrics
-import app.navigator.core.player.PlayerMetadata
 import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.platform.LocalHaptics
 import app.navigator.player.AppPlayerEnvironment
@@ -92,7 +95,6 @@ import app.navigator.ui.player.components.PlayerFraming
 import app.navigator.ui.player.components.PlayerGestureLayer
 import app.navigator.ui.player.components.PlayerIcon
 import app.navigator.ui.player.components.PlayerIconView
-import app.navigator.ui.player.components.PlayerLoadingView
 import app.navigator.ui.player.components.PlayerMotion
 import app.navigator.ui.player.components.PlayerScrim
 import app.navigator.ui.player.components.PlayerSeekFeedback
@@ -109,6 +111,9 @@ import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
+import java.time.Instant
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
 
 // parity: browse.live-tv
@@ -246,6 +251,14 @@ private fun BoxScope.LiveOverlay(
   val haptics = LocalHaptics.current
   val reduceMotion = NavigatorTheme.reduceMotion
   val live = state.live
+  LiveHeldPicture(state)
+  // on through a channel change, for the controls over the held picture.
+  val scrim by animateFloatAsState(
+    if (state.controlsVisible) 1f else 0f,
+    if (reduceMotion) snap() else PlayerMotion.ease(if (state.controlsVisible) PlayerMotion.chromeIn else PlayerMotion.chromeOut),
+    label = "live scrim",
+  )
+  PlayerScrim { scrim }
   if (live) {
     PlayerGestureLayer(
       onTap = model::surfaceTap,
@@ -256,36 +269,25 @@ private fun BoxScope.LiveOverlay(
       onSwipe = { _, travel -> if (adjustments.update(travel)) haptics.play(HapticFeedback.endStop) },
       onSwipeEnd = { adjustments.end() },
     )
-    val scrim by animateFloatAsState(
-      if (state.controlsVisible) 1f else 0f,
-      if (reduceMotion) snap() else PlayerMotion.ease(if (state.controlsVisible) PlayerMotion.chromeIn else PlayerMotion.chromeOut),
-      label = "live scrim",
-    )
-    PlayerScrim { scrim }
     subtitles()
-    PlayerTransport(
-      isPlaying = state.isPlaying,
-      ended = false,
-      canSeek = state.canGoBack,
-      canSeekForward = state.isBehind,
-      visible = state.controlsVisible && !state.drawerOpen,
-      layout = layout,
-      onTogglePlay = model::togglePlay,
-      onSeekBy = { model.seek(it) },
-      onWake = model::showChrome,
-      modifier = Modifier.align(Alignment.Center),
-    )
     PlayerSeekFeedback(feedback = state.seekFeedback?.toState(), layout = layout)
   }
+  PlayerTransport(
+    // the old channel stops as its buttons fade, and must not flip the icon on its way out.
+    isPlaying = state.isPlaying || !live,
+    ended = false,
+    canSeek = state.canGoBack,
+    canSeekForward = state.isBehind,
+    visible = live && state.controlsVisible && !state.drawerOpen,
+    layout = layout,
+    onTogglePlay = model::togglePlay,
+    onSeekBy = { model.seek(it) },
+    onWake = model::showChrome,
+    // it stays only to fade out, so talkback must not find a pause button with nothing to pause.
+    modifier = Modifier.align(Alignment.Center).then(if (live) Modifier else Modifier.clearAndSetSemantics {}),
+  )
 
   if (state.failed) LiveError(state.channel, model.neighbor(1), layout, model)
-
-  val service = LocalAppContainer.current.appModel.service.collectAsStateWithLifecycle().value
-  // another channel brings its own logo.
-  key(state.channel.id) {
-    val metadata = remember { PlayerMetadata(title = state.channel.name, logo = LiveLogoTiles.shared?.artworkURL(state.channel, service)) }
-    PlayerLoadingView(metadata = metadata, active = !live && !state.failed)
-  }
 
   // a stable reader, so a swipe redraws only the status pill.
   val adjustLevel = remember(adjustments) { { adjustments.current } }
@@ -398,39 +400,52 @@ private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, al
             overflow = TextOverflow.Ellipsis,
           )
         }
-        LiveQualityText(state.videoFacts.takeIf { state.live }?.label, joins = program != null)
+        val quality = state.videoFacts.takeIf { state.live }?.label
+        LiveStatusText(
+          text = quality ?: if (state.loading && state.slow) stringResource(R.string.live_player_connecting) else null,
+          spoken = if (quality != null) {
+            stringResource(R.string.live_player_quality, quality.replace(" ·", ","))
+          } else {
+            stringResource(R.string.live_player_connecting_spoken)
+          },
+          announces = quality == null,
+          joins = program != null,
+        )
       }
     }
   }
 }
 
 /**
- * The picture's size and frame rate, at the end of the line under the title.
- * They come a moment after the picture. Until then a space holds the line's
- * height, so the title does not move. [joins] is true after a channel's name.
+ * The end of the line under the title: the picture's size and frame rate, or
+ * that a slow channel is still coming. Until there is a [text], a space holds
+ * the line's height, so the title does not move. [joins] is true after a
+ * channel's name, and [announces] when TalkBack should say it by itself.
  */
 @Composable
-private fun LiveQualityText(facts: String?, joins: Boolean) {
+private fun LiveStatusText(text: String?, spoken: String, announces: Boolean, joins: Boolean) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val shown by animateFloatAsState(
-    if (facts != null) 1f else 0f,
+    if (text != null) 1f else 0f,
     if (reduceMotion) snap() else PlayerMotion.ease(PlayerMotion.secondaryIn),
-    label = "live quality",
+    label = "live status",
   )
-  val spoken = facts?.let { stringResource(R.string.live_player_quality, it.replace(" ·", ",")) }
   Text(
     when {
-      facts == null -> " "
-      joins -> " · $facts"
-      else -> facts
+      text == null -> " "
+      joins -> " · $text"
+      else -> text
     },
     Modifier
       .graphicsLayer { alpha = shown }
-      .clearAndSetSemantics { if (spoken != null) contentDescription = spoken }
+      .clearAndSetSemantics {
+        if (text != null) contentDescription = spoken
+        if (announces) liveRegion = LiveRegionMode.Polite
+      }
       .testTag("live-player-quality"),
     style = PlayerType.metadata,
     color = PlayerColors.metadata,
-    // a long channel name gets shorter, the facts never do.
+    // a long channel name gets shorter, this never does.
     maxLines = 1,
     softWrap = false,
   )
@@ -506,35 +521,35 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
         PlayerIconView(PlayerIcon.skipForward, size = icon)
       }
     }
-    if (state.live) {
-      val framing = state.videoFit.toFraming()
-      PlayerChromeButton(
-        contentDescription = stringResource(R.string.player_framing, framingLabel(framing), framingLabel(framing.next)),
-        onClick = model::cycleVideoFit,
-        // fit is the default; fill and stretch read as on.
-        on = framing != PlayerFraming.fit,
-        size = size,
-        visible = visible,
-        onWake = model::showChrome,
-      ) {
-        PlayerIconView(framing.icon, size = icon)
-      }
-      // always here, so the row does not move when a channel's captions turn up.
-      val subtitlesOn = state.selectedSubtitleTrackID != null
-      val subtitles = stringResource(if (subtitlesOn) R.string.player_subtitles_on else R.string.player_subtitles_off)
-      val drawer = stringResource(if (state.drawerOpen) R.string.player_expanded else R.string.player_collapsed)
-      PlayerChromeButton(
-        contentDescription = stringResource(R.string.player_tracks),
-        stateDescription = "$subtitles, $drawer",
-        onClick = model::openDrawer,
-        size = size,
-        visible = visible,
-        on = subtitlesOn || state.drawerOpen,
-        onWake = model::showChrome,
-        modifier = Modifier.testTag("player-tracks"),
-      ) {
-        PlayerIconView(PlayerIcon.captions, size = icon + 1.dp)
-      }
+    // both are here before the picture is, or they would push next channel away from the finger when it comes.
+    val framing = state.videoFit.toFraming()
+    PlayerChromeButton(
+      contentDescription = stringResource(R.string.player_framing, framingLabel(framing), framingLabel(framing.next)),
+      onClick = model::cycleVideoFit,
+      // fit is the default; fill and stretch read as on.
+      on = framing != PlayerFraming.fit,
+      size = size,
+      visible = visible,
+      enabled = state.live,
+      onWake = model::showChrome,
+    ) {
+      PlayerIconView(framing.icon, size = icon)
+    }
+    val subtitlesOn = state.live && state.selectedSubtitleTrackID != null
+    val subtitles = stringResource(if (subtitlesOn) R.string.player_subtitles_on else R.string.player_subtitles_off)
+    val drawer = stringResource(if (state.drawerOpen) R.string.player_expanded else R.string.player_collapsed)
+    PlayerChromeButton(
+      contentDescription = stringResource(R.string.player_tracks),
+      stateDescription = "$subtitles, $drawer",
+      onClick = model::openDrawer,
+      size = size,
+      visible = visible,
+      enabled = state.live,
+      on = subtitlesOn || state.drawerOpen,
+      onWake = model::showChrome,
+      modifier = Modifier.testTag("player-tracks"),
+    ) {
+      PlayerIconView(PlayerIcon.captions, size = icon + 1.dp)
     }
   }
 }
@@ -543,35 +558,72 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
  * How far the program has run, between its start and end times. It is a
  * gauge and not a slider: a viewer can go back only over what they have
  * watched, which the program's length does not show.
+ *
+ * While the channel loads, the same bar is the loader.
  */
 @Composable
 private fun LiveProgress(state: LivePlayerState, modifier: Modifier = Modifier) {
   val program = state.program
-  val rewind = state.rewind
+  // no guide data: the bar shows how far back the viewer can go.
+  val rewind = state.rewind.takeIf { state.live && program == null }
   val time = rememberLiveTime()
-  if (program != null) {
-    val label = stringResource(R.string.live_player_progress)
-    val value = stringResource(R.string.live_player_progress_value, Math.round(state.progress * 100), time.clock(program.end))
-    LiveGauge(time.clock(program.start), time.clock(program.end), state.progress, state.broadcast, "$label, $value", modifier)
-  } else if (state.live && rewind != null) {
-    // no guide data: the bar shows how far back the viewer can go.
-    val oldest = time.clock(rewind.start)
-    val spoken = stringResource(if (state.isBehind) R.string.live_player_rewind_behind else R.string.live_player_rewind, oldest)
-    LiveGauge(oldest, stringResource(R.string.live_player_live), rewind.progress, 1f, spoken, modifier)
-  } else {
-    Box(modifier)
+  val now = remember(state.channel) { Instant.now() }
+  val start = time.clock(program?.start ?: rewind?.start ?: now)
+  val spoken = when {
+    state.loading -> stringResource(R.string.live_player_loading, state.channel.name)
+    program != null -> stringResource(R.string.live_player_progress) + ", " +
+      stringResource(R.string.live_player_progress_value, Math.round(state.progress * 100), time.clock(program.end))
+    rewind != null -> stringResource(if (state.isBehind) R.string.live_player_rewind_behind else R.string.live_player_rewind, start)
+    else -> stringResource(R.string.live_player_live)
   }
+  LiveBar(
+    start = start,
+    end = program?.let { time.clock(it.end) } ?: stringResource(R.string.live_player_live),
+    showsStart = program != null || rewind != null,
+    showsEnd = program != null || state.live,
+    progress = if (program != null) state.progress else rewind?.progress ?: 1f,
+    loaded = if (program != null) state.broadcast else 1f,
+    loading = state.loading,
+    modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
+  )
 }
 
-/** The film player's bar at rest, without its touch. [loaded] is what the viewer can jump ahead over. */
+/**
+ * The film player's bar at rest, without its touch. [loaded] is what the
+ * viewer can jump ahead over. While a channel loads, a light runs along the
+ * empty track, and then the bar fills to the time.
+ */
 @Composable
-private fun LiveGauge(start: String, end: String, progress: Float, loaded: Float, spoken: String, modifier: Modifier) {
-  Row(
-    modifier.clearAndSetSemantics { contentDescription = spoken },
-    horizontalArrangement = Arrangement.spacedBy(PlayerTimelineMath.timeGap.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(start, style = PlayerType.time, color = PlayerColors.time, maxLines = 1)
+private fun LiveBar(
+  start: String,
+  end: String,
+  showsStart: Boolean,
+  showsEnd: Boolean,
+  progress: Float,
+  loaded: Float,
+  loading: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  // the old channel's time goes at once, the new one's grows from the start.
+  val growing by animateFloatAsState(
+    if (loading) 0f else 1f,
+    if (loading) snap() else PlayerMotion.ease(if (reduceMotion) PlayerMotion.secondaryIn else FILL_MILLIS),
+    label = "live fill",
+  )
+  // even a snap lands a frame late, with the new channel's time already on the bar.
+  val filled = if (loading) 0f else growing
+  // most channels change faster than the delay, and need no loader.
+  val sweep by animateFloatAsState(
+    if (loading) 1f else 0f,
+    if (loading) tween(SWEEP_IN_MILLIS, delayMillis = SWEEP_DELAY_MILLIS, easing = LinearOutSlowInEasing) else tween(PlayerMotion.chromeOut),
+    label = "live sweep",
+  )
+  // one clock, so quick channel changes do not start the light over.
+  val clock = remember { mutableLongStateOf(0L) }
+  LaunchedEffect(loading) { while (loading) withFrameMillis { clock.longValue = it } }
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(PlayerTimelineMath.timeGap.dp), verticalAlignment = Alignment.CenterVertically) {
+    LiveBarTime(start, showsStart)
     Box(
       Modifier
         .weight(1f)
@@ -579,17 +631,65 @@ private fun LiveGauge(start: String, end: String, progress: Float, loaded: Float
         .clip(CircleShape)
         .background(PlayerColors.track)
         .drawBehind {
-          fun fill(color: Color, share: Float) {
-            val width = size.width * share
-            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
-            drawRect(color, Offset(left, 0f), Size(width, size.height))
+          fun fill(color: Color, from: Float, to: Float, radius: Float = 0f) {
+            val width = size.width * (to - from)
+            if (width <= 0f) return
+            val left = if (layoutDirection == LayoutDirection.Rtl) size.width * (1f - to) else size.width * from
+            drawRoundRect(color, Offset(left, 0f), Size(width, size.height), CornerRadius(radius))
           }
-          fill(PlayerColors.trackLoaded, loaded)
-          fill(Color.White, progress)
+          fill(PlayerColors.trackLoaded.copy(alpha = PlayerColors.trackLoaded.alpha * filled), 0f, loaded)
+          if (reduceMotion) fill(Color.White.copy(alpha = filled), 0f, progress) else fill(Color.White, 0f, progress * filled)
+          if (sweep > 0f) {
+            if (reduceMotion) {
+              // a pulse, and a dim one: a bright full bar means live.
+              val wave = (1f - cos((clock.longValue % PULSE_MILLIS) / PULSE_MILLIS.toFloat() * 2f * PI.toFloat())) / 2f
+              fill(Color.White.copy(alpha = 0.2f * wave * sweep), 0f, 1f)
+            } else {
+              val phase = (clock.longValue % SWEEP_MILLIS) / SWEEP_MILLIS.toFloat()
+              fill(Color.White.copy(alpha = 0.9f * sweep), SWEEP_BACK.transform(phase), SWEEP_FRONT.transform(phase), size.height / 2)
+            }
+          }
         },
     )
-    Text(end, style = PlayerType.time, color = PlayerColors.time, maxLines = 1)
+    LiveBarTime(end, showsEnd)
   }
+}
+
+/** A time beside the bar. It keeps its place while hidden, or the track would change its width. */
+@Composable
+private fun LiveBarTime(text: String, shows: Boolean) {
+  val alpha by animateFloatAsState(if (shows) 1f else 0f, PlayerMotion.ease(PlayerMotion.secondaryIn), label = "live time")
+  Text(text, Modifier.graphicsLayer { this.alpha = alpha }, style = PlayerType.time, color = PlayerColors.time, maxLines = 1)
+}
+
+private const val FILL_MILLIS = 400
+private const val SWEEP_DELAY_MILLIS = 400
+private const val SWEEP_IN_MILLIS = 300
+private const val SWEEP_MILLIS = 1_800L
+private const val PULSE_MILLIS = 2_400L
+
+/** The light's front pulls away early and its back catches up, as in the film loader, but calmer on this longer track. */
+private val SWEEP_FRONT = CubicBezierEasing(0.38f, 0.1f, 0.38f, 1f)
+private val SWEEP_BACK = CubicBezierEasing(0.62f, 0f, 0.62f, 0.9f)
+
+/**
+ * Dims the last channel's picture until the next one shows, so a channel
+ * change does not flash black. Black when there is none, or when the wait
+ * gets long enough for an old picture to mislead.
+ */
+@Composable
+private fun LiveHeldPicture(state: LivePlayerState) {
+  val holds = state.loading && state.holdsPicture
+  val shade by animateFloatAsState(
+    when {
+      state.live -> 0f
+      holds && !state.slow -> 0.65f
+      else -> 1f
+    },
+    if (holds && state.slow) tween(600, easing = LinearOutSlowInEasing) else PlayerMotion.ease(240),
+    label = "live shade",
+  )
+  Box(Modifier.fillMaxSize().graphicsLayer { alpha = shade }.background(Color.Black))
 }
 
 /** The channel does not play. It says which one, and offers the next. */

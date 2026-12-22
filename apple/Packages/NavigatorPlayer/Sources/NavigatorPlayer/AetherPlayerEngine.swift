@@ -359,6 +359,13 @@ public final class AetherPlayerEngine: PlayerEngine {
         return SubtitleBitmapLayout.pictureRect(bounds: bounds, displaySize: size, fill: videoFit == .fill)
     }
 
+    // the engine's own hold does not outlive `stop()`, and a channel must
+    // stop before the next one opens: many plans allow one connection.
+    public func lastPicture() async -> PlayerStill? {
+        guard !engine.pictureInPictureActive, let player = engine.nativePlayerLayer?.player else { return nil }
+        return await PlayerStillReader.read(player)
+    }
+
     // MARK: Picture in Picture
 
     public func makePictureInPictureController() -> AVPictureInPictureController? {

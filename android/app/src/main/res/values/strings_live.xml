@@ -76,6 +76,9 @@
 
     <!-- player -->
     <string name="live_player_go_live">Go live</string>
+    <string name="live_player_loading">Loading %1$s</string>
+    <string name="live_player_connecting">Still connecting…</string>
+    <string name="live_player_connecting_spoken">Still connecting</string>
     <string name="live_player_reconnecting">Reconnecting…</string>
     <string name="live_player_previous">Previous channel: %1$s</string>
     <string name="live_player_next">Next channel: %1$s</string>

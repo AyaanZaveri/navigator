@@ -114,15 +114,18 @@ public class LiveGuideStore(
 
   /**
    * The loaded channels around a row, in order and without holes, for
-   * the player's channel up and down.
+   * the player's channel up and down. Each carries what the guide knows is
+   * on it now, so the player can name the program before it asks the server.
    */
-  public fun lineup(around: Int, reach: Int = 200): List<LiveChannel> {
+  public fun lineup(around: Int, reach: Int = 200, now: Instant = Instant.now()): List<LiveChannel> {
     val channel = channel(at = around) ?: return emptyList()
     val after = ArrayList<LiveChannel>()
     for (step in 1..reach) after.add(channel(at = around + step) ?: break)
     val before = ArrayList<LiveChannel>()
     for (step in 1..reach) before.add(channel(at = around - step) ?: break)
-    return before.asReversed() + channel + after
+    return (before.asReversed() + channel + after).map { known ->
+      program(on = known.id, at = now)?.let { known.copy(current = it) } ?: known
+    }
   }
 
   /** Loads the first channels. Does nothing once they are there. */

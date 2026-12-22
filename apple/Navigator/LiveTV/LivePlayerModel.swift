@@ -24,6 +24,12 @@ final class LivePlayerModel {
     /// This channel has shown a picture. Stays true while it reconnects.
     private(set) var firstFrame = false
     private(set) var failed = false
+    /// The channel takes long to show its first picture, so the viewer hears about it.
+    private(set) var slow = false
+    /// The video surface has a picture: this channel's, or the last one's while a copy of it is made.
+    private(set) var pictureUp = false
+    /// The last channel's picture. It stays, dimmed, until the next one shows.
+    private(set) var held: PlayerStill?
     private(set) var reconnecting = false
     private(set) var chromeVisible = true
     private(set) var seekFeedback: PlayerModel.SeekFeedback?
@@ -43,6 +49,7 @@ final class LivePlayerModel {
     @ObservationIgnored private var playback: LivePlayback?
     @ObservationIgnored private var streamIndex = 0
     @ObservationIgnored private var openTask: Task<Void, Never>?
+    @ObservationIgnored private var waitTask: Task<Void, Never>?
     @ObservationIgnored private var scheduleTask: Task<Void, Never>?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var feedbackTask: Task<Void, Never>?
@@ -57,6 +64,8 @@ final class LivePlayerModel {
 
     /// A stream that shows nothing for this long loses its turn to the next one.
     private static let firstFrameTimeout: TimeInterval = 20
+    /// Most channels show in 1 to 4 seconds. After this long, silence looks like a fault.
+    private static let slowAfter: Duration = .seconds(5)
     /// A channel that buffers this long is broken, not slow.
     private static let stallTimeout: TimeInterval = 20
     /// A stream that breaks sooner than this gives its turn to the channel's next one.
@@ -113,17 +122,14 @@ final class LivePlayerModel {
     /// Changes the channel in place.
     func tune(to next: LiveChannel) {
         channel = next
-        program = next.current
+        // the list can be hours old by now, and an old program must not name the new channel.
+        program = next.current.flatMap { $0.isAiring(at: .now) ? $0 : nil }
         schedule = []
         firstFrame = false
         drawerOpen = false
         audioChoice = nil
         recovery = LiveRecovery()
         streamIndex = 0
-        // the old channel goes quiet at once, and its provider gets its connection back first:
-        // many plans allow only one.
-        engine?.stop()
-        release()
         loadSchedule()
         open()
     }
@@ -131,16 +137,61 @@ final class LivePlayerModel {
     func retry() {
         recovery = LiveRecovery()
         streamIndex = 0
-        engine?.stop()
-        release()
+        // a channel that played before starts over, with its loading state.
+        firstFrame = false
+        held = nil
         open()
     }
 
     private func open() {
         openTask?.cancel()
         failed = false
+        reconnecting = false
         stalledSince = nil
-        openTask = Task { [weak self] in await self?.play() }
+        waitForPicture()
+        // the old channel goes quiet at once.
+        engine?.pause()
+        openTask = Task { [weak self] in await self?.change() }
+    }
+
+    /// Keeps the last picture, ends its stream, then opens the channel.
+    private func change() async {
+        // several quick changes keep the first picture: only a stream that showed one has another.
+        if pictureUp, let engine {
+            let still = await engine.lastPicture()
+            guard !Task.isCancelled, !closed else { return }
+            held = still
+        }
+        pictureUp = false
+        // the provider gets its connection back before the next one opens: many plans allow only one.
+        engine?.stop()
+        release()
+        await play()
+    }
+
+    private func waitForPicture() {
+        waitTask?.cancel()
+        // a slow channel's picture has faded out, and must not come back for the next one.
+        if slow { held = nil }
+        slow = false
+        waitTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.slowAfter)) != nil, let self, !firstFrame, !failed, !closed else { return }
+            slow = true
+            AccessibilityNotification.Announcement("Still connecting").post()
+        }
+    }
+
+    private func showPicture() {
+        pictureUp = true
+        firstFrame = true
+        reconnecting = false
+        waitTask?.cancel()
+        waitTask = Task { [weak self] in
+            // after its fade.
+            guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            self?.held = nil
+            self?.slow = false
+        }
     }
 
     /// Tries the channel's streams in turn until one shows a picture. Aether
@@ -209,9 +260,9 @@ final class LivePlayerModel {
         Task { do { try await load.value } catch { outcome.failed = true } }
         while !Task.isCancelled, !closed, self.engine === engine {
             // until the load begins, the engine still reports the last channel's picture.
-            if outcome.began, engine.hasFirstFrame {
-                firstFrame = true
-                reconnecting = false
+            // and a picture that still buffers is a frozen one, so the loader stays for it.
+            if outcome.began, engine.hasFirstFrame, !engine.isBuffering {
+                showPicture()
                 shownAt = ProcessInfo.processInfo.systemUptime
                 recovery.played(at: shownAt)
                 bumpAutoHide()
@@ -229,6 +280,10 @@ final class LivePlayerModel {
         drawerOpen = false
         reconnecting = false
         failed = true
+        waitTask?.cancel()
+        slow = false
+        held = nil
+        pictureUp = false
         engine?.stop()
         release()
     }
@@ -245,6 +300,7 @@ final class LivePlayerModel {
         closed = true
         loop?.cancel()
         openTask?.cancel()
+        waitTask?.cancel()
         scheduleTask?.cancel()
         feedbackTask?.cancel()
         engine?.stop()

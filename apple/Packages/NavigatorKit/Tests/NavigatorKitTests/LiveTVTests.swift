@@ -161,6 +161,17 @@ struct LiveTVStoreTests {
         #expect(store.lineup(around: 100).isEmpty)
     }
 
+    @Test func theLineupCarriesWhatIsOnNow() async {
+        let server = FakeLiveTV()
+        await server.air(program("now", 0, 1, channel: "c2"))
+        let store = LiveGuideStore(group: .all, source: server)
+        await store.start()
+        let lineup = store.lineup(around: 1, now: at(0.5))
+        #expect(lineup.first { $0.id == "c2" }?.current?.id == "now")
+        #expect(lineup.first { $0.id == "c3" }?.current == nil)
+        #expect(store.lineup(around: 1, now: at(2)).first { $0.id == "c2" }?.current == nil)
+    }
+
     @Test func aFavoriteShowsAtOnceAndGoesBackWhenTheServerRefuses() async throws {
         let server = FakeLiveTV()
         let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())

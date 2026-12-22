@@ -72,6 +72,10 @@ data class LivePlayerState(
   /** This channel has shown a picture. Stays true while it reconnects. */
   val firstFrame: Boolean = false,
   val failed: Boolean = false,
+  /** The channel takes long to show its first picture, so the viewer hears about it. */
+  val slow: Boolean = false,
+  /** The last channel's picture is still on the surface. It stays, dimmed, until the next one shows. */
+  val holdsPicture: Boolean = false,
   val reconnecting: Boolean = false,
   val chromeVisible: Boolean = true,
   val seekFeedback: SeekFeedback? = null,
@@ -92,6 +96,7 @@ data class LivePlayerState(
 ) {
   /** The picture is up, so the controls that act on it make sense. */
   val live: Boolean get() = firstFrame && !failed
+  val loading: Boolean get() = !firstFrame && !failed
   val controlsVisible: Boolean get() = !firstFrame || failed || chromeVisible
 }
 
@@ -136,6 +141,7 @@ class LivePlayerModel(
   private var playback: LivePlayback? = null
   private var streamIndex = 0
   private var openJob: Job? = null
+  private var waitJob: Job? = null
   private var scheduleJob: Job? = null
   private var loop: Job? = null
   private var feedbackJob: Job? = null
@@ -180,8 +186,13 @@ class LivePlayerModel(
     if (closed) return
     _state.update {
       it.copy(
-        channel = next, program = next.current, firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
+        channel = next,
+        // the list can be hours old by now, and an old program must not name the new channel.
+        program = next.current?.takeIf { program -> program.isAiring(clock()) },
+        firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
         rewind = null, drawerOpen = false,
+        // several quick changes keep the first picture. a slow channel's has faded out, and must not come back.
+        holdsPicture = it.live || (it.holdsPicture && !it.slow),
       )
     }
     audioChoice = null
@@ -201,6 +212,8 @@ class LivePlayerModel(
     if (closed) return
     recovery = LiveRecovery()
     streamIndex = 0
+    // a channel that played before starts over, with its loading state.
+    _state.update { it.copy(firstFrame = false, holdsPicture = false) }
     openJob?.cancel()
     _engine.value?.unload()
     release()
@@ -210,7 +223,12 @@ class LivePlayerModel(
   private fun open() {
     openJob?.cancel()
     stalledSince = null
-    _state.update { it.copy(failed = false, reconnecting = false) }
+    _state.update { it.copy(failed = false, reconnecting = false, slow = false) }
+    waitJob?.cancel()
+    waitJob = scope.launch {
+      delay(SLOW_AFTER_MILLIS)
+      if (_state.value.loading) _state.update { it.copy(slow = true) }
+    }
     openJob = scope.launch { play() }
   }
 
@@ -283,7 +301,8 @@ class LivePlayerModel(
         // until the load begins, the engine still reports the last channel's picture.
         // and a picture that still buffers is a frozen one: the loading screen stays until it moves.
         if (began && snapshot.hasFirstFrame && !snapshot.isBuffering) {
-          _state.update { it.copy(firstFrame = true, reconnecting = false) }
+          waitJob?.cancel()
+          _state.update { it.copy(firstFrame = true, reconnecting = false, slow = false, holdsPicture = false) }
           shownAt = uptime()
           recovery.played(shownAt)
           bumpAutoHide()
@@ -304,7 +323,8 @@ class LivePlayerModel(
 
   private fun fail() {
     if (closed) return
-    _state.update { it.copy(reconnecting = false, failed = true, drawerOpen = false) }
+    waitJob?.cancel()
+    _state.update { it.copy(reconnecting = false, failed = true, slow = false, holdsPicture = false, drawerOpen = false) }
     _engine.value?.unload()
     release()
   }
@@ -322,6 +342,7 @@ class LivePlayerModel(
     closed = true
     loop?.cancel()
     openJob?.cancel()
+    waitJob?.cancel()
     scheduleJob?.cancel()
     feedbackJob?.cancel()
     _engine.value?.stop()
@@ -595,6 +616,9 @@ class LivePlayerModel(
   companion object {
     /** A stream that shows nothing for this long loses its turn to the next one. In seconds. */
     internal const val FIRST_FRAME_TIMEOUT = 20.0
+
+    /** Most channels show in 1 to 4 seconds. After this long, silence looks like a fault. */
+    internal const val SLOW_AFTER_MILLIS = 5_000L
 
     /** A channel that buffers this long is broken, not slow. In seconds. */
     internal const val STALL_TIMEOUT = 20.0

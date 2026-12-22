@@ -223,6 +223,18 @@ class LiveTVStoreTests {
   }
 
   @Test
+  fun `the lineup carries what is on now`() = runTest {
+    val server = FakeLiveTV()
+    server.air(program("now", 0.0, 1.0, channel = "c2"))
+    val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope)
+    store.start()
+    val lineup = store.lineup(around = 1, now = at(0.5))
+    assertEquals("now", lineup.first { it.id == "c2" }.current?.id)
+    assertNull(lineup.first { it.id == "c3" }.current)
+    assertNull(store.lineup(around = 1, now = at(2.0)).first { it.id == "c2" }.current)
+  }
+
+  @Test
   fun `a favorite shows at once and goes back when the server refuses`() = runTest {
     val server = FakeLiveTV()
     val model = LiveTVModel(server, "a", defaults(), backgroundScope)

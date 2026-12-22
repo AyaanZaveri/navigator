@@ -226,6 +226,58 @@ class LivePlayerModelTests {
   }
 
   @Test
+  fun `the last picture stays until the next channel shows`() = runTest {
+    val model = model(FakeLiveEngine(broken = emptySet()))
+    model.start()
+    assertFalse(model.state.value.holdsPicture)
+    advanceTimeBy(1_000)
+    source.gate = CompletableDeferred()
+    model.tune(two)
+    // a second quick change still has the first picture.
+    model.tune(one)
+    assertTrue(model.state.value.holdsPicture)
+    source.gate?.complete(Unit)
+    advanceTimeBy(1_000)
+    assertTrue(model.state.value.live)
+    assertFalse(model.state.value.holdsPicture)
+  }
+
+  @Test
+  fun `a slow channel says so, and its old picture does not come back`() = runTest {
+    val model = model(FakeLiveEngine(broken = emptySet()))
+    model.start()
+    advanceTimeBy(1_000)
+    source.gate = CompletableDeferred()
+    model.tune(two)
+    advanceTimeBy(4_900)
+    assertFalse(model.state.value.slow)
+    advanceTimeBy(200)
+    assertTrue(model.state.value.slow)
+    model.tune(one)
+    assertFalse(model.state.value.slow)
+    assertFalse(model.state.value.holdsPicture)
+    source.gate?.complete(Unit)
+    advanceTimeBy(6_000)
+    assertFalse(model.state.value.slow)
+  }
+
+  @Test
+  fun `try again shows the loading state for a channel that played before`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    source.streams = { emptyList() }
+    engine.state = engine.state.copy(status = PlayerStatus.Failed("source"))
+    advanceTimeBy(60_000)
+    assertTrue(model.state.value.failed)
+    source.gate = CompletableDeferred()
+    model.retry()
+    assertTrue(model.state.value.loading)
+    assertFalse(model.state.value.live)
+  }
+
+  @Test
   fun `another channel closes the first one's tuner`() = runTest {
     val engine = FakeLiveEngine(broken = emptySet())
     val model = model(engine)

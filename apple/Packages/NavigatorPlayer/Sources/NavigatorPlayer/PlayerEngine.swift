@@ -204,6 +204,9 @@ public protocol PlayerEngine: AnyObject, Observable {
     func makeVideoView() -> UIView
     /// Where the picture sits inside `bounds`, for placing picture subtitles.
     func pictureRect(in bounds: CGRect) -> CGRect
+    /// The picture on screen, or nil when it cannot be read in time. Pause
+    /// first: a paused picture reads at once.
+    func lastPicture() async -> PlayerStill?
     /// The coded video size, for placing picture subtitles.
     var codedVideoSize: CGSize { get }
     /// A Picture in Picture controller for the current route, or nil.

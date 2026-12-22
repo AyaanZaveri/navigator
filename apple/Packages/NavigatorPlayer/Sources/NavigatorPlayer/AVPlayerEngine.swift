@@ -263,6 +263,8 @@ public final class AVPlayerEngine: PlayerEngine {
         return view
     }
 
+    public func lastPicture() async -> PlayerStill? { await PlayerStillReader.read(player) }
+
     public func pictureRect(in bounds: CGRect) -> CGRect {
         if let rect = layerView?.playerLayer.videoRect, !rect.isEmpty { return rect }
         if videoFit == .stretch { return bounds }
