@@ -13,6 +13,7 @@ const context = { exports: {}, console, AbortSignal,
         if (name === '@/lib/server/metadata-cache') return serverCache;
         if (name === '@/lib/server/metadata-identity') return { metadataIdentity: async () => ({ scope: 'fixture', revision: unavailable ? 'fallback' : 'healthy' }) };
         if (name === '@/lib/tmdb-credentials') return { getTMDBToken: async () => 'fixture' };
+        if (name === '@/lib/server/tmdb-source') return { hasTMDBSource: async () => true };
         if (name === '@/lib/server/metadata-provider') return { getMetadataProvider: async () => 'auto', getPreferAddonMetadata: async () => false };
         if (name === '@/lib/media/metadata') return projections;
         if (name === '@/lib/series-route') return require('./test-support/react-hooks.cjs').load('lib/series-route.ts');

@@ -54,6 +54,7 @@ async function main() {
         '@/app/actions/auth': { getUser: async () => signedIn ? { _id: 'test' } : null },
         '@/lib/server/auth': { getAuthData: async () => { if (!signedIn) throw new Error('Sign in'); return { user: { _id: 'test' } }; } },
         '@/lib/tmdb-credentials': { getTMDBToken: async () => 'fixture-token' },
+        '@/lib/server/tmdb-source': { hasTMDBSource: async () => true },
         '@/lib/tmdb-discovery': {
             getTMDBTitle: async () => ({ id: 'tmdb:58957', name: catalogName, poster: 'https://image.tmdb.org/t/p/w500/show.jpg', year: 2013, genres: ['Comedy'], communityRating: 8.1 }),
             searchTMDBMedia: async query => { titleSearches.push(query); return { results: query === 'Late Bloomers' ? [] : showCandidates }; },

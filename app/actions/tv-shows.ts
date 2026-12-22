@@ -11,7 +11,7 @@ import type { MediaItem, StremioMetaResponse
 import { getAuthData } from "@/lib/server/auth";
 import { getInstalledAddons } from "./auth";
 import { getMetadataProvider, getPreferAddonMetadata, type MetadataProvider } from "@/lib/server/metadata-provider";
-import { getTMDBToken } from "@/lib/tmdb-credentials";
+import { hasTMDBSource } from "@/lib/server/tmdb-source";
 import { parseSeriesRouteId } from "@/lib/series-route";
 
 // ─── Helpers ─────────────────────────────────────────────────────
@@ -66,10 +66,10 @@ async function readSeriesVideos(seriesId: string, provider: MetadataProvider, si
 }
 
 async function seriesMetadataPreference() {
-  const [provider, token, preferAddonMetadata] = await Promise.all([
-    getMetadataProvider(), getTMDBToken(), getPreferAddonMetadata(),
+  const [provider, configured, preferAddonMetadata] = await Promise.all([
+    getMetadataProvider(), hasTMDBSource(), getPreferAddonMetadata(),
   ]);
-  return { provider: provider !== "cinemeta" && token ? "tmdb" as const : "cinemeta" as const, preferAddonMetadata };
+  return { provider: provider !== "cinemeta" && configured ? "tmdb" as const : "cinemeta" as const, preferAddonMetadata };
 }
 
 // ─── Seasons ─────────────────────────────────────────────────────
