@@ -802,6 +802,32 @@ class ChannelLogoCatalogTests {
     assertEquals("espn-plus-us.png", match.url.toHttpUrl().pathSegments.last())
   }
 
+  @Test fun `a name of one far country must be rare`() {
+    assertEquals("tsn-1-ca.png", path("TSN 1"))
+    assertEquals("sportsnet-ca.png", path("Sportsnet (East)"))
+    // a series, a number and a short name. each is a channel in one other country.
+    assertNull(path("Alice"))
+    assertNull(path("Triller TV | 24/7"))
+    assertNull(path("MX | Fe"))
+    assertEquals("eurosport-1-uk.png", path("IT | Eurosport 1"))
+  }
+
+  @Test fun `a longer tag has its country inside`() {
+    assertEquals("canal-5-mx.png", path("MX-VIX | Canal 5"))
+    assertEquals("eleven-sports-2-pt.png", path("SP-PT | Eleven Sports 2"))
+    assertEquals("las-estrellas-mx.png", path("LAT | Las Estrellas HD"))
+    assertEquals("ca", ChannelName("DAZN CA | Event 1").country)
+    // small letters are a word.
+    assertNull(ChannelName("Live in HD | CNN").country)
+    assertEquals("us", ChannelName("TN-VA | TRI-CITIES | CBS - WJHL").country)
+  }
+
+  @Test fun `a feed number in the tag names its service`() {
+    val match = assertNotNull(ChannelLogoCatalog.shared.match("US (ESPN+ 012) | Alabama vs. Marquette", region = "US"))
+    assertTrue(match.isSeries)
+    assertEquals("espn-plus-us.png", match.url.toHttpUrl().pathSegments.last())
+  }
+
   @ParameterizedTest
   @ValueSource(strings = ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
   fun `an unknown name finds nothing`(name: String) {

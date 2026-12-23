@@ -692,6 +692,32 @@ struct ChannelLogoCatalogTests {
         #expect(match.url.lastPathComponent == "espn-plus-us.png")
     }
 
+    @Test func aNameOfOneFarCountryMustBeRare() {
+        #expect(path("TSN 1") == "tsn-1-ca.png")
+        #expect(path("Sportsnet (East)") == "sportsnet-ca.png")
+        // a series, a number and a short name. each is a channel in one other country.
+        #expect(path("Alice") == nil)
+        #expect(path("Triller TV | 24/7") == nil)
+        #expect(path("MX | Fe") == nil)
+        #expect(path("IT | Eurosport 1") == "eurosport-1-uk.png")
+    }
+
+    @Test func aLongerTagHasItsCountryInside() {
+        #expect(path("MX-VIX | Canal 5") == "canal-5-mx.png")
+        #expect(path("SP-PT | Eleven Sports 2") == "eleven-sports-2-pt.png")
+        #expect(path("LAT | Las Estrellas HD") == "las-estrellas-mx.png")
+        #expect(ChannelName("DAZN CA | Event 1").country == "ca")
+        // small letters are a word.
+        #expect(ChannelName("Live in HD | CNN").country == nil)
+        #expect(ChannelName("TN-VA | TRI-CITIES | CBS - WJHL").country == "us")
+    }
+
+    @Test func aFeedNumberInTheTagNamesItsService() throws {
+        let match = try #require(ChannelLogoCatalog.shared.match("US (ESPN+ 012) | Alabama vs. Marquette", region: "US"))
+        #expect(match.isSeries)
+        #expect(match.url.lastPathComponent == "espn-plus-us.png")
+    }
+
     @Test(arguments: ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
     func anUnknownNameFindsNothing(name: String) {
         #expect(ChannelLogoCatalog.shared.match(name, region: "US").map { !$0.isSeries } != true)
