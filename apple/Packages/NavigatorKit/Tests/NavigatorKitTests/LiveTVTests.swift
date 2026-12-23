@@ -802,6 +802,33 @@ struct LogoTileTests {
         #expect(tile.pixels == nil)
     }
 
+    @Test func lightingFollowsTheMarkAndPreservesContrast() throws {
+        var tile = LogoTile(route: .plain, color: .init(42, 32, 57), width: 360, height: 60, ink: .full)
+        #expect(tile.background?.style == .corner)
+        tile.isCard = true
+        let glow = try #require(tile.background)
+        #expect(glow.style == .glow)
+        #expect(glow.colors == Array(glow.colors.reversed()))
+        #expect(LogoColor(glow.colors[4]).lightness > LogoColor(glow.colors[0]).lightness)
+        #expect(abs(tile.placement(width: 72, height: 44).width - 86.4) < 0.001)
+        tile.isCard = false
+        tile.route = .redrawn
+        for brand in [LogoTile.RGB(237, 27, 36), .init(92, 45, 142), .init(255, 220, 0)] {
+            let (ground, ink) = LogoTile.tile(for: brand)
+            tile.color = ground
+            let light = try #require(tile.background)
+            #expect(light.style == .diagonal)
+            for stop in light.colors {
+                let ratio = LogoColor.whiteContrast(stop) / LogoColor.whiteContrast(ink)
+                #expect(max(ratio, 1 / ratio) >= 3)
+            }
+        }
+        for route in [LogoTile.Route.picture, .paper, .border, .whitened] {
+            tile.route = route
+            #expect(tile.background == nil)
+        }
+    }
+
     @Test func aLongNameMayBeWider() {
         func width(_ height: Double) -> Double {
             LogoTile(route: .plain, width: 60, height: 60, ink: .init(left: 0, top: 0, width: 1, height: height)).placement(width: 72, height: 44).width

@@ -932,6 +932,29 @@ class LogoTileTests {
     assertNull(tile.pixels)
   }
 
+  @Test fun `lighting follows the mark and preserves contrast`() {
+    val tile = LogoTile(LogoTile.Route.plain, LogoTile.RGB(42, 32, 57), width = 360, height = 60, ink = WordmarkBounds.full)
+    assertEquals(LogoTile.Background.Style.corner, tile.background?.style)
+    val card = tile.copy(isCard = true)
+    val glow = assertNotNull(card.background)
+    assertEquals(LogoTile.Background.Style.glow, glow.style)
+    assertEquals(glow.colors, glow.colors.reversed())
+    assertTrue(LogoColor.of(glow.colors[4].packed).lightness > LogoColor.of(glow.colors[0].packed).lightness)
+    assertTrue(abs(card.placement(72.0, 44.0).width - 86.4) < 0.001)
+    for (brand in listOf(LogoTile.RGB(237, 27, 36), LogoTile.RGB(92, 45, 142), LogoTile.RGB(255, 220, 0))) {
+      val (ground, ink) = LogoTile.tile(brand)
+      val light = assertNotNull(tile.copy(route = LogoTile.Route.redrawn, color = ground).background)
+      assertEquals(LogoTile.Background.Style.diagonal, light.style)
+      for (stop in light.colors) {
+        val ratio = LogoColor.whiteContrast(stop.packed) / LogoColor.whiteContrast(ink.packed)
+        assertTrue(maxOf(ratio, 1 / ratio) >= 3)
+      }
+    }
+    for (route in listOf(LogoTile.Route.picture, LogoTile.Route.paper, LogoTile.Route.border, LogoTile.Route.whitened)) {
+      assertNull(tile.copy(route = route).background)
+    }
+  }
+
   @Test fun `a long name may be wider`() {
     fun width(height: Double) = LogoTile(
       route = LogoTile.Route.plain,

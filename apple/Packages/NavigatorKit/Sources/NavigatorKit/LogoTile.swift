@@ -250,6 +250,41 @@ public struct LogoTile: Codable, Equatable, Sendable {
         return tint.rgb
     }
 
+    /// A static background behind the original mark. Filled pictures and
+    /// banners already have an edge color that must meet the tile exactly.
+    public struct Background: Equatable, Sendable {
+        public enum Style: Sendable { case diagonal, corner, glow }
+        public let style: Style
+        public let colors: [RGB]
+    }
+
+    public var background: Background? {
+        guard let color, route == .redrawn || (route == .plain && !isWhite) else { return nil }
+        let brand = LogoColor(color), richness = brand.richness
+        func shade(_ change: Double, _ strength: Double = 1) -> RGB {
+            var stop = LogoColor(lightness: min(1, max(0, brand.lightness + change)), chroma: 0, hue: brand.hue)
+            stop.chroma = stop.mostChroma * min(1, richness * strength)
+            return stop.rgb
+        }
+        if route == .redrawn {
+            // Move away from the ink, so neither end sacrifices contrast.
+            let whiteInk = LogoColor.whiteContrast(color) >= Self.contrast
+            let end = shade(whiteInk ? -0.085 : 0.055)
+            return Background(style: .diagonal, colors: whiteInk ? [color, color, end] : [end, color, color])
+        }
+        if isCard && aspect >= 3 {
+            // A soft band the height of the wordmark. Sample a Gaussian once
+            // instead of blurring an image on each frame of a scroll.
+            let colors = (-4...4).map { row in
+                let weight = exp(-Double(row * row) / 7)
+                return shade(0.07 + 0.09 * weight, 1.5 + 0.5 * weight)
+            }
+            return Background(style: .glow, colors: colors)
+        }
+        // Leave the middle dark for colored lettering and small channel numbers.
+        return Background(style: .corner, colors: [shade(0.115, 1.9), color])
+    }
+
     // MARK: Placement
 
     /// Where to draw the whole canvas so its ink fills `width` by `height`,
@@ -261,7 +296,7 @@ public struct LogoTile: Codable, Equatable, Sendable {
             return ((width - drawn) / 2, (height - tall) / 2, drawn, tall)
         }
         // a long name is low, so it may be a little wider.
-        let shape = aspect * ink.width / ink.height, wide = width * (1 + 0.1 * min(1, max(0, (shape - 3) / 3)))
+        let shape = aspect * ink.width / ink.height, wide = width * (1 + (isCard ? 0.2 : 0.1) * min(1, max(0, (shape - 3) / 3)))
         // a tiny mark in a large canvas grows, but not until it is soft.
         let drawn = min(wide / ink.width, height / ink.height * aspect, min(width, height * aspect) * (route == .border ? 2.6 : 1.8))
         let tall = drawn / aspect

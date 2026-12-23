@@ -1,5 +1,6 @@
 package app.navigator.core
 
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.serialization.SerialName
@@ -83,6 +84,39 @@ data class LogoTile(
     }
   }
 
+  /** A static background. Finished pictures and banners must meet the tile exactly. */
+  data class Background(val style: Style, val colors: List<RGB>) {
+    enum class Style { diagonal, corner, glow }
+  }
+
+  val background: Background?
+    get() {
+      val color = color ?: return null
+      if (route != Route.redrawn && (route != Route.plain || isWhite)) return null
+      val brand = LogoColor.of(color.packed)
+      val richness = brand.richness
+      fun shade(change: Double, strength: Double = 1.0): RGB {
+        val stop = brand.copy(lightness = (brand.lightness + change).coerceIn(0.0, 1.0))
+        return unpack(stop.copy(chroma = stop.mostChroma * min(1.0, richness * strength)).rgb)
+      }
+      if (route == Route.redrawn) {
+        // Move away from the ink, so neither end sacrifices contrast.
+        val whiteInk = LogoColor.whiteContrast(color.packed) >= contrast
+        val end = shade(if (whiteInk) -0.085 else 0.055)
+        return Background(Background.Style.diagonal, if (whiteInk) listOf(color, color, end) else listOf(end, color, color))
+      }
+      if (isCard && aspect >= 3) {
+        // Sample a Gaussian once instead of blurring the image during a scroll.
+        val colors = (-4..4).map { row ->
+          val weight = exp(-row * row / 7.0)
+          shade(0.07 + 0.09 * weight, 1.5 + 0.5 * weight)
+        }
+        return Background(Background.Style.glow, colors)
+      }
+      // Leave the middle dark for colored lettering and small channel numbers.
+      return Background(Background.Style.corner, listOf(shade(0.115, 1.9), color))
+    }
+
   /** Where the whole canvas goes, as [placement] answers it. */
   data class Placement(val x: Double, val y: Double, val width: Double, val height: Double)
 
@@ -112,7 +146,7 @@ data class LogoTile(
     }
     // a long name is low, so it may be a little wider.
     val shape = aspect * ink.width / ink.height
-    val wide = width * (1 + 0.1 * min(1.0, max(0.0, (shape - 3) / 3)))
+    val wide = width * (1 + (if (isCard) 0.2 else 0.1) * min(1.0, max(0.0, (shape - 3) / 3)))
     // a tiny mark in a large canvas grows, but not until it is soft.
     val most = min(width, height * aspect) * (if (route == Route.border) 2.6 else 1.8)
     val drawn = min(wide / ink.width, min(height / ink.height * aspect, most))

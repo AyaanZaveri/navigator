@@ -11,6 +11,15 @@ struct LiveLogoTile: Sendable {
     /// Where the logo came from.
     var url: URL?
 
+    let background: LogoTile.Background?
+
+    init(tile: LogoTile, image: UIImage, url: URL? = nil) {
+        self.tile = tile
+        self.image = image
+        self.url = url
+        background = tile.background
+    }
+
     var cost: Int { (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0) }
 }
 

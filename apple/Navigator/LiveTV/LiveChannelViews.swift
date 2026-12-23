@@ -3,6 +3,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: browse.live-tv
 /// A channel's logo on a tile in the channel's own color (`LogoTile`), or
 /// its name when it has none.
 struct LiveChannelLogo: View {
@@ -43,7 +44,20 @@ struct LiveChannelLogo: View {
         let logo = shown
         let missed = loaded?.key == key
         ZStack {
-            logo?.tile.color.map { Color($0) } ?? Self.emptyColor
+            Self.emptyColor
+            if let background = logo?.background {
+                let colors = background.colors.map(Color.init)
+                switch background.style {
+                case .diagonal:
+                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                case .corner:
+                    RadialGradient(colors: colors, center: .topLeading, startRadius: 0, endRadius: size.width * 0.72)
+                case .glow:
+                    LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+                }
+            } else if let color = logo?.tile.color {
+                Color(color)
+            }
             if let logo {
                 artwork(logo).transition(.opacity)
             } else if missed {

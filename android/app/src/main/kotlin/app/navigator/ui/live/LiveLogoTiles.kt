@@ -50,6 +50,7 @@ class LiveLogoTile(
   /** Where the logo came from. */
   val url: String?,
 ) {
+  val background = tile.background
   val image: ImageBitmap = bitmap.asImageBitmap()
 
   fun from(url: String?): LiveLogoTile = LiveLogoTile(tile, bitmap, url)

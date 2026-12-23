@@ -25,10 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
@@ -73,6 +75,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// parity: browse.live-tv
 /**
  * A channel's logo on a tile in the channel's own color ([LogoTile]), or its
  * name when it has none. Decorative: the control around it names the channel.
@@ -121,7 +124,25 @@ fun LiveChannelLogo(
       .size(size)
       .clip(shape)
       // the color comes in with the logo. read while drawing, so a fade composes nothing.
-      .drawBehind { drawRect(lerp(LiveChannelLogoEmpty, logo?.tile?.color?.toColor() ?: LiveChannelLogoEmpty, reveal.value)) }
+      .drawWithCache {
+        val fill = logo?.tile?.color?.toColor() ?: LiveChannelLogoEmpty
+        val brush = logo?.background?.let { background ->
+          val colors = background.colors.map { it.toColor() }
+          when (background.style) {
+            LogoTile.Background.Style.diagonal -> Brush.linearGradient(colors)
+            LogoTile.Background.Style.corner -> Brush.radialGradient(colors, Offset.Zero, this.size.width * 0.72f)
+            LogoTile.Background.Style.glow -> Brush.verticalGradient(colors)
+          }
+        }
+        onDrawBehind {
+          if (brush == null) {
+            drawRect(lerp(LiveChannelLogoEmpty, fill, reveal.value))
+          } else {
+            if (reveal.value < 1f) drawRect(LiveChannelLogoEmpty)
+            drawRect(brush, alpha = reveal.value)
+          }
+        }
+      }
       // black tiles on the dark page and white ones on the light page need an edge, also over the guide's gray cells.
       .then(if (hasEdge) Modifier.border(1.dp, liveChannelLogoEdge, shape) else Modifier)
       .clearAndSetSemantics { },
