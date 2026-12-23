@@ -56,6 +56,12 @@ object Motion {
   /** Cold artwork, wordmarks and backdrop composites fade in over 300ms. */
   fun <T> reveal(): TweenSpec<T> = easeOut(300)
 
+  /**
+   * Channel logos, which bring a whole tile of color with them. [reveal] does half its change in
+   * two frames, and on a flat bright tile that is a blink.
+   */
+  fun <T> revealTile(): TweenSpec<T> = tween(300, easing = standardCurve)
+
   /** Episode composites and late detail backdrops use a gentler 500ms. */
   fun <T> revealGentle(): TweenSpec<T> = tween(500, easing = standardCurve)
 

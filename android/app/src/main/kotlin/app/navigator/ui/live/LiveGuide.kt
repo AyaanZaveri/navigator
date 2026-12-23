@@ -275,14 +275,17 @@ fun LiveGuide(
     // in steps, since a list of the next rows is not worth making for each one. the first channels after a
     // jump arrive when no row has moved, so their arrival counts too.
     var last = 0
+    var arrived = false
     combine(snapshotFlow { rows }, store.revision) { rows, _ -> (rows.first / LOGO_STEP) to (store.channel(at = rows.last) != null) }
       .distinctUntilChanged()
-      .collect { (step, _) ->
+      .collect { (step, here) ->
         val up = step < last
         last = step
         val below = rows.last + 1 until rows.last + 1 + if (up) LOGOS_BEHIND else LOGOS_AHEAD
         val above = (max(0, rows.first - if (up) LOGOS_AHEAD else LOGOS_BEHIND) until rows.first).reversed()
-        val near = if (up) above + below else below + above
+        // channels that just arrived need the rows on screen first, so they do not wait out the pause a passing row takes.
+        val near = (if (here && !arrived) rows.toList() else emptyList()) + if (up) above + below else below + above
+        arrived = here
         LiveLogoTiles.shared?.prepare(near.mapNotNull { store.channel(at = it) }, source, container.appModel.service.value)
       }
   }

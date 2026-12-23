@@ -144,7 +144,7 @@ struct LiveGuide: View {
         }
         .onChange(of: store.total, initial: true) { load() }
         // the first channels after a jump arrive when no row has moved.
-        .onChange(of: store.channel(at: rows.upperBound - 1) == nil) { prepareLogos(up: false) }
+        .onChange(of: store.channel(at: rows.upperBound - 1) == nil) { prepareLogos(up: false, visible: true) }
         // in steps, since a list of the next rows is not worth making for each one.
         .onChange(of: rows.lowerBound / 6) { old, new in prepareLogos(up: new < old) }
         .onChange(of: start) { load() }
@@ -231,11 +231,12 @@ struct LiveGuide: View {
     }
 
     /// Makes the logos of the rows a scroll reaches next: five screens the
-    /// way it moves, and one the other way.
-    private func prepareLogos(up: Bool) {
+    /// way it moves, and one the other way. Channels that just arrived need the
+    /// `visible` ones first, so they do not wait out the pause a passing row takes.
+    private func prepareLogos(up: Bool, visible: Bool = false) {
         let below = Array(rows.upperBound..<rows.upperBound + (up ? 12 : 60))
         let above = Array((rows.lowerBound - (up ? 60 : 12)..<rows.lowerBound).reversed())
-        let near = up ? above + below : below + above
+        let near = (visible ? Array(rows) : []) + (up ? above + below : below + above)
         LiveLogoTiles.shared.prepare(near.compactMap { store.channel(at: $0) }, source: settings.channelLogoSource, service: app.service)
     }
 

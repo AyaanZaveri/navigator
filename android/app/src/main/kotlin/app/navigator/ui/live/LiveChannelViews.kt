@@ -2,7 +2,6 @@ package app.navigator.ui.live
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -102,14 +104,13 @@ fun LiveChannelLogo(
     // the name stands in after the first try; a row still on screen gets two more.
     for (wait in RETRY_MILLIS) {
       val found = tiles.tile(channel, source, container.appModel.service.value)
-      if (found != null) {
+      if (found != null || !missed) {
         if (!reduceMotion) reveal.snapTo(0f)
         logo = found
-        reveal.animateTo(1f, Motion.easeOut(200))
-        return@LaunchedEffect
+        missed = found == null
+        reveal.animateTo(1f, Motion.revealTile())
       }
-      missed = true
-      if (wait == 0L) return@LaunchedEffect
+      if (found != null || wait == 0L) return@LaunchedEffect
       delay(wait)
     }
   }
@@ -119,7 +120,8 @@ fun LiveChannelLogo(
     modifier
       .size(size)
       .clip(shape)
-      .background(logo?.tile?.color?.toColor() ?: LiveChannelLogoEmpty)
+      // the color comes in with the logo. read while drawing, so a fade composes nothing.
+      .drawBehind { drawRect(lerp(LiveChannelLogoEmpty, logo?.tile?.color?.toColor() ?: LiveChannelLogoEmpty, reveal.value)) }
       // black tiles on the dark page and white ones on the light page need an edge, also over the guide's gray cells.
       .then(if (hasEdge) Modifier.border(1.dp, liveChannelLogoEdge, shape) else Modifier)
       .clearAndSetSemantics { },
@@ -131,7 +133,7 @@ fun LiveChannelLogo(
     } else if (missed) {
       Text(
         channel.name,
-        Modifier.padding(Spacing.xs),
+        Modifier.padding(Spacing.xs).graphicsLayer { alpha = reveal.value },
         style = TypeRole.chip.style.copy(lineBreak = LineBreak.Heading),
         color = Color.White,
         textAlign = TextAlign.Center,

@@ -76,7 +76,8 @@ Nested groups hold colors for specific places:
 ### Motion
 
 `Motion` holds the shared curves: `reveal` (300 ms ease-out for artwork),
-`revealGentle`, `layerDissolve`, `select`, `pressIn` and `pressOut` (card
+`revealTile` (300 ms with a soft start, for channel logos: a flat tile of
+color looks like a blink on the ease-out curve), `revealGentle`, `layerDissolve`, `select`, `pressIn` and `pressOut` (card
 press springs), `buttonPressIn` and `buttonPressOut`, `segment` and `expand`.
 `cardPressScale` is 0.97. Check `accessibilityReduceMotion` before you
 animate; the components here already do.

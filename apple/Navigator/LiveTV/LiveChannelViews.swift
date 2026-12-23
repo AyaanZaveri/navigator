@@ -20,6 +20,7 @@ struct LiveChannelLogo: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loaded: Loaded?
+    @State private var empty = Empty()
 
     /// What a load found, and for which channel: the guide hands a view that
     /// scrolled away to another channel.
@@ -29,18 +30,23 @@ struct LiveChannelLogo: View {
         let logo: LiveLogoTile?
     }
 
+    /// The channel whose tile was last drawn with no logo. A class, because
+    /// drawing sets it and must not cause another drawing.
+    private final class Empty {
+        var key: String?
+    }
+
     private var key: String { "\(channel.id) \(settings.channelLogoSource.rawValue)" }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        // a known logo is there on the first frame, so a row that comes back does not blink.
-        let mine = loaded?.key == key ? loaded : nil
-        let logo = mine?.logo ?? LiveLogoTiles.shared.cached(channel, source: settings.channelLogoSource)
+        let logo = shown
+        let missed = loaded?.key == key
         ZStack {
             logo?.tile.color.map { Color($0) } ?? Self.emptyColor
             if let logo {
                 artwork(logo).transition(.opacity)
-            } else if mine != nil {
+            } else if missed {
                 Text(channel.name)
                     .navigatorFont(.chip)
                     .foregroundStyle(.white)
@@ -48,6 +54,7 @@ struct LiveChannelLogo: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .padding(Spacing.xs)
+                    .transition(.opacity)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -57,6 +64,17 @@ struct LiveChannelLogo: View {
         .overlay { if hasEdge { shape.strokeBorder(Self.edge, lineWidth: 1) } }
         .task(id: key) { await load() }
         .accessibilityHidden(true)
+    }
+
+    /// A known logo is there on the first frame, so a row that comes back does
+    /// not blink. A tile already on screen without one waits for `load`, which
+    /// fades it in: another redraw in between would put the logo there at once.
+    private var shown: LiveLogoTile? {
+        if let loaded, loaded.key == key, let logo = loaded.logo { return logo }
+        guard empty.key != key else { return nil }
+        let known = LiveLogoTiles.shared.cached(channel, source: settings.channelLogoSource)
+        empty.key = known == nil ? key : nil
+        return known
     }
 
     /// The canvas drawn so that its ink fills the middle of the tile. The
@@ -76,18 +94,15 @@ struct LiveChannelLogo: View {
 
     private func load() async {
         let source = settings.channelLogoSource, key = key
-        guard LiveLogoTiles.shared.cached(channel, source: source) == nil else { return }
+        guard empty.key == key else { return }
         // a fling passes hundreds of rows; only the ones that stay load.
         guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
         // the name stands in after the first try; a row still on screen gets two more.
         for wait in [Duration.seconds(4), .seconds(15), .zero] {
             let found = await LiveLogoTiles.shared.tile(for: channel, source: source, service: app.service)
             guard !Task.isCancelled else { return }
-            if let found {
-                withAnimation(reduceMotion ? nil : Motion.easeOut(0.2)) { loaded = Loaded(key: key, logo: found) }
-                return
-            }
-            loaded = Loaded(key: key, logo: nil)
+            withAnimation(reduceMotion ? nil : Motion.revealTile) { loaded = Loaded(key: key, logo: found) }
+            if found != nil { return }
             guard wait > .zero, (try? await Task.sleep(for: wait)) != nil else { return }
         }
     }
