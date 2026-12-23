@@ -39,13 +39,13 @@ struct DownloadLiveActivity: Widget {
             } compactLeading: {
                 DownloadActivityCompactLeading(state: state)
             } compactTrailing: {
-                DownloadActivityRing(state: state, isStale: isStale, diameter: 20, line: 1.75, glyph: .state)
+                DownloadActivityRing(state: state, isStale: isStale, diameter: 22, glyph: .state)
                     // words, because voiceover would read the projection as an exact percent
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(state.status(isStale: isStale))
             } minimal: {
                 // no poster and no words here, so the arrow says what the ring counts
-                DownloadActivityRing(state: state, isStale: isStale, diameter: 22, line: 1.75, glyph: .arrow)
+                DownloadActivityRing(state: state, isStale: isStale, diameter: 22, glyph: .arrow)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("\(state.title), \(state.status(isStale: isStale))"))
             }
@@ -285,9 +285,12 @@ private struct DownloadActivityRing: View {
 
     let state: DownloadActivityAttributes.ContentState
     let isStale: Bool
-    var diameter: CGFloat = 40
-    var line: CGFloat = 2.5
+    var diameter: CGFloat = 36
     let glyph: Glyph
+
+    /// The app's rings are 22 points with a 2-point line. Every ring here
+    /// keeps that proportion, or a larger one looks thinner than the app's.
+    private var line: CGFloat { diameter * 2 / 22 }
 
     var body: some View {
         ZStack {
@@ -356,11 +359,24 @@ private struct DownloadActivityRing: View {
             RoundedRectangle(cornerRadius: diameter * 0.06, style: .continuous)
                 .fill(color)
                 .frame(width: diameter * 0.32, height: diameter * 0.32)
+        } else if kind == .pause {
+            // solid, as in the player. two outline bars looked like a different icon set
+            let unit = diameter * 0.4 / 24
+            HStack(spacing: unit * 2) {
+                ForEach(0..<2, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: unit * 2, style: .continuous)
+                        .fill(color)
+                        .frame(width: unit * 7, height: unit * 20)
+                }
+            }
         } else if let kind {
-            // half the ring, at 80% of its line, as in the app
+            // half the ring, at 80% of its line, as in the app. retry fills more of its grid than
+            // the others, and a heavy line closes its arrowhead, so it is smaller and lighter
+            let isRetry = kind == .retry
+            let size = diameter * (isRetry ? 0.42 : 0.5)
             DownloadActivityGlyph(kind: kind)
-                .stroke(color, style: StrokeStyle(lineWidth: line * 0.8, lineCap: .round, lineJoin: .round))
-                .frame(width: diameter * 0.5, height: diameter * 0.5)
+                .stroke(color, style: StrokeStyle(lineWidth: line * (isRetry ? 0.58 : 0.8), lineCap: .round, lineJoin: .round))
+                .frame(width: size, height: size)
         }
     }
 
@@ -391,7 +407,7 @@ private struct DownloadActivityButton: View {
             }
             .buttonStyle(.plain)
             // the tap area may overhang; the ring itself keeps the card's margin
-            .padding(-2)
+            .padding(-4)
         } else {
             ring
         }
@@ -419,9 +435,7 @@ private struct DownloadActivityGlyph: Shape {
         case .arrow:
             line((12, 5), (12, 19))
             line((19, 12), (12, 19), (5, 12))
-        case .pause:
-            line((8, 5), (8, 19))
-            line((16, 5), (16, 19))
+        case .pause: break // drawn solid by the ring
         case .retry:
             line((3, 3), (3, 8), (8, 8))
             path.move(to: CGPoint(x: 3, y: 12))
