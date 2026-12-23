@@ -1005,6 +1005,31 @@ class ChannelLogoCatalogTests {
     assertEquals("abc-au.png", path("ABC", region = "AU"))
   }
 
+  @Test fun `the new zealand tag selects the right sky sport feed`() {
+    for (number in 1..9) {
+      assertEquals("sky-sport-$number-nz.png", path("SKY SPORT $number (NZ)", region = "DE"))
+    }
+    assertEquals("sky-sport-select-nz.png", path("SKY SPORT SELECT (NZ)"))
+    assertEquals("sky-sport-1-nz.png", path("Sky Sport 1 [nz] HD"))
+    assertEquals("sky-sport-1-de.png", path("DE | Sky Sport 1 (NZ)"))
+    assertNull(path("Sky Sport 1"))
+    assertNull(ChannelName("Sky Sport 1 (SD)").country)
+    val select = ChannelName("SKY SPORT SELECT (NZ)")
+    assertTrue(select.country == "nz" && !select.isCountryGuessed)
+  }
+
+  @Test fun `numbered bein aliases keep the feed number`() {
+    for (number in 1..9) {
+      val expected = assertNotNull(path("beIN SPORTS $number"))
+      assertEquals(expected, path("Bee n Sport $number"))
+      assertEquals(expected, path("Bee N Sport $number HD"))
+    }
+    assertEquals(path("beIN SPORTS 10"), path("Bee N Sports 10"))
+    assertEquals(path("beIN SPORTS 1"), path("beIN Sport 1"))
+    assertNull(path("Bee n Sport 1 Extra"))
+    assertNull(path("Bee n Sport 99"))
+  }
+
   @Test fun `a numbered feed is only a match for its series`() {
     val match = assertNotNull(ChannelLogoCatalog.shared.match("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET", region = "US"))
     assertTrue(match.isSeries)

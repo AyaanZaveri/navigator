@@ -129,6 +129,7 @@ public struct ChannelLogoCatalog: Sendable {
     }
 }
 
+// parity: settings.channel-logos
 /// What a provider's channel name says: "UK | Sky Cinema Comedy [UHD]" is
 /// Sky Cinema Comedy, from the UK.
 struct ChannelName {
@@ -165,6 +166,12 @@ struct ChannelName {
             }
         }
 
+        // Sky Sport uses the same numbers in Germany and New Zealand.
+        // Only trust a known country note. Other short notes include "(SD)".
+        if country == nil || isCountryGuessed, body.contains(/(?i)\(nz\)|\[nz\]/) {
+            (country, isCountryGuessed) = ("nz", false)
+        }
+
         // a local station: "AK | FAIRBANKS | ABC - KATN" or "ABC (KABC) Los Angeles CA".
         if let station = body.firstMatch(of: /(?:- *|\()([KW][A-Z]{2,3})\b/), station.1 != "WEST" {
             // the first part is a state here, and CA is not Canada.
@@ -195,6 +202,10 @@ struct ChannelName {
         let words = bare.split(separator: " ").filter { $0.contains(where: \.isLetter) && $0.lowercased() != "the" }
         if words.count > 1 || (words.count == 1 && (key.count > 7 || bare.contains { $0.isNumber || $0 == "+" })) { rareKeys.append(key) }
         var found = [key]
+        // Providers spell beIN SPORTS 1 as "Bee n Sport 1". Keep the exact feed number.
+        if let feed = key.wholeMatch(of: /(?:beensports?|beinsport)([0-9]+)/) {
+            found.append("beinsports\(feed.1)")
+        }
         for ending in ["tv", "channel", "network"] {
             if key.hasSuffix(ending) {
                 if key.count > ending.count + 2 { found.append(String(key.dropLast(ending.count))) }

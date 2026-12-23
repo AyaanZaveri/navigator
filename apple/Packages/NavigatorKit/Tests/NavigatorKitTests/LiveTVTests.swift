@@ -872,6 +872,31 @@ struct ChannelLogoCatalogTests {
         #expect(path("ABC", region: "AU") == "abc-au.png")
     }
 
+    @Test func theNewZealandTagSelectsTheRightSkySportFeed() {
+        for number in 1...9 {
+            #expect(path("SKY SPORT \(number) (NZ)", region: "DE") == "sky-sport-\(number)-nz.png")
+        }
+        #expect(path("SKY SPORT SELECT (NZ)") == "sky-sport-select-nz.png")
+        #expect(path("Sky Sport 1 [nz] HD") == "sky-sport-1-nz.png")
+        #expect(path("DE | Sky Sport 1 (NZ)") == "sky-sport-1-de.png")
+        #expect(path("Sky Sport 1") == nil)
+        #expect(ChannelName("Sky Sport 1 (SD)").country == nil)
+        let select = ChannelName("SKY SPORT SELECT (NZ)")
+        #expect(select.country == "nz" && !select.isCountryGuessed)
+    }
+
+    @Test func numberedBeinAliasesKeepTheFeedNumber() throws {
+        for number in 1...9 {
+            let expected = try #require(path("beIN SPORTS \(number)"))
+            #expect(path("Bee n Sport \(number)") == expected)
+            #expect(path("Bee N Sport \(number) HD") == expected)
+        }
+        #expect(path("Bee N Sports 10") == path("beIN SPORTS 10"))
+        #expect(path("beIN Sport 1") == path("beIN SPORTS 1"))
+        #expect(path("Bee n Sport 1 Extra") == nil)
+        #expect(path("Bee n Sport 99") == nil)
+    }
+
     @Test func aNumberedFeedIsOnlyAMatchForItsSeries() throws {
         let match = try #require(ChannelLogoCatalog.shared.match("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET", region: "US"))
         #expect(match.isSeries)

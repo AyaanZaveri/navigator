@@ -172,6 +172,7 @@ internal fun encodedURL(address: String): String {
   return encoded.toString()
 }
 
+// parity: settings.channel-logos
 /**
  * What a provider's channel name says: "UK | Sky Cinema Comedy [UHD]" is
  * Sky Cinema Comedy, from the UK.
@@ -232,6 +233,13 @@ internal class ChannelName(name: String) {
       }
     }
 
+    // Sky Sport uses the same numbers in Germany and New Zealand.
+    // Only trust a known country note. Other short notes include "(SD)".
+    if ((country == null || isCountryGuessed) && newZealand.containsMatchIn(body)) {
+      country = "nz"
+      isCountryGuessed = false
+    }
+
     // a local station: "AK | FAIRBANKS | ABC - KATN" or "ABC (KABC) Los Angeles CA".
     val found = firstWord(callSign, body)
     val station = found?.groupValues?.get(1)
@@ -265,6 +273,8 @@ internal class ChannelName(name: String) {
     val words = bare.split(' ').filter { word -> word.any { it.isLetter() } && word.lowercase(Locale.ROOT) != "the" }
     if (words.size > 1 || words.size == 1 && (key.length > 7 || bare.any { it.isDigit() || it == '+' })) rare += key
     val found = mutableListOf(key)
+    // Providers spell beIN SPORTS 1 as "Bee n Sport 1". Keep the exact feed number.
+    beinFeed.matchEntire(key)?.let { found += "beinsports${it.groupValues[1]}" }
     for (ending in listOf("tv", "channel", "network")) {
       if (key.endsWith(ending)) {
         if (key.length > ending.length + 2) found += key.dropLast(ending.length)
@@ -306,6 +316,8 @@ internal class ChannelName(name: String) {
     private val coast = Regex("[\\s\\p{Z}]+(?:east|west)[\\s\\p{Z}]*$", RegexOption.IGNORE_CASE)
     private val feed = Regex("[(\\[]([^)\\]]*\\p{Nd})[)\\]]")
     private val feedNumber = Regex("[\\s\\p{Z}]*\\p{N}+[\\s\\p{Z}]*$")
+    private val newZealand = Regex("\\(nz\\)|\\[nz\\]", RegexOption.IGNORE_CASE)
+    private val beinFeed = Regex("(?:beensports?|beinsport)([0-9]+)")
     // the word boundary before the sign is given: a dash, a space or a bracket.
     private val callSign = Regex("(?:- *|\\()([KW][A-Z]{2,3})")
 
