@@ -143,6 +143,7 @@ struct LiveGuide: View {
             }
         }
         .onChange(of: store.total, initial: true) { load() }
+        .onChange(of: settings.channelLogoSource, initial: true) { prepareLogos(up: false, visible: true) }
         // the first channels after a jump arrive when no row has moved.
         .onChange(of: store.channel(at: rows.upperBound - 1) == nil) { prepareLogos(up: false, visible: true) }
         // in steps, since a list of the next rows is not worth making for each one.

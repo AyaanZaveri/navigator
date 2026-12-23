@@ -79,7 +79,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
   private val files = LiveLogoFiles(context.cacheDir)
 
   /** The channels a scroll reaches next, nearest first. */
-  private val upcoming = ArrayDeque<LiveChannel>()
+  private class Pending(val channel: LiveChannel, val source: ChannelLogoSource, val service: JellyfinService?)
+  private val upcoming = ArrayDeque<Pending>()
   private var workers = 0
   private var source = ChannelLogoSource.automatic
 
@@ -97,11 +98,16 @@ class LiveLogoTiles private constructor(private val context: Context) {
    */
   fun prepare(channels: List<LiveChannel>, source: ChannelLogoSource, service: JellyfinService?) {
     upcoming.clear()
-    channels.filterTo(upcoming) { cached(it, source) == null }
+    for (channel in channels) {
+      if (cached(channel, source) == null && key(channel, source) !in inFlight) upcoming.add(Pending(channel, source, service))
+    }
     while (workers < min(WORKER_LIMIT, upcoming.size)) {
       workers += 1
       scope.launch {
-        while (true) tile(upcoming.removeFirstOrNull() ?: break, source, service)
+        while (true) {
+          val next = upcoming.removeFirstOrNull() ?: break
+          tile(next.channel, next.source, next.service)
+        }
         workers -= 1
       }
     }
@@ -134,29 +140,31 @@ class LiveLogoTiles private constructor(private val context: Context) {
       return it
     }
     val server = serverURL(channel, service)
-    val guide = if (source == ChannelLogoSource.iptvEPG) EPGLogoDirectory.shared.logo(channel.name) else null
-    val match = if (source == ChannelLogoSource.server) null else withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel.name) }
-    val file = scope.async { load(server) }
-    // who picks IPTV-EPG wants public logos. many a server's sharp logo is one "4K UHD" banner for a hundred channels.
+    // Automatic compares both sources. IPTV-EPG only needs the server for
+    // a missing mark or a white mark that can borrow the banner's color.
+    val automatic = if (source == ChannelLogoSource.automatic) scope.async { load(server) } else null
     val prefersPublic = source == ChannelLogoSource.iptvEPG
-
-    // most servers' logos are too small, and slow: many only point to the
-    // provider's own host. so a sharp logo of the same channel does not
-    // wait. a white one waits a moment, since the server's may have its color.
-    val first = guide ?: match?.takeUnless { it.isSeries }?.url
-    val sharp = first?.let { load(it) }?.let { make(it) }?.from(first)
-    if (sharp != null && !sharp.tile.isWhite) {
-      if (!prefersPublic) {
+    val guide = if (prefersPublic) EPGLogoDirectory.shared.logo(channel.name) else null
+    val primary = guide?.let { publicTile(it) }
+    val match = if (primary == null && source != ChannelLogoSource.server) {
+      withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel.name) }?.takeUnless { it.url == guide }
+    } else null
+    val exact = match?.takeUnless { it.isSeries }?.url
+    val sharp = primary ?: exact?.let { publicTile(it) }
+    val missed = (guide != null && primary == null) || (exact != null && sharp == null)
+    if (sharp != null && (!sharp.tile.isWhite || server == null)) {
+      if (automatic != null) {
         cache.put(key, sharp)
-        scope.launch { settle(sharp, server, file, key) }
-      } else {
-        file.cancel()
+        scope.launch { settle(sharp, server, automatic, key) }
+      } else if (!missed) {
         keep(sharp, key)
       }
       return sharp
     }
 
-    val finished = scope.async { finish(guide, match, prefersPublic, sharp, server, file, key) }
+    val file = automatic ?: scope.async { load(server) }
+    val series = match?.takeIf { it.isSeries }?.url
+    val finished = scope.async { finish(prefersPublic, series, sharp, server, file, key, missed) }
     if (sharp == null) return finished.await()
     // a host can take ten seconds or more, and an empty tile says nothing.
     // the tile with its color is for the next look.
@@ -165,39 +173,28 @@ class LiveLogoTiles private constructor(private val context: Context) {
     return shown
   }
 
-  /** The best tile once the server's own logo is here. [sharp] is the first better one, already loaded. */
+  private suspend fun publicTile(url: String): LiveLogoTile? = load(url)?.let { make(it) }?.from(url)
+
   private suspend fun finish(
-    guide: String?,
-    match: ChannelLogoCatalog.Match?,
     prefersPublic: Boolean,
+    series: String?,
     sharp: LiveLogoTile?,
     server: String?,
     file: Deferred<Found?>,
     key: String,
+    missed: Boolean,
   ): LiveLogoTile? {
     val own = file.await()
     var made = own?.let { make(it) }?.from(server)
-    val better = ArrayList<String>()
-    if (guide != null) better.add(guide)
-    // a file with nothing to see in it, such as white on white, is no logo either.
-    val soft = made == null || (own?.width ?: 0) < ChannelLogoCatalog.sharpWidth
-    if (match != null && (soft || prefersPublic) && (made == null || !match.isSeries)) better.add(match.url)
-    // these hosts refuse a request now and then during a fast scroll, so try the next one.
-    var missed = own == null && server != null
-    for (url in better) {
-      val found = if (url == sharp?.url) sharp else load(url)?.let { make(it) }
-      if (found == null) {
-        missed = true
-        continue
-      }
-      // a white logo has no color to give the tile, but the banner it replaces often does.
+    if (sharp != null && (made == null || (own?.width ?: 0) < ChannelLogoCatalog.sharpWidth || prefersPublic)) {
       val color = made?.tile?.takeIf { it.route == LogoTile.Route.border }?.color
-      val tile = color?.let { found.tile.recolored(it) } ?: found.tile
-      made = LiveLogoTile(tile, found.bitmap, url)
-      break
+      val tile = color?.let { sharp.tile.recolored(it) } ?: sharp.tile
+      made = LiveLogoTile(tile, sharp.bitmap, sharp.url)
+    } else if (made == null && series != null) {
+      made = publicTile(series)
     }
-    // a second choice is shown but not kept, so the next look can find the first.
-    if (made != null && !missed) keep(made, key)
+    // Never save a fallback after a failed request. The next look can retry.
+    if (made != null && !missed && (own != null || server == null)) keep(made, key)
     return made
   }
 
@@ -275,7 +272,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
 
   companion object {
     private const val WORKER_LIMIT = 10
-    private const val COLOR_WAIT_MILLIS = 1500L
+    private const val COLOR_WAIT_MILLIS = 200L
 
     /** Set once by `AppContainer.create`. Null in previews and JVM tests. */
     var shared: LiveLogoTiles? = null
