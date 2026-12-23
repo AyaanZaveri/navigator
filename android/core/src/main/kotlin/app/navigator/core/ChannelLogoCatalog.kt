@@ -33,33 +33,42 @@ class ChannelLogoCatalog private constructor() {
   fun match(name: String, region: String? = currentRegion()): Match? {
     val parsed = ChannelName(name)
     for (key in parsed.keys) {
-      address(key, parsed.country, region)?.let { return Match(it, isSeries = false) }
+      address(key, parsed.country, region, abroad = parsed.travels(key))?.let { return Match(it, isSeries = false) }
+    }
+    // "LAT" and "CARIB" are many countries.
+    if (parsed.country == null || parsed.country == "lam" || parsed.country == "car") {
+      parsed.rareKeys.firstNotNullOfOrNull { onlyAddress(it) }?.let { return Match(it, isSeries = false) }
     }
     for (key in parsed.seriesKeys) {
-      address(key, parsed.country, region)?.let { return Match(it, isSeries = true) }
+      address(key, parsed.country, region, abroad = true)?.let { return Match(it, isSeries = true) }
     }
     return null
   }
 
-  private fun address(key: String, country: String?, region: String?): String? {
-    if (key.length <= 1) return null
+  private fun address(key: String, country: String?, region: String?, abroad: Boolean): String? {
+    // "24/7" and "100" are hardly channels without their country.
+    if (key.length <= 1 || country == null && key.all { it.isDigit() }) return null
     val found = lookup(key)
     if (found.isEmpty()) return null
     val order = mutableListOf<String>()
     if (country != null) {
       order += country
       if (country in ChannelName.latin) order += "lam"
-      // a brand such as MTV looks the same abroad. "Canal 5" does not.
-      if (key.all { it.isLetter() } && listOf("canal", "channel", "kanal", "television").none { key.startsWith(it) }) {
+      // a brand such as MTV or Eurosport 1 looks the same abroad. "Canal 5" and "RTL 4" do not.
+      if (abroad && (key.all { it.isLetter() } || key.count { it.isLetter() } > 7) &&
+        listOf("canal", "channel", "kanal", "television").none { key.startsWith(it) }
+      ) {
         order += listOf("int", "us", "uk")
       }
     } else {
       order += listOfNotNull(region?.let { code(it) }, "us", "uk", "int")
     }
-    val address = order.firstNotNullOfOrNull { found[it] }
-      ?: if (country == null && found.size == 1) found.values.first() else null
-    return address?.let { url(it) }
+    return order.firstNotNullOfOrNull { found[it] }?.let { url(it) }
   }
+
+  // "Alice" the series is not Alice of Italy, but nobody else is "TSN 1".
+  /** The address of a name that no country near the viewer has and only one other does. */
+  private fun onlyAddress(key: String): String? = lookup(key).values.singleOrNull()?.let { url(it) }
 
   /** Every address for one key, by country. */
   internal fun lookup(key: String): Map<String, String> {
@@ -171,12 +180,24 @@ internal class ChannelName(name: String) {
   var country: String? = null
     private set
 
+  /** The country comes from a part of a longer tag, so it can be wrong. */
+  var isCountryGuessed = false
+    private set
+
   /** The names to look for, best first. */
   val keys: List<String> get() = names
   val seriesKeys: List<String> get() = series
 
+  /** The keys of the whole names, with nothing added or left out. */
+  val fullKeys: List<String> get() = whole
+
+  /** Those of two words, a long word, or with a number or a plus. Few channels share such a name. */
+  val rareKeys: List<String> get() = rare
+
   private val names = mutableListOf<String>()
   private val series = mutableListOf<String>()
+  private val whole = mutableListOf<String>()
+  private val rare = mutableListOf<String>()
 
   init {
     parse(name)
@@ -186,7 +207,13 @@ internal class ChannelName(name: String) {
     val parts = name.split('|').filter { it.isNotEmpty() }.map { trimmed(it) }
       .filter { ChannelLogoCatalog.key(withoutTags(it)).isNotEmpty() }
     var body = parts.lastOrNull() ?: return
-    if (parts.size > 1) country = country(parts[0])
+    if (parts.size > 1) {
+      country = country(parts[0])
+      if (country == null) {
+        country = countryInside(parts[0])
+        isCountryGuessed = true
+      }
+    }
 
     // "NBA: ESPN" and "NFL 02: 8:15PM Patriots at Chiefs" both name the channel around the colon.
     var before: String? = null
@@ -197,6 +224,7 @@ internal class ChannelName(name: String) {
       val known = country(head)
       if (known != null) {
         country = known
+        isCountryGuessed = false
         body = rest
       } else {
         before = head
@@ -210,18 +238,32 @@ internal class ChannelName(name: String) {
     if (found != null && station != null && station != "WEST") {
       // the first part is a state here, and CA is not Canada.
       country = "us"
+      isCountryGuessed = false
       names += station.lowercase(Locale.ROOT)
       add(body.substring(0, found.range.first))
     }
     add(body)
     addInitials(body)
     before?.let { addSeries(it) }
-    if (parts.size > 1 && country(parts[0]) == null) addSeries(parts[0])
+    if (parts.size > 1 && country(parts[0]) == null) {
+      // "US (ESPN+ 12)" is a feed of ESPN+.
+      feed.find(parts[0])?.let { addSeries(it.groupValues[1]) }
+      addSeries(parts[0])
+    }
   }
 
+  /** Whether a channel of another country with this key is likely the same one. */
+  fun travels(key: String): Boolean =
+    // "Fe" of Mexico is not FETV.
+    key.length > 6 || whole.any { it.startsWith(key) }
+
   private fun add(name: String) {
-    val key = ChannelLogoCatalog.key(withoutTags(name))
+    val bare = withoutTags(name)
+    val key = ChannelLogoCatalog.key(bare)
     if (key.length <= 1) return
+    whole += key
+    val words = bare.split(' ').filter { word -> word.any { it.isLetter() } && word.lowercase(Locale.ROOT) != "the" }
+    if (words.size > 1 || words.size == 1 && (key.length > 7 || bare.any { it.isDigit() || it == '+' })) rare += key
     val found = mutableListOf(key)
     for (ending in listOf("tv", "channel", "network")) {
       if (key.endsWith(ending)) {
@@ -254,6 +296,7 @@ internal class ChannelName(name: String) {
   companion object {
     // swift sees a bracket with an accent or emoji selector on it as another character.
     private val brackets = Regex("[(\\[](?!\\p{M})(?:[^)\\]]|[)\\]](?=\\p{M}))*[)\\]](?!\\p{M})")
+    private val notLetters = Regex("[^\\p{L}\\p{M}]+")
     private val notASCIIWord = Regex("[^A-Za-z0-9]+")
     private val pictureSize = Regex(
       "(?:hd|fhd|uhd|sd|4k|8k|hevc|h\\.?26[45]|raw|vip|720p|1080p|2160p|50fps|60fps)",
@@ -261,6 +304,7 @@ internal class ChannelName(name: String) {
     )
     // swift's \s and \d cover all of unicode, and java's cover ascii only.
     private val coast = Regex("[\\s\\p{Z}]+(?:east|west)[\\s\\p{Z}]*$", RegexOption.IGNORE_CASE)
+    private val feed = Regex("[(\\[]([^)\\]]*\\p{Nd})[)\\]]")
     private val feedNumber = Regex("[\\s\\p{Z}]*\\p{N}+[\\s\\p{Z}]*$")
     // the word boundary before the sign is given: a dash, a space or a bracket.
     private val callSign = Regex("(?:- *|\\()([KW][A-Z]{2,3})")
@@ -276,6 +320,17 @@ internal class ChannelName(name: String) {
       return lower.takeIf { it.length == 2 && it.all { letter -> letter in 'a'..'z' } }
     }
 
+    /** The country in a longer tag: "DAZN CA", "MX-VIX" or "US-Music Choice". */
+    private fun countryInside(tag: String): String? {
+      val words = tag.split(notLetters).filter { it.isNotEmpty() }
+      if (words.size < 2) return null
+      // small letters are words: "Die Welt in HD" is not from India.
+      return listOf(words.last(), words.first()).filter { it == it.uppercase(Locale.ROOT) }.firstNotNullOfOrNull { word ->
+        val code = word.lowercase(Locale.ROOT)
+        tags[code] ?: code.takeIf { it in EPGLogoDirectory.countries || it == "uk" }
+      }
+    }
+
     val latin: Set<String> = setOf(
       "ar", "bo", "cl", "co", "cr", "cu", "do", "ec", "gt", "hn", "lam", "mx", "ni", "pa", "pe", "pr", "py", "sv", "uy", "ve",
     )
@@ -284,7 +339,7 @@ internal class ChannelName(name: String) {
     private val tags = mapOf(
       "usa" to "us", "gb" to "uk", "sp-uk" to "uk", "can" to "ca", "ca-fr" to "ca", "aus" to "au", "arg" to "ar", "mex" to "mx",
       "ecu" to "ec", "nic" to "ni", "r.do" to "do", "lat" to "lam", "latam" to "lam", "car" to "car", "cur" to "car",
-      "carib-amp" to "car", "carib-hub" to "car", "ger" to "de", "ita" to "it", "esp" to "es", "fra" to "fr", "por" to "pt",
+      "carib-amp" to "car", "carib-hub" to "car", "carib" to "car", "ire" to "ie", "ger" to "de", "ita" to "it", "esp" to "es", "fra" to "fr", "por" to "pt",
       "bra" to "br", "ind" to "in", "tur" to "tr", "pol" to "pl",
     )
   }

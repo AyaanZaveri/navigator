@@ -40,11 +40,13 @@ public actor EPGLogoDirectory {
         let parsed = ChannelName(name)
         let wanted = [parsed.country, parsed.country == nil ? region?.lowercased() : nil, "us"].compactMap { $0 }
         var tried: Set<String> = []
-        for country in wanted.map({ $0 == "uk" ? "gb" : $0 }) where Self.countries.contains(country) && tried.insert(country).inserted {
+        // most channels for all of Latin America are in the list of Mexico.
+        for country in wanted.map({ $0 == "uk" ? "gb" : $0 == "lam" ? "mx" : $0 }) where Self.countries.contains(country) && tried.insert(country).inserted {
             // a channel from abroad is often not the US one of the same name.
-            if country == "us", parsed.country != nil, parsed.country != "us" { break }
+            let isAbroad = country == "us" && parsed.country != nil && parsed.country != "us"
+            if isAbroad, !parsed.isCountryGuessed { break }
             guard let list = await list(country) else { continue }
-            for key in parsed.keys { if let url = list[key] { return url } }
+            for key in parsed.keys where !isAbroad || parsed.travels(key) { if let url = list[key] { return url } }
         }
         return nil
     }

@@ -45,12 +45,14 @@ class EPGLogoDirectory internal constructor(
     val parsed = ChannelName(name)
     val wanted = listOfNotNull(parsed.country, if (parsed.country == null) region?.lowercase(Locale.ROOT) else null, "us")
     val tried = mutableSetOf<String>()
-    for (country in wanted.map { if (it == "uk") "gb" else it }) {
+    // most channels for all of Latin America are in the list of Mexico.
+    for (country in wanted.map { if (it == "uk") "gb" else if (it == "lam") "mx" else it }) {
       if (country !in countries || !tried.add(country)) continue
       // a channel from abroad is often not the US one of the same name.
-      if (country == "us" && parsed.country != null && parsed.country != "us") break
+      val isAbroad = country == "us" && parsed.country != null && parsed.country != "us"
+      if (isAbroad && !parsed.isCountryGuessed) break
       val list = list(country) ?: continue
-      for (key in parsed.keys) list[key]?.let { return it }
+      for (key in parsed.keys) if (!isAbroad || parsed.travels(key)) list[key]?.let { return it }
     }
     return null
   }
