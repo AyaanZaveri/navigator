@@ -860,6 +860,30 @@ class LogoTileTests {
     assertEquals(listOf(255, 255, 255, 255), pixel(tile, 30, 15))
   }
 
+  @Test fun `a colored banner tints its black edge and tile together`() {
+    val tile = assertNotNull(
+      logo { x, y ->
+        when {
+          inside(x, y, 12) -> color(255, 255, 255)
+          inside(x, y, 6) -> color(95, 30, 145)
+          else -> color(0, 0, 0)
+        }
+      },
+    )
+    val tint = LogoTile.tinted(LogoTile.RGB(95, 30, 145))
+    assertEquals(LogoTile.Route.border, tile.route)
+    assertEquals(tint, tile.color)
+    assertEquals(listOf(tint.red, tint.green, tint.blue, 255), pixel(tile, 2, 2))
+    assertEquals(listOf(255, 255, 255, 255), pixel(tile, 30, 15))
+    assertTrue(LogoColor.whiteContrast(tint.packed) >= 3)
+  }
+
+  @Test fun `a finished card can give its color without losing detail`() {
+    val tile = assertNotNull(logo { x, _ -> if (x % 6 < 3) color(95, 30, 145) else color(210, 210, 210) })
+    assertTrue(tile.isCard && tile.pixels == null)
+    assertEquals(LogoTile.tinted(LogoTile.RGB(95, 30, 145)), tile.color)
+  }
+
   @Test fun `a soft shadow is not part of the logo`() {
     // a red box, and below it a shadow that fades.
     val tile = assertNotNull(

@@ -216,13 +216,21 @@ data class LogoTile(
         source.picture(border)?.let { return drawn(Route.picture, null, it, WordmarkBounds.full) }
       }
       var color = flat ?: border
-        ?: return original(Route.plain, null, source, source.ink() ?: WordmarkBounds.full).copy(isCard = true)
+        ?: return original(Route.plain, bannerColor(source), source, source.ink() ?: WordmarkBounds.full).copy(isCard = true)
       if (highOf(color) < 0x20) {
-        // black is a hole in a dark page, so it rises to the neutral tile, and its glows and grays rise with it.
-        canvas.lift(color, base.packed)
-        color = base.packed
+        // Move the black edge and its glow together so the edge meets the tile.
+        val background = bannerColor(canvas) ?: base.packed
+        canvas.lift(color, background)
+        color = background
       }
       return canvas.ink(filled = true)?.let { drawn(Route.border, color, canvas, it) }
+    }
+
+    /** A filled card or a banner on black can have one strong brand color. Keep its numbers and gradients. */
+    private fun bannerColor(canvas: LogoCanvas): Int? {
+      val tally = LogoTally(canvas)
+      if (tally.accent < 0 || tally.colored < tally.opaque * colorfulAbove || tally.likeAccent < tally.colored * accentShareBelow) return null
+      return tinted(tally.accent)
     }
 
     /**

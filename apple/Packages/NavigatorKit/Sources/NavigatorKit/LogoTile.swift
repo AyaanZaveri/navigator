@@ -127,16 +127,26 @@ public struct LogoTile: Codable, Equatable, Sendable {
             return drawn(.picture, nil, picture, .full)
         }
         guard var color = flat ?? border else {
-            var tile = original(.plain, nil, source, source.ink() ?? .full)
+            var tile = original(.plain, bannerColor(source), source, source.ink() ?? .full)
             tile.isCard = true
             return tile
         }
         if max(color.red, color.green, color.blue) < 0x20 {
-            // black is a hole in a dark page, so it rises to the neutral tile, and its glows and grays rise with it.
-            canvas.lift(from: color, to: base)
-            color = base
+            // Move the black edge and its glow together so the edge meets the tile.
+            let background = bannerColor(canvas) ?? base
+            canvas.lift(from: color, to: background)
+            color = background
         }
         return canvas.ink(filled: true).map { drawn(.border, color, canvas, $0) }
+    }
+
+    /// A filled card or a banner on black can still have one strong brand color.
+    /// Keep the artwork intact, including small numbers and gradients.
+    private static func bannerColor(_ canvas: LogoCanvas) -> RGB? {
+        let tally = LogoTally(canvas)
+        guard let accent = tally.accent, Double(tally.colored) >= Double(tally.opaque) * colorfulAbove,
+              Double(tally.likeAccent) >= Double(tally.colored) * accentShareBelow else { return nil }
+        return tinted(accent)
     }
 
     /// A logo on clear space. An `isCut` logo had a white sheet behind it, and

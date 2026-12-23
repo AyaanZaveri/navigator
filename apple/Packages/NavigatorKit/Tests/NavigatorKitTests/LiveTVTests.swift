@@ -747,6 +747,23 @@ struct LogoTileTests {
         #expect(pixel(tile, 30, 15) == [255, 255, 255, 255])
     }
 
+    @Test func aColoredBannerTintsItsBlackEdgeAndTileTogether() throws {
+        let tile = try #require(logo { x, y in
+            inside(x, y, 12) ? (255, 255, 255, 255) : inside(x, y, 6) ? (95, 30, 145, 255) : (0, 0, 0, 255)
+        })
+        let tint = LogoTile.tinted(.init(95, 30, 145))
+        #expect(tile.route == .border && tile.color == tint)
+        #expect(pixel(tile, 2, 2) == [tint.red, tint.green, tint.blue, 255])
+        #expect(pixel(tile, 30, 15) == [255, 255, 255, 255])
+        #expect(LogoColor.whiteContrast(tint) >= 3)
+    }
+
+    @Test func aFinishedCardCanGiveItsColorWithoutLosingDetail() throws {
+        let tile = try #require(logo { x, _ in x % 6 < 3 ? (95, 30, 145, 255) : (210, 210, 210, 255) })
+        #expect(tile.isCard && tile.pixels == nil)
+        #expect(tile.color == LogoTile.tinted(.init(95, 30, 145)))
+    }
+
     @Test func aSoftShadowIsNotPartOfTheLogo() throws {
         // a red box, and below it a shadow that fades.
         let tile = try #require(logo { x, y in

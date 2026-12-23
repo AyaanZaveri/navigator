@@ -55,6 +55,7 @@ class LiveLogoTile(
   fun from(url: String?): LiveLogoTile = LiveLogoTile(tile, bitmap, url)
 }
 
+// parity: browse.live-tv
 /**
  * Finds the best logo for each channel, measures it once and keeps the
  * finished tile, in memory and on disk ([LiveLogoFiles]). Port of
@@ -342,7 +343,7 @@ private class LiveLogoFiles(private val caches: File) {
 
   private companion object {
     /** Change the number when a rule in `LogoTile` or [LiveLogoTiles] changes. */
-    const val NAME = "channel-tiles-4"
+    const val NAME = "channel-tiles-5"
 
     /** A channel can change its logo, so a tile is made again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000

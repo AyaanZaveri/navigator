@@ -14,6 +14,7 @@ struct LiveLogoTile: Sendable {
     var cost: Int { (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0) }
 }
 
+// parity: browse.live-tv
 /// Finds the best logo for each channel, measures it once and keeps the
 /// finished tile, in memory and on disk (`LiveLogoFiles`). The server's own logo wins while it is sharp enough,
 /// because an owner may have chosen it. A small or missing one gives way to
@@ -246,7 +247,7 @@ private enum LiveLogoFiles {
     }
 
     /// Change the number when a rule in `LogoTile` or `LiveLogoTiles` changes.
-    private static let name = "channel-tiles-4"
+    private static let name = "channel-tiles-5"
     /// A channel can change its logo, so a tile is made again after a month.
     private static let life: TimeInterval = 30 * 24 * 60 * 60
     private static let limit = 4000
