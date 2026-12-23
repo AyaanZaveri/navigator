@@ -14,6 +14,10 @@ struct DownloadActivityAttributes: ActivityAttributes {
     /// Opens Downloads. Only the activity sends it, so the app registers no scheme.
     static let link = URL(string: "navigator://downloads")!
 
+    /// Width over height of each picture in the state's image. They share one height.
+    static let posterAspect: CGFloat = 2 / 3
+    static let backdropAspect: CGFloat = 1.14
+
     struct ContentState: Codable, Hashable {
         enum Phase: String, Codable {
             case downloading
@@ -46,6 +50,9 @@ struct DownloadActivityAttributes: ActivityAttributes {
         var posters: Data?
         /// How many posters the image holds, from 1 to 3. The first is in front.
         var posterCount = 1
+        /// One title's image can also hold its backdrop, to the right of the
+        /// poster. See `posterAspect` and `backdropAspect`.
+        var hasBackdrop: Bool?
 
         /// The range a `ProgressView(timerInterval:)` runs through.
         var projection: ClosedRange<Date>? {

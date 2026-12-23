@@ -3,11 +3,12 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// The downloads Live Activity: the poster, two lines of text and the app's
-/// download ring, which is also the one button.
+/// The downloads Live Activity: the artwork, two lines of text and one button.
+/// The artwork is the progress. It starts gray and gains its color as the
+/// file arrives.
 ///
 /// The app is suspended while files arrive, so nothing here depends on an
-/// update. The system moves the ring and the time left by itself.
+/// update. The system moves the color and the time left by itself.
 struct DownloadLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: DownloadActivityAttributes.self) { context in
@@ -17,24 +18,29 @@ struct DownloadLiveActivity: Widget {
             let state = context.state
             let isStale = context.isStale
             return DynamicIsland {
+                // beside the camera, as in the card's top row
                 DynamicIslandExpandedRegion(.leading) {
-                    DownloadActivityPosters(state: state, width: 40)
-                        // the island's corner cuts into a poster at the default margin
-                        .padding(.leading, 10)
-                        .padding(.top, Self.sideDrop)
+                    DownloadActivityMark()
+                        .padding(.leading, 8)
                         .frame(maxHeight: .infinity)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    DownloadActivityButton(state: state, isStale: isStale)
-                        .padding(.trailing, 6)
-                        .padding(.top, Self.sideDrop)
+                    DownloadActivitySize(state: state)
+                        .padding(.trailing, 8)
                         .frame(maxHeight: .infinity)
                 }
-                DynamicIslandExpandedRegion(.center) {
-                    DownloadActivityText(state: state, isStale: isStale)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 4)
-                        .offset(y: Self.textRise)
+                DynamicIslandExpandedRegion(.bottom) {
+                    HStack(spacing: 14) {
+                        DownloadActivityReveal(state: state, isStale: isStale) {
+                            DownloadActivityPosters(state: state, width: 52, radius: 8)
+                        }
+                        DownloadActivityText(state: state, isStale: isStale)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        DownloadActivityButton(state: state, isStale: isStale)
+                    }
+                    // the island's corners cut into the poster at the default margin
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
                 }
             } compactLeading: {
                 DownloadActivityCompactLeading(state: state)
@@ -52,13 +58,6 @@ struct DownloadLiveActivity: Widget {
         }
         .supplementalActivityFamilies([.small])
     }
-
-    // the title can rise only to the camera's lower edge, 37 points down. the poster and the
-    // ring come down to meet it, so all three share one center line. a simulator does not
-    // draw the camera, so a higher title looks fine there and is cut on a phone. the drop is
-    // padding, not an offset: the island clips what leaves its region
-    private static let textRise: CGFloat = -4
-    private static let sideDrop: CGFloat = 6
 }
 
 // MARK: Presentations
@@ -72,14 +71,69 @@ private struct DownloadActivityCard: View {
         switch family {
         case .small: DownloadActivitySmallCard(state: state, isStale: isStale)
         default:
-            HStack(spacing: 12) {
-                DownloadActivityPosters(state: state, width: 44)
-                DownloadActivityText(state: state, isStale: isStale)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                DownloadActivityButton(state: state, isStale: isStale)
+            let backdrop = state.backdrop
+            HStack(spacing: 14) {
+                if backdrop == nil {
+                    DownloadActivityReveal(state: state, isStale: isStale) {
+                        DownloadActivityPosters(state: state, width: 68, radius: 8)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        DownloadActivityMark()
+                        Spacer()
+                        DownloadActivitySize(state: state)
+                    }
+                    Spacer(minLength: 8)
+                    HStack(alignment: .bottom, spacing: 12) {
+                        DownloadActivityText(state: state, isStale: isStale)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        DownloadActivityButton(state: state, isStale: isStale)
+                    }
+                }
+                // starts where the backdrop has faded out
+                .padding(.leading, backdrop == nil ? 0 : DownloadActivityBackdrop.width - 20)
             }
             .padding(14)
+            .frame(height: 130)
+            .background(alignment: .leading) {
+                if let backdrop {
+                    DownloadActivityBackdrop(image: backdrop, state: state, isStale: isStale)
+                }
+            }
         }
+    }
+}
+
+/// The backdrop runs off the card's leading edge and fades out before the
+/// text, so no word sits on a face.
+private struct DownloadActivityBackdrop: View {
+    static let width: CGFloat = 148
+
+    let image: CGImage
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        GeometryReader { card in
+            // the color stops before the last of the fade, where nobody could see it move
+            DownloadActivityReveal(state: state, isStale: isStale, edge: .leading, travel: 0.86) {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: Self.width, height: card.size.height)
+                    .clipped()
+            }
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0.5),
+                    .init(color: .black.opacity(0.75), location: 0.68),
+                    .init(color: .black.opacity(0.25), location: 0.86),
+                    .init(color: .clear, location: 1),
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -91,7 +145,9 @@ struct DownloadActivitySmallCard: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            DownloadActivityPosters(state: state, width: 34, limit: 1)
+            DownloadActivityReveal(state: state, isStale: isStale) {
+                DownloadActivityPosters(state: state, width: 34, limit: 1)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.title)
                     .font(DownloadActivityStyle.semibold(15, .headline))
@@ -130,6 +186,33 @@ private struct DownloadActivityCompactLeading: View {
 
 // MARK: Text
 
+/// Navigator's mark on its own. Apple asks for a logo without its container,
+/// so this is not the app icon.
+private struct DownloadActivityMark: View {
+    var body: some View {
+        Image("navigator-mark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 22, height: 22)
+            .accessibilityLabel("Navigator")
+    }
+}
+
+/// The size of the whole batch. It never changes, so it cannot go stale.
+private struct DownloadActivitySize: View {
+    let state: DownloadActivityAttributes.ContentState
+
+    var body: some View {
+        if let bytes = state.totalBytes, bytes > 0 {
+            Text(bytes, format: .byteCount(style: .file))
+                .font(DownloadActivityStyle.medium(13, .footnote))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        }
+    }
+}
+
 private struct DownloadActivityText: View {
     let state: DownloadActivityAttributes.ContentState
     let isStale: Bool
@@ -137,12 +220,13 @@ private struct DownloadActivityText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(state.title)
-                .font(DownloadActivityStyle.semibold(17, .headline))
+                .font(DownloadActivityStyle.semibold(19, .title3))
+                .lineLimit(2)
             line
                 .font(DownloadActivityStyle.medium(15, .subheadline))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
-        .lineLimit(1)
         .minimumScaleFactor(0.85)
         // the text column is short, so the largest sizes would only add ellipses
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -189,6 +273,23 @@ private extension DownloadActivityAttributes.ContentState {
         let fraction = min(0.95, max(0, now.timeIntervalSince(projection.lowerBound) / length))
         let elapsed = end.timeIntervalSince(now) * fraction / (1 - fraction)
         return now.addingTimeInterval(-elapsed)...end
+    }
+
+    /// How far to fill when nothing moves.
+    func stillFraction(isStale: Bool) -> Double {
+        switch phase {
+        case .finished: 1
+        case .failed: 0
+        // an old projection says nothing about the real progress, so the card claims none
+        case .downloading: isStale ? 0 : min(1, max(0, fraction))
+        case .waiting, .paused: min(1, max(0, fraction))
+        }
+    }
+
+    var backdrop: CGImage? {
+        guard hasBackdrop == true, let posters, let strip = UIImage(data: posters)?.cgImage else { return nil }
+        let start = (CGFloat(strip.height) * DownloadActivityAttributes.posterAspect).rounded()
+        return strip.cropping(to: CGRect(x: start, y: 0, width: CGFloat(strip.width) - start, height: CGFloat(strip.height)))
     }
 
     var action: ToggleDownloadsIntent.Action? {
@@ -274,11 +375,84 @@ private struct DownloadActivityPosters: View {
 
     private var tiles: [CGImage] {
         guard let data = state.posters, let strip = UIImage(data: data)?.cgImage else { return [] }
+        if state.hasBackdrop == true {
+            let width = (CGFloat(strip.height) * DownloadActivityAttributes.posterAspect).rounded()
+            return [strip.cropping(to: CGRect(x: 0, y: 0, width: width, height: CGFloat(strip.height)))].compactMap(\.self)
+        }
         let count = max(1, state.posterCount)
         let tile = strip.width / count
         return (0..<min(count, limit)).compactMap {
             strip.cropping(to: CGRect(x: tile * $0, y: 0, width: tile, height: strip.height))
         }
+    }
+}
+
+// MARK: Progress
+
+/// Artwork that gains its color as the file arrives, from the bottom up or
+/// from the leading edge.
+private struct DownloadActivityReveal<Artwork: View>: View {
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+    var edge = Alignment.bottom
+    /// The part of the artwork that a whole download covers.
+    var travel: CGFloat = 1
+    @ViewBuilder let artwork: Artwork
+
+    var body: some View {
+        artwork
+            .grayscale(1)
+            // dim as well as gray, or a black and white picture would show no progress
+            .opacity(0.38)
+            .overlay {
+                if state.phase == .finished {
+                    artwork
+                } else {
+                    artwork.mask { GeometryReader { arrived(in: $0.size) } }
+                }
+            }
+    }
+
+    @ViewBuilder private func arrived(in size: CGSize) -> some View {
+        let rises = edge == .bottom
+        let length = (rises ? size.height : size.width) * travel
+        let thickness = rises ? size.width : size.height
+        if let range = state.movingRange, !isStale {
+            DownloadActivityWipe(range: range, length: length, thickness: thickness, degrees: rises ? -90 : 0)
+                .frame(width: rises ? size.width : length, height: rises ? length : size.height)
+        } else {
+            let still = length * state.stillFraction(isStale: isStale)
+            Rectangle()
+                .frame(width: rises ? size.width : still, height: rises ? still : size.height)
+                .frame(width: size.width, height: size.height, alignment: edge)
+        }
+    }
+}
+
+/// A flat edge that the system moves with no update: its timer bar, made very
+/// thick and turned. Use it as a mask.
+private struct DownloadActivityWipe: View {
+    let range: ClosedRange<Date>
+    let length: CGFloat
+    let thickness: CGFloat
+    let degrees: Double
+
+    var body: some View {
+        // masked with itself, as the ring is: that squares the opacity, so the bar's
+        // own track almost goes
+        bar.mask { bar }.rotationEffect(.degrees(degrees))
+    }
+
+    private var bar: some View {
+        ProgressView(timerInterval: range, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+            .progressViewStyle(.linear)
+            .tint(.white)
+            .frame(width: length)
+            // the system's bar is 4 points thick. the extra hides its round ends
+            .scaleEffect(x: 1, y: thickness * 1.4 / 4)
+            .frame(width: length, height: thickness)
+            // pictures do not mirror, so their fill must not either
+            .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -298,14 +472,20 @@ private struct DownloadActivityRing: View {
     let isStale: Bool
     var diameter: CGFloat = 36
     let glyph: Glyph
+    /// A plain disc in place of the ring, beside artwork that already shows the progress.
+    var isDisc = false
 
     /// The app's rings are 22 points with a 2-point line. Every ring here
     /// keeps that proportion, or a larger one looks thinner than the app's.
     private var line: CGFloat { diameter * 2 / 22 }
+    /// The glyph has a disc to itself, so it is as bold as the title beside it.
+    private var glyphLine: CGFloat { isDisc ? 2.8 : line * 0.8 }
 
     var body: some View {
         ZStack {
-            if let range = state.movingRange, !isStale {
+            if isDisc {
+                Circle().fill(color.opacity(0.14))
+            } else if let range = state.movingRange, !isStale {
                 // the rest of the track's 18% comes from the system's own track, below
                 Circle().strokeBorder(color.opacity(0.07), lineWidth: line)
                 movingArc(range)
@@ -313,7 +493,7 @@ private struct DownloadActivityRing: View {
                 Circle().strokeBorder(color.opacity(0.18), lineWidth: line)
                 Circle()
                     .inset(by: line / 2)
-                    .trim(from: 0, to: stillFraction)
+                    .trim(from: 0, to: state.stillFraction(isStale: isStale))
                     .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
@@ -343,16 +523,6 @@ private struct DownloadActivityRing: View {
             .frame(width: diameter, height: diameter)
     }
 
-    private var stillFraction: Double {
-        switch state.phase {
-        case .finished: 1
-        case .failed: 0
-        // an old projection says nothing about the real progress, so the ring claims none
-        case .downloading: isStale ? 0 : min(1, max(0, state.fraction))
-        case .waiting, .paused: min(1, max(0, state.fraction))
-        }
-    }
-
     @ViewBuilder private var icon: some View {
         if state.phase == .paused, glyph == .state {
             // the app's paused ring holds a filled square
@@ -361,12 +531,13 @@ private struct DownloadActivityRing: View {
                 .frame(width: diameter * 0.32, height: diameter * 0.32)
         } else if kind == .pause {
             // solid, as in the player. two outline bars looked like a different icon set
-            let unit = diameter * 0.4 / 24
-            HStack(spacing: unit * 2) {
+            let unit = diameter * (isDisc ? 0.44 : 0.4) / 24
+            // the player's gap closes at this size, so it is a little wider here
+            HStack(spacing: unit * 4) {
                 ForEach(0..<2, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: unit * 2, style: .continuous)
                         .fill(color)
-                        .frame(width: unit * 7, height: unit * 20)
+                        .frame(width: unit * 6.5, height: unit * 20)
                 }
             }
         } else if let kind {
@@ -375,7 +546,7 @@ private struct DownloadActivityRing: View {
             let isRetry = kind == .retry
             let size = diameter * (isRetry ? 0.42 : 0.5)
             DownloadActivityGlyph(kind: kind)
-                .stroke(color, style: StrokeStyle(lineWidth: line * (isRetry ? 0.58 : 0.8), lineCap: .round, lineJoin: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: glyphLine * (isRetry ? 0.72 : 1), lineCap: .round, lineJoin: .round))
                 .frame(width: size, height: size)
         }
     }
@@ -408,7 +579,8 @@ private struct DownloadActivitySpindle: View {
             ZStack {
                 mark.opacity(0.28)
                 if let range = state.movingRange, !isStale {
-                    mark.mask { wipe(range) }
+                    // the mark runs from corner to corner, so the edge travels its diagonal
+                    mark.mask { DownloadActivityWipe(range: range, length: size * 1.24, thickness: size, degrees: -45) }
                 }
             }
             .frame(width: size, height: size)
@@ -418,29 +590,9 @@ private struct DownloadActivitySpindle: View {
     private var mark: some View {
         Image("navigator-mark").resizable().scaledToFit().frame(width: size, height: size)
     }
-
-    /// An edge that the system moves with no update: its timer bar, made very
-    /// thick and turned along the mark.
-    private func wipe(_ range: ClosedRange<Date>) -> some View {
-        // the mark runs from corner to corner, so the bar is as long as its diagonal
-        let length = size * 1.24
-        let bar = ProgressView(timerInterval: range, countsDown: false, label: { EmptyView() },
-                               currentValueLabel: { EmptyView() })
-            .progressViewStyle(.linear)
-            .tint(.white)
-            .frame(width: length)
-            .scaleEffect(x: 1, y: size * 1.3 / 4)
-            .frame(width: length, height: size * 1.3)
-            // the mark does not mirror, so its fill must not either
-            .environment(\.layoutDirection, .leftToRight)
-        return bar
-            // as in the ring: the bar masked with itself loses most of its track
-            .mask { bar }
-            .rotationEffect(.degrees(-45))
-    }
 }
 
-/// The ring as a button. Once finished there is nothing to press.
+/// Pause, resume or retry. Once finished there is nothing to press.
 private struct DownloadActivityButton: View {
     let state: DownloadActivityAttributes.ContentState
     let isStale: Bool
@@ -455,8 +607,6 @@ private struct DownloadActivityButton: View {
                     .accessibilityLabel(state.actionLabel)
             }
             .buttonStyle(.plain)
-            // the tap area may overhang; the ring itself keeps the card's margin
-            .padding(-4)
         } else {
             ring
         }
@@ -464,7 +614,8 @@ private struct DownloadActivityButton: View {
 
     // hidden: voiceover would read the projection as an exact percent
     private var ring: some View {
-        DownloadActivityRing(state: state, isStale: isStale, glyph: .action)
+        // with no artwork the ring is the only progress
+        DownloadActivityRing(state: state, isStale: isStale, diameter: 44, glyph: .action, isDisc: state.posters != nil)
             .accessibilityHidden(true)
     }
 }

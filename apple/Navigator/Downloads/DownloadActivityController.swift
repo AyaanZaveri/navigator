@@ -24,7 +24,7 @@ final class DownloadActivityController {
     private var batch = DownloadActivityBatch()
     private var activity: DownloadActivity?
     private var shown: DownloadActivityContent?
-    private var posters: (ids: [UUID], count: Int, data: Data)?
+    private var posters: (ids: [UUID], backdrop: URL?, count: Int, data: Data, hasBackdrop: Bool)?
     /// You swiped the card away, so it stays away until the next batch.
     private var isDismissed = false
     private var scheduled: Task<Void, Never>?
@@ -277,7 +277,8 @@ final class DownloadActivityController {
             totalBytes: content.totalBytes, fraction: content.fraction,
             runsFrom: content.projection?.lowerBound, endsAt: content.projection?.upperBound,
             posters: posters?.data ?? activity?.content.state.posters,
-            posterCount: posters?.count ?? activity?.content.state.posterCount ?? 1
+            posterCount: posters?.count ?? activity?.content.state.posterCount ?? 1,
+            hasBackdrop: posters?.hasBackdrop ?? activity?.content.state.hasBackdrop
         )
         // past this time the card says less. the estimate was wrong, or the
         // network came back while the app could not hear of it.
@@ -290,16 +291,23 @@ final class DownloadActivityController {
     }
 
     /// A new download saves its poster a moment after it starts, so a missing
-    /// one is looked for again on the next update.
+    /// one is looked for again on the next update. So is its backdrop.
     private func loadPosters(for content: DownloadActivityContent) async {
         let available = content.posterIDs.filter { downloads.artworkURL(for: $0) != nil }
-        guard !available.isEmpty, posters?.ids != available else { return }
+        // a card for several titles has a fan of posters and no room for a backdrop
+        let backdropURL = content.posterIDs.count == 1 ? available.first.flatMap { downloads.artworkURL(for: $0, kind: .backdrop) } : nil
+        guard !available.isEmpty, posters?.ids != available || posters?.backdrop != backdropURL else { return }
         var images: [UIImage] = []
         for url in available.compactMap({ downloads.artworkURL(for: $0) }) {
             if let image = await ImagePipeline.shared.image(for: url) { images.append(image) }
         }
+        if images.count == 1, let backdropURL, let backdrop = await ImagePipeline.shared.image(for: backdropURL),
+           let data = await DownloadActivityPoster.encode(poster: images[0], backdrop: backdrop) {
+            posters = (available, backdropURL, 1, data, true)
+            return
+        }
         guard let data = await DownloadActivityPoster.encode(images) else { return }
-        posters = (available, images.count, data)
+        posters = (available, backdropURL, images.count, data, false)
     }
 }
 #endif

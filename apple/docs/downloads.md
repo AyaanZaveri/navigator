@@ -52,22 +52,29 @@ While files download, one Live Activity shows them on the Lock Screen and in the
 | `DownloadActivityShared` | The state and the button's intent, compiled into the app and the extension. |
 | `DownloadActivity` | The widget extension that draws the card. It does not link NavigatorKit. |
 
-The card shows the poster, the title, one line of status and the download ring. The ring keeps the proportion of the app's 22 point ring, a line of 2 points, at every size. The ring is also the button: pause, resume or retry. A tap anywhere else opens the Downloads tab. In the small island there is no button, so Navigator's mark takes the place of the ring and fills from tail to tip. It is the mark alone, not the app icon, because Apple asks for a logo without a container. If the download pauses, fails or ends, the ring comes back with its sign. Two or three titles show as a small fan of posters, with the moving file in front.
+The artwork is the progress. It starts gray and dim, and gains its color as the file arrives.
+
+- **Lock Screen, one title:** the backdrop runs off the leading edge and fades out before the text. Its color moves from left to right.
+- **Lock Screen, two or three titles:** a small fan of posters, with the moving file in front. The color rises from the bottom.
+- **Open island:** the poster, or the same fan.
+- **Small island:** the poster, and Navigator's mark, which fills from tail to tip. If the download pauses, fails or ends, a ring with a sign takes its place.
+
+The card and the open island also show Navigator's mark, the size of the batch, the title and one line of status. It is the mark alone, not the app icon, because Apple asks for a logo without its container. The one button pauses, resumes or retries. With no artwork, a ring around the button shows the progress. A tap anywhere else opens the Downloads tab.
 
 iOS suspends the app about 30 seconds after you leave it, and the transfers go on without it. The card can get no update then, so it shows only what stays true:
 
-- The ring, the mark and the time left run on a time range that the system animates. They are estimates from the measured speed, a little on the slow side.
-- There is no percent and no byte count, because these would freeze. The ring shows the pause button instead of the app's number.
-- If the estimate runs out first, the card says "Still downloading" and the ring and the mark go empty.
+- The color, the mark and the time left run on a time range that the system animates. They are estimates from the measured speed, a little on the slow side.
+- There is no percent and no byte count, because these would freeze.
+- If the estimate runs out first, the card says "Still downloading" and the artwork and the mark go gray.
 
 When the transfers end, iOS wakes the app. The card then plays an alert, says "Downloaded" or "Download failed", and stays on the Lock Screen for 15 minutes. If the app is open, the card goes away with no alert.
 
 Limits to keep in mind:
 
 - iOS starts an activity only while the app is open, or from the card's own button. A card that you swipe away stays away until the next batch.
-- The attributes and state must stay under 4 KB. The posters travel in the state as one small HEIC strip, because an unsigned IPA has no App Group to share files through.
+- The attributes and state must stay under 4 KB. The poster and the backdrop travel in the state as one small HEIC strip of about 2.3 KB, because an unsigned IPA has no App Group to share files through.
 - Navigator does not use `BGContinuedProcessingTask`. It brings the system's own card, which cannot be hidden or styled.
-- A simulator never suspends the app and does not draw the camera. Check the title's height and long downloads on a phone.
+- A simulator never suspends the app and does not draw the camera. Check the open island's top row and long downloads on a phone.
 - Screenshots from XCTest leave out the island. Use the device screenshot instead.
 
 The extension's bundle ID is the app's ID plus `.downloadactivity`. Change `NAVIGATOR_BUNDLE_ID`, not `PRODUCT_BUNDLE_IDENTIFIER`, so that both follow.
