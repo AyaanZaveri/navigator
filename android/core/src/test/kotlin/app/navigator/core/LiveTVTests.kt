@@ -1116,6 +1116,21 @@ class EPGLogoDirectoryTests {
     assertNull(logos["nologo"])
   }
 
+  @Test fun `plain logos win regardless of guide order`() {
+    val names = listOf(
+      "US - One HD", "US - One", "US - Two", "US - Two (West)", "US - Solo HD", "US - Solo SD",
+      "US - TV UHD", "US - 4Kids", "US - New East", "US - ABC WABC",
+    )
+    val xml = names.mapIndexed { index, name ->
+      """<channel><display-name>$name</display-name><icon src="https://e.org/$index"/></channel>"""
+    }.joinToString("")
+    val logos = EPGLogoDirectory.channels("<tv>$xml".encodeToByteArray())
+    assertEquals(
+      mapOf("one" to "1", "two" to "2", "solo" to "4", "4kids" to "7", "new" to "8", "abcwabc" to "9", "wabc" to "9"),
+      logos.mapValues { it.value.substringAfterLast('/') },
+    )
+  }
+
   @Test fun `refuses a file that is not gzip`() {
     val head = GuideHead()
     assertFailsWith<Exception> { head.add("<!DOCTYPE html><html></html>".encodeToByteArray()) }

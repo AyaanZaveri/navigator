@@ -203,21 +203,27 @@ class EPGLogoDirectory internal constructor(
       // a bad byte ends the parse, and the channels before it still count.
       runCatching { SAXParserFactory.newInstance().newSAXParser().parse(ByteArrayInputStream(closed.toByteArray()), reader) }
       val logos = LinkedHashMap<String, String>()
-      for (tagged in listOf(false, true)) {
-        for ((name, icon) in reader.found) {
-          // "US - CNN".
-          val plain = name.replaceFirst(countryPrefix, "")
-          // these logos have "4K" drawn on, which is wrong for every other feed.
-          if (containsWord(largePicture, plain)) continue
-          val bare = ChannelName.withoutTags(plain)
-          val key = ChannelLogoCatalog.key(bare)
-          if ((ChannelLogoCatalog.key(plain) != key) != tagged || key.length <= 1 || key in logos) continue
-          logos[key] = icon
-          // a station by its call sign: "ABC East WABC".
-          val station = trailingStation.find(bare)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
-          if (station != null && station !in logos) logos[station] = icon
+      // Normalize each channel once. Plain names win even when their HD copies come first.
+      val tagged = mutableListOf<Triple<String, String, String>>()
+      fun add(key: String, bare: String, icon: String) {
+        if (key in logos) return
+        logos[key] = icon
+        val station = trailingStation.find(bare)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
+        if (station != null && station !in logos) logos[station] = icon
+      }
+      for ((name, icon) in reader.found) {
+        val plain = name.replaceFirst(countryPrefix, "")
+        if (containsWord(largePicture, plain)) continue
+        val bare = ChannelName.withoutTags(plain)
+        val key = ChannelLogoCatalog.key(bare)
+        if (key.length <= 1) continue
+        if (bare != plain && ChannelLogoCatalog.key(plain) != key) {
+          tagged += Triple(key, bare, icon)
+        } else {
+          add(key, bare, icon)
         }
       }
+      for ((key, bare, icon) in tagged) add(key, bare, icon)
       return logos
     }
 

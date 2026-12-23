@@ -977,6 +977,18 @@ struct EPGLogoDirectoryTests {
         #expect(logos["nologo"] == nil)
     }
 
+    @Test func plainLogosWinRegardlessOfGuideOrder() {
+        let names = ["US - One HD", "US - One", "US - Two", "US - Two (West)", "US - Solo HD", "US - Solo SD",
+                     "US - TV UHD", "US - 4Kids", "US - New East", "US - ABC WABC"]
+        let xml = names.enumerated().map { index, name in
+            #"<channel><display-name>\#(name)</display-name><icon src="https://e.org/\#(index)"/></channel>"#
+        }.joined()
+        let logos = EPGLogoDirectory.channels(in: Data(("<tv>" + xml).utf8))
+        #expect(logos.mapValues(\.lastPathComponent) == [
+            "one": "1", "two": "2", "solo": "4", "4kids": "7", "new": "8", "abcwabc": "9", "wabc": "9",
+        ])
+    }
+
     @Test func refusesAFileThatIsNotGzip() {
         var head = GuideHead()
         #expect(throws: (any Error).self) { try head.add(Data("<!DOCTYPE html><html></html>".utf8)) }

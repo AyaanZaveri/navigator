@@ -113,21 +113,41 @@ public actor EPGLogoDirectory {
         parser.delegate = reader
         parser.parse()
         var logos: [String: URL] = [:]
-        for tagged in [false, true] {
-            for (name, icon) in reader.found {
-                // "US - CNN".
-                let plain = name.replacing(/^[A-Z]{2,4}\s-\s/, with: "")
-                // these logos have "4K" drawn on, which is wrong for every other feed.
-                guard !plain.contains(/(?i)\b(?:4k|8k|uhd)\b/) else { continue }
-                let bare = ChannelName.withoutTags(plain), key = ChannelLogoCatalog.key(for: bare)
-                guard (ChannelLogoCatalog.key(for: plain) != key) == tagged, key.count > 1, logos[key] == nil else { continue }
-                logos[key] = icon
-                // a station by its call sign: "ABC East WABC".
-                if let station = bare.firstMatch(of: /\s([KW][A-Z]{2,3})$/).map({ String($0.1).lowercased() }), logos[station] == nil {
-                    logos[station] = icon
-                }
+        // Compile once per guide. Only possible tags need the full Unicode
+        // word-boundary rules. Keep the quick check in step with ChannelName.withoutTags.
+        let prefix = try! NSRegularExpression(pattern: #"^[A-Z]{2,4}\s-\s"#)
+        let note = try! NSRegularExpression(pattern: #"(?i)[(\[]|hd|sd|4k|8k|hevc|h\.?26[45]|raw|vip|720p|1080p|2160p|50fps|60fps|east|west"#)
+        let callSign = try! NSRegularExpression(pattern: #"\s([KW][A-Z]{2,3})$"#)
+        // Defer tagged names so a plain feed wins even when its HD copy comes first.
+        var tagged: [(String, String, URL)] = []
+        func add(_ key: String, _ bare: String, _ icon: URL) {
+            guard logos[key] == nil else { return }
+            logos[key] = icon
+            // a station by its call sign: "ABC East WABC".
+            if let match = callSign.firstMatch(in: bare, range: NSRange(bare.startIndex..., in: bare)),
+               let range = Range(match.range(at: 1), in: bare) {
+                let station = bare[range].lowercased()
+                if logos[station] == nil { logos[station] = icon }
             }
         }
+        for (name, icon) in reader.found {
+            let plain = prefix.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: "")
+            let bare: String
+            if note.firstMatch(in: plain, range: NSRange(plain.startIndex..., in: plain)) != nil {
+                if plain.contains(/(?i)\b(?:4k|8k|uhd)\b/) { continue }
+                bare = ChannelName.withoutTags(plain)
+            } else {
+                bare = plain
+            }
+            let key = ChannelLogoCatalog.key(for: bare)
+            guard key.count > 1 else { continue }
+            if bare != plain, ChannelLogoCatalog.key(for: plain) != key {
+                tagged.append((key, bare, icon))
+            } else {
+                add(key, bare, icon)
+            }
+        }
+        for (key, bare, icon) in tagged { add(key, bare, icon) }
         return logos
     }
 
