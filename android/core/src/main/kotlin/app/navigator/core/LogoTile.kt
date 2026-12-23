@@ -178,6 +178,9 @@ data class LogoTile(
     private const val lostShare = 0.006
     private const val seamShare = 0.2
 
+    /** Blurred logos start at 0.88, and the most that glows and shines on sharp ones have is 0.17. */
+    private const val blurredAbove = 0.5
+
     /** The hues that turn to olive and mustard in the dark: gold, yellow and lime. */
     private const val oliveFrom = 65.0
     private const val oliveBelow = 131.0
@@ -240,6 +243,8 @@ data class LogoTile(
       ) {
         return natural()
       }
+      // a blur in one flat color is a smudge.
+      if (hasColor && source.faded().toDouble() >= opaque * blurredAbove) return natural()
 
       var ground = base.packed
       var mark = white.packed

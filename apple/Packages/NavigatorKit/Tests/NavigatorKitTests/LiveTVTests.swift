@@ -758,6 +758,22 @@ struct LogoTileTests {
         #expect(pixel(tile, 30, 24)?.last == 0)
     }
 
+    @Test func aBlurredLogoKeepsItsColors() throws {
+        // a blue light that fades from its middle, with a white sign on it.
+        func light(_ alpha: @escaping (Int) -> Int) -> LogoTile? {
+            logo { x, y in
+                if (28..<32).contains(x), (11..<19).contains(y) { return (255, 255, 255, 255) }
+                let far = (x - 30) * (x - 30) + (y - 15) * (y - 15)
+                return far < 196 ? (0, 90, 220, UInt8(alpha(far))) : (0, 0, 0, 0)
+            }
+        }
+        let blur = try #require(light { 240 - $0 })
+        #expect(blur.route == .plain)
+        #expect(blur.pixels == nil)
+        // glass is as clear everywhere, and has an outline to redraw.
+        #expect(light { _ in 200 }?.route == .redrawn)
+    }
+
     @Test func letteringThatWouldMeltKeepsTheColors() throws {
         // white letters that stick out of a red box: in white, their upper half is lost in it.
         let tile = try #require(logo { x, y in

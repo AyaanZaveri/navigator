@@ -36,6 +36,21 @@ internal fun LogoCanvas.dropShadow() {
   }
 }
 
+/** How many pixels fade into the page: a blur or a glow, not the thin soft edge that every letter has. */
+internal fun LogoCanvas.faded(): Int {
+  fun isSoft(index: Int): Boolean = alpha(index) in 13 until 243
+  var faded = 0
+  for (item in 0 until soft.size) {
+    val index = soft[item]
+    val x = index % width
+    if (index < width || index >= (height - 1) * width || x == 0 || x == width - 1 || !isSoft(index)) continue
+    if (!isSoft(index - 1) || !isSoft(index + 1) || !isSoft(index - width) || !isSoft(index + width)) continue
+    // an even glass panel has a clean outline.
+    if (alpha(index - 1) != alpha(index + 1) || alpha(index - width) != alpha(index + width)) faded += 1
+  }
+  return faded
+}
+
 /**
  * Paints the light regions inside the mark with the tile's color, so
  * the hole of an O stays a hole when the mark turns white.

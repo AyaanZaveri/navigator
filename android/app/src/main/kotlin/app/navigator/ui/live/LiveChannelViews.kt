@@ -166,7 +166,7 @@ private fun LogoArtwork(logo: LiveLogoTile, alpha: () -> Float) {
         filterQuality = FilterQuality.Medium,
       )
     }
-    if (logo.tile.route != LogoTile.Route.plain) {
+    if (!logo.tile.isCard) {
       draw()
     } else {
       // a finished picture has corners of its own; every other logo ends in clear space or the tile's color.

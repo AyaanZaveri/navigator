@@ -87,7 +87,7 @@ struct LiveChannelLogo: View {
             .interpolation(.high)
             .frame(width: place.width, height: place.height)
             // a finished picture has corners of its own; every other logo ends in clear space or the tile's color.
-            .clipShape(RoundedRectangle(cornerRadius: logo.tile.route == .plain ? 4 : 0, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: logo.tile.isCard ? 4 : 0, style: .continuous))
             .position(x: (size.width - box.width) / 2 + place.x + place.width / 2,
                       y: (size.height - box.height) / 2 + place.y + place.height / 2)
     }

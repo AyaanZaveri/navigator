@@ -95,6 +95,8 @@ public struct LogoTile: Codable, Equatable, Sendable {
     private static let looseLightShare = 0.4
     private static let mergedShare = 0.04, lostShare = 0.006
     private static let seamShare = 0.2
+    /// Blurred logos start at 0.88, and the most that glows and shines on sharp ones have is 0.17.
+    private static let blurredAbove = 0.5
     /// The hues that turn to olive and mustard in the dark: gold, yellow and lime.
     private static let olive = 65.0..<131.0
 
@@ -148,7 +150,8 @@ public struct LogoTile: Codable, Equatable, Sendable {
 
         // a yellow logo with a pink corner is not one color, though its average says so.
         if tally.colored >= 20, tally.spread > manyHuesAbove || Double(tally.likeAccent) < Double(tally.colored) * accentShareBelow { return natural() }
-
+        // a blur in one flat color is a smudge.
+        if hasColor, Double(source.faded()) >= opaque * blurredAbove { return natural() }
         var ground = base, mark = white
         if hasColor, let accent = tally.accent {
             (ground, mark) = tile(for: accent)

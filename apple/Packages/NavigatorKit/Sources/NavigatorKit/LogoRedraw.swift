@@ -33,6 +33,18 @@ extension LogoCanvas {
         for index in shade { for near in [index, index - 1, index + 1, index - width, index + width] { pixels[near * 4 + 3] = 0 } }
     }
 
+    /// How many pixels fade into the page: a blur or a glow, not the thin soft edge that every letter has.
+    func faded() -> Int {
+        func isSoft(_ index: Int) -> Bool { (13..<243).contains(alpha(index)) }
+        return soft.count { index in
+            let x = index % width
+            guard index >= width, index < (height - 1) * width, x > 0, x < width - 1, isSoft(index),
+                  isSoft(index - 1), isSoft(index + 1), isSoft(index - width), isSoft(index + width) else { return false }
+            // an even glass panel has a clean outline.
+            return alpha(index - 1) != alpha(index + 1) || alpha(index - width) != alpha(index + width)
+        }
+    }
+
     /// Paints the light regions inside the mark with the tile's color, so
     /// the hole of an O stays a hole when the mark turns white.
     mutating func fillHoles(_ bits: inout [UInt8], ground: LogoTile.RGB, mark: LogoTile.RGB) -> LogoHoles {

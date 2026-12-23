@@ -876,6 +876,23 @@ class LogoTileTests {
     assertEquals(0, pixel(tile, 30, 24)?.last())
   }
 
+  @Test fun `a blurred logo keeps its colors`() {
+    // a blue light that fades from its middle, with a white sign on it.
+    fun light(alpha: (Int) -> Int) = logo { x, y ->
+      val far = (x - 30) * (x - 30) + (y - 15) * (y - 15)
+      when {
+        x in 28 until 32 && y in 11 until 19 -> color(255, 255, 255)
+        far < 196 -> intArrayOf(0, 90, 220, alpha(far))
+        else -> clear
+      }
+    }
+    val blur = assertNotNull(light { 240 - it })
+    assertEquals(LogoTile.Route.plain, blur.route)
+    assertNull(blur.pixels)
+    // glass is as clear everywhere, and has an outline to redraw.
+    assertEquals(LogoTile.Route.redrawn, light { 200 }?.route)
+  }
+
   @Test fun `lettering that would melt keeps the colors`() {
     // white letters that stick out of a red box: in white, their upper half is lost in it.
     val tile = assertNotNull(
