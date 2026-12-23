@@ -714,8 +714,9 @@ class LogoTileTests {
   }
 
   @Test fun `a pale color darkens until white reads on it`() {
-    assertTrue(LogoTile.whiteContrast(LogoTile.darkened(LogoTile.RGB(255, 230, 0))) >= 3)
-    assertEquals(LogoTile.RGB(200, 0, 0), LogoTile.darkened(LogoTile.RGB(200, 0, 0)))
+    val orange = LogoTile.tile(LogoTile.RGB(255, 130, 0))
+    assertTrue(orange.second == LogoTile.white && LogoColor.whiteContrast(orange.first.packed) >= 3)
+    assertEquals(LogoTile.RGB(200, 0, 0) to LogoTile.white, LogoTile.tile(LogoTile.RGB(200, 0, 0)))
   }
 
   @Test fun `a filled logo gives the tile its edge color`() {
@@ -764,6 +765,197 @@ class LogoTileTests {
     assertNull(white.recolored(LogoTile.RGB(60, 60, 64)))
     val red = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(220, 0, 0) else clear })
     assertNull(red.recolored(LogoTile.RGB(0, 90, 170)))
+  }
+
+  private fun pixel(tile: LogoTile, x: Int, y: Int): List<Int>? =
+    tile.pixels?.let { pixels -> List(4) { pixels[(y * tile.width + x) * 4 + it].toInt() and 0xFF } }
+
+  @Test fun `yellow stays yellow and carries black`() {
+    val tile = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(255, 210, 0) else clear })
+    assertEquals(LogoTile.Route.redrawn, tile.route)
+    assertEquals(LogoTile.RGB(255, 210, 0), tile.color)
+    assertEquals(listOf(0x16, 0x16, 0x16, 255), pixel(tile, 30, 15))
+    // orange is dark enough to turn a little darker and keep white.
+    assertEquals(LogoTile.white, LogoTile.tile(LogoTile.RGB(240, 110, 20)).second)
+    assertEquals(LogoTile.black, LogoTile.tile(LogoTile.RGB(120, 230, 240)).second)
+    // the shade of gold goes up to gold, and a real dark green stays.
+    val gold = LogoTile.tile(LogoTile.RGB(142, 133, 51))
+    assertTrue(gold.second == LogoTile.black && LogoColor.whiteContrast(gold.first.packed) < 2.5)
+    assertEquals(LogoTile.RGB(77, 94, 36) to LogoTile.white, LogoTile.tile(LogoTile.RGB(77, 94, 36)))
+  }
+
+  @Test fun `a logo of many colors tints the neutral tile`() {
+    // three quarters red and one quarter green.
+    val tile = assertNotNull(
+      logo { x, y -> if (!inside(x, y, 6)) clear else if (x > 41) color(0, 200, 80) else color(230, 20, 20) },
+    )
+    assertEquals(LogoTile.Route.plain, tile.route)
+    val tint = assertNotNull(tile.color)
+    assertTrue(tint.red > tint.green && tint.red > tint.blue)
+    assertTrue(abs(LogoColor.of(tint.packed).lightness - LogoColor.of(LogoTile.base.packed).lightness) < 0.005)
+  }
+
+  @Test fun `dark lettering beside a colored sign turns white`() {
+    // a red sign with a green spot, and a black letter on its right.
+    val tile = assertNotNull(
+      logo { x, y ->
+        when {
+          !inside(x, y, 6) -> clear
+          x > 40 -> color(0, 0, 0)
+          x > 34 -> clear
+          x < 16 -> color(0, 170, 60)
+          else -> color(230, 20, 20)
+        }
+      },
+    )
+    assertEquals(LogoTile.Route.plain, tile.route)
+    assertEquals(listOf(255, 255, 255, 255), pixel(tile, 45, 15))
+    // clear stays clear beside it: white with no alpha would add light.
+    assertEquals(listOf(0, 0, 0, 0), pixel(tile, 40, 15))
+    assertEquals(listOf(230, 20, 20, 255), pixel(tile, 25, 15))
+    // a page without the tile still needs the file's black.
+    assertTrue(tile.isLostOnDark)
+  }
+
+  @Test fun `a logo on a white sheet loses the sheet`() {
+    val tile = assertNotNull(logo { x, y -> if (inside(x, y, 10)) color(0, 60, 170) else color(255, 255, 255) })
+    assertEquals(LogoTile.Route.redrawn, tile.route)
+    assertEquals(LogoTile.RGB(0, 60, 170), tile.color)
+    assertEquals(listOf(0, 0, 0, 0), pixel(tile, 2, 2))
+    assertEquals(listOf(255, 255, 255, 255), pixel(tile, 30, 15))
+    assertTrue(abs(tile.ink.left - 10.0 / 60) < 0.001)
+  }
+
+  @Test fun `a white sheet with nothing on it is no logo`() {
+    assertNull(logo { _, _ -> color(255, 255, 255) })
+    assertNull(logo { _, _ -> clear })
+  }
+
+  @Test fun `a finished picture covers the tile`() {
+    // blue above and orange below: no single color can go on around it.
+    val tile = assertNotNull(
+      logo { x, y -> if (inside(x, y, 11)) color(255, 255, 255) else if (y < 15) color(20, 60, 200) else color(240, 120, 0) },
+    )
+    assertEquals(LogoTile.Route.picture, tile.route)
+    assertTrue(abs(tile.aspect - 1.5) < 0.05)
+    val place = tile.placement(width = 72.0, height = 44.0)
+    assertTrue(place.x <= -14 && place.y <= -11 && place.x + place.width >= 86 && place.y + place.height >= 55)
+    assertEquals(listOf(20, 60, 200, 255), pixel(tile, tile.width / 2, 0))
+    assertEquals(listOf(240, 120, 0, 255), pixel(tile, tile.width / 2, tile.height - 1))
+  }
+
+  @Test fun `only a finished card is a card`() {
+    // stripes to the edge can not go on.
+    val card = assertNotNull(logo { x, _ -> if (x % 6 < 3) color(200, 0, 0) else color(0, 0, 120) })
+    assertTrue(card.route == LogoTile.Route.plain && card.isCard)
+    val lettering = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(255, 255, 255) else clear })
+    assertFalse(lettering.isCard)
+  }
+
+  @Test fun `a black background rises to the neutral tile`() {
+    val tile = assertNotNull(logo { x, y -> if (inside(x, y, 10)) color(255, 255, 255) else color(0, 0, 0) })
+    assertEquals(LogoTile.Route.border, tile.route)
+    assertEquals(LogoTile.base, tile.color)
+    assertEquals(listOf(0x26, 0x26, 0x26, 255), pixel(tile, 2, 2))
+    assertEquals(listOf(255, 255, 255, 255), pixel(tile, 30, 15))
+  }
+
+  @Test fun `a soft shadow is not part of the logo`() {
+    // a red box, and below it a shadow that fades.
+    val tile = assertNotNull(
+      logo { x, y ->
+        when {
+          x < 10 || x >= 50 || y < 6 -> clear
+          y < 18 -> color(220, 0, 0)
+          else -> intArrayOf(0, 0, 0, maxOf(0, 200 - (y - 18) * 18))
+        }
+      },
+    )
+    assertEquals(LogoTile.Route.redrawn, tile.route)
+    assertTrue(tile.ink.top + tile.ink.height < 0.7)
+    assertEquals(0, pixel(tile, 30, 24)?.last())
+  }
+
+  @Test fun `lettering that would melt keeps the colors`() {
+    // white letters that stick out of a red box: in white, their upper half is lost in it.
+    val tile = assertNotNull(
+      logo { x, y ->
+        when {
+          x in 12 until 48 && x % 8 < 4 && y in 4 until 20 -> color(255, 255, 255)
+          x in 6 until 54 && y in 10 until 26 -> color(220, 0, 0)
+          else -> clear
+        }
+      },
+    )
+    assertEquals(LogoTile.Route.plain, tile.route)
+    assertNull(tile.pixels)
+  }
+
+  @Test fun `a long name may be wider`() {
+    fun width(height: Double) = LogoTile(
+      route = LogoTile.Route.plain,
+      width = 60,
+      height = 60,
+      ink = WordmarkBounds(left = 0.0, top = 0.0, width = 1.0, height = height),
+    ).placement(width = 72.0, height = 44.0).width
+    assertTrue(abs(width(0.1) - 79.2) < 0.001)
+    assertTrue(abs(width(0.7) - 44 / 0.7) < 0.001)
+  }
+}
+
+class LogoColorTests {
+  @ParameterizedTest
+  @CsvSource(
+    "FF0000, 0.6280, 0.2577, 29.2",
+    "FFFF00, 0.9680, 0.2110, 109.8",
+    "00FF00, 0.8664, 0.2948, 142.5",
+    "0000FF, 0.4520, 0.3132, 264.1",
+    "FF7900, 0.7216, 0.1904, 50.2",
+  )
+  fun `reads lightness chroma and hue`(hex: String, lightness: Double, chroma: Double, hue: Double) {
+    val read = LogoColor.of(hex.toInt(16))
+    assertTrue(abs(read.lightness - lightness) < 0.0001 && abs(read.chroma - chroma) < 0.0001 && abs(read.hue - hue) < 0.1)
+  }
+
+  @Test fun `a color of the screen comes back the same`() {
+    for (hex in 0..0xFFFFFF step 4_099) assertEquals(hex, LogoColor.of(hex).rgb)
+  }
+
+  @ParameterizedTest
+  @CsvSource("0.65, 0.3, 142, 13AD00", "0.45, 0.3, 200, 006266", "0.8, 0.25, 350, FF98CA", "0.27, 0.2, 100, 2D2700")
+  fun `a color the screen does not have loses only chroma`(lightness: Double, chroma: Double, hue: Double, hex: String) {
+    val wanted = LogoColor(lightness = lightness, chroma = chroma, hue = hue)
+    assertEquals(hex.toInt(16), wanted.rgb)
+    val shown = LogoColor.of(wanted.rgb)
+    assertTrue(shown.chroma < chroma && abs(shown.lightness - lightness) < 0.006 && LogoColor.turn(shown.hue, hue) < 2)
+  }
+
+  // the brand color, and the lightest form of it that white reads on.
+  @ParameterizedTest
+  @CsvSource("FF7900, EF7000", "40C4FF, 009FD7", "8DC63F, 6EA408", "25BAC0, 00A5AB", "FF8FB0, FF5593", "B0A0FF, 9C81FF")
+  fun `a darker brand color keeps its hue`(brand: String, tile: String) {
+    val moved = LogoColor.of(brand.toInt(16)).movedToWhiteContrast(3.0).rgb
+    assertEquals(tile.toInt(16), moved)
+    assertTrue(LogoColor.whiteContrast(moved) >= 3 && LogoColor.whiteContrast(moved) < 3.1)
+    assertTrue(LogoColor.turn(LogoColor.of(moved).hue, LogoColor.of(brand.toInt(16)).hue) < 2)
+  }
+
+  // the brand color, and the neutral tile with a share of it.
+  @ParameterizedTest
+  @CsvSource("E4002B, 391D1B", "FFD300, 2A2619", "00C853, 1B2A1D", "0000FF, 13244A", "7B2CBF, 2C1E3D")
+  fun `a tint has the same share of every hue`(brand: String, tile: String) {
+    val color = brand.toInt(16)
+    val tint = LogoTile.tinted(LogoTile.RGB(redOf(color), greenOf(color), blueOf(color))).packed
+    assertEquals(tile.toInt(16), tint)
+    assertTrue(abs(LogoColor.of(tint).richness - 0.4) < 0.05)
+  }
+
+  @Test fun `two shades of one color do not differ`() {
+    assertFalse(LogoColor.differs(0x0A3A8C, 0x5B9BF0))
+    assertTrue(LogoColor.differs(0x004800, 0xD8F070))
+    assertTrue(LogoColor.differs(0xFFD300, 0x111111))
+    // red lies on both sides of zero.
+    assertEquals(10.0, LogoColor.turn(355.0, 5.0))
   }
 }
 

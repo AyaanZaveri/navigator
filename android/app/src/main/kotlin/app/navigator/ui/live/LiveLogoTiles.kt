@@ -178,7 +178,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
     var made = own?.let { make(it) }?.from(server)
     val better = ArrayList<String>()
     if (guide != null) better.add(guide)
-    val soft = (own?.width ?: 0) < ChannelLogoCatalog.sharpWidth
+    // a file with nothing to see in it, such as white on white, is no logo either.
+    val soft = made == null || (own?.width ?: 0) < ChannelLogoCatalog.sharpWidth
     if (match != null && (soft || prefersPublic) && (made == null || !match.isSeries)) better.add(match.url)
     // these hosts refuse a request now and then during a fast scroll, so try the next one.
     var missed = own == null && server != null
@@ -222,8 +223,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
   /** A picture for the loading screen and the lock screen, which draw a logo without its tile. */
   fun artworkURL(channel: LiveChannel, service: JellyfinService?): String? {
     // black lettering is lost there, so such a logo stays with the server's version.
-    val known = cached(channel, source)
-      ?.takeUnless { it.tile.route == LogoTile.Route.whitened || it.tile.route == LogoTile.Route.paper }
+    val known = cached(channel, source)?.takeUnless { it.tile.isLostOnDark }
     return known?.url ?: serverURL(channel, service)
   }
 
@@ -265,7 +265,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
     small.copyPixelsToBuffer(ByteBuffer.wrap(rgba))
     val tile = LogoTile.make(rgba, width, height) ?: return@withContext null
     val bitmap = tile.pixels?.let { pixels ->
-      Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(pixels)) }
+      // a picture grows to the shape of a tile, so its size is not the file's.
+      Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(pixels)) }
     } ?: small
     bitmap.prepareToDraw()
     LiveLogoTile(tile.copy(pixels = null), bitmap, null)
@@ -341,7 +342,7 @@ private class LiveLogoFiles(private val caches: File) {
 
   private companion object {
     /** Change the number when a rule in `LogoTile` or [LiveLogoTiles] changes. */
-    const val NAME = "channel-tiles-3"
+    const val NAME = "channel-tiles-4"
 
     /** A channel can change its logo, so a tile is made again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000

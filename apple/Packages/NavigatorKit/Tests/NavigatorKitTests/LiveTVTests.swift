@@ -604,8 +604,9 @@ struct LogoTileTests {
     }
 
     @Test func aPaleColorDarkensUntilWhiteReadsOnIt() {
-        #expect(LogoTile.whiteContrast(LogoTile.darkened(.init(255, 230, 0))) >= 3)
-        #expect(LogoTile.darkened(.init(200, 0, 0)) == .init(200, 0, 0))
+        let orange = LogoTile.tile(for: .init(255, 130, 0))
+        #expect(orange.ink == LogoTile.white && LogoColor.whiteContrast(orange.ground) >= 3)
+        #expect(LogoTile.tile(for: .init(200, 0, 0)) == (.init(200, 0, 0), LogoTile.white))
     }
 
     @Test func aFilledLogoGivesTheTileItsEdgeColor() throws {
@@ -657,6 +658,175 @@ struct LogoTileTests {
         #expect(white.recolored(.init(60, 60, 64)) == nil)
         let red = try #require(logo { x, y in inside(x, y, 8) ? (220, 0, 0, 255) : (0, 0, 0, 0) })
         #expect(red.recolored(.init(0, 90, 170)) == nil)
+    }
+
+    private func pixel(_ tile: LogoTile, _ x: Int, _ y: Int) -> [UInt8]? {
+        tile.pixels.map { Array($0[((y * tile.width + x) * 4)...].prefix(4)) }
+    }
+
+    @Test func yellowStaysYellowAndCarriesBlack() throws {
+        let tile = try #require(logo { x, y in inside(x, y, 8) ? (255, 210, 0, 255) : (0, 0, 0, 0) })
+        #expect(tile.route == .redrawn)
+        #expect(tile.color == .init(255, 210, 0))
+        #expect(pixel(tile, 30, 15) == [0x16, 0x16, 0x16, 255])
+        // orange is dark enough to turn a little darker and keep white.
+        #expect(LogoTile.tile(for: .init(240, 110, 20)).ink == LogoTile.white)
+        #expect(LogoTile.tile(for: .init(120, 230, 240)).ink == LogoTile.black)
+        // the shade of gold goes up to gold, and a real dark green stays.
+        let gold = LogoTile.tile(for: .init(142, 133, 51))
+        #expect(gold.ink == LogoTile.black && LogoColor.whiteContrast(gold.ground) < 2.5)
+        #expect(LogoTile.tile(for: .init(77, 94, 36)) == (.init(77, 94, 36), LogoTile.white))
+    }
+
+    @Test func aLogoOfManyColorsTintsTheNeutralTile() throws {
+        // three quarters red and one quarter green.
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x > 41 ? (0, 200, 80, 255) : (230, 20, 20, 255)
+        })
+        #expect(tile.route == .plain)
+        let tint = try #require(tile.color)
+        #expect(tint.red > tint.green && tint.red > tint.blue)
+        #expect(abs(LogoColor(tint).lightness - LogoColor(LogoTile.base).lightness) < 0.005)
+    }
+
+    @Test func darkLetteringBesideAColoredSignTurnsWhite() throws {
+        // a red sign with a green spot, and a black letter on its right.
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            if x > 40 { return (0, 0, 0, 255) }
+            return x > 34 ? (0, 0, 0, 0) : x < 16 ? (0, 170, 60, 255) : (230, 20, 20, 255)
+        })
+        #expect(tile.route == .plain)
+        #expect(pixel(tile, 45, 15) == [255, 255, 255, 255])
+        // clear stays clear beside it: white with no alpha would add light.
+        #expect(pixel(tile, 40, 15) == [0, 0, 0, 0])
+        #expect(pixel(tile, 25, 15) == [230, 20, 20, 255])
+        // a page without the tile still needs the file's black.
+        #expect(tile.isLostOnDark)
+    }
+
+    @Test func aLogoOnAWhiteSheetLosesTheSheet() throws {
+        let tile = try #require(logo { x, y in inside(x, y, 10) ? (0, 60, 170, 255) : (255, 255, 255, 255) })
+        #expect(tile.route == .redrawn)
+        #expect(tile.color == .init(0, 60, 170))
+        #expect(pixel(tile, 2, 2) == [0, 0, 0, 0])
+        #expect(pixel(tile, 30, 15) == [255, 255, 255, 255])
+        #expect(abs(tile.ink.left - 10.0 / 60) < 0.001)
+    }
+
+    @Test func aWhiteSheetWithNothingOnItIsNoLogo() {
+        #expect(logo { _, _ in (255, 255, 255, 255) } == nil)
+        #expect(logo { _, _ in (0, 0, 0, 0) } == nil)
+    }
+
+    @Test func aFinishedPictureCoversTheTile() throws {
+        // blue above and orange below: no single color can go on around it.
+        let tile = try #require(logo { x, y in inside(x, y, 11) ? (255, 255, 255, 255) : y < 15 ? (20, 60, 200, 255) : (240, 120, 0, 255) })
+        #expect(tile.route == .picture)
+        #expect(abs(tile.aspect - 1.5) < 0.05)
+        let place = tile.placement(width: 72, height: 44)
+        #expect(place.x <= -14 && place.y <= -11 && place.x + place.width >= 86 && place.y + place.height >= 55)
+        #expect(pixel(tile, tile.width / 2, 0) == [20, 60, 200, 255])
+        #expect(pixel(tile, tile.width / 2, tile.height - 1) == [240, 120, 0, 255])
+    }
+
+    @Test func onlyAFinishedCardIsACard() throws {
+        // stripes to the edge can not go on.
+        let card = try #require(logo { x, _ in x % 6 < 3 ? (200, 0, 0, 255) : (0, 0, 120, 255) })
+        #expect(card.route == .plain && card.isCard)
+        let lettering = try #require(logo { x, y in inside(x, y, 8) ? (255, 255, 255, 255) : (0, 0, 0, 0) })
+        #expect(!lettering.isCard)
+    }
+
+    @Test func aBlackBackgroundRisesToTheNeutralTile() throws {
+        let tile = try #require(logo { x, y in inside(x, y, 10) ? (255, 255, 255, 255) : (0, 0, 0, 255) })
+        #expect(tile.route == .border)
+        #expect(tile.color == LogoTile.base)
+        #expect(pixel(tile, 2, 2) == [0x26, 0x26, 0x26, 255])
+        #expect(pixel(tile, 30, 15) == [255, 255, 255, 255])
+    }
+
+    @Test func aSoftShadowIsNotPartOfTheLogo() throws {
+        // a red box, and below it a shadow that fades.
+        let tile = try #require(logo { x, y in
+            guard x >= 10, x < 50, y >= 6 else { return (0, 0, 0, 0) }
+            return y < 18 ? (220, 0, 0, 255) : (0, 0, 0, UInt8(max(0, 200 - (y - 18) * 18)))
+        })
+        #expect(tile.route == .redrawn)
+        #expect(tile.ink.top + tile.ink.height < 0.7)
+        #expect(pixel(tile, 30, 24)?.last == 0)
+    }
+
+    @Test func letteringThatWouldMeltKeepsTheColors() throws {
+        // white letters that stick out of a red box: in white, their upper half is lost in it.
+        let tile = try #require(logo { x, y in
+            let isLetter = x >= 12 && x < 48 && x % 8 < 4 && y >= 4 && y < 20
+            if isLetter { return (255, 255, 255, 255) }
+            return x >= 6 && x < 54 && y >= 10 && y < 26 ? (220, 0, 0, 255) : (0, 0, 0, 0)
+        })
+        #expect(tile.route == .plain)
+        #expect(tile.pixels == nil)
+    }
+
+    @Test func aLongNameMayBeWider() {
+        func width(_ height: Double) -> Double {
+            LogoTile(route: .plain, width: 60, height: 60, ink: .init(left: 0, top: 0, width: 1, height: height)).placement(width: 72, height: 44).width
+        }
+        #expect(abs(width(0.1) - 79.2) < 0.001)
+        #expect(abs(width(0.7) - 44 / 0.7) < 0.001)
+    }
+}
+
+struct LogoColorTests {
+    private func color(_ hex: Int) -> LogoTile.RGB { .init(UInt8(hex >> 16), UInt8(hex >> 8 & 0xFF), UInt8(hex & 0xFF)) }
+
+    @Test(arguments: [
+        (0xFF0000, 0.6280, 0.2577, 29.2), (0xFFFF00, 0.9680, 0.2110, 109.8), (0x00FF00, 0.8664, 0.2948, 142.5),
+        (0x0000FF, 0.4520, 0.3132, 264.1), (0xFF7900, 0.7216, 0.1904, 50.2),
+    ])
+    func readsLightnessChromaAndHue(hex: Int, lightness: Double, chroma: Double, hue: Double) {
+        let read = LogoColor(color(hex))
+        #expect(abs(read.lightness - lightness) < 0.0001 && abs(read.chroma - chroma) < 0.0001 && abs(read.hue - hue) < 0.1)
+    }
+
+    @Test func aColorOfTheScreenComesBackTheSame() {
+        for hex in stride(from: 0, through: 0xFFFFFF, by: 4_099) { #expect(LogoColor(color(hex)).rgb == color(hex)) }
+    }
+
+    @Test(arguments: [(0.65, 0.3, 142.0, 0x13AD00), (0.45, 0.3, 200.0, 0x006266), (0.8, 0.25, 350.0, 0xFF98CA), (0.27, 0.2, 100.0, 0x2D2700)])
+    func aColorTheScreenDoesNotHaveLosesOnlyChroma(lightness: Double, chroma: Double, hue: Double, hex: Int) {
+        let wanted = LogoColor(lightness: lightness, chroma: chroma, hue: hue)
+        #expect(wanted.rgb == color(hex))
+        let shown = LogoColor(wanted.rgb)
+        #expect(shown.chroma < chroma && abs(shown.lightness - lightness) < 0.006 && LogoColor.turn(shown.hue, hue) < 2)
+    }
+
+    // the brand color, and the lightest form of it that white reads on.
+    @Test(arguments: [
+        (0xFF7900, 0xEF7000), (0x40C4FF, 0x009FD7), (0x8DC63F, 0x6EA408), (0x25BAC0, 0x00A5AB), (0xFF8FB0, 0xFF5593), (0xB0A0FF, 0x9C81FF),
+    ])
+    func aDarkerBrandColorKeepsItsHue(brand: Int, tile: Int) {
+        let moved = LogoColor(color(brand)).moved(toWhiteContrast: 3).rgb
+        #expect(moved == color(tile))
+        #expect(LogoColor.whiteContrast(moved) >= 3 && LogoColor.whiteContrast(moved) < 3.1)
+        #expect(LogoColor.turn(LogoColor(moved).hue, LogoColor(color(brand)).hue) < 2)
+    }
+
+    // the brand color, and the neutral tile with a share of it.
+    @Test(arguments: [(0xE4002B, 0x391D1B), (0xFFD300, 0x2A2619), (0x00C853, 0x1B2A1D), (0x0000FF, 0x13244A), (0x7B2CBF, 0x2C1E3D)])
+    func aTintHasTheSameShareOfEveryHue(brand: Int, tile: Int) {
+        let tint = LogoTile.tinted(color(brand))
+        #expect(tint == color(tile))
+        #expect(abs(LogoColor(tint).richness - 0.4) < 0.05)
+    }
+
+    @Test func twoShadesOfOneColorDoNotDiffer() {
+        #expect(!LogoColor.differs(color(0x0A3A8C), color(0x5B9BF0)))
+        #expect(LogoColor.differs(color(0x004800), color(0xD8F070)))
+        #expect(LogoColor.differs(color(0xFFD300), color(0x111111)))
+        // red lies on both sides of zero.
+        #expect(LogoColor.turn(355, 5) == 10)
     }
 }
 

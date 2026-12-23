@@ -133,7 +133,8 @@ final class LiveLogoTiles {
         made?.url = server
         // these hosts refuse a request now and then during a fast scroll, so try the next one.
         var missed = own == nil && server != nil
-        let soft = (own?.cgImage?.width ?? 0) < ChannelLogoCatalog.sharpWidth
+        // a file with nothing to see in it, such as white on white, is no logo either.
+        let soft = made == nil || (own?.cgImage?.width ?? 0) < ChannelLogoCatalog.sharpWidth
         for url in better {
             if url != guide, let match, !(soft || prefersPublic) || (made != nil && match.isSeries) { continue }
             var ready = sharp?.url == url ? sharp : nil
@@ -176,7 +177,7 @@ final class LiveLogoTiles {
     /// A picture for the loading screen and the lock screen, which draw a logo without its tile.
     func artworkURL(_ channel: LiveChannel, service: JellyfinService?) -> URL? {
         // black lettering is lost there, so such a logo stays with the server's version.
-        guard let known = cached(channel, source: source), known.tile.route != .whitened, known.tile.route != .paper, let url = known.url else {
+        guard let known = cached(channel, source: source), !known.tile.isLostOnDark, let url = known.url else {
             return serverURL(channel, service: service)
         }
         return url
@@ -222,7 +223,8 @@ final class LiveLogoTiles {
         // kept in memory and scaled down again on every frame.
         var pixels = tile.pixels ?? rgba
         tile.pixels = nil
-        let redrawn = pixels.withUnsafeMutableBytes { context($0.baseAddress, width, height)?.makeImage() }
+        // a picture grows to the shape of a tile, so its size is not the file's.
+        let redrawn = pixels.withUnsafeMutableBytes { context($0.baseAddress, tile.width, tile.height)?.makeImage() }
         return redrawn.map { LiveLogoTile(tile: tile, image: UIImage(cgImage: $0)) }
     }
 
@@ -244,7 +246,7 @@ private enum LiveLogoFiles {
     }
 
     /// Change the number when a rule in `LogoTile` or `LiveLogoTiles` changes.
-    private static let name = "channel-tiles-3"
+    private static let name = "channel-tiles-4"
     /// A channel can change its logo, so a tile is made again after a month.
     private static let life: TimeInterval = 30 * 24 * 60 * 60
     private static let limit = 4000
