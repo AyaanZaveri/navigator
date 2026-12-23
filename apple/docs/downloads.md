@@ -52,13 +52,13 @@ While files download, one Live Activity shows them on the Lock Screen and in the
 | `DownloadActivityShared` | The state and the button's intent, compiled into the app and the extension. |
 | `DownloadActivity` | The widget extension that draws the card. It does not link NavigatorKit. |
 
-The card shows the poster, the title, one line of status and the download ring. The ring keeps the proportion of the app's 22 point ring, a line of 2 points, at every size. The ring is also the button: pause, resume or retry. A tap anywhere else opens the Downloads tab. Two or three titles show as a small fan of posters, with the moving file in front.
+The card shows the poster, the title, one line of status and the download ring. The ring keeps the proportion of the app's 22 point ring, a line of 2 points, at every size. The ring is also the button: pause, resume or retry. A tap anywhere else opens the Downloads tab. In the small island there is no button, so Navigator's mark takes the place of the ring and fills from tail to tip. It is the mark alone, not the app icon, because Apple asks for a logo without a container. If the download pauses, fails or ends, the ring comes back with its sign. Two or three titles show as a small fan of posters, with the moving file in front.
 
 iOS suspends the app about 30 seconds after you leave it, and the transfers go on without it. The card can get no update then, so it shows only what stays true:
 
-- The ring and the time left run on a time range that the system animates. They are estimates from the measured speed, a little on the slow side.
+- The ring, the mark and the time left run on a time range that the system animates. They are estimates from the measured speed, a little on the slow side.
 - There is no percent and no byte count, because these would freeze. The ring shows the pause button instead of the app's number.
-- If the estimate runs out first, the card says "Still downloading" and the ring goes empty.
+- If the estimate runs out first, the card says "Still downloading" and the ring and the mark go empty.
 
 When the transfers end, iOS wakes the app. The card then plays an alert, says "Downloaded" or "Download failed", and stays on the Lock Screen for 15 minutes. If the app is open, the card goes away with no alert.
 

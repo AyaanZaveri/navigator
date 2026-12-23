@@ -39,13 +39,12 @@ struct DownloadLiveActivity: Widget {
             } compactLeading: {
                 DownloadActivityCompactLeading(state: state)
             } compactTrailing: {
-                DownloadActivityRing(state: state, isStale: isStale, diameter: 22, glyph: .state)
+                DownloadActivitySpindle(state: state, isStale: isStale)
                     // words, because voiceover would read the projection as an exact percent
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(state.status(isStale: isStale))
             } minimal: {
-                // no poster and no words here, so the arrow says what the ring counts
-                DownloadActivityRing(state: state, isStale: isStale, diameter: 22, glyph: .arrow)
+                DownloadActivitySpindle(state: state, isStale: isStale)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("\(state.title), \(state.status(isStale: isStale))"))
             }
@@ -179,6 +178,19 @@ private extension DownloadActivityAttributes.ContentState {
         }
     }
 
+    /// The projection, stretched to outlast it without moving the fill's
+    /// position now. iOS marks a state stale no sooner than 2 minutes after
+    /// the update, and it must not close on a guess before that.
+    var movingRange: ClosedRange<Date>? {
+        guard let projection else { return nil }
+        let now = Date.now
+        let end = max(projection.upperBound.addingTimeInterval(35), now.addingTimeInterval(125))
+        let length = projection.upperBound.timeIntervalSince(projection.lowerBound)
+        let fraction = min(0.95, max(0, now.timeIntervalSince(projection.lowerBound) / length))
+        let elapsed = end.timeIntervalSince(now) * fraction / (1 - fraction)
+        return now.addingTimeInterval(-elapsed)...end
+    }
+
     var action: ToggleDownloadsIntent.Action? {
         switch phase {
         case .downloading, .waiting: .pause
@@ -280,7 +292,6 @@ private struct DownloadActivityRing: View {
         case action
         /// Only the states a bare ring cannot tell, as on the app's small rings.
         case state
-        case arrow
     }
 
     let state: DownloadActivityAttributes.ContentState
@@ -294,10 +305,10 @@ private struct DownloadActivityRing: View {
 
     var body: some View {
         ZStack {
-            if let projection = state.projection, !isStale {
+            if let range = state.movingRange, !isStale {
                 // the rest of the track's 18% comes from the system's own track, below
                 Circle().strokeBorder(color.opacity(0.07), lineWidth: line)
-                movingArc(ringRange(projection, from: .now))
+                movingArc(range)
             } else {
                 Circle().strokeBorder(color.opacity(0.18), lineWidth: line)
                 Circle()
@@ -330,17 +341,6 @@ private struct DownloadActivityRing: View {
             .mask { ring }
             .mask { Circle().strokeBorder(lineWidth: line).frame(width: diameter, height: diameter) }
             .frame(width: diameter, height: diameter)
-    }
-
-    /// The projection, stretched to outlast it without moving the ring's
-    /// position now. iOS marks a state stale no sooner than 2 minutes after
-    /// the update, and the ring must not close on a guess before that.
-    private func ringRange(_ projection: ClosedRange<Date>, from now: Date) -> ClosedRange<Date> {
-        let end = max(projection.upperBound.addingTimeInterval(35), now.addingTimeInterval(125))
-        let length = projection.upperBound.timeIntervalSince(projection.lowerBound)
-        let fraction = min(0.95, max(0, now.timeIntervalSince(projection.lowerBound) / length))
-        let elapsed = end.timeIntervalSince(now) * fraction / (1 - fraction)
-        return now.addingTimeInterval(-elapsed)...end
     }
 
     private var stillFraction: Double {
@@ -384,10 +384,59 @@ private struct DownloadActivityRing: View {
         switch (state.phase, glyph) {
         case (.failed, _): .retry
         case (.finished, _): .check
-        case (.paused, .action), (_, .arrow): .arrow
+        case (.paused, .action): .arrow
         case (.downloading, .action), (.waiting, .action): .pause
         case (.downloading, .state), (.waiting, .state), (.paused, .state): nil
         }
+    }
+}
+
+/// The mark as the progress, where there is no button: it fills from tail to
+/// tip, so the small island names the app and shows how far it is. A download
+/// that ended or waits shows the ring, which has a sign for each reason.
+private struct DownloadActivitySpindle: View {
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+    var size: CGFloat = 22
+
+    var body: some View {
+        switch state.phase {
+        // the tip is thin, so the mark looks full a little early. a full mark cannot mean done
+        case .waiting, .paused, .failed, .finished:
+            DownloadActivityRing(state: state, isStale: isStale, diameter: size, glyph: .state)
+        case .downloading:
+            ZStack {
+                mark.opacity(0.28)
+                if let range = state.movingRange, !isStale {
+                    mark.mask { wipe(range) }
+                }
+            }
+            .frame(width: size, height: size)
+        }
+    }
+
+    private var mark: some View {
+        Image("navigator-mark").resizable().scaledToFit().frame(width: size, height: size)
+    }
+
+    /// An edge that the system moves with no update: its timer bar, made very
+    /// thick and turned along the mark.
+    private func wipe(_ range: ClosedRange<Date>) -> some View {
+        // the mark runs from corner to corner, so the bar is as long as its diagonal
+        let length = size * 1.24
+        let bar = ProgressView(timerInterval: range, countsDown: false, label: { EmptyView() },
+                               currentValueLabel: { EmptyView() })
+            .progressViewStyle(.linear)
+            .tint(.white)
+            .frame(width: length)
+            .scaleEffect(x: 1, y: size * 1.3 / 4)
+            .frame(width: length, height: size * 1.3)
+            // the mark does not mirror, so its fill must not either
+            .environment(\.layoutDirection, .leftToRight)
+        return bar
+            // as in the ring: the bar masked with itself loses most of its track
+            .mask { bar }
+            .rotationEffect(.degrees(-45))
     }
 }
 
