@@ -21,7 +21,7 @@ public final class DownloadManager {
     @ObservationIgnored private var tasks: [UUID: URLSessionDownloadTask] = [:]
     @ObservationIgnored private var requests: [UUID: URLRequest] = [:]
     @ObservationIgnored private var sidecarTasks: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var activationResolved = false
+    private var activationResolved = false
     @ObservationIgnored private var resumedAttempts: Set<DownloadAttempt> = []
     @ObservationIgnored private var retryTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var progressSamples: [UUID: ProgressSample] = [:]
@@ -44,6 +44,17 @@ public final class DownloadManager {
         guard let account else { return [] }
         return allRecords.values.filter { $0.account == account }.sorted { $0.createdAt > $1.createdAt }
     }
+
+    /// The records the Live Activity follows. When iOS wakes the app in the
+    /// background, nobody has restored the account yet, but the transfers
+    /// still finish, so every record counts until the account is known.
+    public var activityRecords: [DownloadRecord] {
+        isPreviewing || activationResolved ? records : Array(allRecords.values)
+    }
+
+    /// Runs after a background wake has delivered its events and before iOS
+    /// suspends the app again, so the Live Activity can show the result.
+    @ObservationIgnored public var beforeSuspension: (() async -> Void)?
 
     private struct ProgressSample {
         let date: Date
@@ -175,6 +186,12 @@ public final class DownloadManager {
         if isPreviewing { return previewRecords[id].map { $0.state == .paused || $0.state == .failed } ?? false }
         guard let record = ownRecord(id), tasks[id] == nil, retryTasks[id] == nil else { return false }
         return record.state == .paused || record.state == .failed || record.state == .waiting
+    }
+
+    /// True for a file that an interrupted launch left waiting with no task.
+    /// It does not move again until you resume it.
+    public func isStalled(_ id: UUID) -> Bool {
+        !isPreviewing && allRecords[id]?.state == .waiting && tasks[id] == nil && retryTasks[id] == nil
     }
 
     public func resume(_ id: UUID, request: URLRequest) throws {
@@ -662,7 +679,11 @@ public final class DownloadManager {
         saveBestEffort()
         let completions = backgroundCompletions
         backgroundCompletions.removeAll()
-        completions.forEach { $0() }
+        guard let beforeSuspension else { return completions.forEach { $0() } }
+        Task {
+            await beforeSuspension()
+            completions.forEach { $0() }
+        }
     }
 
     // MARK: Preview library

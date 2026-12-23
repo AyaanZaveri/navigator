@@ -79,7 +79,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `downloads.storage` | Storage use in Settings | yes | yes | |
 | `downloads.network-policy` | Wait for Wi-Fi, pause in Low Data Mode | yes | yes | |
 | `downloads.background` | Downloads continue in the background | yes | yes | |
-| `downloads.notifications` | Download progress notification | no | yes | iOS could use a Live Activity. |
+| `downloads.notifications` | Download progress notification | yes | yes | iOS uses a Live Activity on the Lock Screen and in the Dynamic Island. |
 | `downloads.transcoded` | Download at a lower quality (server transcode) | no | no | Streamyfin has this. |
 
 ## Player

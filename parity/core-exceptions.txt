@@ -4,6 +4,7 @@
 # that is no longer a gap. Regenerate with: python3 scripts/parity.py baseline
 
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadActivityContent.swift  # skip: rules for the iOS Live Activity; Android's DownloadNotificationContent is in the app, beside its service
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
@@ -25,6 +26,7 @@ android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::prefet
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::refresh fills card artwork for the first cards of each row before it publishes  # todo
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::the cache keeps the newest 4000 entries  # todo
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::this launch's finds win over the file  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadActivityContentTests.swift  # skip: rules for the iOS Live Activity
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::artworkSidecarValidationAllowsPublicHTTPSAndRejectsOffOriginCredentials  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::fetchSidecarsDownloadsPublicHTTPSArtworkAndRejectsOffOriginCredentialsAndSubtitles  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/JellyfinDownloadPlanTests.swift::episodeDownloadPlanMergesProviderSeriesAndEpisodeMetadataAndSeasonFacts  # todo

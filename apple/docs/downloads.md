@@ -41,6 +41,39 @@ Downloads use Wi-Fi by default and respect Low Data Mode. Settings has a Downloa
 
 To review the design without a server, launch a Debug build with the `-NavigatorDemoDownloads` argument. Sample movies and episodes with public Cinemeta artwork replace the library in memory. Their transfers move on their own, and they have no video file.
 
+## Live Activity
+
+While files download, one Live Activity shows them on the Lock Screen and in the Dynamic Island. It covers the whole batch, not one card for each file. The parts are:
+
+| Part | Role |
+| --- | --- |
+| `DownloadActivityContent` and `DownloadActivityBatch` in NavigatorKit | Turn the download records into what the card says. Tests cover them. |
+| `Navigator/Downloads/DownloadActivityController.swift` | Starts, updates and ends the activity. |
+| `DownloadActivityShared` | The state and the button's intent, compiled into the app and the extension. |
+| `DownloadActivity` | The widget extension that draws the card. It does not link NavigatorKit. |
+
+The card shows the poster, the title, one line of status and the download ring. The ring is also the button: pause, resume or retry. A tap anywhere else opens the Downloads tab. Two or three titles show as a small fan of posters, with the moving file in front.
+
+iOS suspends the app about 30 seconds after you leave it, and the transfers go on without it. The card can get no update then, so it shows only what stays true:
+
+- The ring and the time left run on a time range that the system animates. They are estimates from the measured speed, a little on the slow side.
+- There is no percent and no byte count, because these would freeze.
+- If the estimate runs out first, the card says "Still downloading" and the ring goes empty.
+
+When the transfers end, iOS wakes the app. The card then plays an alert, says "Downloaded" or "Download failed", and stays on the Lock Screen for 15 minutes. If the app is open, the card goes away with no alert.
+
+Limits to keep in mind:
+
+- iOS starts an activity only while the app is open, or from the card's own button. A card that you swipe away stays away until the next batch.
+- The attributes and state must stay under 4 KB. The posters travel in the state as one small HEIC strip, because an unsigned IPA has no App Group to share files through.
+- Navigator does not use `BGContinuedProcessingTask`. It brings the system's own card, which cannot be hidden or styled.
+- A simulator never suspends the app and does not draw the camera. Check the title's height and long downloads on a phone.
+- Screenshots from XCTest leave out the island. Use the device screenshot instead.
+
+The extension's bundle ID is the app's ID plus `.downloadactivity`. Change `NAVIGATOR_BUNDLE_ID`, not `PRODUCT_BUNDLE_IDENTIFIER`, so that both follow.
+
+To see the card without a server, launch a Debug build with `-NavigatorDemoDownloads`, then go to the Home Screen.
+
 ## Persistence and recovery
 
 `NavigatorKit/Downloads` owns durable records, account scopes, request resolution, native tasks, progress and transfer recovery. A generation identifier is persisted before each transfer. Late callbacks cannot publish a removed or replaced file. A completed file is moved into account-scoped Application Support storage and validated before it becomes playable. Redownloadable files are excluded from device backup.
@@ -82,10 +115,12 @@ For iOS simulator testing, build a signed, disposable debug bundle. Use a differ
 xcodebuild -project apple/Navigator.xcodeproj -scheme Navigator \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath /tmp/navigator-download-lab \
-  CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER=app.navigator.apple.downloadlab build
+  CODE_SIGN_IDENTITY=- NAVIGATOR_BUNDLE_ID=app.navigator.apple.downloadlab build
 ```
 
 Install that app on a test simulator. Run `apple/maestro/downloads-fixture.yaml` against the running fixture, then stop the fixture server and run `apple/maestro/downloads-offline.yaml`. The first flow signs in to the synthetic account, downloads an alternate version and exercises pause/resume. The second flow is intended to verify decoded frames and playback progress with the server offline. The debug launch argument `NavigatorDownloadFixture=YES` selects the fixture Keychain only in the lab bundle. The additional `NavigatorDownloadFixtureURL` argument can sign in with the synthetic credentials only at a loopback HTTP address. Release builds ignore both arguments.
+
+iOS relaunches the app with no launch arguments when a background download ends. To test that, save the argument as a default first, or the lab opens signed out and pauses the transfer: `xcrun simctl spawn <udid> defaults write app.navigator.apple.downloadlab NavigatorDownloadFixture -bool YES`. Then start a download, go to the Home Screen and kill the process.
 
 The movie ID is `22222222222222222222222222222222`; the alternate is `33333333333333333333333333333333`. The fixture username is `fixture` with an empty password.
 
@@ -109,4 +144,4 @@ Physical-device checks for suspension, system termination, force-quit, network c
 
 ## Future work
 
-Cellular policy control, a local notification when a background download finishes, reduced-quality downloads, recovery of missing optional sidecars, and adaptive concurrency tuning are separate features. Only consider range sharding after a real permitted network bottleneck is measured. It adds disk and recovery complexity.
+Cellular policy control, reduced-quality downloads, recovery of missing optional sidecars, and adaptive concurrency tuning are separate features. Only consider range sharding after a real permitted network bottleneck is measured. It adds disk and recovery complexity.

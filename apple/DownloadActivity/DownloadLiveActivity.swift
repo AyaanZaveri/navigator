@@ -1,0 +1,458 @@
+import ActivityKit
+import AppIntents
+import SwiftUI
+import WidgetKit
+
+/// The downloads Live Activity: the poster, two lines of text and the app's
+/// download ring, which is also the one button.
+///
+/// The app is suspended while files arrive, so nothing here depends on an
+/// update. The system moves the ring and the time left by itself.
+struct DownloadLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: DownloadActivityAttributes.self) { context in
+            DownloadActivityCard(state: context.state, isStale: context.isStale)
+                .widgetURL(DownloadActivityAttributes.link)
+        } dynamicIsland: { context in
+            let state = context.state
+            let isStale = context.isStale
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    DownloadActivityPosters(state: state, width: 40)
+                        // the island's corner cuts into a poster at the default margin
+                        .padding(.leading, 10)
+                        .padding(.top, Self.sideDrop)
+                        .frame(maxHeight: .infinity)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    DownloadActivityButton(state: state, isStale: isStale)
+                        .padding(.trailing, 6)
+                        .padding(.top, Self.sideDrop)
+                        .frame(maxHeight: .infinity)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    DownloadActivityText(state: state, isStale: isStale)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 4)
+                        .offset(y: Self.textRise)
+                }
+            } compactLeading: {
+                DownloadActivityCompactLeading(state: state)
+            } compactTrailing: {
+                DownloadActivityRing(state: state, isStale: isStale, diameter: 20, line: 1.75, glyph: .state)
+                    // words, because voiceover would read the projection as an exact percent
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(state.status(isStale: isStale))
+            } minimal: {
+                // no poster and no words here, so the arrow says what the ring counts
+                DownloadActivityRing(state: state, isStale: isStale, diameter: 22, line: 1.75, glyph: .arrow)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("\(state.title), \(state.status(isStale: isStale))"))
+            }
+            .widgetURL(DownloadActivityAttributes.link)
+        }
+        .supplementalActivityFamilies([.small])
+    }
+
+    // the title can rise only to the camera's lower edge, 37 points down. the poster and the
+    // ring come down to meet it, so all three share one center line. a simulator does not
+    // draw the camera, so a higher title looks fine there and is cut on a phone. the drop is
+    // padding, not an offset: the island clips what leaves its region
+    private static let textRise: CGFloat = -4
+    private static let sideDrop: CGFloat = 6
+}
+
+// MARK: Presentations
+
+private struct DownloadActivityCard: View {
+    @Environment(\.activityFamily) private var family
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        switch family {
+        case .small: DownloadActivitySmallCard(state: state, isStale: isStale)
+        default:
+            HStack(spacing: 12) {
+                DownloadActivityPosters(state: state, width: 44)
+                DownloadActivityText(state: state, isStale: isStale)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                DownloadActivityButton(state: state, isStale: isStale)
+            }
+            .padding(14)
+        }
+    }
+}
+
+/// Apple Watch and CarPlay. No button: CarPlay turns it off, and the text
+/// needs the width.
+struct DownloadActivitySmallCard: View {
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            DownloadActivityPosters(state: state, width: 34, limit: 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.title)
+                    .font(DownloadActivityStyle.semibold(15, .headline))
+                state.status(isStale: isStale)
+                    .font(DownloadActivityStyle.medium(13, .footnote))
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(10)
+    }
+}
+
+private struct DownloadActivityCompactLeading: View {
+    let state: DownloadActivityAttributes.ContentState
+
+    var body: some View {
+        if state.posters == nil {
+            Image("navigator-mark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .accessibilityLabel(state.title)
+        } else {
+            // small enough for the pill's round end, which cuts the corners of a taller poster,
+            // and for the 28-point circle that ios 27 gives each side in landscape
+            DownloadActivityPosters(state: state, width: state.posterCount > 1 ? 14 : 13,
+                                    radius: state.posterCount > 1 ? 2.5 : 3)
+                .padding(.leading, state.posterCount > 1 ? 0 : 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(state.title)
+        }
+    }
+}
+
+// MARK: Text
+
+private struct DownloadActivityText: View {
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(state.title)
+                .font(DownloadActivityStyle.semibold(17, .headline))
+            line
+                .font(DownloadActivityStyle.medium(15, .subheadline))
+                .foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        // the text column is short, so the largest sizes would only add ellipses
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private var line: Text {
+        let status = state.status(isStale: isStale)
+        return state.detail.map { Text("\($0) · \(status)") } ?? status
+    }
+}
+
+private extension DownloadActivityAttributes.ContentState {
+    func status(isStale: Bool) -> Text {
+        switch phase {
+        case .downloading:
+            // the time ran out with no news from the app: all we know is that it is not done
+            if isStale { return Text("Still downloading") }
+            guard let endsAt = projection?.upperBound else { return Text("Downloading") }
+            // ios marks a state stale no sooner than 2 minutes after its update, so a countdown
+            // this short could run out first
+            guard endsAt.timeIntervalSinceNow > 90 else { return Text("About a minute left") }
+            // the format rounds down, and it counts up again after its date. aiming 90 seconds
+            // late keeps it at 1 minute or more until the state turns stale
+            let left = Text(TimeDataSource<Date>.currentDate,
+                            format: .offset(to: endsAt.addingTimeInterval(90), allowedFields: [.hour, .minute],
+                                            maxFieldCount: 2, sign: .never))
+            return Text("\(left) left")
+        // the network can come back while the app is suspended, so an old wait may be over
+        case .waiting: return Text(isStale ? "Open Navigator to check" : "Waiting for network")
+        case .paused: return Text("Paused")
+        case .failed: return Text("Download failed")
+        case .finished: return Text("Downloaded")
+        }
+    }
+
+    var action: ToggleDownloadsIntent.Action? {
+        switch phase {
+        case .downloading, .waiting: .pause
+        case .paused, .failed: .resume
+        case .finished: nil
+        }
+    }
+
+    var actionLabel: Text {
+        switch phase {
+        case .downloading, .waiting, .finished: Text("Pause download")
+        case .paused: Text("Resume download")
+        case .failed: Text("Retry download")
+        }
+    }
+}
+
+// MARK: Posters
+
+/// The poster of one title, or up to three titles held like a hand of cards.
+/// With no poster it takes no space, and the text starts at the margin.
+private struct DownloadActivityPosters: View {
+    let state: DownloadActivityAttributes.ContentState
+    /// The width of one poster on its own.
+    let width: CGFloat
+    var radius: CGFloat = 6
+    var limit = 3
+
+    var body: some View {
+        let tiles = tiles
+        Group {
+            switch tiles.count {
+            case 0: EmptyView()
+            case 1: card(tiles[0], width: width)
+            case 2:
+                ZStack {
+                    side(tiles[1], degrees: 14).offset(x: width * 0.055, y: width * 0.03)
+                    front(tiles[0]).offset(x: -width * 0.265)
+                }
+                .frame(width: width * 1.42, height: width * 1.5)
+            default:
+                ZStack {
+                    side(tiles[2], degrees: 15).offset(x: width * 0.16, y: width * 0.03)
+                    side(tiles[1], degrees: -15).offset(x: -width * 0.16, y: width * 0.03)
+                    front(tiles[0])
+                }
+                .frame(width: width * 1.7, height: width * 1.5)
+            }
+        }
+        // one layer, so the front card's cut stays inside the hand
+        .compositingGroup()
+        .accessibilityHidden(true)
+    }
+
+    private func front(_ image: CGImage) -> some View {
+        let gap = max(1, width * 0.035)
+        return card(image, width: width * 0.88)
+            // cuts the gap out of the cards behind instead of painting it, so it is
+            // right on the black island, on a light card and on glass
+            .background {
+                RoundedRectangle(cornerRadius: radius + gap, style: .continuous)
+                    .padding(-gap)
+                    .blendMode(.destinationOut)
+            }
+    }
+
+    private func side(_ image: CGImage, degrees: Double) -> some View {
+        card(image, width: width * 0.82).rotationEffect(.degrees(degrees), anchor: .bottom)
+    }
+
+    private func card(_ image: CGImage, width: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return Image(decorative: image, scale: 1)
+            .resizable()
+            .scaledToFill()
+            .frame(width: width, height: width * 1.5)
+            .clipShape(shape)
+            // keeps a black poster apart from the island, and a white one from the card
+            .overlay(shape.strokeBorder(.primary.opacity(0.1), lineWidth: 1))
+    }
+
+    private var tiles: [CGImage] {
+        guard let data = state.posters, let strip = UIImage(data: data)?.cgImage else { return [] }
+        let count = max(1, state.posterCount)
+        let tile = strip.width / count
+        return (0..<min(count, limit)).compactMap {
+            strip.cropping(to: CGRect(x: tile * $0, y: 0, width: tile, height: strip.height))
+        }
+    }
+}
+
+// MARK: Ring
+
+/// The app's `DownloadRing`. While a file downloads, the arc is the system's
+/// timer progress view, because nothing else moves with no update.
+private struct DownloadActivityRing: View {
+    enum Glyph {
+        /// What a tap does.
+        case action
+        /// Only the states a bare ring cannot tell, as on the app's small rings.
+        case state
+        case arrow
+    }
+
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+    var diameter: CGFloat = 40
+    var line: CGFloat = 2.5
+    let glyph: Glyph
+
+    var body: some View {
+        ZStack {
+            if let projection = state.projection, !isStale {
+                // the rest of the track's 18% comes from the system's own track, below
+                Circle().strokeBorder(color.opacity(0.07), lineWidth: line)
+                movingArc(ringRange(projection, from: .now))
+            } else {
+                Circle().strokeBorder(color.opacity(0.18), lineWidth: line)
+                Circle()
+                    .inset(by: line / 2)
+                    .trim(from: 0, to: stillFraction)
+                    .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            icon
+        }
+        .frame(width: diameter, height: diameter)
+    }
+
+    private var color: Color {
+        state.phase == .failed ? DownloadActivityStyle.destructive : .primary
+    }
+
+    private func movingArc(_ range: ClosedRange<Date>) -> some View {
+        // the system draws a line 9% of the diameter wide and has no setting for it. this
+        // puts the middle of that line on the middle of ours, and the mask cuts it to size
+        let size = (diameter - line) / 0.91
+        let ring = ProgressView(timerInterval: range, countsDown: false, label: { EmptyView() },
+                                currentValueLabel: { EmptyView() })
+            .progressViewStyle(.circular)
+            .tint(color)
+            .frame(width: size, height: size)
+        return ring
+            // the system's track is about twice as strong as the app's. masking the ring with
+            // itself squares its opacity: the arc stays solid and the track almost goes
+            .mask { ring }
+            .mask { Circle().strokeBorder(lineWidth: line).frame(width: diameter, height: diameter) }
+            .frame(width: diameter, height: diameter)
+    }
+
+    /// The projection, stretched to outlast it without moving the ring's
+    /// position now. iOS marks a state stale no sooner than 2 minutes after
+    /// the update, and the ring must not close on a guess before that.
+    private func ringRange(_ projection: ClosedRange<Date>, from now: Date) -> ClosedRange<Date> {
+        let end = max(projection.upperBound.addingTimeInterval(35), now.addingTimeInterval(125))
+        let length = projection.upperBound.timeIntervalSince(projection.lowerBound)
+        let fraction = min(0.95, max(0, now.timeIntervalSince(projection.lowerBound) / length))
+        let elapsed = end.timeIntervalSince(now) * fraction / (1 - fraction)
+        return now.addingTimeInterval(-elapsed)...end
+    }
+
+    private var stillFraction: Double {
+        switch state.phase {
+        case .finished: 1
+        case .failed: 0
+        // an old projection says nothing about the real progress, so the ring claims none
+        case .downloading: isStale ? 0 : min(1, max(0, state.fraction))
+        case .waiting, .paused: min(1, max(0, state.fraction))
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        if state.phase == .paused, glyph == .state {
+            // the app's paused ring holds a filled square
+            RoundedRectangle(cornerRadius: diameter * 0.06, style: .continuous)
+                .fill(color)
+                .frame(width: diameter * 0.32, height: diameter * 0.32)
+        } else if let kind {
+            // half the ring, at 80% of its line, as in the app
+            DownloadActivityGlyph(kind: kind)
+                .stroke(color, style: StrokeStyle(lineWidth: line * 0.8, lineCap: .round, lineJoin: .round))
+                .frame(width: diameter * 0.5, height: diameter * 0.5)
+        }
+    }
+
+    private var kind: DownloadActivityGlyph.Kind? {
+        switch (state.phase, glyph) {
+        case (.failed, _): .retry
+        case (.finished, _): .check
+        case (.paused, .action), (_, .arrow): .arrow
+        case (.downloading, .action), (.waiting, .action): .pause
+        case (.downloading, .state), (.waiting, .state), (.paused, .state): nil
+        }
+    }
+}
+
+/// The ring as a button. Once finished there is nothing to press.
+private struct DownloadActivityButton: View {
+    let state: DownloadActivityAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        if let action = state.action {
+            Button(intent: ToggleDownloadsIntent(action)) {
+                ring
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(state.actionLabel)
+            }
+            .buttonStyle(.plain)
+            // the tap area may overhang; the ring itself keeps the card's margin
+            .padding(-2)
+        } else {
+            ring
+        }
+    }
+
+    // hidden: voiceover would read the projection as an exact percent
+    private var ring: some View {
+        DownloadActivityRing(state: state, isStale: isStale, glyph: .action)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The ring's Lucide glyphs on their 24-unit grid. The app's `LucideIcon`
+/// needs NavigatorKit, which the extension does not link.
+private struct DownloadActivityGlyph: Shape {
+    enum Kind { case arrow, pause, retry, check }
+    let kind: Kind
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        func line(_ points: (CGFloat, CGFloat)...) {
+            path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+        }
+        switch kind {
+        case .arrow:
+            line((12, 5), (12, 19))
+            line((19, 12), (12, 19), (5, 12))
+        case .pause:
+            line((8, 5), (8, 19))
+            line((16, 5), (16, 19))
+        case .retry:
+            line((3, 3), (3, 8), (8, 8))
+            path.move(to: CGPoint(x: 3, y: 12))
+            path.addArc(center: CGPoint(x: 12, y: 12), radius: 9, startAngle: .degrees(180), endAngle: .degrees(-135),
+                        clockwise: true)
+            path.addLine(to: CGPoint(x: 3, y: 8))
+        case .check:
+            line((20, 6), (9, 17), (4, 12))
+        }
+        let scale = min(rect.width, rect.height) / 24
+        return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
+    }
+}
+
+// MARK: Tokens
+
+/// The values this card takes from the app's design system: Sunghyun Sans
+/// and the destructive red. Everything else is the system's primary and
+/// secondary, so the card follows the Lock Screen.
+private enum DownloadActivityStyle {
+    static func semibold(_ size: CGFloat, _ style: Font.TextStyle) -> Font {
+        .custom("SunghyunSans-SemiBold", size: size, relativeTo: style)
+    }
+
+    static func medium(_ size: CGFloat, _ style: Font.TextStyle) -> Font {
+        .custom("SunghyunSans-Medium", size: size, relativeTo: style)
+    }
+
+    static let destructive = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 100 / 255, blue: 103 / 255, alpha: 1)
+            : UIColor(red: 223 / 255, green: 34 / 255, blue: 37 / 255, alpha: 1)
+    })
+}

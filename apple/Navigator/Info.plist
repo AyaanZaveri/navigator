@@ -31,6 +31,9 @@
 		<key>UIImageName</key>
 		<string>LaunchMark</string>
 	</dict>
+	<!-- the downloads card on the Lock Screen and in the Dynamic Island. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Navigator connects to your Jellyfin server on the local network.</string>
 </dict>

@@ -41,6 +41,10 @@ struct NavigatorApp: App {
         #if DEBUG && os(iOS)
         if DownloadDemo.isEnabled { DownloadManager.shared.showPreview(DownloadDemo.samples) }
         #endif
+        #if os(iOS)
+        // here and not in a view: iOS can launch the app with no screen when downloads end.
+        DownloadActivityController.shared.start(model: _model.wrappedValue)
+        #endif
     }
 
     var body: some Scene {
@@ -179,6 +183,14 @@ struct RootView: View {
             for tab in AppTab.allCases { router.popToRoot(tab) }
             #endif
         }
+        #if os(iOS)
+        // the downloads live activity opens the list it describes.
+        .onOpenURL { url in
+            guard url == DownloadActivityAttributes.link else { return }
+            router.popToRoot(.downloads)
+            router.tab = .downloads
+        }
+        #endif
         .modifier(PlayerLaunchHook())
         .fullScreenCover(item: $playback.request) { request in
             PlayerScreen(request: request)
