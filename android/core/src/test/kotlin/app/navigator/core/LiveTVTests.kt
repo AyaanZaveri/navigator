@@ -854,11 +854,40 @@ class LogoTileTests {
     assertEquals(LogoTile.Route.picture, tile.route)
     assertNull(tile.color)
     val saved = NavigatorJson.decodeFromString<LogoTile>(NavigatorJson.encodeToString(LogoTile.serializer(), tile.copy(pixels = null)))
-    assertFalse(saved.needsPictureAccent)
     val tint = assertNotNull(saved.guideTint(dark = true))
     assertTrue(LogoColor.turn(LogoColor.of(tint.packed).hue, LogoColor.of(packRGB(240, 120, 0)).hue) < 3)
-    val old = LogoTile(LogoTile.Route.picture, width = 60, height = 30, ink = WordmarkBounds.full)
-    assertTrue(old.needsPictureAccent)
+  }
+
+  @Test fun `a two color crest takes the color that covers the most`() {
+    // navy beside red, as on a league's shield: no hue has half of it by its vivid red.
+    val tile = assertNotNull(
+      logo { x, y -> if (!inside(x, y, 6)) clear else if (x < 34) color(0, 50, 130) else color(200, 20, 40) },
+    )
+    val tint = assertNotNull(tile.guideTint(dark = true))
+    assertTrue(LogoColor.turn(LogoColor.of(tint.packed).hue, LogoColor.of(packRGB(0, 50, 130)).hue) < 5)
+  }
+
+  @Test fun `a rainbow leaves the guide unchanged`() {
+    val feathers = listOf(color(230, 30, 40), color(250, 180, 0), color(60, 180, 60), color(0, 170, 180), color(30, 80, 220), color(150, 50, 180))
+    val tile = assertNotNull(logo { x, y -> if (inside(x, y, 6)) feathers[(x - 6) / 8] else clear })
+    assertNull(tile.guideTint(dark = true))
+  }
+
+  @Test fun `a white tile gives the guide the logo's color`() {
+    // purple with a black name on a white sheet.
+    val tile = assertNotNull(
+      logo { x, y ->
+        when {
+          !inside(x, y, 6) -> color(255, 255, 255)
+          y < 15 -> color(90, 45, 130)
+          x % 6 < 3 -> color(0, 0, 0)
+          else -> color(200, 160, 0)
+        }
+      },
+    )
+    assertEquals(LogoTile.paper, tile.color)
+    val tint = assertNotNull(tile.guideTint(dark = false))
+    assertTrue(LogoColor.turn(LogoColor.of(tint.packed).hue, LogoColor.of(packRGB(90, 45, 130)).hue) < 5)
   }
 
   @Test fun `neutral tiles leave the guide unchanged`() {
@@ -867,7 +896,6 @@ class LogoTileTests {
     assertEquals(LogoTile.Route.picture, picture.route)
     val gray = LogoTile(LogoTile.Route.border, LogoTile.RGB(120, 119, 121), width = 60, height = 30, ink = WordmarkBounds.full)
     for (tile in listOf(mark, picture, gray)) {
-      assertFalse(tile.needsPictureAccent)
       assertNull(tile.guideTint(dark = true))
       assertNull(tile.guideTint(dark = false))
     }

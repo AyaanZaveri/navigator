@@ -261,7 +261,7 @@ private enum LiveLogoFiles {
     }
 
     /// Change the number when a rule in `LogoTile` or `LiveLogoTiles` changes.
-    private static let name = "channel-tiles-5"
+    private static let name = "channel-tiles-6"
     /// A channel can change its logo, so a tile is made again after a month.
     private static let life: TimeInterval = 30 * 24 * 60 * 60
     private static let limit = 4000
@@ -292,7 +292,7 @@ private enum LiveLogoFiles {
     static func read(_ key: String) async -> LiveLogoTile? {
         guard let file = file(key), let data = try? Data(contentsOf: file),
               let saved = try? PropertyListDecoder().decode(Saved.self, from: data),
-              !saved.tile.needsPictureAccent, let image = UIImage(data: saved.picture) else { return nil }
+              let image = UIImage(data: saved.picture) else { return nil }
         return LiveLogoTile(tile: saved.tile, image: await image.byPreparingForDisplay() ?? image, url: saved.url)
     }
 

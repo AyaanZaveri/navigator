@@ -79,6 +79,12 @@ internal class LogoTally(canvas: LogoCanvas) {
   /** How much of the color is near the hue of the accent. Orange and gold are near, blue and green are not. */
   var likeAccent = 0
 
+  /**
+   * The one color to know the logo by: the accent when it covers half of the
+   * color, or else the family of hues that covers the most. Under zero for a rainbow.
+   */
+  var main = -1
+
   /** Where the logo is inside its canvas. Null when there is nothing. */
   val ink: WordmarkBounds?
 
@@ -160,10 +166,36 @@ internal class LogoTally(canvas: LogoCanvas) {
     accent = color(main)
     for (group in counts.indices) if (counts[group] > 0 && LogoColor.turn(hues[group], hues[main]) <= nearHue) likeAccent += counts[group]
     spread = 1 - hypot(x, y) / colored.toDouble()
+    if (likeAccent * 2 >= colored) {
+      this.main = accent
+      return
+    }
+    // 10 degrees in a part, and a family is five parts wide.
+    val parts = IntArray(36)
+    for (group in counts.indices) if (counts[group] > 0) parts[(hues[group] / 10).toInt() % 36] += counts[group]
+    var first = 0
+    var most = 0
+    for (start in parts.indices) {
+      val sum = (0 until 5).sumOf { parts[(start + it) % 36] }
+      if (sum > most) {
+        most = sum
+        first = start
+      }
+    }
+    if (most.toDouble() < colored.toDouble() * mainShare) return
+    var best = -1
+    for (group in counts.indices) {
+      if (counts[group] == 0 || weights[group] <= (if (best < 0) 0L else weights[best])) continue
+      if (((hues[group] / 10).toInt() - first + 36) % 36 < 5) best = group
+    }
+    if (best >= 0) this.main = color(best)
   }
 
   private companion object {
     const val nearHue = 45.0
+
+    /** A red and navy crest has 59% in one family, and a peacock at most 30%. */
+    const val mainShare = 0.4
   }
 }
 

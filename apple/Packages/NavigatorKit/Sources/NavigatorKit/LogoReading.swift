@@ -56,10 +56,15 @@ struct LogoTally {
     var accent: LogoTile.RGB?
     /// How much of the color is near the hue of the accent. Orange and gold are near, blue and green are not.
     var likeAccent = 0
+    /// The one color to know the logo by: the accent when it covers half of the
+    /// color, or else the family of hues that covers the most. Nil for a rainbow.
+    var main: LogoTile.RGB?
     /// Where the logo is inside its canvas. Nil when there is nothing.
     var ink: WordmarkBounds?
 
     private static let nearHue = 45.0
+    /// A red and navy crest has 59% in one family, and a peacock at most 30%.
+    private static let mainShare = 0.4
 
     /// Colors that share the upper half of each channel: how much they cover, and the sum of their pixels.
     private struct Group {
@@ -137,6 +142,17 @@ struct LogoTally {
         let hue = LogoColor(main.color).hue
         for other in hues where LogoColor.turn(other.hue, hue) <= Self.nearHue { likeAccent += other.count }
         spread = 1 - hypot(x, y) / Double(colored)
+        if likeAccent * 2 >= colored { return self.main = accent }
+        // 10 degrees in a part, and a family is five parts wide.
+        var parts = [Int](repeating: 0, count: 36)
+        for other in hues { parts[Int(other.hue / 10) % 36] += other.count }
+        let sums = parts.indices.map { first in (0..<5).reduce(0) { $0 + parts[(first + $1) % 36] } }
+        guard let most = sums.max(), let first = sums.firstIndex(of: most), Double(most) >= Double(colored) * Self.mainShare else { return }
+        var best = Group()
+        for group in groups where group.weight > best.weight {
+            if (Int(LogoColor(group.color).hue / 10) - first + 36) % 36 < 5 { best = group }
+        }
+        self.main = best.color
     }
 }
 

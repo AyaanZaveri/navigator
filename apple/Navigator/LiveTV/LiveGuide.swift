@@ -531,7 +531,8 @@ private struct LiveGuideRow: View, Equatable {
     }
 
     private func programFill(_ block: LiveGuideBlock, channel: LiveChannel, airing: Bool) -> Color {
-        guard airing, block.program != nil,
+        // a channel without a schedule is still on now.
+        guard airing, block.content != .loading,
               let tile = logo.shown(channel, source: settings.channelLogoSource),
               let tint = scheme == .dark ? tile.darkTint : tile.lightTint else { return Palette.muted }
         return Color(tint)

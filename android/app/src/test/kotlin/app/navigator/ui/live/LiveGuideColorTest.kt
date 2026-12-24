@@ -19,13 +19,15 @@ class LiveGuideColorTest {
   private val block = LiveGuideBlock("1", LiveGuideBlock.Content.Program(program), start, end)
 
   @Test
-  fun `only a current program reads the logo and only a color reads its fade`() {
+  fun `only the cell on now reads the logo and only a color reads its fade`() {
     val palette = Palette.dark
     val unused = { error("Unexpected logo read") }
     assertEquals(palette.muted, block.programColor(false, palette, unused, unused))
-    for (gap in listOf(LiveGuideBlock.Content.Loading, LiveGuideBlock.Content.Unknown)) {
-      assertEquals(palette.muted, block.copy(content = gap).programColor(true, palette, unused, unused))
-    }
+    assertEquals(palette.muted, block.copy(content = LiveGuideBlock.Content.Loading).programColor(true, palette, unused, unused))
+    // a channel without a schedule is still on now.
+    val unknown = block.copy(content = LiveGuideBlock.Content.Unknown)
+    assertEquals(Color.Red, unknown.programColor(true, palette, { Color.Red }, { 1f }))
+    assertEquals(palette.muted, unknown.programColor(false, palette, unused, unused))
     assertEquals(palette.muted, block.programColor(true, palette, { null }, unused))
   }
 

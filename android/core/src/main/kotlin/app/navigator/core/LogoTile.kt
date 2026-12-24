@@ -43,21 +43,20 @@ data class LogoTile(
   val isCard: Boolean = false,
   /** The file itself has dark ink, so it needs this tile: without one, a dark page hides a part of it. */
   val isLostOnDark: Boolean = false,
-  /** Pictures cover their tile. Keep their accent separately, with the neutral base for a picture without one. */
-  private val pictureAccent: RGB? = null,
+  /**
+   * The logo's main color, for a tile that does not show it: a white or gray
+   * tile, or a picture that covers its tile. Null for black, white and rainbows.
+   */
+  private val accent: RGB? = null,
 ) {
-  /** Only pictures saved before the guide read their hue need a new measurement. */
-  val needsPictureAccent: Boolean get() = route == Route.picture && pictureAccent == null
-
   /**
    * The current program's background. Keep the logo hue and leave enough
    * contrast for the detail text, including under the 8% aired overlay.
    */
   fun guideTint(dark: Boolean): RGB? {
-    val source = pictureAccent ?: color ?: return null
+    val source = accent ?: color ?: return null
     val brand = LogoColor.of(source.packed)
-    // Even a deliberately tinted dark tile can have very little chroma.
-    if (brand.chroma < 0.015) return null
+    if (brand.chroma < grayBelow) return null
     return unpack(brand.copy(lightness = if (dark) 0.285 else 0.94, chroma = if (dark) 0.055 else 0.045).rgb)
   }
 
@@ -176,7 +175,7 @@ data class LogoTile(
     this === other ||
       other is LogoTile && route == other.route && color == other.color && pixels.contentEquals(other.pixels) &&
       width == other.width && height == other.height && ink == other.ink && isWhite == other.isWhite &&
-      isCard == other.isCard && isLostOnDark == other.isLostOnDark && pictureAccent == other.pictureAccent
+      isCard == other.isCard && isLostOnDark == other.isLostOnDark && accent == other.accent
 
   override fun hashCode(): Int {
     var result = route.hashCode()
@@ -188,7 +187,7 @@ data class LogoTile(
     result = 31 * result + isWhite.hashCode()
     result = 31 * result + isCard.hashCode()
     result = 31 * result + isLostOnDark.hashCode()
-    return 31 * result + pictureAccent.hashCode()
+    return 31 * result + accent.hashCode()
   }
 
   companion object {
@@ -213,6 +212,8 @@ data class LogoTile(
     const val boxWidth: Double = 0.72
     const val boxHeight: Double = 0.66
 
+    /** Under this chroma a tile is gray. Even a deliberately tinted dark tile can have very little. */
+    private const val grayBelow = 0.015
     private const val opaqueBelow = 0.12
     private const val manyHuesAbove = 0.25
 
@@ -249,14 +250,19 @@ data class LogoTile(
       val canvas = LogoCanvas.premultiplied(rgba, width, height)
       if (canvas.clear.toDouble() / canvas.count.toDouble() >= opaqueBelow) {
         canvas.dropShadow()
-        return compose(canvas, isCut = false)
+        return withAccent(compose(canvas, isCut = false), canvas)
       }
       val border = canvas.border()?.takeIf { it.share >= borderShare }?.color
-      if (border == null || !isPaper(border)) return filled(canvas, border)
+      if (border == null || !isPaper(border)) return withAccent(filled(canvas, border), canvas)
       // black or one color on a white sheet is a logo without its transparency.
       canvas.cutPaper()
-      compose(canvas, isCut = true)?.let { return it }
-      return canvas.ink()?.let { drawn(Route.paper, paper.packed, canvas, it) }
+      return withAccent(compose(canvas, isCut = true) ?: canvas.ink()?.let { drawn(Route.paper, paper.packed, canvas, it) }, canvas)
+    }
+
+    /** A white or gray tile says nothing about the channel, so the guide needs the logo's own color. */
+    private fun withAccent(tile: LogoTile?, canvas: LogoCanvas): LogoTile? {
+      if (tile == null || tile.color != null && LogoColor.of(tile.color.packed).chroma >= grayBelow) return tile
+      return tile.copy(accent = mainColor(LogoTally(canvas))?.let(::unpack))
     }
 
     /** A logo that fills its canvas. */
@@ -265,10 +271,7 @@ data class LogoTile(
       val flat = canvas.flatten(border)
       // what is left of its own background would show as a box on the tile.
       if (flat == null || canvas.seam(flat) >= seamShare) {
-        source.picture(border)?.let {
-          val accent = dominantColor(LogoTally(source))?.let(::unpack) ?: base
-          return drawn(Route.picture, null, it, WordmarkBounds.full).copy(pictureAccent = accent)
-        }
+        source.picture(border)?.let { return drawn(Route.picture, null, it, WordmarkBounds.full) }
       }
       var color = flat ?: border
         ?: return original(Route.plain, bannerColor(source), source, source.ink() ?: WordmarkBounds.full).copy(isCard = true)
@@ -366,7 +369,7 @@ data class LogoTile(
         parts.swap(canvas, black.packed) { parts.isPaleLettering(it) }
         return drawn(Route.paper, paper.packed, canvas, bounds).copy(isLostOnDark = true)
       }
-      val tint = dominantColor(tally)?.let(::tinted)
+      val tint = mainColor(tally)?.let(::tinted)
       if (!hasDarkLettering && !isCut) return original(Route.plain, tint, source, bounds)
       // black lettering turns white beside a colored sign, as brands do it themselves on black.
       val canvas = if (hasDarkLettering) source.copy() else source
@@ -374,11 +377,9 @@ data class LogoTile(
       return drawn(Route.plain, tint, canvas, bounds).copy(isLostOnDark = hasDarkLettering && !isCut)
     }
 
-    /** A rainbow has no single color to give to the tile or guide. */
-    private fun dominantColor(tally: LogoTally): Int? {
-      if (tally.colored < tally.opaque * colorfulAbove || tally.likeAccent * 2 < tally.colored) return null
-      return tally.accent.takeIf { it >= 0 }
-    }
+    /** The color for the tile or the guide. A rainbow has none, and a small colored dot is not the brand. */
+    private fun mainColor(tally: LogoTally): Int? =
+      tally.main.takeIf { it >= 0 && tally.colored >= tally.opaque * colorfulAbove }
 
     private fun original(route: Route, color: Int?, canvas: LogoCanvas, ink: WordmarkBounds) =
       LogoTile(route = route, color = color?.let(::unpack), width = canvas.width, height = canvas.height, ink = ink)

@@ -861,7 +861,8 @@ private fun airedWidth(done: Dp, width: Dp, lead: Dp): Dp = if (done > 0.dp) lea
 
 /** The cell and the fade behind its name follow the same reveal as the logo. */
 internal inline fun LiveGuideBlock.programColor(airing: Boolean, palette: Palette, tint: () -> Color?, reveal: () -> Float): Color {
-  if (!airing || program == null) return palette.muted
+  // a channel without a schedule is still on now.
+  if (!airing || content == LiveGuideBlock.Content.Loading) return palette.muted
   val color = tint() ?: return palette.muted
   val progress = reveal()
   return if (progress < 1f) lerp(palette.muted, color, progress) else color

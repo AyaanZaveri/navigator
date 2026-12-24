@@ -321,8 +321,6 @@ private class LiveLogoFiles(private val caches: File) {
       if (!file.exists()) return@runCatchingCancellable null
       DataInputStream(file.inputStream().buffered()).use { input ->
         val saved = json.decodeFromString<Saved>(input.readUTF())
-        // Older picture tiles did not save their accent. Keep all other cached logos.
-        if (saved.tile.needsPictureAccent) return@use null
         val bitmap = BitmapFactory.decodeStream(input) ?: return@use null
         bitmap.prepareToDraw()
         LiveLogoTile(saved.tile, bitmap, saved.url)
@@ -347,7 +345,7 @@ private class LiveLogoFiles(private val caches: File) {
 
   private companion object {
     /** Change the number when a rule in `LogoTile` or [LiveLogoTiles] changes. */
-    const val NAME = "channel-tiles-5"
+    const val NAME = "channel-tiles-6"
 
     /** A channel can change its logo, so a tile is made again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000

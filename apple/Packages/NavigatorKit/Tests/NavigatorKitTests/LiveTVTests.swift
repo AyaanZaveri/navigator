@@ -740,11 +740,39 @@ struct LogoTileTests {
         #expect(tile.route == .picture && tile.color == nil)
         tile.pixels = nil
         let saved = try PropertyListDecoder().decode(LogoTile.self, from: PropertyListEncoder().encode(tile))
-        #expect(!saved.needsPictureAccent)
         let tint = try #require(saved.guideTint(dark: true))
         #expect(LogoColor.turn(LogoColor(tint).hue, LogoColor(.init(240, 120, 0)).hue) < 3)
-        let old = LogoTile(route: .picture, width: 60, height: 30, ink: .full)
-        #expect(old.needsPictureAccent)
+    }
+
+    @Test func aTwoColorCrestTakesTheColorThatCoversTheMost() throws {
+        // navy beside red, as on a league's shield: no hue has half of it by its vivid red.
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x < 34 ? (0, 50, 130, 255) : (200, 20, 40, 255)
+        })
+        let tint = try #require(tile.guideTint(dark: true))
+        #expect(LogoColor.turn(LogoColor(tint).hue, LogoColor(.init(0, 50, 130)).hue) < 5)
+    }
+
+    @Test func aRainbowLeavesTheGuideUnchanged() throws {
+        let feathers: [(UInt8, UInt8, UInt8)] = [(230, 30, 40), (250, 180, 0), (60, 180, 60), (0, 170, 180), (30, 80, 220), (150, 50, 180)]
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            let color = feathers[(x - 6) / 8]
+            return (color.0, color.1, color.2, 255)
+        })
+        #expect(tile.guideTint(dark: true) == nil)
+    }
+
+    @Test func aWhiteTileGivesTheGuideTheLogosColor() throws {
+        // purple with a black name on a white sheet.
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (255, 255, 255, 255) }
+            return y < 15 ? (90, 45, 130, 255) : x % 6 < 3 ? (0, 0, 0, 255) : (200, 160, 0, 255)
+        })
+        #expect(tile.color == LogoTile.paper)
+        let tint = try #require(tile.guideTint(dark: false))
+        #expect(LogoColor.turn(LogoColor(tint).hue, LogoColor(.init(90, 45, 130)).hue) < 5)
     }
 
     @Test func neutralTilesLeaveTheGuideUnchanged() throws {
@@ -753,7 +781,6 @@ struct LogoTileTests {
         #expect(picture.route == .picture)
         let gray = LogoTile(route: .border, color: .init(120, 119, 121), width: 60, height: 30, ink: .full)
         for tile in [mark, picture, gray] {
-            #expect(!tile.needsPictureAccent)
             #expect(tile.guideTint(dark: true) == nil && tile.guideTint(dark: false) == nil)
         }
     }
