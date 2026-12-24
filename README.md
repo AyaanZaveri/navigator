@@ -139,6 +139,8 @@ The beta needs iOS or iPadOS 18 or later. Add the source to AltStore or SideStor
 
 In the [native Apple app](apple/README.md), tap **Download episode** to save one episode or hold it to [download a whole season](apple/docs/downloads.md). Your Jellyfin server needs to allow downloads.
 
+If your Jellyfin server has live TV, the **Live TV** tab shows its channels and guide. You can pause a channel and go back up to 30 minutes.
+
 On iOS and iPadOS 26 or later, Ask Navigator runs on your device when Apple Intelligence is turned on. Apple TV support is experimental.
 
 ### Android
