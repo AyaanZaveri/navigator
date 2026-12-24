@@ -126,6 +126,8 @@ internal fun LiveChannelLogo(
   cornerRadius: Dp = Radius.large,
   hasEdge: Boolean = true,
   state: LiveChannelLogoState = rememberLiveChannelLogo(channel),
+  /** Moves the logo or the name apart from its tile. */
+  ink: Modifier = Modifier,
 ) {
   val logo = state.logo
   val reveal = state.reveal
@@ -160,11 +162,11 @@ internal fun LiveChannelLogo(
     contentAlignment = Alignment.Center,
   ) {
     if (logo != null) {
-      LogoArtwork(logo, alpha = { reveal.value })
+      LogoArtwork(logo, ink, alpha = { reveal.value })
     } else if (state.missed) {
       Text(
         channel.name,
-        Modifier.padding(Spacing.xs).graphicsLayer { alpha = reveal.value },
+        ink.padding(Spacing.xs).graphicsLayer { alpha = reveal.value },
         style = TypeRole.chip.style.copy(lineBreak = LineBreak.Heading),
         color = Color.White,
         textAlign = TextAlign.Center,
@@ -180,9 +182,9 @@ internal fun LiveChannelLogo(
  * get more air than the top, or a wide wordmark towers over a square mark.
  */
 @Composable
-private fun LogoArtwork(logo: LiveLogoTile, alpha: () -> Float) {
+private fun LogoArtwork(logo: LiveLogoTile, modifier: Modifier, alpha: () -> Float) {
   val corners = remember { Path() }
-  Canvas(Modifier.fillMaxSize()) {
+  Canvas(modifier.fillMaxSize()) {
     val boxWidth = size.width * 0.72f
     val boxHeight = size.height * 0.66f
     val place = logo.tile.placement(boxWidth.toDouble(), boxHeight.toDouble())

@@ -98,6 +98,7 @@ import app.navigator.core.LiveProgram
 import app.navigator.core.Lucide
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardMenuDefaults
+import app.navigator.ui.components.CardMenuGeometry
 import app.navigator.ui.components.CardMenuLift
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.cardButton
@@ -737,6 +738,8 @@ private fun ProgramCell(
               channel, shown.display, title, detail, layout,
               cellWords = cell.width - minOf(Spacing.m, cell.width / 6) * 2,
               open = open,
+              // beside its logo on the page, the copy's logo already lies over the real one.
+              logoOpen = { if (from() > 0.dp) 1f else open() },
               titleColor = { if (cell.airing) palette.foreground else lerp(palette.mutedForeground, palette.foreground, open()) },
               // the card is the page's own cell when it lands, and all in one color over the menu.
               modifier = Modifier.drawBehind {
@@ -827,11 +830,28 @@ private fun LiftedProgram(
   /** The room for words in the cell. */
   cellWords: Dp,
   open: () -> Float,
+  /** How far the space for the logo has opened. */
+  logoOpen: () -> Float,
   titleColor: ColorProducer,
   modifier: Modifier,
 ) {
+  val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
   Row(modifier.fillMaxSize().clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
-    LiveChannelLogo(channel, DpSize(layout.tileWidth, layout.rowHeight), state = logo)
+    LiveChannelLogo(
+      channel,
+      DpSize(layout.tileWidth, layout.rowHeight),
+      Modifier.graphicsLayer { alpha = CardMenuGeometry.leadAlpha(logoOpen()) },
+      state = logo,
+      // the logo comes in whole, in the middle of the space there is.
+      ink = Modifier.graphicsLayer {
+        val space = logoOpen()
+        val hidden = size.width * (1 - space) / 2
+        translationX = if (mirrored) -hidden else hidden
+        alpha = CardMenuGeometry.leadInkAlpha(space)
+        scaleX = CardMenuGeometry.leadInkScale(space)
+        scaleY = scaleX
+      },
+    )
     Box(Modifier.padding(horizontal = Spacing.m)) {
       val room = LIFT_WORDS - Spacing.m * 2
       LiftedWords(title, detail, titleColor, Modifier.width(room).graphicsLayer { alpha = if (cellWords >= room || open() >= WORDS_OPEN) 1f else 0f })

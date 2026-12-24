@@ -244,8 +244,24 @@ internal class CardMenuSource(val layer: GraphicsLayer) {
 
 /** One lift: mounted nearly transparent during the hold, [shown] once it commits. */
 @Stable
-internal class CardMenuRequest(val id: Int, val source: CardMenuSource, val anchor: MenuRect, val card: MenuRect, val lift: CardMenuLift?) {
+internal class CardMenuRequest(
+  val id: Int,
+  val source: CardMenuSource,
+  val anchor: MenuRect,
+  val card: MenuRect,
+  val lift: CardMenuLift?,
+  /** [CardMenuLift.from] when the hold began; the page cannot scroll under an open menu. */
+  private val from: Float,
+) {
   var shown by mutableStateOf(false)
+
+  /** The part of the lifted view that shows. All of it when the card itself lifts. */
+  fun span(open: Float): CardMenuSpan {
+    val lift = lift ?: return CardMenuSpan(0f, anchor.width)
+    // the page already shows the lead beside a card that reaches under it.
+    val lead = if (from > 0f) 0f else lift.lead.value
+    return CardMenuGeometry.span(anchor.width, lead, shown = lift.lead.value + card.width - from, open = open)
+  }
 
   /** The holding finger's drag onto a row. */
   val drag = MenuDrag()
@@ -265,10 +281,11 @@ internal class CardMenuController(private val host: MenuOverlayState) {
     }
     val card = host.rectOf(source.coordinates, density) ?: return null
     val lift = source.lift
+    val from = lift?.from()?.value ?: 0f
     val anchor = lift?.let {
-      CardMenuGeometry.lifted(card, host.size.width / density, it.width.value, it.lead.value, it.from().value, rtl = source.rtl)
+      CardMenuGeometry.lifted(card, host.size.width / density, it.width.value, it.lead.value, from, rtl = source.rtl)
     } ?: card
-    return CardMenuRequest(++sequence, source, anchor, card, lift).also { request = it }
+    return CardMenuRequest(++sequence, source, anchor, card, lift, from).also { request = it }
   }
 
   /** The hold is complete (or talkback asked): start the lift. */
@@ -458,6 +475,13 @@ private const val PREPARE_ALPHA = 1f / 255f
 /** The lift spring: damping ratio 0.72 at stiffness 420, a small overshoot as the card comes off the page. */
 private fun <T> liftSpring() = spring<T>(dampingRatio = 0.72f, stiffness = 420f)
 
+/**
+ * The way back has no overshoot: the plate is gone by then, so a card that
+ * passes its slot shows as words that shake over the real ones. The fine
+ * threshold keeps a card that traveled far from jumping the last bit.
+ */
+private fun returnSpring() = spring(dampingRatio = 1f, stiffness = 800f, visibilityThreshold = 0.002f)
+
 @Composable
 private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
   val source = request.source
@@ -513,8 +537,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
       if (reduceMotion) {
         dismissal.animateTo(1f, tween(110, easing = Motion.standardCurve))
       } else {
-        // the same spring back, so the card settles into its slot the way it came off.
-        dismissal.animateTo(1f, liftSpring())
+        dismissal.animateTo(1f, returnSpring())
         // the copy now sits sharp over the full-size card; only now does it dissolve.
         handoff.animateTo(1f, tween(40, easing = LinearEasing))
       }
@@ -594,7 +617,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
       ) {
         Box(
           Modifier
-            .fillMaxSize()
+            .then(if (request.lift == null) Modifier.fillMaxSize() else Modifier.hugSpan(request, open))
             // the shadow fades on its own, outside the alpha layer, which would clip it to the plate.
             .menuShadow(radius, darkBlur = 30.dp, darkOffsetY = 10.dp, darkAlpha = 0.32f, alpha = { if (prepared()) 0f else alphas().chrome })
             .graphicsLayer { alpha = if (prepared()) 0f else alphas().chrome }
@@ -663,7 +686,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
     val menuWidth = max(0f, min(desiredWidth, frame.width - insets.right - insets.left - 24f))
     val menuWidthPx = (menuWidth * density).roundToInt()
     val natural = measurables[3].maxIntrinsicHeight(menuWidthPx) / density
-    val g = CardMenuGeometry.layout(frame, insets, request.anchor, desiredWidth, natural, bottomPadding = source.bottomPadding)
+    val g = CardMenuGeometry.layout(frame, insets, request.anchor, desiredWidth, natural, bottomPadding = source.bottomPadding, heldCenterX = request.card.x + request.card.width / 2)
     geometry.value = g
     val full = Constraints.fixed(width, height)
     val backdrop = measurables[0].measure(full)
@@ -683,18 +706,24 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
   }
 }
 
+/** The plate keeps its padding around the part of a view that shows, or it waits half empty for the rest. */
+private fun Modifier.hugSpan(request: CardMenuRequest, open: () -> Float): Modifier =
+  layout { measurable, constraints ->
+    // read here, so an opening view lays out its plate alone and composes nothing.
+    val span = request.span(open())
+    val start = (span.start * density).roundToInt()
+    val hidden = ((request.anchor.width - span.end) * density).roundToInt()
+    val placeable = measurable.measure(Constraints.fixed(max(0, constraints.maxWidth - start - hidden), constraints.maxHeight))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.placeRelative(start, 0) }
+  }
+
 /** Shows only what lies over the card at first, then the whole view, so nothing covers the page's neighbors on the way back. */
 private fun Modifier.liftReveal(request: CardMenuRequest, open: () -> Float): Modifier {
-  val lift = request.lift ?: return this
-  val from = lift.from().value
-  // the page already shows the lead beside a card that reaches under it.
-  val lead = if (from > 0f) 0f else lift.lead.value
-  val shown = lift.lead.value + request.card.width - from
   val path = Path()
   return drawWithContent {
-    val p = open()
-    val start = lead * density * (1 - p)
-    val end = size.width + (minOf(size.width, shown * density) - size.width) * (1 - p)
+    val span = request.span(open())
+    val start = span.start * density
+    val end = span.end * density
     val radius = CornerRadius(Radius.large.toPx())
     val rtl = request.source.rtl
     path.rewind()

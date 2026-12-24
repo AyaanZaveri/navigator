@@ -140,10 +140,15 @@ data class CardMenuLayout(
   val opensBelow: Boolean,
   /** The menu hangs off the plate's right edge (the card is on the right half). */
   val alignEnd: Boolean,
+  /** From the plate's center to the held card's, for a view of its own that is wider than the card. */
+  val heldX: Float = 0f,
 )
 
 /** A plate or menu transform: a translation in dp and a scale about the center. */
 data class CardMenuPose(val x: Float, val y: Float, val scale: Float)
+
+/** The part of a lifted view that shows, in dp from its start edge. */
+data class CardMenuSpan(val start: Float, val end: Float)
 
 /** The separate opacities of the lifted card's parts. */
 data class CardMenuAlphas(val backdrop: Float, val chrome: Float, val preview: Float)
@@ -212,6 +217,8 @@ object CardMenuGeometry {
     gap: Float = GAP,
     margin: Float = SIDE_MARGIN,
     edge: Float = 8f,
+    /** The center of the card under the finger, when [anchor] is a view of its own. */
+    heldCenterX: Float = anchor.x + anchor.width / 2,
   ): CardMenuLayout {
     val top = insets.top + edge
     val bottom = frame.height - insets.bottom - edge
@@ -260,6 +267,7 @@ object CardMenuGeometry {
       maxHeight = maxHeight,
       opensBelow = opensBelow,
       alignEnd = alignEnd,
+      heldX = heldCenterX - centerX,
     )
   }
 
@@ -270,7 +278,8 @@ object CardMenuGeometry {
    */
   fun pose(layout: CardMenuLayout, start: Float, progress: Float, dismissal: Float): CardMenuPose {
     val openingScale = start + (layout.scale - start) * progress
-    val x = layout.fromX * (1 - progress)
+    // the card shrinks toward its own center, so a wider view starts a little off its own or its words show double.
+    val x = (layout.fromX + (1 - start) * layout.heldX) * (1 - progress)
     val y = (layout.fromY + (1 - start) * layout.previewOffsetY) * (1 - progress)
     return CardMenuPose(
       x = x + (layout.fromX - x) * dismissal,
@@ -292,25 +301,45 @@ object CardMenuGeometry {
     )
   }
 
-  /** The menu fades in over the last 90% of the lift. */
-  fun menuAlpha(progress: Float, dismissal: Float): Float {
-    val p = progress * (1 - dismissal)
-    return min(1f, max(0f, (p - 0.1f) / 0.9f))
-  }
+  /** The menu is solid by the middle of the lift: a slower fade shows the page's words through its rows. */
+  fun menuAlpha(progress: Float, dismissal: Float): Float = ramp(progress * (1 - dismissal), 0.1f, 0.6f)
+
+  private fun ramp(value: Float, from: Float, to: Float): Float = min(1f, max(0f, (value - from) / (to - from)))
+
+  /**
+   * What shows of a view [width] wide at [open]: from only the card, which
+   * begins after [lead] and ends at [shown], to all of it. The plate and
+   * the view's clip both follow it, so they stay one object.
+   */
+  fun span(width: Float, lead: Float, shown: Float, open: Float): CardMenuSpan =
+    CardMenuSpan(start = lead * (1 - open), end = width + (min(width, shown) - width) * (1 - open))
+
+  /** What the view adds before the card takes its color as the space opens, and is clear before that space is a sliver. */
+  fun leadAlpha(open: Float): Float = ramp(open, 0.15f, 0.55f)
+
+  /**
+   * The picture in that space comes in whole, never cut: it waits until the
+   * space holds it at [leadInkScale]. A picture takes up to 72% of the space.
+   */
+  fun leadInkAlpha(open: Float): Float = ramp(open, 0.58f, 0.9f)
+
+  fun leadInkScale(open: Float): Float = 0.8f + 0.2f * leadInkAlpha(open)
 
   /**
    * The backdrop and plate fade apart from the artwork copy, which stays
-   * opaque until it has landed on the real card and [handoff] runs.
+   * opaque until it has landed on the real card and [handoff] runs. The
+   * copy starts exactly over the card, so it is opaque at once: a fade
+   * shows both as they part.
    */
   fun alphas(progress: Float, dismissal: Float, handoff: Float, reduceMotion: Boolean): CardMenuAlphas {
     val open = min(1f, max(0f, progress))
     // the return springs past 1; hold the material at zero through that overshoot.
     val closed = min(1f, max(0f, dismissal))
     val backdrop = open * (1 - closed)
-    val preview = if (reduceMotion) backdrop else min(1f, open * 3)
+    val preview = if (reduceMotion) backdrop else if (open > 0f) 1f else 0f
     return CardMenuAlphas(
       backdrop = backdrop,
-      chrome = preview * (if (reduceMotion) 1f else 1 - closed),
+      chrome = if (reduceMotion) backdrop else min(1f, open * 3) * (1 - closed),
       preview = preview * (1 - handoff),
     )
   }
