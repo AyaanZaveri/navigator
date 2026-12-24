@@ -3,6 +3,30 @@
 import NavigatorKit
 import SwiftUI
 
+/// The pinned logo and its scrolling programs read the same reveal. Only
+/// this place in the guide observes a change when its logo arrives.
+@MainActor @Observable
+final class LiveLogoDisplay {
+    struct Loaded {
+        let key: String
+        let logo: LiveLogoTile?
+    }
+
+    var loaded: Loaded?
+    // Remember a first draw without a logo. If a prefetch finishes before
+    // the reveal, an unrelated redraw must not put the color there early.
+    @ObservationIgnored var emptyKey: String?
+
+    func shown(_ channel: LiveChannel, source: ChannelLogoSource) -> LiveLogoTile? {
+        let key = LiveLogoTiles.key(channel, source) as String
+        if let loaded, loaded.key == key, let logo = loaded.logo { return logo }
+        guard emptyKey != key else { return nil }
+        let known = LiveLogoTiles.shared.cached(channel, source: source)
+        emptyKey = known == nil ? key : nil
+        return known
+    }
+}
+
 // parity: browse.live-tv
 /// A channel's logo on a tile in the channel's own color (`LogoTile`), or
 /// its name when it has none.
@@ -12,6 +36,7 @@ struct LiveChannelLogo: View {
     var cornerRadius: CGFloat = Radius.large
     /// A line around the tile, for a page. Over video it only looks like a dark frame.
     var hasEdge = true
+    var guideDisplay: LiveLogoDisplay?
 
     /// The tile before its logo.
     static let emptyColor = Color(LogoTile.base)
@@ -20,29 +45,15 @@ struct LiveChannelLogo: View {
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var loaded: Loaded?
-    @State private var empty = Empty()
+    @State private var ownDisplay = LiveLogoDisplay()
 
-    /// What a load found, and for which channel: the guide hands a view that
-    /// scrolled away to another channel.
-    private struct Loaded {
-        let key: String
-        /// Nil when the channel has no logo, or none that loaded.
-        let logo: LiveLogoTile?
-    }
-
-    /// The channel whose tile was last drawn with no logo. A class, because
-    /// drawing sets it and must not cause another drawing.
-    private final class Empty {
-        var key: String?
-    }
-
-    private var key: String { "\(channel.id) \(settings.channelLogoSource.rawValue)" }
+    private var display: LiveLogoDisplay { guideDisplay ?? ownDisplay }
+    private var key: String { LiveLogoTiles.key(channel, settings.channelLogoSource) as String }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let logo = shown
-        let missed = loaded?.key == key
+        let logo = display.shown(channel, source: settings.channelLogoSource)
+        let missed = display.loaded?.key == key
         ZStack {
             Self.emptyColor
             if let background = logo?.background {
@@ -80,17 +91,6 @@ struct LiveChannelLogo: View {
         .accessibilityHidden(true)
     }
 
-    /// A known logo is there on the first frame, so a row that comes back does
-    /// not blink. A tile already on screen without one waits for `load`, which
-    /// fades it in: another redraw in between would put the logo there at once.
-    private var shown: LiveLogoTile? {
-        if let loaded, loaded.key == key, let logo = loaded.logo { return logo }
-        guard empty.key != key else { return nil }
-        let known = LiveLogoTiles.shared.cached(channel, source: settings.channelLogoSource)
-        empty.key = known == nil ? key : nil
-        return known
-    }
-
     /// The canvas drawn so that its ink fills the middle of the tile. The
     /// sides get more air than the top, or a wide wordmark towers over a square mark.
     private func artwork(_ logo: LiveLogoTile) -> some View {
@@ -108,21 +108,21 @@ struct LiveChannelLogo: View {
 
     private func load() async {
         let source = settings.channelLogoSource, key = key
-        guard empty.key == key else { return }
+        guard display.emptyKey == key else { return }
         // a fling passes hundreds of rows; only the ones that stay load.
         guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
         // the name stands in after the first try; a row still on screen gets two more.
         for wait in [Duration.seconds(4), .seconds(15), .zero] {
             let found = await LiveLogoTiles.shared.tile(for: channel, source: source, service: app.service)
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : Motion.revealTile) { loaded = Loaded(key: key, logo: found) }
+            withAnimation(reduceMotion ? nil : Motion.revealTile) { display.loaded = .init(key: key, logo: found) }
             if found != nil { return }
             guard wait > .zero, (try? await Task.sleep(for: wait)) != nil else { return }
         }
     }
 }
 
-private extension Color {
+extension Color {
     init(_ rgb: LogoTile.RGB) {
         self.init(.sRGB, red: Double(rgb.red) / 255, green: Double(rgb.green) / 255, blue: Double(rgb.blue) / 255)
     }

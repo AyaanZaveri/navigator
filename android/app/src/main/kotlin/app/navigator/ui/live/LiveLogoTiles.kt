@@ -53,6 +53,10 @@ class LiveLogoTile(
   val background = tile.background
   val image: ImageBitmap = bitmap.asImageBitmap()
 
+  // Reuse the colors after a scroll. Only the guide needs them.
+  internal val darkTint by lazy { tile.guideTint(dark = true)?.toColor() }
+  internal val lightTint by lazy { tile.guideTint(dark = false)?.toColor() }
+
   fun from(url: String?): LiveLogoTile = LiveLogoTile(tile, bitmap, url)
 }
 
@@ -317,6 +321,8 @@ private class LiveLogoFiles(private val caches: File) {
       if (!file.exists()) return@runCatchingCancellable null
       DataInputStream(file.inputStream().buffered()).use { input ->
         val saved = json.decodeFromString<Saved>(input.readUTF())
+        // Older picture tiles did not save their accent. Keep all other cached logos.
+        if (saved.tile.needsPictureAccent) return@use null
         val bitmap = BitmapFactory.decodeStream(input) ?: return@use null
         bitmap.prepareToDraw()
         LiveLogoTile(saved.tile, bitmap, saved.url)

@@ -84,7 +84,9 @@ struct LiveGuide: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var now = Date.now
     @State private var start = LiveGuideTimeline.start(for: .now)
-    @State private var rows = 0..<16
+    private static let initialRows = 0..<16
+    @State private var rows = initialRows
+    @State private var logos = initialRows.map { _ in LiveLogoDisplay() }
     @State private var slots = 0..<8
     @State private var scroll = LiveGuideScroll()
     @State private var sideways = ScrollPosition(edge: .leading)
@@ -126,6 +128,8 @@ struct LiveGuide: View {
                 .padding(.bottom, bottomInset)
             }
             .onScrollGeometryChange(for: Range<Int>.self) { visibleRows($0, total: total) } action: { _, rows in
+                // One display per reusable place, independent of the number of channels.
+                while logos.count < rows.count { logos.append(LiveLogoDisplay()) }
                 self.rows = rows
                 load()
             }
@@ -178,7 +182,7 @@ struct LiveGuide: View {
     private func channels(total: Int) -> some View {
         ZStack(alignment: .topLeading) {
             ForEach(places(total: total)) { place in
-                LiveGuideChannel(store: store, index: place.index, layout: layout, watch: watch)
+                LiveGuideChannel(store: store, index: place.index, logo: logos[place.id], layout: layout, watch: watch)
                     .equatable()
                     .offset(y: CGFloat(place.index) * layout.pitch)
                     .accessibilitySortPriority(Double(-place.index))
@@ -190,7 +194,8 @@ struct LiveGuide: View {
     private func programs(total: Int) -> some View {
         ZStack(alignment: .topLeading) {
             ForEach(places(total: total)) { place in
-                LiveGuideRow(store: store, index: place.index, slots: slots, start: start, now: now, layout: layout, watch: watch, showInfo: showInfo)
+                LiveGuideRow(store: store, index: place.index, logo: logos[place.id], slots: slots,
+                             start: start, now: now, layout: layout, watch: watch, showInfo: showInfo)
                     .equatable()
                     .offset(y: CGFloat(place.index) * layout.pitch)
                     .accessibilitySortPriority(Double(-place.index))
@@ -373,7 +378,7 @@ private struct LiveNowMark: Shape {
     }
 }
 
-/// The gray of a program, a step stronger up to the time now. It lies over
+/// The program fill is a step stronger up to the time now. It lies over
 /// the words, which only gain contrast from it.
 private struct LiveAiredFill: View {
     let width: CGFloat
@@ -390,11 +395,12 @@ private struct LiveAiredFill: View {
 private struct LiveGuideChannel: View, Equatable {
     let store: LiveGuideStore
     let index: Int
+    let logo: LiveLogoDisplay
     let layout: LiveGuideLayout
     let watch: (LiveChannel, [LiveChannel]) -> Void
 
     nonisolated static func == (lhs: LiveGuideChannel, rhs: LiveGuideChannel) -> Bool {
-        lhs.store === rhs.store && lhs.index == rhs.index && lhs.layout == rhs.layout
+        lhs.store === rhs.store && lhs.logo === rhs.logo && lhs.index == rhs.index && lhs.layout == rhs.layout
     }
 
     var body: some View {
@@ -402,7 +408,7 @@ private struct LiveGuideChannel: View, Equatable {
             Button {
                 watch(channel, store.lineup(around: index))
             } label: {
-                LiveChannelLogo(channel: channel, size: CGSize(width: layout.tileWidth, height: layout.rowHeight))
+                LiveChannelLogo(channel: channel, size: CGSize(width: layout.tileWidth, height: layout.rowHeight), guideDisplay: logo)
             }
             .cardButton()
             .liveChannelMenu(channel, lineup: { store.lineup(around: index) })
@@ -421,11 +427,15 @@ private struct LiveGuideChannel: View, Equatable {
     }
 }
 
+// parity: browse.live-tv
 /// One channel's programs. Equatable, and it reads the store itself, so a
 /// scroll redraws only the rows that change.
 private struct LiveGuideRow: View, Equatable {
     let store: LiveGuideStore
     let index: Int
+    let logo: LiveLogoDisplay
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var scheme
     /// The half hours to draw.
     let slots: Range<Int>
     let start: Date
@@ -434,10 +444,11 @@ private struct LiveGuideRow: View, Equatable {
     let watchChannel: (LiveChannel, [LiveChannel]) -> Void
     let showProgram: (LiveProgramInfo) -> Void
 
-    init(store: LiveGuideStore, index: Int, slots: Range<Int>, start: Date, now: Date, layout: LiveGuideLayout,
+    init(store: LiveGuideStore, index: Int, logo: LiveLogoDisplay, slots: Range<Int>, start: Date, now: Date, layout: LiveGuideLayout,
          watch: @escaping (LiveChannel, [LiveChannel]) -> Void, showInfo: @escaping (LiveProgramInfo) -> Void) {
         self.store = store
         self.index = index
+        self.logo = logo
         self.slots = slots
         self.start = start
         self.now = now
@@ -447,7 +458,8 @@ private struct LiveGuideRow: View, Equatable {
     }
 
     nonisolated static func == (lhs: LiveGuideRow, rhs: LiveGuideRow) -> Bool {
-        lhs.store === rhs.store && lhs.index == rhs.index && lhs.slots == rhs.slots && lhs.start == rhs.start && lhs.now == rhs.now && lhs.layout == rhs.layout
+        lhs.store === rhs.store && lhs.logo === rhs.logo && lhs.index == rhs.index
+            && lhs.slots == rhs.slots && lhs.start == rhs.start && lhs.now == rhs.now && lhs.layout == rhs.layout
     }
 
     private struct Cell: Identifiable {
@@ -518,12 +530,20 @@ private struct LiveGuideRow: View, Equatable {
         return done > 0 ? lead + done : 0
     }
 
+    private func programFill(_ block: LiveGuideBlock, channel: LiveChannel, airing: Bool) -> Color {
+        guard airing, block.program != nil,
+              let tile = logo.shown(channel, source: settings.channelLogoSource),
+              let tint = scheme == .dark ? tile.darkTint : tile.lightTint else { return Palette.muted }
+        return Color(tint)
+    }
+
     /// `width` is the program's time; `lead` is the part under the logo before it.
     private func label(_ block: LiveGuideBlock, channel: LiveChannel, airing: Bool, width: CGFloat, lead: CGFloat) -> some View {
+        let fill = programFill(block, channel: channel, airing: airing)
         let inset = min(Spacing.m, width / 6)
         let shape = RoundedRectangle(cornerRadius: min(Radius.large, (lead + width) / 2), style: .continuous)
         return ZStack(alignment: .leading) {
-            Palette.muted
+            fill
             // under 10 minutes there is no room for a word; the cell still opens the program.
             if width > Self.leastWords {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
@@ -550,8 +570,8 @@ private struct LiveGuideRow: View, Equatable {
                 // the end of a name that waits fades out. it sits past the cell's
                 // end until then, and costs less than a mask on every cell.
                 HStack(spacing: 0) {
-                    LinearGradient(colors: [Palette.muted.opacity(0), Palette.muted], startPoint: .leading, endPoint: .trailing).frame(width: 16)
-                    Palette.muted.frame(width: Spacing.m)
+                    LinearGradient(colors: [fill.opacity(0), fill], startPoint: .leading, endPoint: .trailing).frame(width: 16)
+                    fill.frame(width: Spacing.m)
                 }
                 .visualEffect { [width] content, proxy in
                     content.offset(x: Self.fade - min(Self.fade, Self.hidden(proxy, before: width - Self.fade)))

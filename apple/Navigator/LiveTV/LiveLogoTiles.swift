@@ -12,12 +12,16 @@ struct LiveLogoTile: Sendable {
     var url: URL?
 
     let background: LogoTile.Background?
+    let darkTint: LogoTile.RGB?
+    let lightTint: LogoTile.RGB?
 
     init(tile: LogoTile, image: UIImage, url: URL? = nil) {
         self.tile = tile
         self.image = image
         self.url = url
         background = tile.background
+        darkTint = tile.guideTint(dark: true)
+        lightTint = tile.guideTint(dark: false)
     }
 
     var cost: Int { (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0) }
@@ -194,7 +198,7 @@ final class LiveLogoTiles {
         return url
     }
 
-    private static func key(_ channel: LiveChannel, _ source: ChannelLogoSource) -> NSString {
+    static func key(_ channel: LiveChannel, _ source: ChannelLogoSource) -> NSString {
         "\(source.rawValue) \(channel.id) \(channel.logo?.tag ?? "")" as NSString
     }
 
@@ -287,7 +291,8 @@ private enum LiveLogoFiles {
     @concurrent
     static func read(_ key: String) async -> LiveLogoTile? {
         guard let file = file(key), let data = try? Data(contentsOf: file),
-              let saved = try? PropertyListDecoder().decode(Saved.self, from: data), let image = UIImage(data: saved.picture) else { return nil }
+              let saved = try? PropertyListDecoder().decode(Saved.self, from: data),
+              !saved.tile.needsPictureAccent, let image = UIImage(data: saved.picture) else { return nil }
         return LiveLogoTile(tile: saved.tile, image: await image.byPreparingForDisplay() ?? image, url: saved.url)
     }
 

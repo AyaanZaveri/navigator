@@ -75,6 +75,42 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** The guide row shares one logo lookup and one fade with the program on now. */
+@Stable
+internal class LiveChannelLogoState(cached: LiveLogoTile?) {
+  var logo by mutableStateOf(cached)
+  var missed by mutableStateOf(false)
+  val reveal = Animatable(1f)
+}
+
+@Composable
+internal fun rememberLiveChannelLogo(channel: LiveChannel): LiveChannelLogoState {
+  val container = LocalAppContainer.current
+  val source by container.appSettings.channelLogoSource.collectAsStateWithLifecycle()
+  val tiles = LiveLogoTiles.shared
+  val reduceMotion = NavigatorTheme.reduceMotion
+  // a recycled row starts with its own cached logo on the first frame.
+  val state = remember(channel.id, channel.logo, source) { LiveChannelLogoState(tiles?.cached(channel, source)) }
+  LaunchedEffect(state) {
+    if (state.logo != null || tiles == null) return@LaunchedEffect
+    // a fling passes hundreds of rows; only the ones that stay load.
+    delay(LOAD_DELAY_MILLIS)
+    // the name stands in after the first try; a row still on screen gets two more.
+    for (wait in RETRY_MILLIS) {
+      val found = tiles.tile(channel, source, container.appModel.service.value)
+      if (found != null || !state.missed) {
+        if (!reduceMotion) state.reveal.snapTo(0f)
+        state.logo = found
+        state.missed = found == null
+        if (!reduceMotion) state.reveal.animateTo(1f, Motion.revealTile())
+      }
+      if (found != null || wait == 0L) return@LaunchedEffect
+      delay(wait)
+    }
+  }
+  return state
+}
+
 // parity: browse.live-tv
 /**
  * A channel's logo on a tile in the channel's own color ([LogoTile]), or its
@@ -83,41 +119,16 @@ import kotlinx.coroutines.launch
  * [hasEdge] draws a line around the tile, for a page. Over video it only looks like a dark frame.
  */
 @Composable
-fun LiveChannelLogo(
+internal fun LiveChannelLogo(
   channel: LiveChannel,
   size: DpSize,
   modifier: Modifier = Modifier,
   cornerRadius: Dp = Radius.large,
   hasEdge: Boolean = true,
+  state: LiveChannelLogoState = rememberLiveChannelLogo(channel),
 ) {
-  val container = LocalAppContainer.current
-  val source by container.appSettings.channelLogoSource.collectAsStateWithLifecycle()
-  val tiles = LiveLogoTiles.shared
-  val reduceMotion = NavigatorTheme.reduceMotion
-  // keyed, since the guide hands a view that scrolled away to another channel.
-  // a known logo is there on the first frame, so a row that comes back does not blink.
-  var logo by remember(channel.id, channel.logo, source) { mutableStateOf(tiles?.cached(channel, source)) }
-  var missed by remember(channel.id, channel.logo, source) { mutableStateOf(false) }
-  val reveal = remember(channel.id, channel.logo, source) { Animatable(1f) }
-
-  LaunchedEffect(channel.id, channel.logo, source) {
-    if (logo != null || tiles == null) return@LaunchedEffect
-    // a fling passes hundreds of rows; only the ones that stay load.
-    delay(LOAD_DELAY_MILLIS)
-    // the name stands in after the first try; a row still on screen gets two more.
-    for (wait in RETRY_MILLIS) {
-      val found = tiles.tile(channel, source, container.appModel.service.value)
-      if (found != null || !missed) {
-        if (!reduceMotion) reveal.snapTo(0f)
-        logo = found
-        missed = found == null
-        reveal.animateTo(1f, Motion.revealTile())
-      }
-      if (found != null || wait == 0L) return@LaunchedEffect
-      delay(wait)
-    }
-  }
-
+  val logo = state.logo
+  val reveal = state.reveal
   val shape = RoundedCornerShape(cornerRadius)
   Box(
     modifier
@@ -148,10 +159,9 @@ fun LiveChannelLogo(
       .clearAndSetSemantics { },
     contentAlignment = Alignment.Center,
   ) {
-    val shown = logo
-    if (shown != null) {
-      LogoArtwork(shown, alpha = { reveal.value })
-    } else if (missed) {
+    if (logo != null) {
+      LogoArtwork(logo, alpha = { reveal.value })
+    } else if (state.missed) {
       Text(
         channel.name,
         Modifier.padding(Spacing.xs).graphicsLayer { alpha = reveal.value },
@@ -200,7 +210,7 @@ private fun LogoArtwork(logo: LiveLogoTile, alpha: () -> Float) {
   }
 }
 
-private fun LogoTile.RGB.toColor(): Color = Color(red, green, blue)
+internal fun LogoTile.RGB.toColor(): Color = Color(red, green, blue)
 
 /** A channel's tile before its logo. */
 internal val LiveChannelLogoEmpty: Color = LogoTile.base.toColor()

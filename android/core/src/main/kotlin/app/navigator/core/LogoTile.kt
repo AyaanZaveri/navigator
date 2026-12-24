@@ -43,7 +43,24 @@ data class LogoTile(
   val isCard: Boolean = false,
   /** The file itself has dark ink, so it needs this tile: without one, a dark page hides a part of it. */
   val isLostOnDark: Boolean = false,
+  /** Pictures cover their tile. Keep their accent separately, with the neutral base for a picture without one. */
+  private val pictureAccent: RGB? = null,
 ) {
+  /** Only pictures saved before the guide read their hue need a new measurement. */
+  val needsPictureAccent: Boolean get() = route == Route.picture && pictureAccent == null
+
+  /**
+   * The current program's background. Keep the logo hue and leave enough
+   * contrast for the detail text, including under the 8% aired overlay.
+   */
+  fun guideTint(dark: Boolean): RGB? {
+    val source = pictureAccent ?: color ?: return null
+    val brand = LogoColor.of(source.packed)
+    // Even a deliberately tinted dark tile can have very little chroma.
+    if (brand.chroma < 0.015) return null
+    return unpack(brand.copy(lightness = if (dark) 0.285 else 0.94, chroma = if (dark) 0.055 else 0.045).rgb)
+  }
+
   /** Channel values from 0 to 255. */
   @Serializable
   data class RGB(val red: Int, val green: Int, val blue: Int) {
@@ -159,7 +176,7 @@ data class LogoTile(
     this === other ||
       other is LogoTile && route == other.route && color == other.color && pixels.contentEquals(other.pixels) &&
       width == other.width && height == other.height && ink == other.ink && isWhite == other.isWhite &&
-      isCard == other.isCard && isLostOnDark == other.isLostOnDark
+      isCard == other.isCard && isLostOnDark == other.isLostOnDark && pictureAccent == other.pictureAccent
 
   override fun hashCode(): Int {
     var result = route.hashCode()
@@ -170,7 +187,8 @@ data class LogoTile(
     result = 31 * result + ink.hashCode()
     result = 31 * result + isWhite.hashCode()
     result = 31 * result + isCard.hashCode()
-    return 31 * result + isLostOnDark.hashCode()
+    result = 31 * result + isLostOnDark.hashCode()
+    return 31 * result + pictureAccent.hashCode()
   }
 
   companion object {
@@ -247,7 +265,10 @@ data class LogoTile(
       val flat = canvas.flatten(border)
       // what is left of its own background would show as a box on the tile.
       if (flat == null || canvas.seam(flat) >= seamShare) {
-        source.picture(border)?.let { return drawn(Route.picture, null, it, WordmarkBounds.full) }
+        source.picture(border)?.let {
+          val accent = dominantColor(LogoTally(source))?.let(::unpack) ?: base
+          return drawn(Route.picture, null, it, WordmarkBounds.full).copy(pictureAccent = accent)
+        }
       }
       var color = flat ?: border
         ?: return original(Route.plain, bannerColor(source), source, source.ink() ?: WordmarkBounds.full).copy(isCard = true)
@@ -345,14 +366,18 @@ data class LogoTile(
         parts.swap(canvas, black.packed) { parts.isPaleLettering(it) }
         return drawn(Route.paper, paper.packed, canvas, bounds).copy(isLostOnDark = true)
       }
-      // a rainbow has no color to give to the tile.
-      val isTinted = tally.colored.toDouble() >= tally.opaque.toDouble() * colorfulAbove && tally.likeAccent * 2 >= tally.colored
-      val tint = if (isTinted && tally.accent >= 0) tinted(tally.accent) else null
+      val tint = dominantColor(tally)?.let(::tinted)
       if (!hasDarkLettering && !isCut) return original(Route.plain, tint, source, bounds)
       // black lettering turns white beside a colored sign, as brands do it themselves on black.
       val canvas = if (hasDarkLettering) source.copy() else source
       if (hasDarkLettering) parts.swap(canvas, base.packed) { parts.isDarkLettering(it) }
       return drawn(Route.plain, tint, canvas, bounds).copy(isLostOnDark = hasDarkLettering && !isCut)
+    }
+
+    /** A rainbow has no single color to give to the tile or guide. */
+    private fun dominantColor(tally: LogoTally): Int? {
+      if (tally.colored < tally.opaque * colorfulAbove || tally.likeAccent * 2 < tally.colored) return null
+      return tally.accent.takeIf { it >= 0 }
     }
 
     private fun original(route: Route, color: Int?, canvas: LogoCanvas, ink: WordmarkBounds) =

@@ -4,6 +4,7 @@ import java.io.IOException
 import java.time.Instant
 import java.util.Base64
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -793,6 +794,8 @@ class LogoTileTests {
     val tint = assertNotNull(tile.color)
     assertTrue(tint.red > tint.green && tint.red > tint.blue)
     assertTrue(abs(LogoColor.of(tint.packed).lightness - LogoColor.of(LogoTile.base.packed).lightness) < 0.005)
+    val guide = assertNotNull(tile.guideTint(dark = false))
+    assertTrue(LogoColor.turn(LogoColor.of(guide.packed).hue, LogoColor.of(tint.packed).hue) < 3)
   }
 
   @Test fun `dark lettering beside a colored sign turns white`() {
@@ -842,6 +845,58 @@ class LogoTileTests {
     assertTrue(place.x <= -14 && place.y <= -11 && place.x + place.width >= 86 && place.y + place.height >= 55)
     assertEquals(listOf(20, 60, 200, 255), pixel(tile, tile.width / 2, 0))
     assertEquals(listOf(240, 120, 0, 255), pixel(tile, tile.width / 2, tile.height - 1))
+  }
+
+  @Test fun `a picture keeps its guide hue without its pixels`() {
+    val tile = assertNotNull(
+      logo { x, y -> if (inside(x, y, 11)) color(255, 255, 255) else if (y < 12) color(20, 60, 200) else color(240, 120, 0) },
+    )
+    assertEquals(LogoTile.Route.picture, tile.route)
+    assertNull(tile.color)
+    val saved = NavigatorJson.decodeFromString<LogoTile>(NavigatorJson.encodeToString(LogoTile.serializer(), tile.copy(pixels = null)))
+    assertFalse(saved.needsPictureAccent)
+    val tint = assertNotNull(saved.guideTint(dark = true))
+    assertTrue(LogoColor.turn(LogoColor.of(tint.packed).hue, LogoColor.of(packRGB(240, 120, 0)).hue) < 3)
+    val old = LogoTile(LogoTile.Route.picture, width = 60, height = 30, ink = WordmarkBounds.full)
+    assertTrue(old.needsPictureAccent)
+  }
+
+  @Test fun `neutral tiles leave the guide unchanged`() {
+    val mark = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(0, 0, 0) else clear })
+    val picture = assertNotNull(logo { x, _ -> if (x < 30) color(30, 30, 30) else color(140, 140, 140) })
+    assertEquals(LogoTile.Route.picture, picture.route)
+    val gray = LogoTile(LogoTile.Route.border, LogoTile.RGB(120, 119, 121), width = 60, height = 30, ink = WordmarkBounds.full)
+    for (tile in listOf(mark, picture, gray)) {
+      assertFalse(tile.needsPictureAccent)
+      assertNull(tile.guideTint(dark = true))
+      assertNull(tile.guideTint(dark = false))
+    }
+  }
+
+  @Test fun `guide tints keep the hue and detail contrast`() {
+    for (dark in listOf(false, true)) {
+      val foreground = if (dark) 250 else 10
+      val detail = if (dark) 161 else 99
+      for (hue in 0 until 360) {
+        val brand = LogoColor(lightness = 0.6, chroma = 0.13, hue = hue.toDouble()).rgb
+        val color = LogoTile.RGB(redOf(brand), greenOf(brand), blueOf(brand))
+        val tile = LogoTile(LogoTile.Route.redrawn, color, width = 60, height = 30, ink = WordmarkBounds.full)
+        val tint = assertNotNull(tile.guideTint(dark))
+        val shown = LogoColor.of(tint.packed)
+        assertTrue(LogoColor.turn(shown.hue, LogoColor.of(brand).hue) < 5)
+        assertTrue(abs(shown.lightness - (if (dark) 0.285 else 0.94)) < 0.005)
+        assertTrue(shown.chroma > 0.02 && shown.chroma < (if (dark) 0.058 else 0.048))
+        // The aired fill covers the words as well as the background.
+        for (alpha in listOf(0.0, 0.08)) {
+          fun blend(value: Int) = (value * (1 - alpha) + foreground * alpha).roundToInt()
+          val fill = packRGB(blend(tint.red), blend(tint.green), blend(tint.blue))
+          for (text in listOf(blend(detail), foreground)) {
+            val ratio = LogoColor.whiteContrast(fill) / LogoColor.whiteContrast(packRGB(text, text, text))
+            assertTrue(maxOf(ratio, 1 / ratio) >= 4.5)
+          }
+        }
+      }
+    }
   }
 
   @Test fun `only a finished card is a card`() {

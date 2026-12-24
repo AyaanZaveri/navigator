@@ -688,6 +688,8 @@ struct LogoTileTests {
         let tint = try #require(tile.color)
         #expect(tint.red > tint.green && tint.red > tint.blue)
         #expect(abs(LogoColor(tint).lightness - LogoColor(LogoTile.base).lightness) < 0.005)
+        let guide = try #require(tile.guideTint(dark: false))
+        #expect(LogoColor.turn(LogoColor(guide).hue, LogoColor(tint).hue) < 3)
     }
 
     @Test func darkLetteringBesideAColoredSignTurnsWhite() throws {
@@ -729,6 +731,56 @@ struct LogoTileTests {
         #expect(place.x <= -14 && place.y <= -11 && place.x + place.width >= 86 && place.y + place.height >= 55)
         #expect(pixel(tile, tile.width / 2, 0) == [20, 60, 200, 255])
         #expect(pixel(tile, tile.width / 2, tile.height - 1) == [240, 120, 0, 255])
+    }
+
+    @Test func aPictureKeepsItsGuideHueWithoutItsPixels() throws {
+        var tile = try #require(logo { x, y in
+            inside(x, y, 11) ? (255, 255, 255, 255) : y < 12 ? (20, 60, 200, 255) : (240, 120, 0, 255)
+        })
+        #expect(tile.route == .picture && tile.color == nil)
+        tile.pixels = nil
+        let saved = try PropertyListDecoder().decode(LogoTile.self, from: PropertyListEncoder().encode(tile))
+        #expect(!saved.needsPictureAccent)
+        let tint = try #require(saved.guideTint(dark: true))
+        #expect(LogoColor.turn(LogoColor(tint).hue, LogoColor(.init(240, 120, 0)).hue) < 3)
+        let old = LogoTile(route: .picture, width: 60, height: 30, ink: .full)
+        #expect(old.needsPictureAccent)
+    }
+
+    @Test func neutralTilesLeaveTheGuideUnchanged() throws {
+        let mark = try #require(logo { x, y in inside(x, y, 8) ? (0, 0, 0, 255) : (0, 0, 0, 0) })
+        let picture = try #require(logo { x, _ in x < 30 ? (30, 30, 30, 255) : (140, 140, 140, 255) })
+        #expect(picture.route == .picture)
+        let gray = LogoTile(route: .border, color: .init(120, 119, 121), width: 60, height: 30, ink: .full)
+        for tile in [mark, picture, gray] {
+            #expect(!tile.needsPictureAccent)
+            #expect(tile.guideTint(dark: true) == nil && tile.guideTint(dark: false) == nil)
+        }
+    }
+
+    @Test func guideTintsKeepTheHueAndDetailContrast() throws {
+        for dark in [false, true] {
+            let foreground = dark ? 250.0 : 10.0
+            let detail: UInt8 = dark ? 161 : 99
+            for hue in 0..<360 {
+                let brand = LogoColor(lightness: 0.6, chroma: 0.13, hue: Double(hue)).rgb
+                let tile = LogoTile(route: .redrawn, color: brand, width: 60, height: 30, ink: .full)
+                let tint = try #require(tile.guideTint(dark: dark))
+                let shown = LogoColor(tint)
+                #expect(LogoColor.turn(shown.hue, LogoColor(brand).hue) < 5)
+                #expect(abs(shown.lightness - (dark ? 0.285 : 0.94)) < 0.005)
+                #expect(shown.chroma > 0.02 && shown.chroma < (dark ? 0.058 : 0.048))
+                // The aired fill covers the words as well as the background.
+                for alpha in [0.0, 0.08] {
+                    func blend(_ value: UInt8) -> UInt8 { UInt8((Double(value) * (1 - alpha) + foreground * alpha).rounded()) }
+                    let fill = LogoTile.RGB(blend(tint.red), blend(tint.green), blend(tint.blue))
+                    for text in [blend(detail), UInt8(foreground)] {
+                        let ratio = LogoColor.whiteContrast(fill) / LogoColor.whiteContrast(.init(text, text, text))
+                        #expect(max(ratio, 1 / ratio) >= 4.5)
+                    }
+                }
+            }
+        }
     }
 
     @Test func onlyAFinishedCardIsACard() throws {

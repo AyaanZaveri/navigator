@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +105,7 @@ import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Palette
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
@@ -549,9 +551,10 @@ private data class GuideCell(
   val airing: Boolean,
 )
 
-@Immutable
-private data class GuideChannel(val channel: LiveChannel)
+@Stable
+private data class GuideChannel(val channel: LiveChannel, val display: LiveChannelLogoState)
 
+// parity: browse.live-tv
 /** One channel: its logo at the leading edge and its programs beside it. */
 @Composable
 private fun LiveGuideRow(
@@ -568,6 +571,7 @@ private fun LiveGuideRow(
   onShowInfo: (LiveProgramInfo) -> Unit,
 ) {
   val channel = remember(store, index, revision) { store.channel(at = index) }
+  val shown = if (channel != null) GuideChannel(channel, rememberLiveChannelLogo(channel)) else null
   val nowX = layout.x(secondsBetween(start, now))
   Box(Modifier.fillMaxWidth().height(layout.pitch).padding(start = layout.gutter)) {
     // the logo lies over the programs, which slide under it.
@@ -581,10 +585,9 @@ private fun LiveGuideRow(
         offsets = (if (channel == null) waiting.map { it.x - it.lead } else cells.map { it.x - it.lead }).map { it + LiveGuideLayout.tuck },
         Modifier.height(layout.pitch),
       ) {
-        if (channel == null) {
+        if (shown == null) {
           waiting.forEach { key(it.place) { LoadingProgram(it, index, nowX, layout) } }
         } else {
-          val shown = GuideChannel(channel)
           // by place in the row, so the next channel to take the row reuses the cells.
           cells.forEachIndexed { place, cell ->
             key(place) { ProgramCell(cell, shown, store, index, now, layout, scroll, time, actions, onShowInfo) }
@@ -592,10 +595,10 @@ private fun LiveGuideRow(
         }
       }
     }
-    if (channel == null) {
+    if (shown == null) {
       LoadingTile(layout)
     } else {
-      ChannelTile(GuideChannel(channel), store, index, layout, actions)
+      ChannelTile(shown, store, index, layout, actions)
     }
   }
 }
@@ -645,7 +648,7 @@ private fun ChannelTile(shown: GuideChannel, store: LiveGuideStore, index: Int, 
       .semantics { contentDescription = spoken }
       .testTag("live-channel-${channel.id}"),
   ) {
-    LiveChannelLogo(channel, DpSize(layout.tileWidth, layout.rowHeight))
+    LiveChannelLogo(channel, DpSize(layout.tileWidth, layout.rowHeight), state = shown.display)
   }
 }
 
@@ -671,11 +674,19 @@ private fun ProgramCell(
   val run = palette.foreground.copy(alpha = AIRED_ALPHA)
   // a row that waits for its schedule already names its channel, on the same cell, so the program lands in place.
   if (block.content == LiveGuideBlock.Content.Loading && !cell.airing) {
-    Box(Modifier.size(full, layout.rowHeight).clip(shape).programFill(palette.muted, run, aired).clearAndSetSemantics { })
+    Box(Modifier.size(full, layout.rowHeight).clip(shape).programFill(run, aired) { palette.muted }.clearAndSetSemantics { })
     return
   }
   val channel = shown.channel
   val program = block.program
+  // Only the program on now observes the logo, and only while drawing.
+  val fill = {
+    block.programColor(
+      cell.airing, palette,
+      tint = { if (palette.isDark) shown.display.logo?.darkTint else shown.display.logo?.lightTint },
+      reveal = { shown.display.reveal.value },
+    )
+  }
   val showInfo: (LiveProgram) -> Unit = { onShowInfo(LiveProgramInfo(channel, it, store.lineup(around = index))) }
   val opensInfo = program != null && !cell.airing
   val onNow = stringResource(R.string.live_on_now)
@@ -700,7 +711,7 @@ private fun ProgramCell(
       .semantics { contentDescription = spoken }
       .testTag(program?.let { "live-program-${it.id}" } ?: "live-row-${channel.id}")
       .clip(shape)
-      .programFill(palette.muted, run, aired),
+      .programFill(run, aired, fill),
     contentAlignment = Alignment.CenterStart,
   ) {
     // under 10 minutes there is no room for a word; the cell still opens the program.
@@ -749,7 +760,6 @@ private fun ProgramCell(
       }
       // the end of a name that waits fades out. it sits past the cell's end until then, and costs less than
       // a mask on every cell.
-      val fill = palette.muted
       Box(
         Modifier
           .align(Alignment.CenterEnd)
@@ -760,11 +770,12 @@ private fun ProgramCell(
           }
           .drawBehind {
             val fade = FADE.toPx()
-            val clear = fill.copy(alpha = 0f)
+            val color = fill()
+            val clear = color.copy(alpha = 0f)
             if (layoutDirection == LayoutDirection.Rtl) {
-              drawRect(Brush.horizontalGradient(listOf(fill, clear), startX = size.width - fade, endX = size.width))
+              drawRect(Brush.horizontalGradient(listOf(color, clear), startX = size.width - fade, endX = size.width))
             } else {
-              drawRect(Brush.horizontalGradient(listOf(clear, fill), startX = 0f, endX = fade))
+              drawRect(Brush.horizontalGradient(listOf(clear, color), startX = 0f, endX = fade))
             }
           },
       )
@@ -824,7 +835,7 @@ private fun LoadingProgram(cell: LoadingCell, index: Int, nowX: Dp, layout: Live
     Modifier
       .size(cell.lead + cell.width, layout.rowHeight)
       .clip(RoundedCornerShape(Radius.large))
-      .programFill(palette.muted, palette.foreground.copy(alpha = AIRED_ALPHA), airedWidth(nowX - cell.x, cell.width, cell.lead))
+      .programFill(palette.foreground.copy(alpha = AIRED_ALPHA), airedWidth(nowX - cell.x, cell.width, cell.lead)) { palette.muted }
       .padding(start = cell.lead + Spacing.m),
     verticalArrangement = Arrangement.spacedBy(Spacing.xxs, Alignment.CenterVertically),
   ) {
@@ -843,14 +854,22 @@ private fun LoadingBar(width: Dp, height: Dp, line: Dp, color: Color) {
 }
 
 // at 10% the detail line drops under 4.5:1.
-private const val AIRED_ALPHA = 0.08f
+internal const val AIRED_ALPHA = 0.08f
 
 /** The part of a cell before the time now, with what lies under the logo. */
 private fun airedWidth(done: Dp, width: Dp, lead: Dp): Dp = if (done > 0.dp) lead + minOf(width, done) else 0.dp
 
-/** The gray of a program, a step stronger up to the time now. The step lies over the words, which only gain contrast from it. */
-private fun Modifier.programFill(fill: Color, run: Color, aired: Dp): Modifier = drawWithContent {
-  drawRect(fill)
+/** The cell and the fade behind its name follow the same reveal as the logo. */
+internal inline fun LiveGuideBlock.programColor(airing: Boolean, palette: Palette, tint: () -> Color?, reveal: () -> Float): Color {
+  if (!airing || program == null) return palette.muted
+  val color = tint() ?: return palette.muted
+  val progress = reveal()
+  return if (progress < 1f) lerp(palette.muted, color, progress) else color
+}
+
+/** The program fill, a step stronger up to the time now. The step covers both the words and their fade. */
+private fun Modifier.programFill(run: Color, aired: Dp, fill: () -> Color): Modifier = drawWithContent {
+  drawRect(fill())
   drawContent()
   val done = aired.toPx()
   if (done > 0f) drawRect(run, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - done else 0f, 0f), Size(done, size.height))

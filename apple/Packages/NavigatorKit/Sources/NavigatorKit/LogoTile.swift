@@ -55,6 +55,22 @@ public struct LogoTile: Codable, Equatable, Sendable {
     public var isCard = false
     /// The file itself has dark ink, so it needs this tile: without one, a dark page hides a part of it.
     public var isLostOnDark = false
+    /// Pictures cover their tile, so they have no background color. Keep their
+    /// accent separately, with the neutral base for a picture without one.
+    var pictureAccent: RGB?
+
+    /// Only pictures saved before the guide read their hue need a new measurement.
+    public var needsPictureAccent: Bool { route == .picture && pictureAccent == nil }
+
+    /// The current program's background. Keep the logo hue and leave enough
+    /// contrast for the detail text, including under the 8% aired overlay.
+    public func guideTint(dark: Bool) -> RGB? {
+        guard let source = pictureAccent ?? color else { return nil }
+        let brand = LogoColor(source)
+        // Even a deliberately tinted dark tile can have very little chroma.
+        guard brand.chroma >= 0.015 else { return nil }
+        return LogoColor(lightness: dark ? 0.285 : 0.94, chroma: dark ? 0.055 : 0.045, hue: brand.hue).rgb
+    }
 
     /// The canvas's width over its height.
     public var aspect: Double { Double(width) / Double(height) }
@@ -124,7 +140,9 @@ public struct LogoTile: Codable, Equatable, Sendable {
         let flat = canvas.flatten(border: border)
         // what is left of its own background would show as a box on the tile.
         if flat.map({ canvas.seam(on: $0) >= seamShare }) ?? true, let picture = source.picture(border: border) {
-            return drawn(.picture, nil, picture, .full)
+            var tile = drawn(.picture, nil, picture, .full)
+            tile.pictureAccent = dominantColor(LogoTally(source)) ?? base
+            return tile
         }
         guard var color = flat ?? border else {
             var tile = original(.plain, bannerColor(source), source, source.ink() ?? .full)
@@ -209,15 +227,19 @@ public struct LogoTile: Codable, Equatable, Sendable {
             tile.isLostOnDark = true
             return tile
         }
-        // a rainbow has no color to give to the tile.
-        let isTinted = Double(tally.colored) >= Double(tally.opaque) * colorfulAbove && tally.likeAccent * 2 >= tally.colored
-        let tint = isTinted ? tally.accent.map(tinted) : nil
+        let tint = dominantColor(tally).map(tinted)
         guard hasDarkLettering || isCut else { return original(.plain, tint, source, bounds) }
         // black lettering turns white beside a colored sign, as brands do it themselves on black.
         if hasDarkLettering { parts.swap(&canvas, white: base) { $0.isDarkLettering } }
         var tile = drawn(.plain, tint, canvas, bounds)
         tile.isLostOnDark = hasDarkLettering && !isCut
         return tile
+    }
+
+    /// A rainbow has no single color to give to the tile or guide.
+    private static func dominantColor(_ tally: LogoTally) -> RGB? {
+        guard Double(tally.colored) >= Double(tally.opaque) * colorfulAbove, tally.likeAccent * 2 >= tally.colored else { return nil }
+        return tally.accent
     }
 
     private static func original(_ route: Route, _ color: RGB?, _ canvas: LogoCanvas, _ ink: WordmarkBounds) -> LogoTile {
