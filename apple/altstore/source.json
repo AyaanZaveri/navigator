@@ -15,11 +15,20 @@
       "bundleIdentifier": "app.navigator.apple.prototype",
       "developerName": "Ayaan Zaveri",
       "subtitle": "Jellyfin for iPhone and iPad.",
-      "localizedDescription": "Navigator is a free and open-source Jellyfin app for iPhone and iPad.\n\n• Browse each library in a grid or list, with sort, filters and an A to Z index\n• Box set collections, and a movie's collection on its title page\n• Download an episode, or hold to download a whole season, and watch offline\n• Plays MKV and HEVC directly, and uses your server's transcode when a file cannot play\n• Skip intros and recaps, with timings from Jellyfin or online sources\n• Seek previews as you drag the timeline\n• Picture in Picture and AirPlay\n• Ask Navigator: ask about a movie or show, and it can open or play it. On iOS 26 or later it runs on your device with Apple Intelligence\n\nYour Jellyfin server must allow downloads for the Download button to work. This app is in beta.",
+      "localizedDescription": "Navigator is a free and open-source Jellyfin app for iPhone and iPad.\n\n• Live TV with a guide, favorites, closed captions and rewind, when your server has it\n• Browse each library in a grid or list, with sort, filters and an A to Z index\n• Box set collections, and a movie's collection on its title page\n• Download an episode, or hold to download a whole season, and watch offline\n• Plays MKV and HEVC directly, and uses your server's transcode when a file cannot play\n• Skip intros and recaps, with timings from Jellyfin or online sources\n• Seek previews as you drag the timeline\n• Picture in Picture and AirPlay\n• Ask Navigator: ask about a movie or show, and it can open or play it. On iOS 26 or later it runs on your device with Apple Intelligence\n\nYour Jellyfin server must allow downloads for the Download button to work. This app is in beta.",
       "iconURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/app-icon.png",
       "tintColor": "#0E8F84",
       "category": "entertainment",
       "versions": [
+        {
+          "version": "0.4.0",
+          "buildVersion": "5",
+          "date": "2026-12-24T06:43:06Z",
+          "localizedDescription": "Watch live TV from your Jellyfin server with a full guide, favorites, closed captions and up to 30 minutes of rewind. Seerr works without a TMDB token, and its requests show real download progress. On iPad, page titles share the tab bar's row.",
+          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-iOS-0.4.0-unsigned.ipa",
+          "size": 38336877,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "0.3.1",
           "buildVersion": "4",
@@ -57,11 +66,11 @@
           "minOSVersion": "18.0"
         }
       ],
-      "version": "0.3.1",
-      "versionDate": "2026-12-21T03:24:39Z",
-      "versionDescription": "Request seasons now sits next to the season menu, and the season sheet lists the seasons you can request as a checklist. Sheet buttons, the speed button and the Downloads page use Navigator's own icons.",
-      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.1/Navigator-iOS-0.3.1-unsigned.ipa",
-      "size": 34698729,
+      "version": "0.4.0",
+      "versionDate": "2026-12-24T06:43:06Z",
+      "versionDescription": "Watch live TV from your Jellyfin server with a full guide, favorites, closed captions and up to 30 minutes of rewind. Seerr works without a TMDB token, and its requests show real download progress. On iPad, page titles share the tab bar's row.",
+      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-iOS-0.4.0-unsigned.ipa",
+      "size": 38336877,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -71,6 +80,17 @@
     }
   ],
   "news": [
+    {
+      "title": "Navigator 0.4.0",
+      "identifier": "navigator-0.4.0",
+      "caption": "Live TV with a full guide, and Seerr without a TMDB token.",
+      "date": "2026-12-24T06:43:06Z",
+      "tintColor": "#0E8F84",
+      "imageURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/header.png",
+      "notify": false,
+      "url": "https://github.com/AyaanZaveri/navigator/releases/tag/mobile-v0.4.0",
+      "appID": "app.navigator.apple.prototype"
+    },
     {
       "title": "Navigator 0.3.1",
       "identifier": "navigator-0.3.1",
