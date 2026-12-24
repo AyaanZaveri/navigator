@@ -25,6 +25,37 @@ class AutoChaptersTests {
     assertFalse(AutoChapters.english("fr"))
   }
 
+  @Test fun `knows numbered labels in other languages`() {
+    for (label in listOf(
+      "Chapitre 1", "Kapitel 12", "Capítulo 3", "CAPÍTULO 3", "1. Bölüm", "2. jelenet", "Глава 4", "第 1 章", "第十二章", "チャプター 2", "챕터 3", "1장", "الفصل ٣", "अध्याय २", "Chapter １", "Chapter 3 of 12", "Scene IV", "00:07:41.250",
+    )) assertTrue(AutoChapters.generic(label), label)
+  }
+
+  @Test fun `keeps names that only look numbered`() {
+    for (label in listOf(
+      "Chapter House", "Chill", "Scene It", "Chapitre 2 : La fête", "Room 101", "11:14", "Chapter 2: The Visit",
+    )) assertFalse(AutoChapters.generic(label), label)
+  }
+
+  @Test fun `finds any text that only counts up`() {
+    val menus = listOf(
+      listOf("Recap", "Scene 1", "Scene 2", "Scene 3", "Scene 4", "Scene 5", "Scene 6", "Scene 7", "Credits") to "011111110", // a rip with a recap and credits
+      listOf("Generique", "Didanedi 2", "Didanedi 3", "Didanedi 4") to "0111", // words no list knows
+      listOf("1-р бүлэг", "2-р бүлэг", "3-р бүлэг") to "111", // number first
+      listOf("Kapituj", "Kapituj", "Kapituj") to "111", // one repeated text
+      listOf("Loki S01E02 - 01", "Loki S01E02 - 02", "Loki S01E02 - 03") to "111", // the film's own title
+      listOf("Day 1", "Day 2", "Day 3") to "000", // days
+      listOf("1. Runde", "2. Runde", "3. Runde") to "000", // rounds
+      listOf("Apollo 11", "Apollo 12", "Apollo 13") to "000", // numbers past the menu
+      listOf("1984", "1985", "1986") to "000", // years
+      listOf("Solo 1", "Solo 2", "Solo 3", "Encore", "Duet", "Finale", "Bows") to "0000000", // a few songs in a long menu
+      listOf("1. The Party", "2. The Visit", "3. The Lake") to "000", // numbered names
+    )
+    for ((titles, expected) in menus) {
+      assertEquals(expected, AutoChapters.placeholders(titles).joinToString("") { if (it) "1" else "0" }, "$titles")
+    }
+  }
+
   @Test fun `uses subtitle breaks and keeps skip edges`() {
     val cues = (0 until 240).map { PlayerTextCue(it * 5.0, it * 5.0 + 4, "Visit Room $it") }
     val plan = AutoChapters(emptyList(), cues, listOf(PlayerTextCue(45.5, 69.5, "Intro"),

@@ -166,11 +166,26 @@ Promise.all([playback(true), playback(false)]).then(() => console.log('PASS: nat
     .catch(error => { console.error(error); process.exitCode = 1; });
 
 async function fixedNames() {
-    const { genericChapterTitle, chapterInput } = load('lib/media/generated-chapters.ts');
-    for (const label of ['', '  ', 'Chapter 1', 'CHAPTER 02', 'Chapter03', 'Ch. 4', 'Scene #5', '06', '#7'])
+    const { genericChapterTitle, placeholderChapters, chapterInput } = load('lib/media/generated-chapters.ts');
+    for (const label of ['', '  ', 'Chapter 1', 'CHAPTER 02', 'Chapter03', 'Ch. 4', 'Scene #5', '06', '#7',
+        'Chapitre 1', 'Kapitel 12', 'Capítulo 3', 'CAPÍTULO 3', '1. Bölüm', '2. jelenet', 'Глава 4', '第 1 章', '第十二章', 'チャプター 2', '챕터 3', '1장', 'الفصل ٣', 'अध्याय २', 'Chapter １', 'Chapter 3 of 12', 'Scene IV', '00:07:41.250'])
         assert.ok(genericChapterTitle(label), label);
-    for (const label of ['Intro', 'Recap', 'Credits', 'After Credits', 'Chapter 1: The Visit', 'The First Chapter', '1984'])
+    for (const label of ['Intro', 'Recap', 'Credits', 'After Credits', 'Chapter 1: The Visit', 'The First Chapter', '1984',
+        'Chapter House', 'Chill', 'Scene It', 'Chapitre 2 : La fête', 'Room 101', '11:14', 'Chapter 2: The Visit'])
         assert.ok(!genericChapterTitle(label), label);
+    for (const [name, titles, expected] of [
+        ['a rip with a recap and credits', ['Recap', 'Scene 1', 'Scene 2', 'Scene 3', 'Scene 4', 'Scene 5', 'Scene 6', 'Scene 7', 'Credits'], '011111110'],
+        ['words no list knows', ['Generique', 'Didanedi 2', 'Didanedi 3', 'Didanedi 4'], '0111'],
+        ['number first', ['1-р бүлэг', '2-р бүлэг', '3-р бүлэг'], '111'],
+        ['one repeated text', ['Kapituj', 'Kapituj', 'Kapituj'], '111'],
+        ["the film's own title", ['Loki S01E02 - 01', 'Loki S01E02 - 02', 'Loki S01E02 - 03'], '111'],
+        ['days', ['Day 1', 'Day 2', 'Day 3'], '000'],
+        ['rounds', ['1. Runde', '2. Runde', '3. Runde'], '000'],
+        ['numbers past the menu', ['Apollo 11', 'Apollo 12', 'Apollo 13'], '000'],
+        ['years', ['1984', '1985', '1986'], '000'],
+        ['a few songs in a long menu', ['Solo 1', 'Solo 2', 'Solo 3', 'Encore', 'Duet', 'Finale', 'Bows'], '0000000'],
+        ['numbered names', ['1. The Party', '2. The Visit', '3. The Lake'], '000'],
+    ]) assert.equal(placeholderChapters(titles).map(Number).join(''), expected, name);
 
     const nameRanges = [{ start: 124.5, end: 168 }, { start: 191, end: 309 }, { start: 490, end: 700 }];
     const fixed = { ...input, nameRanges, cues: [[140, 'At the Lake'], [168, 'Private'], [260, 'Another scene'], [500, 'Birthday cake']] };

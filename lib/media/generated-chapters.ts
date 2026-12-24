@@ -5,9 +5,46 @@ const range = z.object({ start: z.number().nonnegative(), end: z.number().positi
 export type ChapterRange = z.infer<typeof range>;
 export const chapterNameBatchSize = 64;
 
-// Match the whole label so "Chapter 2: The Party" and years survive.
+// Jellyfin titles unnamed and timecoded chapters "Chapter {n}" in the server's
+// language, and discs use "Scene" or a bare number. Match the whole label so
+// "Chapter 2: The Party" and years survive.
+const chapterWord = [
+    "chapter|ch\\.?|chap\\.?|chapitre|kapitel|kap\\.?|cap[ií]tulo|cap\\.?|cap[ií]tol|capitolul|capitolo|hoofdstuk|kapittel|kappale|luku",
+    "kapitola|rozdzia[lł]|poglavl?je|fejezet|b[oö]l[uü]m|chương|phân cảnh|bab|bagian|глава|розділ|κεφάλαιο|פרק|الفصل|فصل|अध्याय|บทที่|チャプター|챕터|章[节節]",
+    "scene|sc[eè]ne|szene|escena|cena|scena|sc[eé]na|kohtaus|jelenet|sahne|cảnh|сцена|σκηνή|סצנה|दृश्य|シーン|장면|[场場]景",
+].join("|");
+const gap = String.raw`[\s._:#-]`;
+const placeholder = new RegExp(String.raw`^(?:(?:${chapterWord})(?:${gap}*\p{Nd}+(?:\s*(?:/|of)\s*\p{Nd}+)?|${gap}+[ivxl]+)`
+    + String.raw`|\p{Nd}+${gap}*(?:${chapterWord})|第\s*[\p{Nd}一二三四五六七八九十百]+\s*[章幕场場]|제?\s*\p{Nd}+\s*장`
+    + String.raw`|#?\d{1,3}|\d{1,2}:\d{2}:\d{2}(?:[.,:]\d+)?)[.)]?$`, "iu");
+const countedUnit = /(?:^|[\s.])(?:day|night|week|month|year|hour|round|game|match|race|act|episode|lesson|jour|tag|d[ií]a|giorno|runde|folge|[eé]pisode|episodio|acte|akt|acto|atto)(?:$|[\s._:#-])/iu;
+
+// full-width digits, colons and spaces become plain ones.
+const plain = (text: string) => text.normalize("NFKC").trim();
+
 export function genericChapterTitle(text: string) {
-    return /^(?:(?:chapter|ch\.?|scene)[\s._:#-]*\d+|#?\d{1,3})[.)]?$/i.test(text.trim()) || !text.trim();
+    const label = plain(text);
+    return !label || placeholder.test(label);
+}
+
+// A list of words never covers every language or ripping tool. When most of the
+// menu is one text that only counts up, the count is all it says. Numbers past
+// the menu's length ("Apollo 11") and units people look for ("Day 2") are names.
+export function placeholderChapters(titles: string[]): boolean[] {
+    const groups = new Map<string, { index: number; count: number }[]>();
+    titles.forEach((title, index) => {
+        const label = plain(title).toLowerCase();
+        const [, before, digits, after] = label.match(/^(|.*\D)(\d{1,3})(\D*)$/) ?? [];
+        const text = digits ? before + "#" + after : label;
+        groups.set(text, [...(groups.get(text) ?? []), { index, count: digits ? Number(digits) : 0 }]);
+    });
+    const counted = new Set<number>();
+    for (const [text, marks] of groups) {
+        if (marks.length < 3 || marks.length * 2 < titles.length || countedUnit.test(text)) continue;
+        const rises = marks.every(({ count }, i) => !i || count > marks[i - 1].count) && marks.at(-1)!.count <= titles.length;
+        if (rises || marks.every(({ count }) => !count)) marks.forEach(({ index }) => counted.add(index));
+    }
+    return titles.map((title, index) => counted.has(index) || genericChapterTitle(title));
 }
 
 export const chapterInput = z.object({

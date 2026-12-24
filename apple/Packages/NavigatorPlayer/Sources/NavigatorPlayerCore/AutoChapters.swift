@@ -17,11 +17,57 @@ public struct AutoChapters: Sendable {
     private var resumes: [Mark] = []
     private let duration: Double
 
+    /// Jellyfin titles unnamed and timecoded chapters "Chapter {n}" in the server's
+    /// language, and discs use "Scene" or a bare number. Match the whole label so
+    /// "Chapter 2: The Party" and years survive.
     public static func generic(_ title: String) -> Bool {
-        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty || text.range(of: #"^(?:(?:chapter|ch\.?|scene)[\s._:#-]*\d+|#?\d{1,3})[.)]?$"#,
-                                          options: [.regularExpression, .caseInsensitive]) != nil
+        let text = plain(title)
+        return text.isEmpty || text.range(of: placeholder, options: [.regularExpression, .caseInsensitive]) != nil
     }
+
+    /// A list of words never covers every language or ripping tool. When most of the
+    /// menu is one text that only counts up, the count is all it says. Numbers past
+    /// the menu's length ("Apollo 11") and units people look for ("Day 2") are names.
+    public static func placeholders(_ titles: [String]) -> [Bool] {
+        var groups: [String: [(index: Int, count: Int)]] = [:]
+        for (index, title) in titles.enumerated() {
+            let label = plain(title).lowercased()
+            var text = label, count = 0
+            if let end = label.lastIndex(where: isDigit) {
+                let head = label[...end]
+                let start = head.lastIndex { !isDigit($0) }.map(head.index(after:)) ?? head.startIndex
+                if let number = Int(label[start...end]), label[start...end].count <= 3 {
+                    count = number
+                    text = label[..<start] + "#" + label[label.index(after: end)...]
+                }
+            }
+            groups[text, default: []].append((index, count))
+        }
+        var counted: Set<Int> = []
+        for (text, marks) in groups where marks.count >= 3 && marks.count * 2 >= titles.count
+            && text.range(of: countedUnit, options: [.regularExpression, .caseInsensitive]) == nil {
+            let rises = zip(marks, marks.dropFirst()).allSatisfy { $0.count < $1.count } && marks[marks.count - 1].count <= titles.count
+            if rises || marks.allSatisfy({ $0.count == 0 }) { counted.formUnion(marks.map(\.index)) }
+        }
+        return titles.enumerated().map { counted.contains($0.offset) || generic($0.element) }
+    }
+
+    // full-width digits, colons and spaces become plain ones.
+    private static func plain(_ title: String) -> String {
+        title.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isDigit(_ character: Character) -> Bool { ("0"..."9").contains(character) }
+
+    private static let chapterWord = [
+        #"chapter|ch\.?|chap\.?|chapitre|kapitel|kap\.?|cap[ií]tulo|cap\.?|cap[ií]tol|capitolul|capitolo|hoofdstuk|kapittel|kappale|luku"#,
+        #"kapitola|rozdzia[lł]|poglavl?je|fejezet|b[oö]l[uü]m|chương|phân cảnh|bab|bagian|глава|розділ|κεφάλαιο|פרק|الفصل|فصل|अध्याय|บทที่|チャプター|챕터|章[节節]"#,
+        #"scene|sc[eè]ne|szene|escena|cena|scena|sc[eé]na|kohtaus|jelenet|sahne|cảnh|сцена|σκηνή|סצנה|दृश्य|シーン|장면|[场場]景"#,
+    ].joined(separator: "|")
+    private static let placeholder = #"^(?:(?:\#(chapterWord))(?:[\s._:#-]*\p{Nd}+(?:\s*(?:/|of)\s*\p{Nd}+)?|[\s._:#-]+[ivxl]+)"#
+        + #"|\p{Nd}+[\s._:#-]*(?:\#(chapterWord))|第\s*[\p{Nd}一二三四五六七八九十百]+\s*[章幕场場]|제?\s*\p{Nd}+\s*장"#
+        + #"|#?\d{1,3}|\d{1,2}:\d{2}:\d{2}(?:[.,:]\d+)?)[.)]?$"#
+    private static let countedUnit = #"(?:^|[\s.])(?:day|night|week|month|year|hour|round|game|match|race|act|episode|lesson|jour|tag|d[ií]a|giorno|runde|folge|[eé]pisode|episodio|acte|akt|acto|atto)(?:$|[\s._:#-])"#
 
     /// Streaming rips often mark only the intro or credits. Returns those marks as
     /// ranges, or nil when the file has real chapters. Empty means no chapters.
@@ -106,12 +152,13 @@ public struct AutoChapters: Sendable {
 
         // Some OCR tracks repeatedly substitute uppercase I for lowercase L.
         let ocr = lines.lazy.filter { $0.text.range(of: "[a-z]I[a-z]", options: .regularExpression) != nil }.prefix(3).count == 3
+        let unnamed = Self.placeholders(original.map(\.title))
         var choices: [Opening] = []
         for (i, time) in times.enumerated() {
             let limit = i + 1 < times.count ? times[i + 1] : duration
             guard time >= 0, time < limit, limit <= duration else { continue }
             if !original.isEmpty {
-                guard Self.generic(original[i].title) else { continue }
+                guard unnamed[i] else { continue }
                 if let skip = anchors.first(where: { abs($0.start - time) <= 3 && abs($0.end - limit) <= 8 && $0.start < limit && $0.end > time }) {
                     labels.append(Mark(time, skip.text))
                     continue

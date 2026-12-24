@@ -13,13 +13,14 @@ enum PlayerAutoChapters {
                      duration: Double, title: String, episode: Bool, segments: [SkipSegment]) async -> [Mark] {
         let existing = original.map { Mark($0.time, $0.title) }
         let markers = AutoChapters.markers(existing, duration: duration)
+        let unnamed = AutoChapters.placeholders(original.map(\.title))
         guard #available(iOS 26, *), duration.isFinite, duration > 0, duration <= 86400,
-              markers != nil || original.contains(where: { AutoChapters.generic($0.title) }) else { return [] }
+              markers != nil || unnamed.contains(true) else { return [] }
         // the file's own marks match this cut, so they win over looked-up timings.
         let skips = (markers ?? []) + segments.filter { [.intro, .recap, .credits].contains($0.kind) }
             .map { PlayerTextCue(start: $0.start, end: $0.end, text: $0.kind.rawValue.capitalized) }
             .filter { skip in markers?.contains { $0.text == skip.text } != true }
-        let times = original.map { "\($0.time):\(AutoChapters.generic($0.title))" }.joined(separator: ",")
+        let times = zip(original, unnamed).map { "\($0.time):\($1)" }.joined(separator: ",")
         let edges = skips.map { "\($0.text) \($0.start)-\($0.end)" }.joined(separator: ",")
         let identity = [account, session.itemID, session.mediaSourceID, String(duration), times, edges].joined(separator: "|")
         let key = "navigator.chapters.v2." + SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()

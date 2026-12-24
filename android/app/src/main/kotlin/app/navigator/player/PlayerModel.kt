@@ -261,8 +261,9 @@ class PlayerModel(
     val list = server.ifEmpty { embeddedChapters }
     if (generated.isNotEmpty() && AutoChapters.markers(list.map { AutoChapters.Mark(it.startSeconds, it.name.orEmpty()) },
         session?.durationSeconds ?: Double.MAX_VALUE) != null) return generated.mapIndexed { index, mark -> PlayerChapterItem(index, mark.title, mark.time) }
+    val unnamed = if (generated.isEmpty()) emptyList() else AutoChapters.placeholders(list.map { it.name.orEmpty() })
     return list.mapIndexed { index, chapter ->
-      val title = if (generated.isNotEmpty() && AutoChapters.generic(chapter.name.orEmpty())) {
+      val title = if (unnamed.getOrNull(index) == true) {
         generated.firstOrNull { it.time == chapter.startSeconds }?.title ?: chapter.name
       } else chapter.name
       PlayerChapterItem(index, title, chapter.startSeconds, chapter.imageURL)

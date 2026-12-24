@@ -1,5 +1,6 @@
 package app.navigator.core.player
 
+import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.ln1p
@@ -77,11 +78,12 @@ class AutoChapters(
       }
     }
     val ocr = lines.asSequence().filter { ocrError.containsMatchIn(it.text) }.take(3).count() == 3
+    val unnamed = placeholders(original.map { it.title })
     openings = times.mapIndexedNotNull { i, time ->
       val limit = times.getOrNull(i + 1) ?: duration
       if (time < 0 || time >= limit || limit > duration) return@mapIndexedNotNull null
       if (original.isNotEmpty()) {
-        if (!generic(original[i].title)) return@mapIndexedNotNull null
+        if (!unnamed[i]) return@mapIndexedNotNull null
         val skip = anchors.firstOrNull { abs(it.start - time) <= 3 && abs(it.end - limit) <= 8 && it.start < limit && it.end > time }
         if (skip != null) {
           fixed += Mark(time, skip.text)
@@ -161,9 +163,49 @@ class AutoChapters(
     private val misread = Regex("""(?<=[a-z]|[a-z]I)I|\bI(?=[eiu]|a(?!n\b)|o(?!wa))""")
     private val bullet = Regex("""^\s*(?:\d+[.)]|[-*•])\s+""")
     private val ellipsis = Regex("""\.{2,}|…""")
-    private val numbered = Regex("""(?:(?:chapter|ch\.?|scene)[\s._:#-]*\d+|#?\d{1,3})[.)]?""", RegexOption.IGNORE_CASE)
+    private val chapterWord = listOf(
+      """chapter|ch\.?|chap\.?|chapitre|kapitel|kap\.?|cap[ií]tulo|cap\.?|cap[ií]tol|capitolul|capitolo|hoofdstuk|kapittel|kappale|luku""",
+      """kapitola|rozdzia[lł]|poglavl?je|fejezet|b[oö]l[uü]m|chương|phân cảnh|bab|bagian|глава|розділ|κεφάλαιο|פרק|الفصل|فصل|अध्याय|บทที่|チャプター|챕터|章[节節]""",
+      """scene|sc[eè]ne|szene|escena|cena|scena|sc[eé]na|kohtaus|jelenet|sahne|cảnh|сцена|σκηνή|סצנה|दृश्य|シーン|장면|[场場]景""",
+    ).joinToString("|")
+    private val placeholder = Regex(
+      """(?:(?:$chapterWord)(?:[\s._:#-]*\p{Nd}+(?:\s*(?:/|of)\s*\p{Nd}+)?|[\s._:#-]+[ivxl]+)""" +
+        """|\p{Nd}+[\s._:#-]*(?:$chapterWord)|第\s*[\p{Nd}一二三四五六七八九十百]+\s*[章幕场場]|제?\s*\p{Nd}+\s*장""" +
+        """|#?\d{1,3}|\d{1,2}:\d{2}:\d{2}(?:[.,:]\d+)?)[.)]?""",
+      RegexOption.IGNORE_CASE,
+    )
+    private val countedUnit = Regex(
+      """(?:^|[\s.])(?:day|night|week|month|year|hour|round|game|match|race|act|episode|lesson|jour|tag|d[ií]a|giorno|runde|folge|[eé]pisode|episodio|acte|akt|acto|atto)(?:$|[\s._:#-])""",
+      RegexOption.IGNORE_CASE,
+    )
+    private val lastNumber = Regex("""(|.*[^0-9])([0-9]{1,3})([^0-9]*)""")
     private val credits = Regex("""^\s*[\[(](end|closing) credits( roll| music)?[\])]""", RegexOption.IGNORE_CASE)
-    fun generic(title: String): Boolean = title.isBlank() || numbered.matches(title.trim())
+    /**
+     * Jellyfin titles unnamed and timecoded chapters "Chapter {n}" in the server's
+     * language, and discs use "Scene" or a bare number. Match the whole label so
+     * "Chapter 2: The Party" and years survive.
+     */
+    fun generic(title: String): Boolean = plain(title).let { it.isEmpty() || placeholder.matches(it) }
+
+    /**
+     * A list of words never covers every language or ripping tool. When most of the
+     * menu is one text that only counts up, the count is all it says. Numbers past
+     * the menu's length ("Apollo 11") and units people look for ("Day 2") are names.
+     */
+    fun placeholders(titles: List<String>): List<Boolean> {
+      val groups = titles.withIndex().groupBy({ (_, title) ->
+        val label = plain(title).lowercase()
+        lastNumber.matchEntire(label)?.destructured?.let { (before, _, after) -> "$before#$after" } ?: label
+      }, { (index, title) -> index to (lastNumber.matchEntire(plain(title))?.groupValues?.get(2)?.toInt() ?: 0) })
+      val counted = groups.filter { (text, marks) ->
+        marks.size >= 3 && marks.size * 2 >= titles.size && !countedUnit.containsMatchIn(text) &&
+          (marks.zipWithNext().all { (a, b) -> a.second < b.second } && marks.last().second <= titles.size || marks.all { it.second == 0 })
+      }.values.flatten().mapTo(mutableSetOf()) { it.first }
+      return titles.mapIndexed { index, title -> index in counted || generic(title) }
+    }
+
+    // full-width digits, colons and spaces become plain ones.
+    private fun plain(title: String): String = Normalizer.normalize(title, Normalizer.Form.NFKC).trim()
 
     /**
      * Streaming rips often mark only the intro or credits. Returns those marks as
