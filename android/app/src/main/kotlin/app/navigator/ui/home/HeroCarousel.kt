@@ -162,6 +162,7 @@ internal fun HeroCarousel(
   modifier: Modifier = Modifier,
   scrolled: () -> Float = { 0f },
   overscroll: ElasticOverscrollEffect? = null,
+  heroBlur: BlurTarget = rememberBlurTarget(),
   onLongPress: ((CatalogEntry) -> Unit)? = null,
 ) {
   val inspection = LocalInspectionMode.current
@@ -321,7 +322,6 @@ internal fun HeroCarousel(
   val travel = with(density) { min(160.dp, metrics.width * 0.32f).toPx() }
   val wide = metrics.isWide
   val copyAlignment = if (wide) Alignment.BottomStart else Alignment.BottomCenter
-  val heroBlur = rememberBlurTarget()
 
   Box(
     modifier
@@ -335,7 +335,7 @@ internal fun HeroCarousel(
       Modifier
         .fillMaxWidth()
         .height(artworkHeight)
-        // the info button and the dot rail blur the artwork under them.
+        // The account pill, info button and dots all sample this artwork.
         .blurTarget(heroBlur)
         .elasticBackdrop(overscroll)
         .clipToBounds()

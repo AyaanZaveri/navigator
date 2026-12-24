@@ -201,9 +201,10 @@ internal fun Modifier.controlGlass(
   fill: Color,
   glass: Backdrop? = LocalControlGlass.current,
   veil: Color = fill,
+  glassBlurRadius: Dp = BlurRadiusDp.dp,
 ): Modifier {
   val background = NavigatorTheme.palette.background
   if (!rememberUsesLiquidGlass()) return controlMaterial(shape, blur, fill, background)
-  if (glass != null) return liquidGlass(glass, shape, tint = veil)
+  if (glass != null) return liquidGlass(glass, shape, tint = veil, blurRadius = glassBlurRadius)
   return controlMaterial(shape, blur, fill, background).liquidGlassRim(shape)
 }

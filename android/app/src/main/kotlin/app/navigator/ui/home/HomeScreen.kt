@@ -10,6 +10,7 @@ import app.navigator.ui.theme.ControlMetrics
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
 import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.rememberGlassBackdrop
 import app.navigator.ui.components.rememberUsesLiquidGlass
 import androidx.compose.animation.AnimatedVisibility
@@ -433,8 +434,9 @@ internal fun HomeFeed(
     router?.reselections?.collect { tab -> if (tab == AppTab.home) listState.animateScrollToItem(0) }
   }
 
-  // the hero and rails, recorded for the account pill's liquid glass. the pill is outside this recording, so it
-  // never samples itself.
+  // Share the hero controls' artwork source for frosted glass. The pill stays outside
+  // both recordings so the Navigator mark and avatar never blur themselves.
+  val heroBlur = rememberBlurTarget()
   val pillGlass = if (rememberUsesLiquidGlass()) rememberGlassBackdrop(NavigatorTheme.palette.background) else null
   Box(modifier.fillMaxSize()) {
   LazyColumn(
@@ -454,6 +456,7 @@ internal fun HomeFeed(
     item(key = "hero", contentType = "hero") {
       when (heroState) {
         HomeHeroState.carousel -> HeroCarousel(
+          heroBlur = heroBlur,
           items = content?.featured.orEmpty(),
           metrics = metrics,
           signIn = signIn,
@@ -589,8 +592,10 @@ internal fun HomeFeed(
     derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < pillBottom }
   }
   if (onScreen) {
+    // parity: account.avatar-button
     AccountPill(
       overArtwork = true,
+      blur = heroBlur.takeIf { heroState == HomeHeroState.carousel },
       glass = pillGlass,
       modifier = Modifier
         .align(Alignment.TopEnd)

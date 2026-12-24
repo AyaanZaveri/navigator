@@ -80,8 +80,6 @@ fun AccountButton(
   val inspection = LocalInspectionMode.current
   val router = if (inspection) null else LocalAppRouter.current
   val interaction = remember { MutableInteractionSource() }
-  val frosted = blur != null && blurAvailable
-  val fill = if (overArtwork) controlFill(collapsed = false, glass = frosted) else if (frosted) palette.secondary.copy(alpha = 0.6f) else palette.secondary
   val label = stringResource(R.string.account_button_label)
   val account = rememberAccount()
   // a new control when liquid glass turns on or off: haze swapped into a live chain hangs.
@@ -103,7 +101,7 @@ fun AccountButton(
     Box(
       Modifier
         .size(ControlMetrics.compactHeight)
-        .accountSurface(blur, fill, glass, overArtwork)
+        .accountSurface(blur, glass, overArtwork)
         .indicationFrom(interaction, if (overArtwork) Color.White else palette.foreground),
       contentAlignment = Alignment.Center,
     ) {
@@ -154,8 +152,6 @@ fun AccountPill(
   val router = if (inspection) null else LocalAppRouter.current
   val askInteraction = remember { MutableInteractionSource() }
   val accountInteraction = remember { MutableInteractionSource() }
-  val frosted = blur != null && blurAvailable
-  val fill = if (overArtwork) controlFill(collapsed = false, glass = frosted) else if (frosted) palette.secondary.copy(alpha = 0.6f) else palette.secondary
   val tint = if (overArtwork) Color.White else palette.foreground
   val askLabel = stringResource(R.string.ask_navigator)
   val accountLabel = stringResource(R.string.account_button_label)
@@ -171,7 +167,7 @@ fun AccountPill(
         // the leading 4dp of touch space, as a lone round button has.
         .padding(start = AvatarInset)
         .size(width = half * 2, height = half)
-        .accountSurface(blur, fill, glass, overArtwork),
+        .accountSurface(blur, glass, overArtwork),
     )
     Row {
       Box(
@@ -234,14 +230,19 @@ fun AccountPill(
 }
 
 /**
- * The account control's capsule ([controlGlass]). Over artwork, its glass
- * takes the title page's dark veil with white glyphs in both themes: at half
- * strength the white mark fell to about 2.2:1 over a white sky, and the full
- * veil keeps about 4.8:1 over white.
+ * Keep the same dark tint and blur radius for frosted and Liquid Glass over
+ * artwork. A bright sky stays bright even when blurred, so the white mark
+ * needs the full tint in both themes.
  */
 @Composable
-private fun Modifier.accountSurface(blur: BlurTarget?, fill: Color, glass: Backdrop?, overArtwork: Boolean): Modifier =
-  controlGlass(CircleShape, blur, fill, glass, veil = if (overArtwork) FixedPalette.detailControlTint else fill)
+private fun Modifier.accountSurface(blur: BlurTarget?, glass: Backdrop?, overArtwork: Boolean): Modifier {
+  if (overArtwork) {
+    return controlGlass(CircleShape, blur, FixedPalette.detailControlTint, glass, glassBlurRadius = ControlBlurRadius)
+  }
+  val secondary = NavigatorTheme.palette.secondary
+  val fill = if (blur != null && blurAvailable) secondary.copy(alpha = 0.6f) else secondary
+  return controlGlass(CircleShape, blur, fill, glass)
+}
 
 /** The avatar's gap to the capsule's top, bottom and trailing end. */
 private val AvatarInset = 4.dp

@@ -2,12 +2,22 @@ package app.navigator.ui.components
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.Palette
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class LayeredMaterialTest {
+  @Test
+  fun `the white Navigator mark stays legible over bright artwork`() {
+    // Solid white is the brightest possible backdrop, even after blur.
+    val tint = FixedPalette.detailControlTint
+    fun overWhite(channel: Float) = channel * tint.alpha + (1f - tint.alpha)
+    val pill = Color(overWhite(tint.red), overWhite(tint.green), overWhite(tint.blue))
+    assertTrue(contrast(Color.White, pill) >= 4.5f)
+  }
+
   @Test
   fun `sheet text keeps its contrast over any page color`() {
     for (palette in listOf(Palette.light, Palette.dark)) {
