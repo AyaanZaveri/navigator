@@ -90,7 +90,8 @@ fun LiveGroupSheet(live: LiveTVModel, onDismiss: () -> Unit) {
   val hidden by live.hiddenGroups.collectAsStateWithLifecycle()
   val selected by live.selected.collectAsStateWithLifecycle()
   val query = rememberTextFieldState()
-  var editing by remember { mutableStateOf(false) }
+  // with every group hidden there is none to choose, so open on the switches that bring them back.
+  var editing by remember { mutableStateOf(live.providerGroups.let { all -> all.isNotEmpty() && all.all { it is LiveChannelGroup.Named && it.name in hidden } }) }
   val term = query.text.trim().toString()
   val providers = remember(live, groups) { live.providerGroups }
   val all = remember(live, groups, hidden, editing) { if (editing) live.providerGroups else live.choices }

@@ -188,8 +188,15 @@ private struct LiveGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(HapticsService.self) private var haptics
     @State private var query = ""
-    @State private var editing = false
+    @State private var editing: Bool
     @FocusState private var searching: Bool
+
+    init(live: LiveTVModel) {
+        self.live = live
+        // with every group hidden there is none to choose, so open on the switches that bring them back.
+        let groups = live.providerGroups
+        _editing = State(initialValue: !groups.isEmpty && groups.allSatisfy { live.isHidden($0) })
+    }
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
