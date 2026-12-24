@@ -112,7 +112,7 @@ internal fun LetterScrubber(
   index: LibraryLetterIndex?,
   order: LibrarySortOrder,
   current: () -> String?,
-  onJump: (letter: String, final: Boolean) -> Unit,
+  onJump: (letter: String) -> Unit,
   modifier: Modifier = Modifier,
   endInset: androidx.compose.ui.unit.Dp = 20.dp,
 ) {
@@ -127,13 +127,15 @@ internal fun LetterScrubber(
   var dragging by remember { mutableStateOf<String?>(null) }
   var fingerY by remember { mutableFloatStateOf(0f) }
   val jump by rememberUpdatedState(onJump)
+  // the gesture outlives the composition that started it, so it reads the counts here, not the ones it began with.
+  val counts by rememberUpdatedState(index)
   val label = stringResource(R.string.library_letters_label)
   val nextLabel = stringResource(R.string.library_letters_next)
   val previousLabel = stringResource(R.string.library_letters_previous)
   val symbols = stringResource(R.string.library_letter_symbols)
   val shown = current()
   // before the counts arrive every letter is the same, and no letter is the current one.
-  fun hasTitles(letter: String) = index?.hasTitles(letter) ?: true
+  fun hasTitles(letter: String) = counts?.hasTitles(letter) ?: true
   fun spoken(letter: String) = if (letter == "#") symbols else letter
 
   BoxWithConstraints(modifier.fillMaxSize()) {
@@ -156,8 +158,8 @@ internal fun LetterScrubber(
               val letter = letters[LetterScrubberMath.nearestWithTitles(letters, touched, ::hasTitles) ?: return]
               if (letter == dragging) return
               dragging = letter
-              if (index != null) haptics.play(HapticFeedback.railDot)
-              jump(letter, false)
+              if (counts != null) haptics.play(HapticFeedback.railDot)
+              jump(letter)
             }
             select(down.position.y)
             down.consume()
@@ -165,8 +167,6 @@ internal fun LetterScrubber(
               select(change.position.y)
               change.consume()
             }
-            // lifting the finger lands the jump at once, without the scrub's pause.
-            dragging?.let { jump(it, true) }
             dragging = null
           }
         }
@@ -175,11 +175,11 @@ internal fun LetterScrubber(
           shown?.let { stateDescription = spoken(it) }
           customActions = listOf(
             CustomAccessibilityAction(label = nextLabel) {
-              LetterScrubberMath.step(letters, shown ?: letters.first(), 1, ::hasTitles)?.let { jump(it, true) }
+              LetterScrubberMath.step(letters, shown ?: letters.first(), 1, ::hasTitles)?.let { jump(it) }
               true
             },
             CustomAccessibilityAction(label = previousLabel) {
-              LetterScrubberMath.step(letters, shown ?: letters.last(), -1, ::hasTitles)?.let { jump(it, true) }
+              LetterScrubberMath.step(letters, shown ?: letters.last(), -1, ::hasTitles)?.let { jump(it) }
               true
             },
           )

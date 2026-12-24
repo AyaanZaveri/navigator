@@ -1,5 +1,8 @@
 package app.navigator.core
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -486,6 +489,30 @@ class LibraryBrowseRequestTests {
     }
     val source = JellyfinLibraryBrowseSource(service(http))
     assertTrue(runCatching { source.libraryLetterIndex(LibraryQuery(libraryID = jf("lib"))) }.exceptionOrNull() is LibraryLettersUnavailable)
+  }
+
+  @Test
+  fun `a page out of title order settles the letters before the counts answer`() = runTest {
+    val names = ('a'..'x').map { "$it title" }.shuffled(java.util.Random(3))
+    val hold = CountDownLatch(1)
+    val counted = AtomicBoolean(false)
+    val http = StubHttp { request ->
+      if (request.path != "/Items") return@StubHttp null
+      if (request.query("limit") == "0") {
+        // a slow server: no count answers until the test is over.
+        hold.await(10, TimeUnit.SECONDS)
+        counted.set(true)
+        return@StubHttp StubResponse(200, """{"TotalRecordCount":${names.size},"Items":[],"StartIndex":0}""")
+      }
+      StubResponse(200, """{"TotalRecordCount":${names.size},"Items":${rows(names)},"StartIndex":0}""")
+    }
+    try {
+      val source = JellyfinLibraryBrowseSource(service(http))
+      assertTrue(runCatching { source.libraryLetterIndex(LibraryQuery(libraryID = jf("lib"))) }.exceptionOrNull() is LibraryLettersUnavailable)
+      assertFalse(counted.get())
+    } finally {
+      hold.countDown()
+    }
   }
 
   @Test

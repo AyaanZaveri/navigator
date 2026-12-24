@@ -10,6 +10,9 @@ import SwiftUI
 final class LibraryScrollState {
     /// The first item at the top of the screen.
     var topIndex = 0
+    /// The letter of the last jump, which the scrubber keeps lit while its
+    /// row is at the top.
+    var pickedLetter: String?
 }
 
 // the grid is a swiftui lazyvgrid, not a uicollectionview. every cell has a
@@ -73,7 +76,7 @@ struct LibraryGrid: View {
         .refreshable { await model.refresh() }
         .overlay(alignment: .trailing) {
             if model.showsLetterIndex {
-                LetterIndexOverlay(letters: model.letters, order: model.preferences.order, scroll: scroll, jump: jump)
+                LetterIndexOverlay(letters: model.letters, order: model.preferences.order, layout: layout, scroll: scroll, jump: jump)
                     // a quick fade in, a quicker one out, and no movement; at once with reduce motion.
                     .transition(reduceMotion ? .identity : .asymmetric(
                         insertion: .opacity.animation(Motion.easeOut(0.15)),
@@ -371,6 +374,7 @@ struct LibraryGrid: View {
         let screen = layout.columns * layout.rows(filling: viewportHeight)
         store.land(on: index..<min(total, index + screen))
         scroll.topIndex = index
+        scroll.pickedLetter = letter
         model.anchorIndex = index
     }
 }
@@ -391,11 +395,20 @@ private struct LetterIndexOverlay: View {
     /// Nil until the counts arrive.
     let letters: LibraryLetterIndex?
     let order: LibrarySortOrder
+    let layout: LibraryGridLayout
     let scroll: LibraryScrollState
     let jump: (String) -> Void
 
+    private var current: String? {
+        guard let letters else { return nil }
+        // the chosen letter stays lit until the grid moves off its row, so the rail agrees with the finger: that
+        // row can start with titles of the letter before.
+        if let picked = scroll.pickedLetter, layout.rowStart(letters.offset(of: picked, order: order)) == scroll.topIndex { return picked }
+        return letters.letter(at: scroll.topIndex, order: order)
+    }
+
     var body: some View {
-        LibraryLetterScrubber(index: letters, order: order, current: letters?.letter(at: scroll.topIndex, order: order), jump: jump)
+        LibraryLetterScrubber(index: letters, order: order, current: current, jump: jump)
             .padding(.vertical, Spacing.s)
     }
 }

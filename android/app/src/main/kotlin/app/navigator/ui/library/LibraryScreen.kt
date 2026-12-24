@@ -132,7 +132,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -480,6 +479,8 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
   val service by container.appModel.service.collectAsStateWithLifecycle()
   val clearance = LocalTabBarClearance.current
   val gridState = viewModel.gridState
+  // a jump stops its row below the bar's frosted foot, which reaches 16dp under the buttons, with a little air.
+  val landing = -with(density) { (Spacing.l + Spacing.s).roundToPx() }
 
   androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val fontScale = density.fontScale
@@ -553,7 +554,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
     LaunchedEffect(layout.columns) {
       if (lastColumns.intValue != layout.columns) {
         lastColumns.intValue = layout.columns
-        gridState.scrollToItem(if (model.anchorIndex < 0) 0 else layout.rowStart(model.anchorIndex) + 1)
+        if (model.anchorIndex < 0) gridState.scrollToItem(0) else gridState.scrollToItem(layout.rowStart(model.anchorIndex) + 1, landing)
       }
     }
     LaunchedEffect(gridState) {
@@ -663,21 +664,15 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
     // and the counts only tint them when they land.
     val letters = state.letters
     val count = total ?: 0
-    var pending by remember { mutableStateOf<String?>(null) }
     val order = state.preferences.order
+    // the letter of the last jump. the row it lands on can start with titles of the letter before.
+    var picked by remember { mutableStateOf<String?>(null) }
     fun jump(index: LibraryLetterIndex, letter: String) {
       val target = layout.rowStart(index.offset(letter, order))
-      scope.launch { gridState.scrollToItem(target + 1) }
+      picked = letter
+      scope.launch { gridState.scrollToItem(target + 1, landing) }
       store.land(on = target until min(count, target + screenItems))
       model.anchorIndex = target
-    }
-    // a scrub moves through letters faster than pages load, so it waits a moment on each one.
-    LaunchedEffect(pending, letters) {
-      val letter = pending ?: return@LaunchedEffect
-      val index = letters ?: return@LaunchedEffect
-      delay(80)
-      jump(index, letter)
-      pending = null
     }
     // a touch before the counts arrived jumps as they land.
     LaunchedEffect(letters) {
@@ -695,17 +690,18 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
         modifier = Modifier.padding(top = topInset),
         index = letters,
         order = order,
-        current = { letters?.letter(at = gridState.firstFullyVisibleTitle(), order = order) },
-        onJump = { letter, final ->
-          if (letters == null) {
-            // no counts yet: ask for this letter's first and jump when they land.
-            model.requestLetter(letter)
-          } else if (final) {
-            pending = null
-            jump(letters, letter)
-          } else {
-            pending = letter
+        current = {
+          letters?.let { index ->
+            val top = gridState.firstFullyVisibleTitle()
+            // the chosen letter stays lit until the grid moves off its row, so the rail agrees with the finger.
+            picked?.takeIf { layout.rowStart(index.offset(it, order)) == top } ?: index.letter(at = top, order = order)
           }
+        },
+        onJump = { letter ->
+          // no counts yet: ask for this letter's first and jump when they land. with counts, the grid follows the
+          // finger at once: a pause per letter would hold it still for as long as the finger moves. pages stay
+          // cheap, because each landing drops the loads of the letters already passed.
+          if (letters == null) model.requestLetter(letter) else jump(letters, letter)
         },
       )
     }
