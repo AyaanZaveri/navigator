@@ -3,6 +3,7 @@ package app.navigator.core
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -98,10 +99,20 @@ public class AppModel(
   private val _homeStore = MutableStateFlow(HomeStore())
   public val homeStore: StateFlow<HomeStore> = _homeStore.asStateFlow()
 
+  private var liveListings: LiveListings? = null
+  private var listingsJob: Job? = null
+
   private val _liveTV = MutableStateFlow<LiveTVModel?>(null)
 
   /** Live TV on the signed-in server. Null when signed out. */
   public val liveTV: StateFlow<LiveTVModel?> = _liveTV.asStateFlow()
+
+  /** Where the names and the guide data of the channels come from. */
+  public var channelSource: ChannelLogoSource = ChannelLogoSource.automatic
+    set(value) {
+      field = value
+      liveListings?.follow(value)
+    }
 
   init {
     // A new provider or token changes the titles, so Home loads them again
@@ -227,13 +238,17 @@ public class AppModel(
     val service = _service.value ?: return
     val session = service.session
     _liveTV.value?.retire()
+    val listings = LiveListings(JellyfinLiveTVSource(service), channelSource)
+    liveListings = listings
     val model = LiveTVModel(
-      source = JellyfinLiveTVSource(service),
+      source = listings,
       accountKey = "${session.server}|${session.userID}",
       defaults = defaults,
       scope = scope,
     )
     _liveTV.value = model
+    listingsJob?.cancel()
+    listingsJob = scope.launch { listings.changes().collect { model.relist() } }
     scope.launch { model.checkAvailability() }
   }
 
@@ -253,6 +268,8 @@ public class AppModel(
     _account.value = null
     _liveTV.value?.retire()
     _liveTV.value = null
+    listingsJob?.cancel()
+    liveListings = null
     _homeStore.value = makeHomeStore(library = null)
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedOut

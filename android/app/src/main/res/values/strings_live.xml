@@ -85,6 +85,8 @@
     <string name="live_player_previous_none">Previous channel</string>
     <string name="live_player_next_none">Next channel</string>
     <string name="live_player_channels">Channels</string>
+    <string name="live_player_versions">Versions</string>
+    <string name="live_player_versions_state">%1$d versions, %2$s</string>
     <string name="live_player_channel_program">%1$s, ends at %2$s</string>
     <string name="live_player_quality">Picture quality: %1$s</string>
     <string name="live_player_progress">Program progress</string>
@@ -97,11 +99,11 @@
     <string name="live_player_unavailable_hint">The channel may be off the air. Try again, or choose another channel.</string>
 
     <!-- settings, as ChannelLogoSettingsSection.swift -->
-    <string name="settings_channel_logos">Channel logos</string>
+    <string name="settings_channel_logos">Channel names, logos and guide</string>
     <string name="settings_channel_logos_automatic">Automatic</string>
-    <string name="settings_channel_logos_automatic_message">Live TV uses your server\'s logos. Small or missing logos come from public collections.</string>
-    <string name="settings_channel_logos_epg_message">Live TV uses logos from iptv-epg.org first. This downloads a channel list for each country, up to about 1&#160;MB, once a week.</string>
-    <string name="settings_channel_logos_server_message">Live TV uses only the logos from your server.</string>
+    <string name="settings_channel_logos_automatic_message">Live TV uses your server\'s logos and guide. Small or missing logos come from public collections.</string>
+    <string name="settings_channel_logos_epg_message">Live TV uses names, logos and guide data from iptv-epg.org first, then your server\'s. Every two days on Wi-Fi, this downloads the guide for each country your channels are from. The US guide is about 65&#160;MB. Most others are under 20&#160;MB.</string>
+    <string name="settings_channel_logos_server_message">Live TV uses only the names, logos and guide from your server.</string>
 
     <!-- credits, as LicensesView.swift -->
     <string name="licenses_use_channel_logos">Channel logos</string>

@@ -41,6 +41,7 @@ import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import app.navigator.core.ExternalSubtitle
 import app.navigator.core.PlaybackClient
+import app.navigator.core.PlayerVideoFacts
 import app.navigator.core.player.PlayerSyncMath
 import app.navigator.core.player.PlayerVideoFit
 import java.io.File
@@ -224,7 +225,10 @@ class ExoPlayerEngine(
   private fun videoFacts(): PlayerVideoFacts? {
     val format = player.videoFormat ?: return null
     if (format.width <= 0 || format.height <= 0) return null
-    return PlayerVideoFacts(format.width, format.height, format.frameRate.takeIf { it > 0 }?.toDouble() ?: frameRate.rate)
+    // the count beats what the stream says, which changed from minute to minute on one channel.
+    val counted = frameRate.rate
+    if (counted != null) return PlayerVideoFacts(format.width, format.height, counted, isCounted = true)
+    return PlayerVideoFacts(format.width, format.height, format.frameRate.takeIf { it > 0 }?.toDouble())
   }
 
   /** Adds how far a live stream can go back. */

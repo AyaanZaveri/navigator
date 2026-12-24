@@ -9,7 +9,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.navigator.ask.AskEngines
 import app.navigator.core.AppModel
 import app.navigator.core.AppSettings
-import app.navigator.core.EPGLogoDirectory
+import app.navigator.core.EPGDirectory
+import app.navigator.core.EPGSchedules
 import app.navigator.core.JellyfinService
 import app.navigator.core.KeychainStore
 import app.navigator.core.MetadataSettings
@@ -89,7 +90,7 @@ class AppContainer(
     defaults = settingsStore,
     metadataSettings = metadataSettings,
     http = http,
-  )
+  ).also { it.channelSource = appSettings.channelLogoSource.value }
 
   /** Skip segment actions, online skip timings and the still watching check. */
   val playbackPreferences: PlaybackPreferences
@@ -138,7 +139,10 @@ class AppContainer(
       // cards and wordmarks reach these like the swift `.shared` singletons; previews leave them null.
       ImagePipeline.install(ImagePipeline(app, imageLoader))
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
-      EPGLogoDirectory.configureShared(File(app.cacheDir, "Navigator/ChannelLogos"))
+      EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"))
+      // the big guide files come only on an unmetered network with the data saver off.
+      val prefetchNetwork = AndroidPrefetchNetwork(app)
+      EPGSchedules.configureShared(File(app.cacheDir, "Navigator/EPGSchedules")) { !prefetchNetwork.isExpensive && !prefetchNetwork.isConstrained }
       LiveLogoTiles.install(app)
       // title prefetch warms pages with the title page's own loading and artwork rules.
       TitlePrefetch.shared.page = TitlePageRules(settingsStore)

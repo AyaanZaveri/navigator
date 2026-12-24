@@ -3,11 +3,26 @@ package app.navigator.core
 import java.text.Normalizer
 import java.time.Instant
 import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** A TV channel on the server. */
+/**
+ * A TV channel. Providers list the same channel many times, once per
+ * picture size and once per provider, so one channel can stand for several
+ * of the server's: the first one, and its [copies].
+ */
+// the primary constructor holds every field, so `copy` works for all of them. build a new channel with the invoke below.
 public data class LiveChannel(
   val id: String,
+  /** What the app calls it. */
   val name: String,
+  /** The provider's own name for it, with its marks: "CA | Cable Pulse 24 (CP24) [HD]". */
+  val serverName: String,
+  /** The server's name without the marks. */
+  internal val plainName: String,
+  /** The same for every copy of a channel. See [ChannelIdentity]. */
+  val identity: String,
+  /** What the server's name says about the picture. */
+  val quality: ChannelQuality,
   val number: String? = null,
   val logo: ImageRef? = null,
   val isFavorite: Boolean = false,
@@ -15,8 +30,104 @@ public data class LiveChannel(
   val current: LiveProgram? = null,
   /** The provider's group the channel is in. */
   val group: String? = null,
+  /** The server has guide data for it. */
+  internal val airs: Boolean = false,
+  /** The channel in IPTV-EPG's guide, when that is the source. */
+  val listing: EPGListing? = null,
+  /** The server's other channels that show the same thing. */
+  val copies: List<LiveChannel> = emptyList(),
 ) {
+  public companion object {
+    public operator fun invoke(
+      id: String,
+      name: String,
+      number: String? = null,
+      logo: ImageRef? = null,
+      isFavorite: Boolean = false,
+      current: LiveProgram? = null,
+      group: String? = null,
+    ): LiveChannel {
+      val parsed = ChannelIdentity(name, group = group)
+      return LiveChannel(
+        id = id, name = name, serverName = name, plainName = parsed.title, identity = parsed.key ?: "id:$id", quality = parsed.quality,
+        number = number, logo = logo, isFavorite = isFavorite, current = current, group = group, airs = current != null,
+      )
+    }
+  }
+
+  /** Every one of the server's channels behind this one, in the server's order. */
+  public val versions: List<LiveChannel>
+    get() = if (copies.isEmpty()) listOf(this) else listOf(copy(copies = emptyList())) + copies
+
+  /** The versions in the order to try them in. */
+  public val bestFirst: List<LiveChannel>
+    get() = versions.withIndex().sortedWith(compareByDescending<IndexedValue<LiveChannel>> { it.value.quality.rank }.thenBy { it.index })
+      .map { it.value }
+
+  /** The viewer marked this one or a copy. */
+  public val hasFavorite: Boolean get() = isFavorite || copies.any { it.isFavorite }
+
+  /** The server's channel to read the schedule of: some copies have none. */
+  // a program set on a copy of the channel counts as guide data, as in swift's didSet.
+  internal val scheduleID: String get() = if (airs || current != null) id else copies.firstOrNull { it.airs || it.current != null }?.id ?: id
+
   internal fun isIn(groups: Set<String>): Boolean = group != null && group in groups
+}
+
+/**
+ * Folds copies of a channel into the first of them, so no row moves while
+ * a list is read. Swift's struct is changed in place here.
+ */
+internal class LiveChannelMerger(channels: List<LiveChannel> = emptyList()) {
+  private val _rows = ArrayList<LiveChannel>()
+  private val places = HashMap<String, Int>()
+  private val ids = HashSet<String>()
+
+  val rows: List<LiveChannel> get() = _rows
+
+  init {
+    for (channel in channels) add(channel)
+  }
+
+  /** Adds a channel and returns its row. The same one twice counts once. */
+  fun add(channel: LiveChannel): Int {
+    val place = places[channel.identity]
+    if (place == null) {
+      places[channel.identity] = _rows.size
+      ids.addAll(channel.versions.map { it.id })
+      _rows.add(channel)
+      return _rows.size - 1
+    }
+    for (copy in channel.versions) {
+      if (!ids.add(copy.id)) continue
+      var row = _rows[place]
+      row = row.copy(copies = row.copies + copy, logo = row.logo ?: copy.logo)
+      // one provider writes "DISCOVERY LIFE" and the next "Discovery Life".
+      if (row.listing == null && (copy.listing != null || (shouts(row.name) && !shouts(copy.name)))) {
+        row = row.copy(listing = copy.listing, name = copy.name)
+      }
+      _rows[place] = row
+    }
+    return place
+  }
+
+  fun row(of: String): LiveChannel? = places[of]?.let { _rows[it] }
+
+  /** Changes every copy of one of the server's channels. */
+  fun setFavorite(favorite: Boolean, channelID: String) {
+    for (index in _rows.indices) {
+      var row = _rows[index]
+      if (row.id == channelID) row = row.copy(isFavorite = favorite)
+      if (row.copies.any { it.id == channelID }) {
+        row = row.copy(copies = row.copies.map { if (it.id == channelID) it.copy(isFavorite = favorite) else it })
+      }
+      _rows[index] = row
+    }
+  }
+
+  /** A word of capitals only that is too long for initials. */
+  private fun shouts(name: String): Boolean =
+    name == name.uppercase(Locale.ROOT) && name.split(' ').any { word -> word.count { it.isLetter() } > 4 }
 }
 
 /**
@@ -25,12 +136,19 @@ public data class LiveChannel(
  */
 // "tsn" is also inside "Sportsnet", which must not come before TSN.
 public fun List<LiveChannel>.bestMatches(term: String): List<LiveChannel> {
-  val wanted = searchWords(term)
+  // without the spaces: "cp24" is "CP 24".
+  val wanted = searchWords(term).replace(" ", "")
   if (wanted.isEmpty()) return this
+  /** The first word the search starts at. */
+  fun place(text: String): Int? {
+    val words = searchWords(text).split(' ').filter { it.isNotEmpty() }
+    return words.indices.firstOrNull { words.subList(it, words.size).joinToString("").startsWith(wanted) }
+  }
   val parts = List(3) { mutableListOf<LiveChannel>() }
   for (channel in this) {
-    val name = searchWords(channel.name)
-    parts[if (name.startsWith(wanted)) 0 else if (name.contains(" $wanted")) 1 else 2].add(channel)
+    // the provider's name counts too: "Cable Pulse 24" is there only.
+    val first = listOfNotNull(place(channel.name), place(channel.plainName)).minOrNull()
+    parts[if (first == null) 2 else if (first == 0) 0 else 1].add(channel)
   }
   return parts.flatten()
 }
@@ -72,6 +190,11 @@ public data class LiveProgram(
 ) {
   public fun isAiring(at: Instant): Boolean = start <= at && at < end
 
+  /** It is from IPTV-EPG and not from the server. */
+  internal val isListed: Boolean get() = id.startsWith(listedPrefix)
+
+  internal fun on(channelID: String): LiveProgram = copy(channelID = channelID)
+
   /** How much of the program has aired, from 0 to 1. */
   public fun progress(at: Instant): Double {
     val length = seconds(start, end)
@@ -80,6 +203,10 @@ public data class LiveProgram(
   }
 
   private fun seconds(from: Instant, to: Instant): Double = java.time.Duration.between(from, to).toMillis() / 1000.0
+
+  internal companion object {
+    const val listedPrefix: String = "epg:"
+  }
 }
 
 /**
@@ -152,14 +279,34 @@ internal val LiveChannelGroup.query: List<Pair<String, String?>>
     is LiveChannelGroup.InCategory -> listOf(category.parameter to "true")
   }
 
-public data class LiveChannelPage(val channels: List<LiveChannel>, val total: Int)
+public data class LiveChannelPage(
+  val channels: List<LiveChannel>,
+  val total: Int,
+  /** How far the server's answer went. One without a name is not in `channels`. */
+  val read: Int = channels.size,
+)
 
 /** One way to open a channel. A channel can have several, best first. */
 // never log the url: a provider puts the account's name and password in it.
-public data class LiveStream(val url: String, val headers: Map<String, String> = emptyMap()) {
+public data class LiveStream(
+  val url: String,
+  val headers: Map<String, String> = emptyMap(),
+  /** The server makes this stream itself, so its picture is not the channel's own. */
+  val isConverted: Boolean = false,
+) {
+  public val isPlaylist: Boolean
+    get() = (url.toHttpUrlOrNull()?.encodedPath ?: url.substringBefore('?')).substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT) == "m3u8"
+
   // a data class would print the url.
   override fun toString(): String = "LiveStream"
 }
+
+/** Where a channel's stream comes from, as far as the server says. */
+public data class LiveOrigin(
+  val name: String,
+  /** The name of the provider, not only of this one stream. */
+  val isProvider: Boolean,
+)
 
 public data class LivePlayback(
   val streams: List<LiveStream>,
@@ -180,7 +327,25 @@ public interface LiveTVSource {
 
   public suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram>
 
+  /**
+   * The same for channels with copies: the programs name the channel itself.
+   * Swift overloads `livePrograms`; the two lists share one JVM signature.
+   */
+  public suspend fun liveProgramsFor(channels: List<LiveChannel>, from: Instant, to: Instant): List<LiveProgram> {
+    val ids = channels.associate { it.scheduleID to it.id }
+    return livePrograms(channels.map { it.scheduleID }, from = from, to = to).map { it.on(ids[it.channelID] ?: it.channelID) }
+  }
+
+  /** The channels as the app calls them. */
+  public suspend fun named(channels: List<LiveChannel>): List<LiveChannel> = channels
+
   public suspend fun setLiveFavorite(favorite: Boolean, channelID: String)
+
+  /** Channels whose name matches, in the server's order. */
+  public suspend fun searchLiveChannels(term: String): List<LiveChannel> = emptyList()
+
+  /** The provider behind a channel, when the server says. */
+  public suspend fun liveOrigin(channelID: String): LiveOrigin? = null
 }
 
 // MARK: Guide layout

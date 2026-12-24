@@ -1,12 +1,16 @@
 package app.navigator.core
 
 import java.time.Instant
+import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -30,6 +34,7 @@ public class LiveTVModel(
   scope: CoroutineScope,
   /** The waits before the groups are asked for again after a failure. */
   private val groupRetries: List<Duration> = listOf(2.seconds, 6.seconds, 15.seconds),
+  private val closingTime: Duration = 2.seconds,
 ) {
   // its own job, so signing out stops the guide's loads.
   private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -56,6 +61,21 @@ public class LiveTVModel(
    * Their channels leave the guide and Search. Favorites always stay.
    */
   public val hiddenGroups: StateFlow<Set<String>> = _hiddenGroups.asStateFlow()
+
+  private val origins = HashMap<String, LiveOrigin>()
+
+  private val _pictures = MutableStateFlow(
+    defaults.getBytes("livetv.pictures.$accountKey")
+      ?.let { runCatching { NavigatorJson.decodeFromString<Map<String, PlayerVideoFacts>>(it.decodeToString()) }.getOrNull() }
+      .orEmpty(),
+  )
+
+  /** The pictures this device has seen, by the server's id for each version. */
+  public val pictures: StateFlow<Map<String, PlayerVideoFacts>> = _pictures.asStateFlow()
+
+  /** The versions that gave no picture, so they are not asked again and again. */
+  private val unmeasured = HashSet<String>()
+  private var measuring: Job? = null
 
   /** What the guide on screen leaves out. */
   private var guideHides: Set<String> = _hiddenGroups.value
@@ -165,7 +185,8 @@ public class LiveTVModel(
       source.liveChannels(LiveChannelGroup.Favorites, startIndex = 0, limit = favoriteLimit)
     }.getOrNull() ?: return
     // a server that ignores the filter returns every channel.
-    val found = withCurrentPrograms(page.channels.filter { it.isFavorite }, now = now)
+    val named = source.named(page.channels.filter { it.isFavorite })
+    val found = withCurrentPrograms(LiveChannelMerger(named).rows, now = now)
     currentCoroutineContext().ensureActive()
     _favorites.value = found
   }
@@ -173,24 +194,138 @@ public class LiveTVModel(
   /** The channels with what is on now. Without a schedule they come back as they are. */
   public suspend fun withCurrentPrograms(channels: List<LiveChannel>, now: Instant = Instant.now()): List<LiveChannel> {
     if (channels.isEmpty()) return channels
-    val programs = runCatchingCancellable { source.livePrograms(channels.map { it.id }, from = now, to = now) }.getOrNull()
+    val programs = runCatchingCancellable { source.liveProgramsFor(channels, from = now, to = now) }.getOrNull()
       ?: return channels
     // the first one wins when a schedule overlaps itself.
     val airing = programs.filter { it.isAiring(now) }.asReversed().associateBy { it.channelID }
     return channels.map { it.copy(current = airing[it.id]) }
   }
 
-  public fun isFavorite(channel: LiveChannel): Boolean = _favorites.value.any { it.id == channel.id }
+  // MARK: Search and versions
+
+  /** Channels whose name matches, one for all the copies of each. */
+  public suspend fun search(term: String, limit: Int = 20): List<LiveChannel> {
+    val found = source.named(find(spellings(term)).filter { !it.isIn(_hiddenGroups.value) })
+    return LiveChannelMerger(found).rows.bestMatches(term).take(limit)
+  }
+
+  /**
+   * Every one of the server's channels that shows the same as this one,
+   * the ones to try first at the start.
+   */
+  // a rail or a group can have one copy of a channel while the server has more.
+  public suspend fun versions(of: LiveChannel): List<LiveChannel> {
+    val merged = LiveChannelMerger(listOf(of))
+    _guide.value.row(like = of.identity)?.let { merged.add(it) }
+    runCatchingCancellable { find(clues(merged.rows[0].versions)) }.getOrNull()?.let { found ->
+      for (copy in found) if (copy.identity == of.identity && !copy.isIn(_hiddenGroups.value)) merged.add(copy)
+    }
+    return merged.rows[0].bestFirst
+  }
+
+  /** The answers to some searches, in order. */
+  private suspend fun find(terms: List<String>): List<LiveChannel> = coroutineScope {
+    terms.map { term -> async { source.searchLiveChannels(term) } }.awaitAll().flatten()
+  }
+
+  /** The version the viewer chose for a channel the last time. */
+  public fun chosenVersion(of: LiveChannel): String? = choices("livetv.versions")[of.identity]
+
+  public fun choose(versionID: String, of: LiveChannel) {
+    val all = choices("livetv.versions") + (of.identity to versionID)
+    defaults.setString("livetv.versions.$accountKey", NavigatorJson.encodeToString(all))
+  }
+
+  /** The picture of a version, when this device has seen it. */
+  // the server does not know it before something opens the stream.
+  public fun picture(of: String): PlayerVideoFacts? = _pictures.value[of]
+
+  public fun remember(picture: PlayerVideoFacts, of: String) {
+    val facts = _pictures.value[of]?.updated(picture) ?: picture
+    if (_pictures.value[of] == facts) return
+    _pictures.value = _pictures.value + (of to facts)
+    defaults.setBytes("livetv.pictures.$accountKey", NavigatorJson.encodeToString(_pictures.value).encodeToByteArray())
+  }
+
+  /**
+   * Learns the pictures of a channel's versions, one at a time, while
+   * `playingID` plays or after it closed.
+   */
+  // most providers allow one stream at a time and cut off the older one. so
+  // while a version plays only other providers get asked, and after it only its own.
+  public fun measurePictures(
+    of: List<LiveChannel>,
+    besides: String,
+    playing: Boolean,
+    measure: suspend (LiveChannel) -> PlayerVideoFacts?,
+  ) {
+    val before = measuring
+    before?.cancel()
+    measuring = scope.launch {
+      before?.join()
+      // the provider needs a moment to see that its stream closed.
+      if (!playing) delay(closingTime)
+      val own = of.firstOrNull { it.id == besides } ?: return@launch
+      val provider = runCatchingCancellable { provider(own) }.getOrNull() ?: return@launch
+      for (version in of) {
+        ensureActive()
+        if (_pictures.value[version.id]?.isCounted == true || version.id in unmeasured) continue
+        val other = runCatchingCancellable { provider(version) }.getOrNull() ?: continue
+        val isOurs = if (playing) provider.isNotEmpty() && other.isNotEmpty() && other != provider else other == provider
+        if (!isOurs) continue
+        val facts = runCatchingCancellable { measure(version) }.getOrNull()
+        if (facts != null) remember(facts, of = version.id) else if (isActive) unmeasured.add(version.id)
+      }
+    }
+  }
+
+  /** Ends the look at other streams, so a provider is free for the one that opens now. */
+  public suspend fun stopMeasuring() {
+    measuring?.cancelAndJoin()
+  }
+
+  /** For the tests. */
+  internal suspend fun waitForPictures() {
+    measuring?.join()
+  }
+
+  /** Empty when the server does not name it. */
+  private suspend fun provider(version: LiveChannel): String = origin(version)?.takeIf { it.isProvider }?.name ?: ""
+
+  private fun choices(key: String): Map<String, String> =
+    defaults.getString("$key.$accountKey")?.let { runCatching { NavigatorJson.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty()
+
+  /** Where a version comes from, asked for once. */
+  public suspend fun origin(version: LiveChannel): LiveOrigin? {
+    origins[version.id]?.let { return it }
+    val found = source.liveOrigin(version.id)
+    if (found != null) origins[version.id] = found
+    return found
+  }
+
+  /** The names or the guide data of the channels changed. */
+  public suspend fun relist(): Unit = coroutineScope {
+    val favorites = async { refreshFavorites() }
+    _guide.value.relist()
+    favorites.await()
+  }
+
+  // MARK: Favorites
+
+  public fun isFavorite(channel: LiveChannel): Boolean = _favorites.value.any { it.identity == channel.identity }
 
   /** Adds or removes a favorite at once, and undoes it if the server refuses. */
   public suspend fun setFavorite(favorite: Boolean, channel: LiveChannel) {
     val before = _favorites.value
-    apply(favorite, channel)
+    // a new favorite is one of the copies. to remove it, no copy may stay one.
+    val copies = (before.firstOrNull { it.identity == channel.identity }?.versions.orEmpty()) + channel.versions
+    val ids = if (favorite) listOf(channel.id) else (copies.filter { it.isFavorite }.map { it.id } + channel.id).toSet().sorted()
+    apply(favorite, channel, ids)
     try {
-      source.setLiveFavorite(favorite, channelID = channel.id)
+      for (id in ids) source.setLiveFavorite(favorite, channelID = id)
     } catch (error: Throwable) {
       _favorites.value = before
-      _guide.value.setFavorite(!favorite, channelID = channel.id)
+      for (id in ids) _guide.value.setFavorite(!favorite, channelID = id)
       throw error
     }
     // the favorites guide lists by the server's order, so it loads again.
@@ -198,12 +333,12 @@ public class LiveTVModel(
     if (favorite) refreshFavorites()
   }
 
-  private fun apply(favorite: Boolean, channel: LiveChannel) {
-    _guide.value.setFavorite(favorite, channelID = channel.id)
+  private fun apply(favorite: Boolean, channel: LiveChannel, ids: List<String>) {
+    for (id in ids) _guide.value.setFavorite(favorite, channelID = id)
     if (favorite) {
       if (!isFavorite(channel)) _favorites.value = _favorites.value + channel.copy(isFavorite = true)
     } else {
-      _favorites.value = _favorites.value.filter { it.id != channel.id }
+      _favorites.value = _favorites.value.filter { it.identity != channel.identity }
     }
   }
 
@@ -213,6 +348,37 @@ public class LiveTVModel(
   }
 
   public companion object {
+    private val signOnly = Regex("^us/=([a-z]+)")
+    private val letterThenDigit = Regex("(\\p{L})(\\d)")
+    private val letterSpaceDigit = Regex("(\\p{L})\\s+(\\d)")
+
+    /** What to search for to find every copy of a channel. */
+    // the server compares letters: "CBS (EAST)" does not find "CBS EAST", and "LA OTRA" does not find "LAOTRA".
+    internal fun clues(versions: List<LiveChannel>): List<String> {
+      val clues = mutableListOf<String>()
+      for (version in versions) {
+        // every copy of a local station has its call sign.
+        signOnly.find(version.identity)?.let { return listOf(it.groupValues[1]) }
+        val words = version.plainName.split(Regex("[^\\p{L}\\p{N}&+]")).filter { it.isNotEmpty() }
+        val bare = words.joinToString(" ")
+        clues += spellings(version.plainName) + listOf(bare, words.joinToString(""))
+        if (version.identity.startsWith("us/")) {
+          // "CBS" alone finds a thousand local stations, more than one answer holds.
+          val coast = if (version.identity.endsWith("-west")) "West" else "East"
+          clues += listOf("$bare $coast", "$bare ($coast)")
+        }
+        // the guide's name for it can be the one another provider uses.
+        if (version.name != version.serverName) clues += spellings(version.name)
+        words.maxWithOrNull(compareBy { it.length })?.let { if (it.length > 4) clues.add(it) }
+      }
+      val seen = HashSet<String>()
+      return clues.filter { it.isNotEmpty() && seen.add(it.lowercase(Locale.ROOT)) }.take(8)
+    }
+
+    /** A name with and without a space before each number. */
+    internal fun spellings(name: String): List<String> =
+      listOf(name, name.replace(letterThenDigit, "$1 $2"), name.replace(letterSpaceDigit, "$1$2")).distinct()
+
     /** Enough for a Home rail and for channel up and down. */
     internal const val favoriteLimit = 100
 

@@ -331,6 +331,8 @@ private fun SettingsContent(
         channelLogoSettingsSection(resources, channelLogoSource) { source ->
           haptics.play(HapticFeedback.selection)
           appSettings.setChannelLogoSource(source)
+          // names and guide data follow the choice too.
+          appModel.channelSource = source
         }
       }
 

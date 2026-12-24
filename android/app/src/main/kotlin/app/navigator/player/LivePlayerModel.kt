@@ -11,6 +11,8 @@ import app.navigator.core.LiveProgram
 import app.navigator.core.LiveRecovery
 import app.navigator.core.LiveRewind
 import app.navigator.core.LiveStream
+import app.navigator.core.LiveTVModel
+import app.navigator.core.PlayerVideoFacts
 import app.navigator.core.PlaybackClient
 import app.navigator.core.closeLive
 import app.navigator.core.livePlayback
@@ -44,17 +46,18 @@ data class LiveRequest(val channel: LiveChannel, val lineup: List<LiveChannel>)
 interface LivePlayerSource {
   suspend fun playback(channelID: String): LivePlayback
 
-  suspend fun programs(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram>
+  suspend fun programs(channels: List<LiveChannel>, from: Instant, to: Instant): List<LiveProgram>
 
   /** Gives the server's tuner back. */
   suspend fun close(playback: LivePlayback)
 }
 
-class JellyfinLivePlayerSource(private val service: JellyfinService) : LivePlayerSource {
+class JellyfinLivePlayerSource(private val service: JellyfinService, private val live: LiveTVModel? = null) : LivePlayerSource {
   override suspend fun playback(channelID: String): LivePlayback = service.livePlayback(channelID, PlaybackClient.aether)
 
-  override suspend fun programs(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> =
-    service.livePrograms(channelIDs, from, to)
+  // the guide data of the settings choice, as on the lists, when the model has it.
+  override suspend fun programs(channels: List<LiveChannel>, from: Instant, to: Instant): List<LiveProgram> =
+    live?.source?.liveProgramsFor(channels, from, to) ?: service.livePrograms(channels.map { it.id }, from, to)
 
   override suspend fun close(playback: LivePlayback) = service.closeLive(playback)
 }
@@ -66,6 +69,10 @@ enum class LiveDrawer {
 
   /** "Channels". */
   channels,
+
+  // parity: browse.live-versions
+  /** "Versions". */
+  versions,
 }
 
 /** What the live player's views draw. One value, so a tick that changes nothing redraws nothing. */
@@ -103,6 +110,11 @@ data class LivePlayerState(
   val selectedSubtitleTrackID: Int? = null,
   /** The open side panel. */
   val drawer: LiveDrawer? = null,
+  // parity: browse.live-versions
+  /** The server's channels that show this one, best first. */
+  val versions: List<LiveChannel> = emptyList(),
+  /** The one that plays. */
+  val versionID: String = channel.id,
 ) {
   /** The picture is up, so the controls that act on it make sense. */
   val live: Boolean get() = firstFrame && !failed
@@ -135,6 +147,13 @@ class LivePlayerModel(
   /** Whether the viewer wants subtitles on TV, and where a new choice is kept. */
   private var wantsSubtitles: Boolean = false,
   private val onSubtitlesChange: (Boolean) -> Unit = {},
+  // parity: browse.live-versions
+  /** The model that knows a channel's versions and what they look like. */
+  val live: LiveTVModel? = null,
+  /** Reads the picture of a stream without playing it. */
+  private val measureStream: suspend (LiveStream) -> PlayerVideoFacts? = { null },
+  /** The network is not cellular and the data saver is off, so a look at other streams is cheap. */
+  private val mayMeasureAfterClose: () -> Boolean = { false },
 ) {
   val lineup = LiveLineup(request.lineup, source?.let { it::programs })
 
@@ -160,6 +179,14 @@ class LivePlayerModel(
   private var edge = LiveEdge()
   private var stalledSince: Double? = null
 
+  // parity: browse.live-versions
+  /** The versions of this channel that did not play. */
+  private var broken = emptySet<String>()
+
+  /** The version the viewer chose from the list, until it shows a picture. */
+  private var choice: String? = null
+  private var versionsJob: Job? = null
+
   // a new channel and a reconnect both bring new tracks, so the choice is kept as what it was, not as an ID.
   private var audioChoice: PlayerTrack? = null
   private var subtitleChoice: PlayerTrack? = null
@@ -171,6 +198,7 @@ class LivePlayerModel(
   private var closed = false
 
   private val channel: LiveChannel get() = _state.value.channel
+  private val versionID: String get() = _state.value.versionID
 
   /** The channel [step] places away in the list the player opened from. */
   fun neighbor(step: Int): LiveChannel? = lineup.neighbor(of = channel.id, step = step)
@@ -191,9 +219,14 @@ class LivePlayerModel(
   /** Changes the channel in place. */
   fun tune(next: LiveChannel) {
     if (closed) return
+    val versions = next.bestFirst
+    broken = emptySet()
+    choice = null
     _state.update {
       it.copy(
         channel = next,
+        versions = versions,
+        versionID = live?.chosenVersion(next) ?: versions[0].id,
         // the list can be hours old by now, and an old program must not name the new channel.
         program = lineup.program(on = next.id, at = clock()) ?: next.current?.takeIf { program -> program.isAiring(clock()) },
         firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
@@ -211,7 +244,46 @@ class LivePlayerModel(
     openJob?.cancel()
     _engine.value?.unload()
     release()
+    findVersions()
     loadSchedule()
+    open()
+  }
+
+  // parity: browse.live-versions
+  /** Looks for the copies that the list this channel came from does not have. */
+  private fun findVersions() {
+    versionsJob?.cancel()
+    val live = live ?: return
+    val asked = channel
+    versionsJob = scope.launch {
+      val found = runCatchingCancellable { live.versions(asked) }.getOrNull() ?: return@launch
+      if (found.isEmpty() || channel.id != asked.id) return@launch
+      _state.update { it.copy(versions = found) }
+      measureVersions()
+    }
+  }
+
+  /** Changes to another version of the channel, and closes the list. */
+  fun selectVersion(version: LiveChannel) {
+    closeDrawer()
+    if (version.id == versionID) {
+      if (_state.value.failed) retry()
+      return
+    }
+    choice = version.id
+    broken = emptySet()
+    change(version.id)
+  }
+
+  private fun change(id: String) {
+    if (closed) return
+    audioChoice = null
+    recovery = LiveRecovery()
+    streamIndex = 0
+    _state.update { it.copy(versionID = id, firstFrame = false) }
+    openJob?.cancel()
+    _engine.value?.unload()
+    release()
     open()
   }
 
@@ -219,6 +291,7 @@ class LivePlayerModel(
     if (closed) return
     recovery = LiveRecovery()
     streamIndex = 0
+    broken = emptySet()
     // a channel that played before starts over, with its loading state.
     _state.update { it.copy(firstFrame = false, holdsPicture = false) }
     openJob?.cancel()
@@ -236,7 +309,11 @@ class LivePlayerModel(
       delay(SLOW_AFTER_MILLIS)
       if (_state.value.loading) _state.update { it.copy(slow = true) }
     }
-    openJob = scope.launch { play() }
+    openJob = scope.launch {
+      // the provider gets its connection back before the next one opens: many plans allow only one.
+      live?.stopMeasuring()
+      play()
+    }
   }
 
   /** Tries the channel's streams in turn until one shows a picture. */
@@ -244,7 +321,7 @@ class LivePlayerModel(
     val source = source ?: return fail()
     if (playback == null) {
       // the lookup opens a tuner. it runs to its end even when the viewer moves on, so the tuner can be given back.
-      val found = withContext(NonCancellable) { runCatchingCancellable { source.playback(channel.id) }.getOrNull() }
+      val found = withContext(NonCancellable) { runCatchingCancellable { source.playback(versionID) }.getOrNull() }
       if (!currentCoroutineContext().isActive || closed) {
         if (found != null) backgroundScope.launch { runCatchingCancellable { source.close(found) } }
         currentCoroutineContext().ensureActive()
@@ -268,10 +345,30 @@ class LivePlayerModel(
   /** No stream showed a picture. A channel that played before gets the rest of its tries first. */
   private fun missed() {
     if (closed) return
-    if (!_state.value.reconnecting) return fail()
+    if (!_state.value.reconnecting) return giveUp()
     // the stream that worked last may be the one that broke.
     streamIndex = 0
     reconnect(uptime())
+  }
+
+  // parity: browse.live-versions
+  /**
+   * This version does not play. The copies share one row, so the next one
+   * gets its turn before the viewer hears that the channel does not open.
+   */
+  private fun giveUp() {
+    if (closed) return
+    broken = broken + versionID
+    openJob?.cancel()
+    openJob = scope.launch {
+      // a channel from a rail has its other versions only after this.
+      versionsJob?.join()
+      val next = _state.value.versions.firstOrNull { it.id !in broken }
+      if (broken.size >= VERSION_TRIES || next == null) return@launch fail()
+      choice = null
+      if (_state.value.drawer == LiveDrawer.tracks) _state.update { it.copy(drawer = null) }
+      change(next.id)
+    }
   }
 
   /** Loads a stream and waits for its first picture. */
@@ -312,6 +409,9 @@ class LivePlayerModel(
           _state.update { it.copy(firstFrame = true, reconnecting = false, slow = false, holdsPicture = false) }
           shownAt = uptime()
           recovery.played(shownAt)
+          choice?.let { chosen -> live?.choose(chosen, of = channel) }
+          choice = null
+          measureVersions()
           bumpAutoHide()
           sync(snapshot)
           return true
@@ -334,8 +434,8 @@ class LivePlayerModel(
     _state.update {
       it.copy(
         reconnecting = false, failed = true, slow = false, holdsPicture = false,
-        // the tracks went with the channel. the channel list is the way to another one, so it stays.
-        drawer = it.drawer.takeIf { drawer -> drawer == LiveDrawer.channels },
+        // the tracks went with the channel. the lists are the way to another channel or version, so they stay.
+        drawer = it.drawer.takeIf { drawer -> drawer != LiveDrawer.tracks },
       )
     }
     _engine.value?.unload()
@@ -358,9 +458,12 @@ class LivePlayerModel(
     waitJob?.cancel()
     scheduleJob?.cancel()
     feedbackJob?.cancel()
+    versionsJob?.cancel()
     _engine.value?.stop()
     _engine.value = null
     release()
+    // the versions of the same provider had to wait until now.
+    if (!_state.value.failed && mayMeasureAfterClose()) measureVersions(playing = false)
   }
 
   // MARK: Schedule
@@ -368,11 +471,11 @@ class LivePlayerModel(
   private fun loadSchedule() {
     scheduleJob?.cancel()
     val source = source ?: return
-    val id = channel.id
+    val asked = channel
     scheduleJob = scope.launch {
       val now = clock()
       val found = runCatchingCancellable {
-        source.programs(listOf(id), now.minusSeconds(1800), now.plusSeconds(LiveGuideTimeline.chunk.toLong()))
+        source.programs(listOf(asked), now.minusSeconds(1800), now.plusSeconds(LiveGuideTimeline.chunk.toLong()))
       }.getOrNull() ?: return@launch
       schedule = found
       updateProgram()
@@ -414,6 +517,7 @@ class LivePlayerModel(
     if (!state.firstFrame || state.failed || state.reconnecting) return
     val now = uptime()
     val snapshot = engine.snapshot()
+    snapshot.videoFacts?.let { facts -> live?.remember(facts, of = versionID) }
 
     if (snapshot.isBuffering) {
       stalledSince = stalledSince ?: now
@@ -452,11 +556,18 @@ class LivePlayerModel(
         isBehind = edge.isBehind,
         canGoBack = snapshot.liveRange?.let { range -> snapshot.position - range.start > 3 } ?: false,
         videoFit = snapshot.videoFit,
-        videoFacts = snapshot.videoFacts ?: it.videoFacts,
+        videoFacts = facts(snapshot) ?: it.videoFacts,
       )
     }
     audioSource = snapshot.audioTracks
     subtitleSource = snapshot.subtitleTracks
+  }
+
+  // parity: browse.live-versions
+  /** What the picture on screen is. A count of its frames beats what the stream says. */
+  private fun facts(snapshot: PlayerEngineSnapshot): PlayerVideoFacts? {
+    val facts = snapshot.videoFacts ?: return null
+    return live?.picture(of = versionID)?.updated(facts) ?: facts
   }
 
   /** Gives new tracks the viewer's choices. Captions appear some seconds into a channel. */
@@ -486,10 +597,10 @@ class LivePlayerModel(
    * so when it does not come back.
    */
   private fun reconnect(now: Double) {
-    val wait = recovery.next(now) ?: return fail()
     _state.update { it.copy(reconnecting = true) }
     stalledSince = null
     openJob?.cancel()
+    val wait = recovery.next(now) ?: return giveUp()
     openJob = scope.launch {
       delay((wait * 1000).toLong())
       // a new look-up: a server can hand out addresses that work once.
@@ -591,6 +702,27 @@ class LivePlayerModel(
     if (drawer == LiveDrawer.tracks && !_state.value.live) return
     _state.update { it.copy(drawer = drawer) }
     bumpAutoHide()
+    if (drawer == LiveDrawer.versions) measureVersions()
+  }
+
+  // parity: browse.live-versions
+  /** Learns what the versions look like, while their list is open or after the player closes. */
+  private fun measureVersions(playing: Boolean = true) {
+    val live = live ?: return
+    val source = source ?: return
+    if (playing && !(_state.value.drawer == LiveDrawer.versions && _state.value.firstFrame)) return
+    live.measurePictures(of = _state.value.versions, besides = versionID, playing = playing) { version ->
+      val opened = source.playback(version.id)
+      try {
+        // the server's own copy has another picture. a playlist takes two requests more than a plain stream.
+        val streams = opened.streams.filter { !it.isConverted }
+        val stream = streams.firstOrNull { !it.isPlaylist } ?: streams.firstOrNull()
+        stream?.let { runCatchingCancellable { measureStream(it) }.getOrNull() }
+      } finally {
+        // the tuner goes back even when nobody waits for the answer.
+        withContext(NonCancellable) { runCatchingCancellable { source.close(opened) } }
+      }
+    }
   }
 
   fun closeDrawer() {
@@ -649,6 +781,9 @@ class LivePlayerModel(
 
     /** A stream that breaks sooner than this gives its turn to the channel's next one. In seconds. */
     internal const val STEADY = 120.0
+
+    /** Versions of one channel to try before the viewer hears that it does not open. */
+    internal const val VERSION_TRIES = 3
     private const val AUTO_HIDE = 5.0
     private const val TICK_MILLIS = 250L
     private const val POLL_MILLIS = 100L

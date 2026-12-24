@@ -1,8 +1,17 @@
 package app.navigator.core
 
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -89,6 +98,40 @@ class NavigatorHttpTests {
     answer(body).use { response ->
       assertFalse(body.read)
       assertEquals("film", response.body.string())
+    }
+  }
+
+  @Test
+  fun `a cancel ends a read that waits for data`(): Unit = runBlocking {
+    // a live stream that stalls: it answers, sends a little, and then nothing.
+    ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+      val served = launch(Dispatchers.IO) {
+        server.accept().use { socket ->
+          socket.getOutputStream().apply { write("HTTP/1.1 200 OK\r\n\r\nabc".toByteArray()) }.flush()
+          // the read here ends when the client closes the connection.
+          val input = socket.getInputStream()
+          while (runCatching { input.read() }.getOrDefault(-1) >= 0) continue
+        }
+      }
+      val waits = CompletableDeferred<Unit>()
+      val request = Request.Builder().url("http://127.0.0.1:${server.localPort}/").build()
+      val client = OkHttpClient.Builder().readTimeout(20, TimeUnit.SECONDS).build()
+      val reader = launch(Dispatchers.IO) {
+        client.newCall(request).closingOnCancel { call ->
+          call.execute().use { response ->
+            val source = response.body.source()
+            source.readByteArray(3)
+            waits.complete(Unit)
+            source.readByte()
+          }
+        }
+      }
+      waits.await()
+      withTimeout(5_000) {
+        reader.cancelAndJoin()
+        served.join()
+      }
+      assertTrue(reader.isCancelled)
     }
   }
 }

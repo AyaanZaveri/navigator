@@ -1,6 +1,8 @@
 package app.navigator.core
 
+import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import java.time.Instant
 import java.util.Base64
 import kotlin.math.abs
@@ -15,7 +17,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.junit.jupiter.api.Test
@@ -106,6 +111,15 @@ private class FakeLiveTV : LiveTVSource {
   val silent = mutableSetOf<String>()
   var losesSchedules = false
 
+  /** Channels in one answer, whatever the request asks for. */
+  var most = Int.MAX_VALUE
+
+  /** What a search finds, by the letters asked for. */
+  var names = listOf<LiveChannel>()
+
+  /** The provider of each version. */
+  var providers = mapOf<String, String>()
+
   /** What the next schedule requests return, in place of the hourly show. */
   var next: List<LiveProgram>? = null
 
@@ -129,18 +143,28 @@ private class FakeLiveTV : LiveTVSource {
 
   override suspend fun liveChannels(group: LiveChannelGroup, startIndex: Int, limit: Int): LiveChannelPage {
     channelRequests.add(startIndex)
-    val all = (0 until 150).map {
-      LiveChannel(
-        id = "c$it",
-        name = "Channel $it",
-        isFavorite = "c$it" in favorites,
-        current = airing["c$it"],
-        group = if (it < 60) "NEWS" else if (it < 100) "SPORTS" else null,
-      )
+    val limit = minOf(limit, most)
+    val all = if (names.isNotEmpty()) {
+      names.map { it.copy(isFavorite = it.id in favorites) }
+    } else {
+      (0 until 150).map {
+        LiveChannel(
+          id = "c$it",
+          name = "Channel $it",
+          isFavorite = "c$it" in favorites,
+          current = airing["c$it"],
+          group = if (it < 60) "NEWS" else if (it < 100) "SPORTS" else null,
+        )
+      }
     }
     val listed = if (group == LiveChannelGroup.Favorites) all.filter { it.isFavorite } else all
     return LiveChannelPage(channels = listed.drop(startIndex).take(limit), total = listed.size)
   }
+
+  override suspend fun liveOrigin(channelID: String): LiveOrigin? =
+    providers[channelID]?.let { LiveOrigin(name = it, isProvider = it != "Tuner") }
+
+  override suspend fun searchLiveChannels(term: String): List<LiveChannel> = names.filter { it.serverName.contains(term, ignoreCase = true) }
 
   override suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> {
     if (losesSchedules) throw IOException("timed out")
@@ -180,8 +204,11 @@ class LiveTVStoreTests {
     val server = FakeLiveTV()
     val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, opening = 10, pageSize = 50)
     store.start()
-    assertEquals(150, store.total.value)
+    // the rows on their way show as empty ones.
+    assertEquals(10 + LiveGuideStore.waitingRows, store.total.value)
     assertNotNull(store.channel(at = 9))
+    store.show(rows = 0 until 0, from = at(0.0), to = at(1.0))
+    until { store.total.value == 150 }
 
     store.show(rows = 100 until 110, from = at(0.0), to = at(1.0))
     fun shownProgram() = store.channel(at = 105)?.let { store.program(on = it.id, at = at(0.5)) }
@@ -197,6 +224,7 @@ class LiveTVStoreTests {
   fun `a scroll that never rests still loads`() = runTest {
     val store = LiveGuideStore(LiveChannelGroup.All, FakeLiveTV(), backgroundScope, opening = 10, pageSize = 50)
     store.start()
+    until { store.total.value == 150 }
     // a new row every few milliseconds, as under a moving finger.
     for (first in 0 until 60) {
       store.show(rows = first until first + 10, from = at(0.0), to = at(1.0))
@@ -214,7 +242,7 @@ class LiveTVStoreTests {
     store.show(rows = 0 until 10, from = at(0.0), to = at(1.0))
     until { store.channel(at = 149) != null }
     assertEquals("c149", store.channel(at = 149)?.id)
-    assertEquals(listOf(0, 0, 50, 100), server.channelRequests)
+    assertEquals(listOf(0, 10, 60, 110), server.channelRequests)
   }
 
   @Test
@@ -255,7 +283,7 @@ class LiveTVStoreTests {
   @Test
   fun `the channel list asks for the programs near the viewer first`() = runTest {
     val server = FakeLiveTV()
-    val lineup = LiveLineup(channels(150, mapOf(100 to program("known", 0.0, 1.0, channel = "c100"))), server::livePrograms)
+    val lineup = LiveLineup(channels(150, mapOf(100 to program("known", 0.0, 1.0, channel = "c100"))), server::liveProgramsFor)
     lineup.refresh(around = "c100", now = at(0.5))
     val requests = server.scheduleRequests
     assertEquals(listOf(60, 60, 29), requests.map { it.size })
@@ -267,7 +295,7 @@ class LiveTVStoreTests {
 
   @Test
   fun `a program that ended is replaced`() = runTest {
-    val lineup = LiveLineup(channels(1, mapOf(0 to program("old", 0.0, 1.0, channel = "c0"))), FakeLiveTV()::livePrograms)
+    val lineup = LiveLineup(channels(1, mapOf(0 to program("old", 0.0, 1.0, channel = "c0"))), FakeLiveTV()::liveProgramsFor)
     assertNull(lineup.program(on = "c0", at = at(1.0)))
     lineup.refresh(around = "c0", now = at(1.0))
     assertEquals("Show", lineup.program(on = "c0", at = at(1.0))?.name)
@@ -276,7 +304,7 @@ class LiveTVStoreTests {
   @Test
   fun `the next program is there before the last one ends`() = runTest {
     val server = FakeLiveTV()
-    val lineup = LiveLineup(channels(1, mapOf(0 to program("old", 0.0, 1.0, channel = "c0"))), server::livePrograms)
+    val lineup = LiveLineup(channels(1, mapOf(0 to program("old", 0.0, 1.0, channel = "c0"))), server::liveProgramsFor)
     lineup.refresh(around = "c0", now = at(0.5))
     assertTrue(server.scheduleRequests.isEmpty())
     server.next = listOf(program("next", 1.0, 2.0, channel = "c0"))
@@ -289,7 +317,7 @@ class LiveTVStoreTests {
   fun `a channel without a schedule is not asked each minute`() = runTest {
     val server = FakeLiveTV()
     server.silent.add("c1")
-    val lineup = LiveLineup(channels(2), server::livePrograms)
+    val lineup = LiveLineup(channels(2), server::liveProgramsFor)
     lineup.refresh(around = "c0", now = at(0.0))
     lineup.refresh(around = "c0", now = at(0.0).plusSeconds(60))
     assertEquals(listOf(listOf("c0", "c1")), server.scheduleRequests)
@@ -301,7 +329,7 @@ class LiveTVStoreTests {
   fun `a failed look is tried again`() = runTest {
     val server = FakeLiveTV()
     server.losesSchedules = true
-    val lineup = LiveLineup(channels(1), server::livePrograms)
+    val lineup = LiveLineup(channels(1), server::liveProgramsFor)
     lineup.refresh(around = "c0", now = at(0.0))
     assertNull(lineup.program(on = "c0", at = at(0.0)))
     server.losesSchedules = false
@@ -358,7 +386,7 @@ class LiveTVStoreTests {
     // the first channels are all hidden, which is not an empty list.
     assertEquals(LiveGuideStore.Phase.loading, store.phase.value)
     store.show(rows = 0 until 10, from = at(0.0), to = at(1.0))
-    until { store.total.value == 40 || store.total.value == 90 }
+    until { store.channel(at = 0) != null }
     assertEquals("c60", store.channel(at = 0)?.id)
     until { store.total.value == 90 }
     assertEquals("c60", store.channel(at = 0)?.id)
@@ -497,6 +525,12 @@ class LiveTVServiceTests {
         """{"Items":[{"Id":"p","Name":"News","ChannelId":"1","StartDate":"2026-12-21T19:00:00.000Z","EndDate":"2026-12-21T22:00:00.0000000Z"},
         {"Id":"q","Name":"Broken","ChannelId":"1","StartDate":"2026-12-21T22:00:00.000Z","EndDate":"2026-12-21T19:00:00.000Z"}]}""",
       )
+      "/Items/1/PlaybackInfo" -> StubResponse(
+        200,
+        """{"PlaySessionId":"s","MediaSources":[{"Id":"x","Name":"live\n My Provider\n HLS","aiostreams":{"name":"live","addon":"My Provider","index":0}}]}""",
+      )
+      "/Items/2/PlaybackInfo" -> StubResponse(200, """{"MediaSources":[{"Name":"Tuner 1"}]}""")
+      "/Items/3/PlaybackInfo" -> StubResponse(200, """{"MediaSources":[{"Name":"live\n HLS"}]}""")
       else -> null
     }
   }
@@ -528,6 +562,15 @@ class LiveTVServiceTests {
     // servers write dates with three or seven decimals.
     assertEquals(180 * 60, programs.first().end.epochSecond - programs.first().start.epochSecond)
     assertTrue(service.hasLiveTV())
+  }
+
+  // parity: browse.live-versions
+  @Test
+  fun `a version is named after its provider`() = runTest {
+    val service = service("playlist.test")
+    assertEquals(LiveOrigin(name = "My Provider", isProvider = true), service.liveOrigin("1"))
+    assertEquals(LiveOrigin(name = "Tuner 1", isProvider = false), service.liveOrigin("2"))
+    assertNull(service.liveOrigin("3"))
   }
 
   @Test
@@ -659,7 +702,7 @@ class LiveChannelInSearchTests {
     val names = listOf("SPORTSNET ONE", "CA | TSN 2", "TSN 1", "Spectrum Sportsnet", "TSN+", "CA: Tsn 4K")
     val channels = names.map { LiveChannel(id = it, name = it) }
     assertEquals(
-      listOf("TSN 1", "TSN+", "CA | TSN 2", "CA: Tsn 4K", "SPORTSNET ONE", "Spectrum Sportsnet"),
+      listOf("CA | TSN 2", "TSN 1", "TSN+", "CA: Tsn 4K", "SPORTSNET ONE", "Spectrum Sportsnet"),
       channels.bestMatches("tsn ").map { it.name },
     )
     // punctuation alone has nothing to rank by.
@@ -1227,7 +1270,294 @@ class ChannelLogoCatalogTests {
   }
 }
 
-class EPGLogoDirectoryTests {
+// parity: browse.live-versions
+class ChannelIdentityTests {
+  private fun key(name: String, group: String? = null): String? = ChannelIdentity(name, group = group, region = "US").key
+
+  @Test
+  fun `copies are one channel`() {
+    val tables = listOf(
+      listOf("CA | Cable Pulse 24 (CP24)", "CA: CP 24", "CA: CP24 HD"),
+      listOf("ABC (EAST)", "ABC (EAST SD)", "US | ABC (East)", "US: ABC EAST"),
+      listOf("TSN 1", "CA | TSN 1", "CA: TSN1 FHD"),
+      listOf("US | FS1", "FOX SPORTS 1 (HD)"),
+      listOf("CA: (GLB) ABC SPARK", "CA | ABC Spark"),
+      listOf("CA | City TV Toronto", "CA: CITY TORONTO"),
+      listOf("UK: DAVE | VIP", "UK| U&DAVE FHD"),
+      listOf("AK | FAIRBANKS | ABC - KATN", "ABC (KATN) Fairbanks AK"),
+    )
+    for (names in tables) {
+      assertEquals(1, names.map { key(it) }.toSet().size, names.toString())
+      assertNotNull(key(names[0]))
+    }
+  }
+
+  @Test
+  fun `other channels stay apart`() {
+    val pairs = listOf(
+      "ABC (EAST)" to "ABC (WEST)", "CA | Sportsnet East" to "CA | Sportsnet West", "CA | TSN 1" to "CA | TSN 2",
+      "US | CNN" to "UK | CNN", "OH | COLUMBUS | ABC - WSYX" to "OH | COLUMBUS | FOX - WSYX", "UK | ITV 2" to "UK | ITV 2 +1",
+    )
+    for ((one, other) in pairs) assertNotEquals(key(one), key(other), "$one and $other")
+  }
+
+  @Test
+  fun `an event feed is never a copy`() {
+    assertNull(key("Tennis 03: NO EVENT"))
+    assertNotEquals(LiveChannel(id = "1", name = "PPV 01").identity, LiveChannel(id = "2", name = "PPV 01").identity)
+  }
+
+  @Test
+  fun `the name has no marks and the marks say the picture`() {
+    val channel = LiveChannel(id = "1", name = "US-SD | ESPNews")
+    assertEquals("ESPNews", channel.plainName)
+    assertEquals("SD", channel.quality.label)
+    assertEquals("4K", LiveChannel(id = "1", name = "UK| SKY SPORTS F1 UHD").quality.label)
+    assertNull(LiveChannel(id = "1", name = "TSN 1").quality.label)
+  }
+}
+
+// parity: browse.live-versions
+class LiveVersionTests {
+  private val list = listOf(
+    LiveChannel(id = "sd", name = "ABC (EAST SD)", group = "NEWS"), LiveChannel(id = "hd", name = "ABC (EAST)"), LiveChannel(id = "cnn", name = "CNN"),
+    LiveChannel(id = "pony", name = "US | ABC (East)"), LiveChannel(id = "old", name = "CA: CP 24"),
+    LiveChannel(id = "pulse", name = "CA | Cable Pulse 24 (CP24)"), LiveChannel(id = "4k", name = "US: ABC EAST 4K"),
+  )
+
+  private fun TestScope.model(server: FakeLiveTV, closingTime: Duration = 2.seconds) =
+    LiveTVModel(server, "a", InMemorySettingsStore(), backgroundScope, closingTime = closingTime)
+
+  private suspend fun until(condition: () -> Boolean) {
+    var tries = 0
+    while (!condition() && tries < 200) {
+      delay(10)
+      tries += 1
+    }
+  }
+
+  @Test
+  fun `the copies of a channel share one row`() = runTest {
+    val server = FakeLiveTV()
+    server.names = list
+    val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, opening = 2, pageSize = 3)
+    store.start()
+    assertEquals(listOf("sd", "hd"), store.channel(at = 0)?.versions?.map { it.id })
+    store.show(rows = 0 until 2, from = at(0.0), to = at(1.0))
+    until { store.total.value == 3 }
+    // no row moved while the rest of the list came in.
+    assertEquals(listOf("sd", "cnn", "old"), (0 until 3).map { store.channel(at = it)?.id })
+    assertEquals(listOf("sd", "hd", "pony", "4k"), store.channel(at = 0)?.versions?.map { it.id })
+    // 4k is a choice, and sd is the last one to try.
+    assertEquals(listOf("hd", "pony", "4k", "sd"), store.channel(at = 0)?.bestFirst?.map { it.id })
+  }
+
+  @Test
+  fun `the schedule comes from the copy that has one`() = runTest {
+    val server = FakeLiveTV()
+    server.names = listOf(list[0], LiveChannel(id = "hd", name = "ABC (EAST)", current = program("now", 0.0, 1.0, channel = "hd")))
+    val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope)
+    store.start()
+    assertEquals("now", store.program(on = "sd", at = at(0.5))?.id)
+    store.show(rows = 0 until 1, from = at(0.0), to = at(1.0))
+    until { store.program(on = "sd", at = at(0.5))?.name == "Show" }
+    assertEquals(listOf("hd"), server.scheduleRequests.first())
+    assertEquals("Show", store.program(on = "sd", at = at(0.5))?.name)
+  }
+
+  @Test
+  fun `a server with its own limit loses no channel`() = runTest {
+    for (hidden in listOf(emptySet(), setOf("NEWS"))) {
+      val server = FakeLiveTV()
+      server.most = 20
+      val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, hidden = hidden, opening = 10, pageSize = 50)
+      store.start()
+      val count = if (hidden.isEmpty()) 150 else 90
+      store.show(rows = 0 until 150, from = at(0.0), to = at(1.0))
+      until { store.total.value == count }
+      assertEquals((150 - count until 150).map { "c$it" }, (0 until count).mapNotNull { store.channel(at = it)?.id })
+    }
+  }
+
+  @Test
+  fun `a search finds every spelling once`() = runTest {
+    val server = FakeLiveTV()
+    server.names = list
+    val model = model(server)
+    for (term in listOf("CP24", "cp 24")) {
+      val found = model.search(term)
+      assertEquals(listOf("ca/cp24"), found.map { it.identity })
+      assertEquals(setOf("old", "pulse"), found[0].versions.map { it.id }.toSet())
+    }
+    assertEquals(listOf("CP24", "CP 24"), LiveTVModel.spellings("CP24"))
+    assertEquals(listOf("CBS", "CBS East", "CBS (East)"), LiveTVModel.clues(listOf(LiveChannel(id = "1", name = "US: CBS EAST"))))
+    assertEquals(listOf("wfor"), LiveTVModel.clues(listOf(LiveChannel(id = "1", name = "FL | Miami | CBS WFOR"))))
+  }
+
+  @Test
+  fun `a channel from a rail finds its other versions`() = runTest {
+    val server = FakeLiveTV()
+    server.names = list
+    val model = model(server)
+    assertEquals(listOf("hd", "pony", "4k", "sd"), model.versions(of = list[1]).map { it.id })
+    // a hidden group stays hidden.
+    model.setHidden(true, listOf(LiveChannelGroup.Named("NEWS")))
+    assertEquals(listOf("hd", "pony", "4k"), model.versions(of = list[1]).map { it.id })
+    model.choose("sd", of = list[1])
+    assertEquals("sd", model.chosenVersion(of = list[3]))
+  }
+
+  @Test
+  fun `the provider that plays is left alone`() = runTest {
+    val server = FakeLiveTV()
+    server.providers = mapOf("hd" to "A", "sd" to "A", "pony" to "B", "4k" to "C")
+    val settings = InMemorySettingsStore()
+    val model = LiveTVModel(server, "a", settings, backgroundScope, closingTime = Duration.ZERO)
+    val versions = listOf(list[1], list[0], list[3], list[6])
+    val asked = mutableListOf<String>()
+    val full = PlayerVideoFacts(width = 1920, height = 1080, frameRate = 59.94, isCounted = true)
+    fun measure(playing: Boolean) {
+      model.measurePictures(of = versions, besides = "hd", playing = playing) { version ->
+        asked.add(version.id)
+        if (version.id == "4k") null else full
+      }
+    }
+    measure(playing = true)
+    until { model.picture(of = "pony") != null }
+    model.waitForPictures()
+    assertEquals(listOf("pony", "4k"), asked)
+    // the player says what the stream claims, which does not replace the count.
+    model.remember(PlayerVideoFacts(width = 1280, height = 720, frameRate = 25.0), of = "hd")
+    model.remember(PlayerVideoFacts(width = 1920, height = 1080, frameRate = 25.0), of = "pony")
+    // after it closes, its own provider is free. what is known or silent is not asked again.
+    measure(playing = false)
+    model.waitForPictures()
+    assertEquals(listOf("pony", "4k", "hd", "sd"), asked)
+    // the next launch still knows them.
+    val next = LiveTVModel(server, "a", settings, backgroundScope)
+    assertEquals(List(3) { "1080p · 60 fps" }, listOf("hd", "sd", "pony").map { next.picture(of = it)?.label })
+    assertNull(next.picture(of = "4k"))
+  }
+
+  @Test
+  fun `a tuner that plays is not asked for more`() = runTest {
+    val server = FakeLiveTV()
+    server.providers = mapOf("hd" to "Tuner", "sd" to "Tuner")
+    val model = model(server, closingTime = Duration.ZERO)
+    val asked = mutableListOf<String>()
+    for (playing in listOf(true, false)) {
+      model.measurePictures(of = listOf(list[1], list[0]), besides = "hd", playing = playing) {
+        asked.add(it.id)
+        null
+      }
+      model.waitForPictures()
+      assertEquals(if (playing) emptyList() else listOf("hd", "sd"), asked)
+    }
+  }
+
+  @Test
+  fun `a picture keeps the better look`() {
+    val counted = PlayerVideoFacts(width = 1920, height = 1080, frameRate = 50.0, isCounted = true)
+    val claimed = PlayerVideoFacts(width = 1920, height = 1080, frameRate = 25.0)
+    val bare = PlayerVideoFacts(width = 1920, height = 1080)
+    val other = PlayerVideoFacts(width = 1280, height = 720, frameRate = 25.0)
+    assertEquals(counted, counted.updated(claimed))
+    assertEquals(counted, claimed.updated(counted))
+    assertEquals(claimed, claimed.updated(bare))
+    assertEquals(claimed, bare.updated(claimed))
+    assertEquals(other, counted.updated(other))
+    assertEquals("4K", PlayerVideoFacts(width = 3840, height = 1608).label)
+  }
+
+  @Test
+  fun `a favorite is the channel and not one copy`() = runTest {
+    val server = FakeLiveTV()
+    server.names = list
+    val model = model(server)
+    model.start()
+    until { model.guide.value.total.value == 3 }
+    model.setFavorite(true, list[3])
+    assertTrue(model.isFavorite(list[0]))
+    assertEquals(true, model.guide.value.channel(at = 0)?.hasFavorite)
+    model.setFavorite(false, assertNotNull(model.guide.value.channel(at = 0)))
+    assertTrue(server.favorites.isEmpty())
+    assertFalse(model.isFavorite(list[0]))
+  }
+}
+
+// parity: settings.channel-logos
+class LiveListingsTests {
+  /** The files of one country as they are on the device, made just now, so nothing loads from the network. */
+  private fun listings(choice: ChannelLogoSource, server: FakeLiveTV): LiveListings {
+    val folder = Files.createTempDirectory("listings").toFile()
+    val from = at(0.0).epochSecond
+    val to = at(1.0).epochSecond
+    val text = "$from\t$to\tCP24 Breakfast\t\tNews.\n"
+    File(folder, "ca.tsv").writeText("L\tcp24\thttps://e.org/a\nC\tca/cp24\tCP24.ca\tCP 24\nC\tca/ytv\tYTV.ca\tYTV\n")
+    val books = File(folder, "books").also { it.mkdirs() }
+    File(books, "ca.txt").writeText(text)
+    File(books, "ca.tsv").writeText("CP24.ca\t0\t${text.encodeToByteArray().size}\n")
+    val directory = EPGDirectory(folder)
+    return LiveListings(server, choice, directory, EPGSchedules(books, directory))
+  }
+
+  private val channels = listOf(LiveChannel(id = "1", name = "CA | Cable Pulse 24 (CP24)"), LiveChannel(id = "2", name = "CA: YTV HD"))
+
+  @Test
+  fun `the chosen source names the channels`() = runTest {
+    val server = FakeLiveTV()
+    assertEquals(listOf("CP 24", "YTV"), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.name })
+    assertEquals(listOf("CP24", "YTV"), listings(ChannelLogoSource.automatic, server).named(channels).map { it.name })
+    assertEquals(listOf("CA | Cable Pulse 24 (CP24)", "CA: YTV HD"), listings(ChannelLogoSource.server, server).named(channels).map { it.name })
+  }
+
+  @Test
+  fun `the server has the guide for what the listing lacks`() = runTest {
+    val server = FakeLiveTV()
+    val listings = listings(ChannelLogoSource.iptvEPG, server)
+    val programs = listings.liveProgramsFor(listings.named(channels), from = at(0.0), to = at(1.0))
+    assertEquals(listOf("CP24 Breakfast", "Show"), programs.map { it.name })
+    assertEquals(listOf("1", "2"), programs.map { it.channelID })
+    assertEquals(listOf(listOf("2")), server.scheduleRequests)
+    // another choice brings the server's guide back.
+    listings.follow(ChannelLogoSource.automatic)
+    assertEquals(listOf("Show", "Show"), listings.liveProgramsFor(listings.named(channels), from = at(0.0), to = at(1.0)).map { it.name })
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = [1, 7, 4096])
+  fun `keeps the programs of the next days`(pieceSize: Int) {
+    val xml = "<tv><channel id=\"CP24.ca\"/>\n" +
+      "<programme start=\"20270115080000 +0000\" stop=\"20270115090000 +0000\" channel=\"CP24.ca\"><title lang=\"en\">Rock &amp; Roll &#39;n&#39; More</title>" +
+      "<sub-title>One</sub-title><desc>Two\n lines</desc></programme>\n" +
+      "<programme start=\"20270115040000 -0500\" stop=\"20270115050000 -0500\" channel=\"CP24.ca\"><title>Later</title><desc/></programme>\n" +
+      "<programme start=\"20270115080000 +0000\" stop=\"20270115090000 +0000\" channel=\"Other.ca\"><title>Other</title></programme>\n" +
+      "<programme start=\"20270125080000 +0000\" stop=\"20270125090000 +0000\" channel=\"CP24.ca\"><title>Far</title></programme></tv>"
+    // 2027-01-15 08:00 in utc.
+    val kept = java.io.ByteArrayOutputStream()
+    val scanner = ProgramScanner(setOf("CP24.ca"), at(-3.0).epochSecond.toDouble()..at(75.0).epochSecond.toDouble(), kept)
+    val bytes = xml.encodeToByteArray()
+    for (start in bytes.indices step pieceSize) scanner.add(bytes.copyOfRange(start, minOf(bytes.size, start + pieceSize)))
+    assertEquals(
+      "1800000000\t1800003600\tRock & Roll 'n' More\tOne\tTwo lines\n1800003600\t1800007200\tLater\t\t\n",
+      kept.toString(Charsets.UTF_8),
+    )
+    assertEquals(mapOf("CP24.ca" to (0L until scanner.size)), scanner.places)
+  }
+
+  @Test
+  fun `a name in capitals takes the ones of its id`() {
+    assertEquals("Golf Channel", EPGDirectory.cased("GOLF CHANNEL", like = "GolfChannel.ca"))
+    assertEquals("CTV DRAMA", EPGDirectory.cased("CTV DRAMA", like = "CTVDramaChannel.ca"))
+    assertEquals("TSN 1", EPGDirectory.cased("TSN 1", like = "TSN1.ca"))
+    val found = EPGDirectory.listings(listOf("ABCEast_WABC.us" to "US - ABC East WABC", "X.us" to "DKO - ESPN+ 058"), country = "us")
+    assertEquals("ABC East", found["us/abc"]?.name)
+    assertEquals("ABCEast_WABC.us", found["us/=wabc-abc"]?.id)
+    assertEquals(2, found.size)
+  }
+}
+
+class EPGDirectoryTests {
   @ParameterizedTest
   @ValueSource(ints = [40, 100_000])
   fun `reads the channel list from the start of a guide`(pieceSize: Int) {
@@ -1236,7 +1566,7 @@ class EPGLogoDirectoryTests {
     for (start in file.indices step pieceSize) head.add(file, start, minOf(file.size - start, pieceSize))
     assertTrue(head.isComplete)
 
-    val logos = EPGLogoDirectory.channels(head.xml)
+    val logos = EPGDirectory.guide(head.xml, country = "us").logos
     // not the one with "4K" drawn on.
     assertEquals("https://e.org/cnn", logos["cnn"])
     assertEquals("https://e.org/ae", logos["aande"])
@@ -1252,7 +1582,7 @@ class EPGLogoDirectoryTests {
     val xml = names.mapIndexed { index, name ->
       """<channel><display-name>$name</display-name><icon src="https://e.org/$index"/></channel>"""
     }.joinToString("")
-    val logos = EPGLogoDirectory.channels("<tv>$xml".encodeToByteArray())
+    val logos = EPGDirectory.guide("<tv>$xml".encodeToByteArray(), country = "us").logos
     assertEquals(
       mapOf("one" to "1", "two" to "2", "solo" to "4", "4kids" to "7", "new" to "8", "abcwabc" to "9", "wabc" to "9"),
       logos.mapValues { it.value.substringAfterLast('/') },

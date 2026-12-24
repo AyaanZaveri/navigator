@@ -1,5 +1,15 @@
 package app.navigator.ui.player
 
+import androidx.compose.runtime.mutableStateMapOf
+import app.navigator.core.runCatchingCancellable
+import app.navigator.player.AndroidPrefetchNetwork
+import app.navigator.player.StreamMeter
+import java.io.File
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -145,9 +155,15 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
   val model = remember(request) {
     val environment = AppPlayerEnvironment(context, container)
     val service = container.appModel.service.value
+    val live = container.appModel.liveTV.value
+    val meter = StreamMeter(folder = File(context.cacheDir, "Navigator/StreamMeter"))
+    val network = AndroidPrefetchNetwork(context)
     LivePlayerModel(
       request = request,
-      source = service?.let(::JellyfinLivePlayerSource),
+      source = service?.let { JellyfinLivePlayerSource(it, live) },
+      live = live,
+      measureStream = meter::measure,
+      mayMeasureAfterClose = { !network.isExpensive && !network.isConstrained },
       scope = scope,
       backgroundScope = environment.backgroundScope,
       makeEngine = { environment.makeEngine(PlaybackClient.aether) },
@@ -334,6 +350,8 @@ private fun BoxScope.LiveOverlay(
     LiveDrawer.tracks -> LiveTracksDrawer(state, model, layout)
     // also over a channel that loads or did not open.
     LiveDrawer.channels -> LiveChannelsDrawer(state.channel, model, layout)
+    // parity: browse.live-versions
+    LiveDrawer.versions -> LiveVersionsDrawer(state, model, layout)
     null -> Unit
   }
 }
@@ -383,6 +401,67 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
           onClick = { model.selectChannel(row) },
           modifier = Modifier.testTag("live-player-channel-$index"),
           thumbnail = { LiveChannelLogo(row, channelTile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
+        )
+      }
+    }
+  }
+}
+
+// parity: browse.live-versions
+/** Every version of the channel, each with its picture and its provider. */
+@Composable
+private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, layout: PlayerLayoutMetrics) {
+  val live = model.live
+  val pictures by (live?.pictures ?: MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
+  // the provider of each version, as far as the server has said.
+  val sources = remember { mutableStateMapOf<String, String>() }
+  val ids = state.versions.map { it.id }
+  LaunchedEffect(ids) {
+    if (live == null) return@LaunchedEffect
+    // a server in trouble gets two more looks while the list is open.
+    for (wait in listOf(0L, 3_000L, 10_000L)) {
+      delay(wait)
+      var failed = false
+      // three at a time: each one makes the server ask its provider.
+      val gate = Semaphore(3)
+      coroutineScope {
+        for (version in state.versions.filter { it.id !in sources }) {
+          launch {
+            gate.withPermit {
+              val answer = runCatchingCancellable { live.origin(version)?.name }
+              if (answer.isSuccess) answer.getOrNull()?.let { sources[version.id] = it } else failed = true
+            }
+          }
+        }
+      }
+      if (!failed) return@LaunchedEffect
+    }
+  }
+  val tile = DpSize(layout.drawerSizes.channelLogoWidth.dp, layout.drawerSizes.channelLogoHeight.dp)
+  PlayerDrawer(
+    title = stringResource(R.string.live_player_versions),
+    layout = layout,
+    onDismiss = model::closeDrawer,
+    modifier = Modifier.testTag("player-drawer-versions"),
+  ) {
+    LazyColumn(
+      modifier = Modifier.weight(1f, fill = false).selectableGroup(),
+      contentPadding = PlayerDrawerMetrics.listPadding,
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      itemsIndexed(state.versions, key = { _, version -> version.id }) { index, version ->
+        val selected = version.id == state.versionID
+        // the picture, then the provider. the space keeps the row's height while there is nothing to say.
+        val facts = listOfNotNull(pictures[version.id]?.label ?: version.quality.label, sources[version.id])
+        PlayerDrawerRow(
+          // the provider's own name for it, so two versions from one provider differ.
+          label = version.serverName,
+          labelLines = 1,
+          detail = if (facts.isEmpty()) " " else facts.joinToString(" · "),
+          selected = selected,
+          onClick = { model.selectVersion(version) },
+          modifier = Modifier.testTag(if (selected) "live-player-version-active" else "live-player-version-$index"),
+          thumbnail = { LiveChannelLogo(state.channel, tile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
         )
       }
     }
@@ -600,6 +679,22 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
         modifier = Modifier.testTag("live-player-channels"),
       ) {
         PlayerIconView(PlayerIcon.listVideo, size = icon)
+      }
+    }
+    // parity: browse.live-versions
+    if (state.versions.size > 1) {
+      val expanded = stringResource(if (state.drawer == LiveDrawer.versions) R.string.player_expanded else R.string.player_collapsed)
+      PlayerChromeButton(
+        contentDescription = stringResource(R.string.live_player_versions),
+        stateDescription = stringResource(R.string.live_player_versions_state, state.versions.size, expanded),
+        onClick = { model.openDrawer(LiveDrawer.versions) },
+        on = state.drawer == LiveDrawer.versions,
+        size = size,
+        visible = visible,
+        onWake = model::showChrome,
+        modifier = Modifier.testTag("live-player-versions"),
+      ) {
+        PlayerIconView(PlayerIcon.layers, size = icon)
       }
     }
     // both are here before the picture is, or they would push next channel away from the finger when it comes.

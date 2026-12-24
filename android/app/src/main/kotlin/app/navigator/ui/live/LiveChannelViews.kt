@@ -293,7 +293,8 @@ internal fun LiveChannelMenu(
 ) {
   val live by LocalAppContainer.current.appModel.liveTV.collectAsStateWithLifecycle()
   val favorites = live?.favorites?.collectAsStateWithLifecycle()?.value.orEmpty()
-  val favorite = favorites.any { it.id == channel.id }
+  // the row stands for all its copies, so the favorite is by what the channel is.
+  val favorite = if (live != null) favorites.any { it.identity == channel.identity } else channel.hasFavorite
   MenuItem(
     stringResource(R.string.live_watch),
     icon = Lucide.play,

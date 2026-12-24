@@ -110,6 +110,29 @@ private fun liveDate(text: String?): Instant? {
     .getOrNull()
 }
 
+/** What a channel's streams are called. */
+@Serializable
+internal class LiveSources(
+  @SerialName("MediaSources") val sources: List<Source>? = null,
+) {
+  @Serializable
+  class Source(
+    @SerialName("Name") val name: String? = null,
+    @SerialName("aiostreams") val extra: Extra? = null,
+  ) {
+    @Serializable
+    class Extra(val addon: String? = null)
+  }
+
+  val origin: LiveOrigin?
+    get() {
+      val source = sources?.firstOrNull() ?: return null
+      source.extra?.addon?.nonBlank?.let { return LiveOrigin(name = it, isProvider = true) }
+      // a name of several lines is a whole description.
+      return source.name?.nonBlank?.let { if (it.any { character -> character == '\n' || character == '\r' }) null else LiveOrigin(it, isProvider = false) }
+    }
+}
+
 /** The server's ID for each channel group's name. */
 internal class LiveGroupMemory {
   private val ids = ConcurrentHashMap<String, String>()
@@ -140,6 +163,10 @@ public class JellyfinLiveTVSource(public val service: JellyfinService) : LiveTVS
   override suspend fun setLiveFavorite(favorite: Boolean, channelID: String) {
     service.setLiveFavorite(favorite, channelID = channelID)
   }
+
+  override suspend fun searchLiveChannels(term: String): List<LiveChannel> = service.searchLiveChannels(term)
+
+  override suspend fun liveOrigin(channelID: String): LiveOrigin? = service.liveOrigin(channelID)
 }
 
 // the replies are long, and the callers are on the main thread, so these decode off it.
@@ -222,7 +249,8 @@ public suspend fun JellyfinService.liveChannels(group: LiveChannelGroup, startIn
   ) + filter
   val reply = liveRows("/LiveTv/Channels", query)
   val channels = reply.items.orEmpty().mapNotNull { it.channel }
-  return LiveChannelPage(channels = channels, total = reply.total ?: (startIndex + channels.size))
+  val read = reply.items?.size ?: 0
+  return LiveChannelPage(channels = channels, total = reply.total ?: (startIndex + read), read = read)
 }
 
 public suspend fun JellyfinService.livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> {
@@ -246,13 +274,9 @@ public suspend fun JellyfinService.setLiveFavorite(favorite: Boolean, channelID:
   setFavorite(favorite, itemID = channelID)
 }
 
-/** Channels whose name matches, with what is on now. */
+/** Channels whose name matches, in the server's order. */
 // the channel list has no search of its own; the item search covers channels.
-public suspend fun JellyfinService.searchLiveChannels(
-  term: String,
-  hiding: Set<String> = emptySet(),
-  limit: Int = 20,
-): List<LiveChannel> = withContext(Dispatchers.Default) {
+public suspend fun JellyfinService.searchLiveChannels(term: String): List<LiveChannel> = withContext(Dispatchers.Default) {
   val query = mapOf<String, Any?>(
     "userId" to session.userID,
     "searchTerm" to term,
@@ -260,12 +284,20 @@ public suspend fun JellyfinService.searchLiveChannels(
     "recursive" to true,
     "fields" to "Genres",
     // the server's own order is not by match, so the best ones can be far down.
-    "limit" to maxOf(limit, 300),
+    "limit" to 500,
     "enableTotalRecordCount" to false,
   )
-  val found = liveRows("/Items", query).items.orEmpty().mapNotNull { it.channel }.filter { !it.isIn(hiding) }
-  found.bestMatches(term).take(limit)
+  liveRows("/Items", query).items.orEmpty().mapNotNull { it.channel }
 }
+
+/**
+ * The provider behind a channel. AIOStreams names it on the stream; a
+ * plain server can only say what the stream is called.
+ */
+public suspend fun JellyfinService.liveOrigin(channelID: String): LiveOrigin? =
+  withContext(Dispatchers.Default) {
+    client.get<LiveSources>("/Items/$channelID/PlaybackInfo", queryParameters = mapOf("userId" to session.userID)).content.origin
+  }
 
 // MARK: Playback
 
@@ -328,7 +360,7 @@ internal fun JellyfinService.Companion.liveStreams(
     }
     val transcode = source.transcodingUrl
     if (transcode != null && (server + transcode).toHttpUrlOrNull() != null) {
-      fallback.add(LiveStream(server + transcode))
+      fallback.add(LiveStream(server + transcode, isConverted = true))
     }
   }
   return (direct + fallback).distinctBy { it.url }

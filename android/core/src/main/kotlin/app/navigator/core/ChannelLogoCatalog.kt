@@ -139,7 +139,7 @@ class ChannelLogoCatalog private constructor() {
 
     private const val NEWLINE = '\n'.code.toByte()
 
-    private fun currentRegion(): String? = Locale.getDefault().country.ifEmpty { null }
+    internal fun currentRegion(): String? = Locale.getDefault().country.ifEmpty { null }
 
     private fun code(region: String): String = if (region == "GB") "uk" else region.lowercase(Locale.ROOT)
 
@@ -216,7 +216,8 @@ internal class ChannelName(name: String) {
     parse(name)
   }
 
-  private fun parse(name: String) {
+  private fun parse(original: String) {
+    val name = plain(original)
     val parts = name.split('|').filter { it.isNotEmpty() }.map { trimmed(it) }
       .filter { ChannelLogoCatalog.key(withoutTags(it)).isNotEmpty() }
     var body = parts.lastOrNull() ?: return
@@ -322,7 +323,7 @@ internal class ChannelName(name: String) {
     if (words.size > 2 && bare != bare.uppercase(Locale.ROOT)) {
       words.forEachIndexed { index, word ->
         val country = word.lowercase(Locale.ROOT)
-        if (word.length != 2 || word != word.uppercase(Locale.ROOT) || country !in EPGLogoDirectory.countries) return@forEachIndexed
+        if (word.length != 2 || word != word.uppercase(Locale.ROOT) || country !in EPGDirectory.countries) return@forEachIndexed
         val rest = ChannelLogoCatalog.key((words.take(index) + words.drop(index + 1)).joinToString(" "))
         loose += listOf("${rest}4k" to country, rest to country)
       }
@@ -367,20 +368,28 @@ internal class ChannelName(name: String) {
 
     private fun trimmed(text: String): String = text.trim { it == '\t' || Character.getType(it) == Character.SPACE_SEPARATOR.toInt() }
 
-    private fun country(tag: String): String? {
+    /** The name in plain letters: providers write "RAW" and "HD" small and raised, as in "MTV ᴿᴬᵂ". */
+    fun plain(name: String): String {
+      if (name.all { it.code < 0x80 }) return name
+      return Normalizer.normalize(name.replace(marks, " "), Normalizer.Form.NFKC)
+    }
+
+    private val marks = Regex("[℠®™]")
+
+    fun country(tag: String): String? {
       val lower = trimmed(tag).lowercase(Locale.ROOT)
       tags[lower]?.let { return it }
       return lower.takeIf { it.length == 2 && it.all { letter -> letter in 'a'..'z' } }
     }
 
     /** The country in a longer tag: "DAZN CA", "MX-VIX" or "US-Music Choice". */
-    private fun countryInside(tag: String): String? {
+    fun countryInside(tag: String): String? {
       val words = tag.split(notLetters).filter { it.isNotEmpty() }
       if (words.size < 2) return null
       // small letters are words: "Die Welt in HD" is not from India.
       return listOf(words.last(), words.first()).filter { it == it.uppercase(Locale.ROOT) }.firstNotNullOfOrNull { word ->
         val code = word.lowercase(Locale.ROOT)
-        tags[code] ?: code.takeIf { it in EPGLogoDirectory.countries || it == "uk" }
+        tags[code] ?: code.takeIf { it in EPGDirectory.countries || it == "uk" }
       }
     }
 

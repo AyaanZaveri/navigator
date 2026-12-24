@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import app.navigator.core.ArtworkSize
 import app.navigator.core.ChannelLogoCatalog
 import app.navigator.core.ChannelLogoSource
-import app.navigator.core.EPGLogoDirectory
+import app.navigator.core.EPGDirectory
 import app.navigator.core.ImageRef
 import app.navigator.core.JellyfinService
 import app.navigator.core.LiveChannel
@@ -149,10 +149,10 @@ class LiveLogoTiles private constructor(private val context: Context) {
     // a missing mark or a white mark that can borrow the banner's color.
     val automatic = if (source == ChannelLogoSource.automatic) scope.async { load(server) } else null
     val prefersPublic = source == ChannelLogoSource.iptvEPG
-    val guide = if (prefersPublic) EPGLogoDirectory.shared.logo(channel.name) else null
+    val guide = if (prefersPublic) EPGDirectory.shared.logo(channel.serverName) else null
     val primary = guide?.let { publicTile(it) }
     val match = if (primary == null && source != ChannelLogoSource.server) {
-      withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel.name) }?.takeUnless { it.url == guide }
+      withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel.serverName) }?.takeUnless { it.url == guide }
     } else null
     val exact = match?.takeUnless { it.isSeries }?.url
     val sharp = primary ?: exact?.let { publicTile(it) }
@@ -345,7 +345,7 @@ private class LiveLogoFiles(private val caches: File) {
 
   private companion object {
     /** Change the number when a rule in `LogoTile`, [LiveLogoTiles] or `ChannelName` changes. */
-    const val NAME = "channel-tiles-7"
+    const val NAME = "channel-tiles-8"
 
     /** A channel can change its logo, so a tile is made again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000

@@ -9,6 +9,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import okhttp3.Call
@@ -99,6 +104,31 @@ public suspend fun OkHttpClient.send(request: Request): Response =
       },
     )
   }
+
+/**
+ * Runs [block], which reads the call's answer with blocking reads, and closes
+ * the connection as soon as the coroutine is cancelled.
+ */
+// a job's completion handler comes too late for this: the job only completes
+// once the blocked read returns.
+public suspend fun <T> Call.closingOnCancel(block: suspend (Call) -> T): T = coroutineScope {
+  val watch = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+    try {
+      awaitCancellation()
+    } finally {
+      this@closingOnCancel.cancel()
+    }
+  }
+  try {
+    block(this@closingOnCancel)
+  } catch (error: IOException) {
+    // the read fails because the connection closed, which is the cancel and no error.
+    ensureActive()
+    throw error
+  } finally {
+    watch.cancel()
+  }
+}
 
 /** Sends a request and returns the status code and body text, closing the response. */
 public suspend fun OkHttpClient.sendForText(request: Request): Pair<Int, String> =

@@ -637,7 +637,7 @@ private fun ChannelTile(shown: GuideChannel, store: LiveGuideStore, index: Int, 
   val spoken = listOfNotNull(
     channel.name,
     channel.number?.let { stringResource(R.string.live_channel_number, it) },
-    if (channel.isFavorite) stringResource(R.string.live_favorite) else null,
+    if (channel.hasFavorite) stringResource(R.string.live_favorite) else null,
   ).joinToString()
   Box(
     Modifier

@@ -3,6 +3,7 @@ package app.navigator.player
 import app.navigator.core.ExternalSubtitle
 import app.navigator.core.PlaybackClient
 import app.navigator.core.PlaybackSession
+import app.navigator.core.PlayerVideoFacts
 import app.navigator.core.TrackOption
 import app.navigator.core.player.PlayerTrackDisplay
 import app.navigator.core.player.PlayerTrackLanguage
@@ -129,17 +130,6 @@ data class PlayerEngineSnapshot(
   val isPlaying: Boolean get() = status == PlayerStatus.Playing
   val ended: Boolean get() = status == PlayerStatus.Ended
   val failed: Boolean get() = status.isFailed
-}
-
-/** What the picture on screen is. */
-data class PlayerVideoFacts(val width: Int, val height: Int, val frameRate: Double? = null) {
-  /** Such as "1080p · 60 fps". 4K goes by width, since a wide film has fewer lines. */
-  val label: String
-    get() {
-      val size = if (width >= 3840 || height >= 2160) "4K" else "${height}p"
-      val rate = frameRate?.takeIf { it >= 1 } ?: return size
-      return "$size · ${Math.round(rate)} fps"
-    }
 }
 
 /** The engine could not open the stream. */

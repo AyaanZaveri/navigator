@@ -7,7 +7,6 @@ import app.navigator.core.LiveChannel
 import app.navigator.core.LiveTVModel
 import app.navigator.core.SearchStore
 import app.navigator.core.runCatchingCancellable
-import app.navigator.core.searchLiveChannels
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -142,12 +141,11 @@ class SearchViewModel(container: AppContainer) : ViewModel() {
     },
     discover = { loadDiscovery(metadata = container.metadataSettings.client) },
     findChannels = { request, publish ->
-      val service = container.appModel.service.value
       val live = request.live
-      if (service == null || live == null) {
+      if (live == null) {
         publish(emptyList())
       } else {
-        val found = runCatchingCancellable { service.searchLiveChannels(request.term, hiding = request.hidden) }.getOrDefault(emptyList())
+        val found = runCatchingCancellable { live.search(request.term) }.getOrDefault(emptyList())
         publish(found)
         // the names show first; what is on fills in under them.
         if (found.isNotEmpty()) publish(live.withCurrentPrograms(found))

@@ -61,6 +61,8 @@ sealed interface LiveGroupIcon {
       return Symbol(Lucide.tv)
     }
 
+    internal fun isCountry(code: String): Boolean = codes[code] != null
+
     /** Every flag the app must have a picture of. */
     internal val flags: Set<String> get() = (places.values + peoples.values + codes.values).toSet()
 

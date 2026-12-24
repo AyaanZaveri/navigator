@@ -70,7 +70,7 @@ private class FakeLiveSource : LivePlayerSource {
     gate?.await()
     return LivePlayback(streams(channelID), liveStreamID = "tuner-$channelID-${opened.size}")
   }
-  override suspend fun programs(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> = emptyList()
+  override suspend fun programs(channels: List<LiveChannel>, from: Instant, to: Instant): List<LiveProgram> = emptyList()
   override suspend fun close(playback: LivePlayback) {
     closed += playback.liveStreamID
   }
@@ -263,6 +263,49 @@ class LivePlayerModelTests {
     assertEquals(listOf("http://tv/1.ts", "http://tv/1.m3u8"), engine.loads)
     assertTrue(model.state.value.live)
     assertTrue(source.closed.isEmpty())
+  }
+
+  // parity: browse.live-versions
+  @Test
+  fun `a version that does not play gives its turn to the next one`() = runTest {
+    val engine = FakeLiveEngine(broken = setOf("http://tv/1.ts", "http://tv/1.m3u8"))
+    val channel = one.copy(copies = listOf(LiveChannel(id = "3", name = "One")))
+    val model = LivePlayerModel(
+      request = LiveRequest(channel, listOf(channel)),
+      source = source,
+      scope = backgroundScope,
+      backgroundScope = backgroundScope,
+      makeEngine = { engine },
+      uptime = { testScheduler.currentTime / 1000.0 },
+      clock = { Instant.ofEpochMilli(1_800_000_000_000L + testScheduler.currentTime) },
+    )
+    model.start()
+    advanceTimeBy(1_000)
+    assertEquals(listOf("1", "3"), source.opened)
+    assertEquals("3", model.state.value.versionID)
+    assertTrue(model.state.value.live)
+    // the broken one's tuner went back.
+    assertEquals(listOf<String?>("tuner-1-1"), source.closed)
+  }
+
+  @Test
+  fun `a channel with three broken versions says so`() = runTest {
+    val engine = FakeLiveEngine(broken = setOf("1", "3", "4", "5").flatMap { listOf("http://tv/$it.ts", "http://tv/$it.m3u8") }.toSet())
+    val channel = one.copy(copies = listOf("3", "4", "5").map { LiveChannel(id = it, name = "One") })
+    val model = LivePlayerModel(
+      request = LiveRequest(channel, listOf(channel)),
+      source = source,
+      scope = backgroundScope,
+      backgroundScope = backgroundScope,
+      makeEngine = { engine },
+      uptime = { testScheduler.currentTime / 1000.0 },
+      clock = { Instant.ofEpochMilli(1_800_000_000_000L + testScheduler.currentTime) },
+    )
+    model.start()
+    advanceTimeBy(5_000)
+    // three tries and no more: the fourth is left alone.
+    assertEquals(3, source.opened.size)
+    assertTrue(model.state.value.failed)
   }
 
   @Test

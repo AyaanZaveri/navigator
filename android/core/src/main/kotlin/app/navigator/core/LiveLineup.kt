@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 public class LiveLineup(
   public val channels: List<LiveChannel>,
   /** What is on some channels between two times. Null without a server. */
-  private val fetch: (suspend (channelIDs: List<String>, from: Instant, to: Instant) -> List<LiveProgram>)?,
+  private val fetch: (suspend (channels: List<LiveChannel>, from: Instant, to: Instant) -> List<LiveProgram>)?,
 ) {
   private val _programs = MutableStateFlow(
     channels.mapNotNull { channel -> channel.current?.let { channel.id to listOf(it) } }.toMap(),
@@ -48,11 +48,12 @@ public class LiveLineup(
     fun isKnown(id: String) = program(on = id, at = now) != null && program(on = id, at = soon) != null
     val missing = channels.indices
       .sortedBy { abs(it - middle) }
-      .map { channels[it].id }
-      .filter { id -> !isKnown(id) && empty[id]?.let { Duration.between(it, now) >= rest } ?: true }
-    for (ids in missing.chunked(LiveGuideStore.scheduleBatch)) {
+      .map { channels[it] }
+      .filter { channel -> !isKnown(channel.id) && empty[channel.id]?.let { Duration.between(it, now) >= rest } ?: true }
+    for (asked in missing.chunked(LiveGuideStore.scheduleBatch)) {
       // a failure is not an answer, so the next refresh asks again.
-      val found = runCatchingCancellable { fetch(ids, now, now + reach) }.getOrNull() ?: return
+      val found = runCatchingCancellable { fetch(asked, now, now + reach) }.getOrNull() ?: return
+      val ids = asked.map { it.id }
       val byChannel = found.groupBy { it.channelID }
       _programs.value = _programs.value + ids.associateWith { id ->
         // the program on screen stays until it ends, even when the server no longer lists it.
