@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -96,6 +98,7 @@ import app.navigator.core.LiveProgram
 import app.navigator.core.Lucide
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardMenuDefaults
+import app.navigator.ui.components.CardMenuLift
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.cardMenuButton
@@ -689,6 +692,21 @@ private fun ProgramCell(
     )
   }
   val showInfo: (LiveProgram) -> Unit = { onShowInfo(LiveProgramInfo(channel, it, store.lineup(around = index))) }
+  // the name waits at the logo, so the part that shows begins there.
+  val from = { cell.lead + maxOf(0.dp, with(density) { scroll.x.toDp() } - cell.x) }
+  // color means on now. nothing says how long that lasts without a schedule, so the color ends an hour from
+  // now, not at the end of the day.
+  val rest = if (cell.airing && block.content == LiveGuideBlock.Content.Unknown) palette.muted else null
+  // with no schedule the row still says which channel it is.
+  val title = program?.name ?: if (block.start <= now) channel.name else stringResource(R.string.live_no_information)
+  // what is on now names its channel, since logos are often unclear; what comes later gives its time.
+  val detail = when {
+    program != null -> if (cell.airing) channel.name else time.clock(program.start)
+    // a space keeps the name on its line until the schedule arrives.
+    block.content == LiveGuideBlock.Content.Loading -> " "
+    block.start <= now -> stringResource(R.string.live_no_schedule)
+    else -> channel.name
+  }
   val opensInfo = program != null && !cell.airing
   // a cell can be hours long. it shrinks by as much as a short one, or the part on screen would slide toward
   // a center that is far away.
@@ -710,14 +728,32 @@ private fun ProgramCell(
         onLongClickLabel = stringResource(R.string.live_channel_options),
         holdScale = 1f - (1f - CardMenuDefaults.wideHoldScale) * shrink,
         pressScale = 1f - (1f - Motion.episodePressScale) * shrink,
-        // the name waits at the logo, so a long program lifts from there.
-        liftFrom = { cell.lead + maxOf(0.dp, with(density) { scroll.x.toDp() } - cell.x) },
+        lift = CardMenuLift(
+          width = layout.tileWidth + LIFT_WORDS,
+          lead = layout.tileWidth,
+          from = from,
+          content = { open ->
+            LiftedProgram(
+              channel, shown.display, title, detail, layout,
+              cellWords = cell.width - minOf(Spacing.m, cell.width / 6) * 2,
+              open = open,
+              titleColor = { if (cell.airing) palette.foreground else lerp(palette.mutedForeground, palette.foreground, open()) },
+              // the card is the page's own cell when it lands, and all in one color over the menu.
+              modifier = Modifier.drawBehind {
+                val start = layout.tileWidth - from()
+                drawFill(fill(), rest, aired, layout.x(FADE_SECONDS), start)
+                drawAired(run, aired, start)
+                drawRect(fill(), alpha = open())
+              },
+            )
+          },
+        ),
         menu = { LiveChannelMenu(channel, actions, { store.lineup(around = index) }, showInfo = program?.let { { showInfo(it) } }) },
       )
       .semantics { contentDescription = spoken }
       .testTag(program?.let { "live-program-${it.id}" } ?: "live-row-${channel.id}")
       .clip(shape)
-      .programFill(run, aired, fill),
+      .programFill(run, aired, rest, layout.x(FADE_SECONDS), fill),
     contentAlignment = Alignment.CenterStart,
   ) {
     // under 10 minutes there is no room for a word; the cell still opens the program.
@@ -741,21 +777,12 @@ private fun ProgramCell(
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
       ) {
         Text(
-          // with no schedule the row still says which channel it is.
-          program?.name ?: if (block.start <= now) channel.name else stringResource(R.string.live_no_information),
+          title,
           style = TypeRole.cardTitle.style,
           color = if (cell.airing) palette.foreground else palette.mutedForeground,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        // what is on now names its channel, since logos are often unclear; what comes later gives its time.
-        val detail = when {
-          program != null -> if (cell.airing) channel.name else time.clock(program.start)
-          // a space keeps the name on its line until the schedule arrives.
-          block.content == LiveGuideBlock.Content.Loading -> " "
-          block.start <= now -> stringResource(R.string.live_no_schedule)
-          else -> channel.name
-        }
         Text(
           detail,
           style = TypeRole.cardSubtitle.style.copy(fontFeatureSettings = "tnum"),
@@ -776,7 +803,7 @@ private fun ProgramCell(
           }
           .drawBehind {
             val fade = FADE.toPx()
-            val color = fill()
+            val color = rest ?: fill()
             val clear = color.copy(alpha = 0f)
             if (layoutDirection == LayoutDirection.Rtl) {
               drawRect(Brush.horizontalGradient(listOf(color, clear), startX = size.width - fade, endX = size.width))
@@ -788,6 +815,56 @@ private fun ProgramCell(
     }
   }
 }
+
+/** A program over its hold menu: the channel's logo, then the name with room for all of it. */
+@Composable
+private fun LiftedProgram(
+  channel: LiveChannel,
+  logo: LiveChannelLogoState,
+  title: String,
+  detail: String,
+  layout: LiveGuideLayout,
+  /** The room for words in the cell. */
+  cellWords: Dp,
+  open: () -> Float,
+  titleColor: ColorProducer,
+  modifier: Modifier,
+) {
+  Row(modifier.fillMaxSize().clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
+    LiveChannelLogo(channel, DpSize(layout.tileWidth, layout.rowHeight), state = logo)
+    Box(Modifier.padding(horizontal = Spacing.m)) {
+      val room = LIFT_WORDS - Spacing.m * 2
+      LiftedWords(title, detail, titleColor, Modifier.width(room).graphicsLayer { alpha = if (cellWords >= room || open() >= WORDS_OPEN) 1f else 0f })
+      // a name the cell cuts short is cut the same way as the card lands, while it still moves, so nothing jumps after.
+      if (cellWords > 0.dp && cellWords < room) {
+        LiftedWords(title, detail, titleColor, Modifier.width(cellWords).graphicsLayer { alpha = if (open() < WORDS_OPEN) 1f else 0f })
+      }
+    }
+  }
+}
+
+@Composable
+private fun LiftedWords(title: String, detail: String, titleColor: ColorProducer, modifier: Modifier) {
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+    BasicText(title, style = TypeRole.cardTitle.style, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(
+      detail,
+      style = TypeRole.cardSubtitle.style.copy(fontFeatureSettings = "tnum"),
+      color = NavigatorTheme.palette.mutedForeground,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+/** How far the card opens before its words get their own room. */
+private const val WORDS_OPEN = 0.4f
+
+/** The room for words beside the logo over a hold menu, as on ios. */
+private val LIFT_WORDS = 208.dp
+
+/** How long the color of a channel without a schedule takes to end, from the time now. */
+private const val FADE_SECONDS = 60.0 * 60
 
 /** The narrowest cell with words. */
 private val LEAST_WORDS = 48.dp
@@ -875,9 +952,28 @@ internal inline fun LiveGuideBlock.programColor(airing: Boolean, palette: Palett
 }
 
 /** The program fill, a step stronger up to the time now. The step covers both the words and their fade. */
-private fun Modifier.programFill(run: Color, aired: Dp, fill: () -> Color): Modifier = drawWithContent {
-  drawRect(fill())
+private fun Modifier.programFill(run: Color, aired: Dp, rest: Color? = null, fade: Dp = 0.dp, fill: () -> Color): Modifier = drawWithContent {
+  drawFill(fill(), rest, aired, fade)
   drawContent()
-  val done = aired.toPx()
-  if (done > 0f) drawRect(run, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - done else 0f, 0f), Size(done, size.height))
+  drawAired(run, aired)
+}
+
+/** The color of a cell that starts at [start]. With a [rest] it turns into that over [fade], from the time now. */
+private fun DrawScope.drawFill(fill: Color, rest: Color?, aired: Dp, fade: Dp, start: Dp = 0.dp) {
+  if (rest == null) return drawRect(fill)
+  val from = (start + aired).toPx()
+  val to = from + fade.toPx()
+  drawRect(
+    if (layoutDirection == LayoutDirection.Rtl) {
+      Brush.horizontalGradient(listOf(rest, fill), startX = size.width - to, endX = size.width - from)
+    } else {
+      Brush.horizontalGradient(listOf(fill, rest), startX = from, endX = to)
+    },
+  )
+}
+
+/** The part of a cell before the time now. */
+private fun DrawScope.drawAired(run: Color, aired: Dp, start: Dp = 0.dp) {
+  val done = (start + aired).toPx()
+  if (aired > 0.dp && done > 0f) drawRect(run, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - done else 0f, 0f), Size(done, size.height))
 }

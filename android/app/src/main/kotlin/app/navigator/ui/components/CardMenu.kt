@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -56,7 +55,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -209,6 +207,21 @@ object CardMenuDefaults {
   const val posterBottomPadding: Float = CardMenuGeometry.POSTER_BOTTOM_PADDING
 }
 
+/**
+ * A view that lifts in place of the card, for a card that says too little
+ * alone or can be longer than the screen. It opens out of the part of the
+ * card that shows and closes back into it.
+ */
+class CardMenuLift(
+  val width: Dp,
+  /** What the view adds before the card, such as a channel's logo. */
+  val lead: Dp,
+  /** Where the part of the card that shows begins. More than zero means the page already shows [lead] there. */
+  val from: () -> Dp,
+  /** Draws the view. `open` goes from 0, on the card, to 1, lifted. */
+  val content: @Composable (open: () -> Float) -> Unit,
+)
+
 /** A card that can lift: its live press scale, its bounds and a recording of how it draws. */
 @Stable
 internal class CardMenuSource(val layer: GraphicsLayer) {
@@ -219,8 +232,8 @@ internal class CardMenuSource(val layer: GraphicsLayer) {
   var lifted: (() -> Unit)? = null
   var bottomPadding by mutableFloatStateOf(CardMenuGeometry.LIFT_PADDING)
 
-  /** Where the part to lift begins, for a card that can be longer than the screen. Null lifts the whole card. */
-  var liftFrom: (() -> Dp)? = null
+  /** Null lifts the card itself. */
+  var lift by mutableStateOf<CardMenuLift?>(null)
   var rtl = false
   var menu: @Composable () -> Unit by mutableStateOf({})
   var locals by mutableStateOf<CompositionLocalContext?>(null)
@@ -231,7 +244,7 @@ internal class CardMenuSource(val layer: GraphicsLayer) {
 
 /** One lift: mounted nearly transparent during the hold, [shown] once it commits. */
 @Stable
-internal class CardMenuRequest(val id: Int, val source: CardMenuSource, val anchor: MenuRect, val card: MenuRect) {
+internal class CardMenuRequest(val id: Int, val source: CardMenuSource, val anchor: MenuRect, val card: MenuRect, val lift: CardMenuLift?) {
   var shown by mutableStateOf(false)
 
   /** The holding finger's drag onto a row. */
@@ -251,10 +264,11 @@ internal class CardMenuController(private val host: MenuOverlayState) {
       if (current.shown) return null
     }
     val card = host.rectOf(source.coordinates, density) ?: return null
-    val anchor = source.liftFrom?.let { from ->
-      CardMenuGeometry.lifted(card, host.size.width / density, from().value, rtl = source.rtl)
+    val lift = source.lift
+    val anchor = lift?.let {
+      CardMenuGeometry.lifted(card, host.size.width / density, it.width.value, it.lead.value, it.from().value, rtl = source.rtl)
     } ?: card
-    return CardMenuRequest(++sequence, source, anchor, card).also { request = it }
+    return CardMenuRequest(++sequence, source, anchor, card, lift).also { request = it }
   }
 
   /** The hold is complete (or talkback asked): start the lift. */
@@ -330,7 +344,7 @@ fun Modifier.cardMenuButton(
   holdScale: Float = CardMenuDefaults.posterHoldScale,
   pressScale: Float = Motion.cardPressScale,
   bottomPadding: Float = CardMenuDefaults.platePadding,
-  liftFrom: (() -> Dp)? = null,
+  lift: CardMenuLift? = null,
   liftedAction: (() -> Unit)? = onClick,
   liftedActionLabel: String? = null,
   onPressBegan: (() -> Unit)? = null,
@@ -356,7 +370,7 @@ fun Modifier.cardMenuButton(
     source.liftedLabel = liftedActionLabel
     source.lifted = liftedAction
     source.bottomPadding = bottomPadding
-    source.liftFrom = liftFrom
+    source.lift = lift
     source.rtl = rtl
     source.menu = menu
     source.locals = locals
@@ -522,6 +536,8 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
   val prepared = { progress.value == 0f && dismissal.value == 0f }
   val alphas = { CardMenuGeometry.alphas(progress.value, dismissal.value, handoff.value, reduceMotion) }
   val menuAlpha = { if (prepared()) PREPARE_ALPHA else CardMenuGeometry.menuAlpha(progress.value, dismissal.value) }
+  // how far a view of its own has opened out of the card. it only fades with reduced motion.
+  val open = { if (reduceMotion) 1f else (progress.value * (1 - dismissal.value)).coerceIn(0f, 1f) }
   // rows and the drag highlight are concentric with the 22dp menu: its corner less the 6dp inset.
   val rowRadius = (CardMenuGeometry.LIFT_RADIUS - CardMenuGeometry.MENU_PADDING).dp
   val rows = remember(request) {
@@ -590,10 +606,14 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
             .offset(CardMenuGeometry.LIFT_PADDING.dp, CardMenuGeometry.LIFT_PADDING.dp)
             .size(request.anchor.width.dp, request.anchor.height.dp)
             .graphicsLayer { alpha = if (prepared()) PREPARE_ALPHA else alphas().preview }
-            // a part of a card has cut edges, so it gets corners of its own.
-            .then(if (request.anchor != request.card) Modifier.clip(RoundedCornerShape(Radius.large)) else Modifier)
-            .drawBehind { translate(left = (request.card.x - request.anchor.x) * density) { drawLayer(source.layer) } },
-        )
+            .then(if (request.lift == null) Modifier.drawBehind { drawLayer(source.layer) } else Modifier.liftReveal(request, open)),
+        ) {
+          val lift = request.lift
+          if (lift != null) {
+            val captured = source.locals
+            if (captured != null) CompositionLocalProvider(captured) { lift.content(open) } else lift.content(open)
+          }
+        }
       }
       Box(
         Modifier
@@ -660,6 +680,26 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
       plateBox.place((g.plate.x * density).roundToInt(), (g.plate.y * density).roundToInt())
       menu.place((g.menuLeft * density).roundToInt(), (g.menuTop * density).roundToInt())
     }
+  }
+}
+
+/** Shows only what lies over the card at first, then the whole view, so nothing covers the page's neighbors on the way back. */
+private fun Modifier.liftReveal(request: CardMenuRequest, open: () -> Float): Modifier {
+  val lift = request.lift ?: return this
+  val from = lift.from().value
+  // the page already shows the lead beside a card that reaches under it.
+  val lead = if (from > 0f) 0f else lift.lead.value
+  val shown = lift.lead.value + request.card.width - from
+  val path = Path()
+  return drawWithContent {
+    val p = open()
+    val start = lead * density * (1 - p)
+    val end = size.width + (minOf(size.width, shown * density) - size.width) * (1 - p)
+    val radius = CornerRadius(Radius.large.toPx())
+    val rtl = request.source.rtl
+    path.rewind()
+    path.addRoundRect(RoundRect(if (rtl) size.width - end else start, 0f, if (rtl) size.width - start else end, size.height, radius))
+    clipPath(path) { this@drawWithContent.drawContent() }
   }
 }
 

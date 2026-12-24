@@ -131,18 +131,18 @@ class MenuGeometryTest {
   }
 
   @Test
-  fun `a card longer than the window lifts only the part on screen, at full size`() {
-    val room = frame.width - 48f
-    val short = MenuRect(100f, 300f, 200f, 64f)
-    assertEquals(short, CardMenuGeometry.lifted(short, frame.width, from = 40f))
-    // a day without a schedule, scrolled 1000dp in.
-    val day = MenuRect(-1000f, 300f, 7200f, 64f)
-    val part = CardMenuGeometry.lifted(day, frame.width, from = 1090f)
-    assertEquals(MenuRect(90f, 300f, room, 64f), part)
-    assertEquals(1f, CardMenuGeometry.layout(frame, MenuInsets(), part, 256f, 200f).scale)
-    // near its end the part stops at the end.
-    assertEquals(6200f - room, CardMenuGeometry.lifted(day, frame.width, from = 7190f).x)
-    assertEquals(6200f - room - 90f, CardMenuGeometry.lifted(day, frame.width, from = 90f, rtl = true).x)
+  fun `a view of its own lifts from the part of the card that shows, at full size`() {
+    // a day without a schedule: it reaches 20dp under a 90dp logo and is scrolled 1000dp in.
+    val day = MenuRect(-930f, 300f, 7200f, 64f)
+    val lifted = CardMenuGeometry.lifted(day, frame.width, width = 298f, lead = 90f, from = 1020f)
+    assertEquals(MenuRect(0f, 300f, 298f, 64f), lifted)
+    assertEquals(1f, CardMenuGeometry.layout(frame, MenuInsets(), lifted, 256f, 200f).scale)
+    // a later program has its logo added before it.
+    assertEquals(10f, CardMenuGeometry.lifted(MenuRect(100f, 300f, 150f, 64f), frame.width, 298f, 90f, from = 0f).x)
+    // it starts at the right edge in a right to left layout.
+    val mirrored = CardMenuGeometry.lifted(MenuRect(100f, 300f, 150f, 64f), frame.width, 298f, 90f, from = 20f, rtl = true)
+    assertEquals(250f + 70f, mirrored.x + mirrored.width)
+    assertEquals(frame.width - 48f, CardMenuGeometry.lifted(day, frame.width, width = 900f, lead = 90f, from = 1020f).width)
   }
 
   @Test

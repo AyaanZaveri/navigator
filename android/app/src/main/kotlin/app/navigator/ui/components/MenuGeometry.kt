@@ -191,15 +191,14 @@ object CardMenuGeometry {
   private fun clamp(value: Float, low: Float, high: Float): Float = min(max(value, low), max(low, high))
 
   /**
-   * The part of [card] to lift: all of it when it fits a [frameWidth] wide
-   * window, else as much as fits, [from] its start edge. A program that runs
-   * for hours would otherwise shrink to a line.
+   * Where a card of its own lifts from: over [card], from the part of it
+   * that shows, [from] its start edge, with [lead] before that part. It is
+   * [width] wide, or as wide as the window allows.
    */
-  fun lifted(card: MenuRect, frameWidth: Float, from: Float, rtl: Boolean = false): MenuRect {
-    val room = frameWidth - (SIDE_MARGIN + LIFT_PADDING) * 2
-    if (room <= 0f || card.width <= room) return card
-    val start = clamp(from, 0f, card.width - room)
-    return card.copy(x = card.x + if (rtl) card.width - room - start else start, width = room)
+  fun lifted(card: MenuRect, frameWidth: Float, width: Float, lead: Float, from: Float, rtl: Boolean = false): MenuRect {
+    val fitted = min(width, max(0f, frameWidth - (SIDE_MARGIN + LIFT_PADDING) * 2))
+    val start = from - lead
+    return card.copy(x = card.x + if (rtl) card.width - start - fitted else start, width = fitted)
   }
 
   fun layout(

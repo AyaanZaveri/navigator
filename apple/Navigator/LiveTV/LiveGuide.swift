@@ -564,8 +564,19 @@ private struct LiveGuideRow: View, Equatable {
         let fill = programFill(block, channel: channel, airing: airing)
         let inset = min(Spacing.m, width / 6)
         let shape = RoundedRectangle(cornerRadius: min(Radius.large, (lead + width) / 2), style: .continuous)
+        let aired = aired(block, width: width, lead: lead)
+        // color means on now. nothing says how long that lasts without a
+        // schedule, so the color ends an hour from now, not at the end of the day.
+        let fades = airing && block.content == .unknown
+        let end = fades ? Palette.muted : fill
         return ZStack(alignment: .leading) {
-            fill
+            if fades {
+                LinearGradient(stops: [.init(color: fill, location: min(1, aired / (lead + width))),
+                                       .init(color: end, location: min(1, (aired + layout.x(60 * 60)) / (lead + width)))],
+                               startPoint: .leading, endPoint: .trailing)
+            } else {
+                fill
+            }
             // under 10 minutes there is no room for a word; the cell still opens the program.
             if width > Self.leastWords {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
@@ -592,15 +603,15 @@ private struct LiveGuideRow: View, Equatable {
                 // the end of a name that waits fades out. it sits past the cell's
                 // end until then, and costs less than a mask on every cell.
                 HStack(spacing: 0) {
-                    LinearGradient(colors: [fill.opacity(0), fill], startPoint: .leading, endPoint: .trailing).frame(width: 16)
-                    fill.frame(width: Spacing.m)
+                    LinearGradient(colors: [end.opacity(0), end], startPoint: .leading, endPoint: .trailing).frame(width: 16)
+                    end.frame(width: Spacing.m)
                 }
                 .visualEffect { [width] content, proxy in
                     content.offset(x: Self.fade - min(Self.fade, Self.hidden(proxy, before: width - Self.fade)))
                 }
                 .padding(.leading, lead + width - Self.fade)
             }
-            LiveAiredFill(width: aired(block, width: width, lead: lead))
+            LiveAiredFill(width: aired)
         }
         .frame(width: lead + width, height: layout.rowHeight, alignment: .leading)
         .clipShape(shape)
