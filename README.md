@@ -145,9 +145,16 @@ On iOS and iPadOS 26 or later, Ask Navigator runs on your device when Apple Inte
 
 ### Android
 
-On your phone, download [`Navigator-Android-0.4.0.apk`](https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-Android-0.4.0.apk) and open it. The beta needs Android 10 or later. Android asks you to allow installs from your browser or file app the first time.
+<p>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.navigator.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAyaanZaveri%2Fnavigator%22%2C%22author%22%3A%22AyaanZaveri%22%2C%22name%22%3A%22Navigator%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5ENavigator-Android-%5B0-9.%5D%2B%5B.%5Dapk%24%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5B0-9%5D%2B%28%5B.%5D%5B0-9%5D%2B%29%2B%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%220%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%7D%22%7D"><img src="docs/media/badges/obtainium.svg" height="48" alt="Add to Obtainium"></a>&nbsp;
+  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-Android-0.4.0.apk"><img src="docs/media/badges/apk.svg" height="48" alt="Download .apk"></a>
+</p>
 
-The [native Android app](android/README.md) has the same features as the iPhone and iPad app. It does not update itself yet. New builds appear on the [Releases](https://github.com/AyaanZaveri/navigator/releases) page.
+[Obtainium](https://github.com/ImranR98/Obtainium) is a free app that installs Navigator from this page and tells you about new versions. Install Obtainium first, then tap the button on your phone.
+
+You can also download the `.apk` and open it. It does not update itself. Android asks you to allow installs from your browser or file app the first time.
+
+The beta needs Android 10 or later. The [native Android app](android/README.md) has the same features as the iPhone and iPad app.
 
 ## Run locally
 
