@@ -96,6 +96,7 @@ fun PlayerTimingSection(
 ) {
   if (state.subtitles == null && state.audio == null) return
   val haptics = LocalHaptics.current
+  val sizes = LocalPlayerDrawerSizes.current
   val resettable = (state.subtitles?.seconds ?: 0.0) != 0.0 || (state.audio?.seconds ?: 0.0) != 0.0
   val resetAlpha by animateFloatAsState(
     targetValue = if (resettable) 1f else 0f,
@@ -104,11 +105,11 @@ fun PlayerTimingSection(
   )
   val resetLabel = stringResource(R.string.player_timing_reset_label)
   Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Row(Modifier.padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = sizes.rowPadding.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
       Text(
         stringResource(R.string.player_timing),
         modifier = Modifier.semantics { heading() },
-        style = PlayerType.drawerSection,
+        style = PlayerType.drawerSection(sizes),
         color = PlayerColors.drawerSection,
       )
       Spacer(Modifier.weight(1f))
@@ -130,7 +131,7 @@ fun PlayerTimingSection(
           .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
       ) {
-        Text(stringResource(R.string.player_timing_reset), style = PlayerType.drawerSection, color = Color.White.copy(alpha = 0.78f))
+        Text(stringResource(R.string.player_timing_reset), style = PlayerType.drawerSection(sizes), color = Color.White.copy(alpha = 0.78f))
       }
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -153,6 +154,7 @@ fun PlayerSyncRow(
   modifier: Modifier = Modifier,
 ) {
   val enabled = state.unavailable == null
+  val sizes = LocalPlayerDrawerSizes.current
   val audio = kind == PlayerSyncKind.audio
   val meaning = when {
     state.unavailable == PlayerSyncUnavailable.subtitlesOff -> stringResource(R.string.player_timing_subtitles_off)
@@ -170,18 +172,18 @@ fun PlayerSyncRow(
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = 48.dp)
-      .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
+      .heightIn(min = sizes.rowHeight.dp)
+      .padding(start = sizes.rowPadding.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+    horizontalArrangement = Arrangement.spacedBy(sizes.rowSpacing.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
         stringResource(if (audio) R.string.player_audio else R.string.player_subtitles),
-        style = PlayerType.drawerRow,
+        style = PlayerType.drawerRow(sizes),
         color = PlayerColors.drawerRow,
       )
-      Text(meaning, style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1)
+      Text(meaning, style = PlayerType.drawerDetail(sizes), color = PlayerColors.drawerDetail, maxLines = 1)
     }
     Row(
       Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f },
@@ -192,9 +194,9 @@ fun PlayerSyncRow(
         syncLabel(state.seconds),
         // wide enough for −30.0 s, so the buttons never move while the value changes.
         modifier = Modifier
-          .width(52.dp)
+          .width(sizes.stepValueWidth.dp)
           .semantics { contentDescription = spoken },
-        style = PlayerType.drawerDetail,
+        style = PlayerType.drawerDetail(sizes),
         color = if (state.seconds == 0.0) PlayerColors.drawerDetail else Color.White,
         textAlign = TextAlign.Center,
         maxLines = 1,
@@ -219,6 +221,7 @@ private fun PlayerSyncStepButton(
   onStep: (kind: PlayerSyncKind, direction: Int, large: Boolean) -> Unit,
 ) {
   val haptics = LocalHaptics.current
+  val sizes = LocalPlayerDrawerSizes.current
   val reduceMotion = NavigatorTheme.reduceMotion
   val scope = rememberCoroutineScope()
   val latestCanStep by rememberUpdatedState(canStep)
@@ -239,7 +242,8 @@ private fun PlayerSyncStepButton(
   )
   Box(
     Modifier
-      .size(48.dp)
+      // android's targets stay at 48dp or more.
+      .size(maxOf(48.0, sizes.stepTargetSize).dp)
       .semantics {
         contentDescription = label
         role = Role.Button
@@ -281,7 +285,7 @@ private fun PlayerSyncStepButton(
   ) {
     Box(
       Modifier
-        .size(36.dp)
+        .size(sizes.stepCircleSize.dp)
         .graphicsLayer {
           scaleX = scale
           scaleY = scale
@@ -291,7 +295,7 @@ private fun PlayerSyncStepButton(
         .background(Color.White.copy(alpha = if (pressed) 0.2f else 0.1f)),
       contentAlignment = Alignment.Center,
     ) {
-      PlayerIconView(if (direction < 0) PlayerIcon.minus else PlayerIcon.plus, size = 16.dp)
+      PlayerIconView(if (direction < 0) PlayerIcon.minus else PlayerIcon.plus, size = sizes.stepIconSize.dp)
     }
   }
 }

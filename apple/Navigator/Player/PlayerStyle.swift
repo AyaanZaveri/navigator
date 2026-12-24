@@ -26,8 +26,9 @@ enum PlayerFont {
     case errorTitle, errorDetail, retry
     /// `loadingFallback`: the title when the wordmark is missing.
     case loadingTitle
-    /// Drawer `title`, `sectionLabel`, `rowLabel`, `rowDetail` and `empty`.
-    case drawerTitle, drawerSection, drawerRow, drawerDetail, drawerEmpty
+    /// Drawer `title`, `sectionLabel`, `rowLabel`, `rowDetail` and `empty`,
+    /// sized by the drawer's `PlayerDrawerSizes`.
+    case drawerTitle(CGFloat), drawerSection(CGFloat), drawerRow(CGFloat), drawerDetail(CGFloat), drawerEmpty(CGFloat)
     /// Host-drawn subtitles, sized by the window and not by Dynamic Type.
     case subtitle(CGFloat)
     /// The skip pill: "Skip intro", "Undo". 15 points, 17 on a tablet.
@@ -53,13 +54,13 @@ enum PlayerFont {
     var size: CGFloat {
         switch self {
         case .title(let size), .subtitle(let size), .skipPill(let size): size
-        case .metadata, .errorDetail, .drawerEmpty, .upNextAction: 14
-        case .time, .status, .drawerDetail: 13
-        case .speedBadge, .drawerSection, .upNextCaption, .upNextTimer: 12
+        case .drawerTitle(let size), .drawerSection(let size), .drawerRow(let size), .drawerDetail(let size), .drawerEmpty(let size): size
+        case .metadata, .errorDetail, .upNextAction: 14
+        case .time, .status: 13
+        case .speedBadge, .upNextCaption, .upNextTimer: 12
         case .errorTitle: 18
-        case .retry, .drawerRow, .upNextTitle: 15
+        case .retry, .upNextTitle: 15
         case .loadingTitle: 24
-        case .drawerTitle: 17
         }
     }
 

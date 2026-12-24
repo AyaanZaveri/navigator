@@ -88,7 +88,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | --- | --- | --- | --- | --- |
 | `player.engine` | Main engine | yes | yes | iOS: AetherEngine. Android: Media3 with the Jellyfin FFmpeg audio decoder. |
 | `player.engine-fallback` | One fallback to the server's HLS transcode | yes | yes | |
-| `player.tracks` | Audio and subtitle drawer | yes | yes | |
+| `player.tracks` | Audio and subtitle drawer | yes | yes || Full-size tablet windows (short side 700 or more) draw every player drawer (tracks, chapters, channels) larger: 560 wide, 19 row text, 64 rows, 90 by 60 channel logos, up to 144 chapter frames. Phones and split or narrow windows keep the compact sizes. Core: `PlayerDrawerSizes`. |
 | `player.remembered-tracks` | Remember track choices per series | yes | yes | |
 | `player.subtitle-text` | Text subtitles in the Navigator style | yes | yes | |
 | `player.subtitle-bitmap` | Picture subtitles (PGS, DVB) | yes | partial | Android lets Media3 draw them, so they do not use the Navigator placement rules. |

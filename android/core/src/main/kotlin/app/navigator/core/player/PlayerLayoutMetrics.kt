@@ -21,6 +21,124 @@ public enum class SensorHousingSide {
   trailing,
 }
 
+/** Every size inside a player drawer, so all its panels grow together. */
+public data class PlayerDrawerSizes(
+  /** True on a full-size tablet window. */
+  val roomy: Boolean,
+  val widthLimit: Double,
+  val titleFont: Double,
+  val sectionFont: Double,
+  val rowFont: Double,
+  val detailFont: Double,
+  val emptyFont: Double,
+  val titleHeight: Double,
+  val rowHeight: Double,
+  val rowPaddingVertical: Double,
+  /** Before a row's flag or icon, and after its checkmark. Headers align to it. */
+  val rowPadding: Double,
+  /** A picture sits closer to the row's edge than an icon does. */
+  val rowPicturePadding: Double,
+  val rowSpacing: Double,
+  val rowPictureSpacing: Double,
+  /** The box that holds a row's flag or icon, and its checkmark. */
+  val leadingWidth: Double,
+  val iconSize: Double,
+  val flagSize: Double,
+  val checkSize: Double,
+  val channelLogoWidth: Double,
+  val channelLogoHeight: Double,
+  val chapterMinWidth: Double,
+  val chapterMaxWidth: Double,
+  val chapterIconSize: Double,
+  val progressWidth: Double,
+  val progressHeight: Double,
+  val stepCircleSize: Double,
+  val stepTargetSize: Double,
+  val stepIconSize: Double,
+  val stepValueWidth: Double,
+) {
+  /** The chapter frame: a quarter of the drawer, within its limits. */
+  public fun chapterWidth(drawerWidth: Double): Double =
+    swiftRound(min(chapterMaxWidth, max(chapterMinWidth, drawerWidth * 0.25)))
+
+  public companion object {
+    /** Phones and narrow tablet windows. */
+    public val compact: PlayerDrawerSizes = PlayerDrawerSizes(
+      roomy = false,
+      widthLimit = 400.0,
+      titleFont = 17.0,
+      sectionFont = 12.0,
+      rowFont = 15.0,
+      detailFont = 13.0,
+      emptyFont = 14.0,
+      titleHeight = 44.0,
+      rowHeight = 48.0,
+      rowPaddingVertical = 6.0,
+      rowPadding = 10.0,
+      rowPicturePadding = 6.0,
+      rowSpacing = 10.0,
+      rowPictureSpacing = 12.0,
+      leadingWidth = 20.0,
+      iconSize = 18.0,
+      flagSize = 20.0,
+      checkSize = 17.0,
+      channelLogoWidth = 60.0,
+      channelLogoHeight = 40.0,
+      chapterMinWidth = 56.0,
+      chapterMaxWidth = 96.0,
+      chapterIconSize = 16.0,
+      progressWidth = 36.0,
+      progressHeight = 4.0,
+      stepCircleSize = 36.0,
+      stepTargetSize = 44.0,
+      stepIconSize = 16.0,
+      stepValueWidth = 52.0,
+    )
+
+    /**
+     * A tablet is held at arm's length, so everything is about a quarter
+     * larger, and pictures grow more than text.
+     */
+    public val roomy: PlayerDrawerSizes = PlayerDrawerSizes(
+      roomy = true,
+      widthLimit = 560.0,
+      titleFont = 22.0,
+      sectionFont = 15.0,
+      rowFont = 19.0,
+      detailFont = 16.0,
+      emptyFont = 17.0,
+      titleHeight = 52.0,
+      rowHeight = 64.0,
+      rowPaddingVertical = 10.0,
+      rowPadding = 12.0,
+      rowPicturePadding = 8.0,
+      rowSpacing = 14.0,
+      rowPictureSpacing = 16.0,
+      leadingWidth = 26.0,
+      iconSize = 23.0,
+      flagSize = 26.0,
+      checkSize = 22.0,
+      channelLogoWidth = 90.0,
+      channelLogoHeight = 60.0,
+      chapterMinWidth = 96.0,
+      chapterMaxWidth = 144.0,
+      chapterIconSize = 22.0,
+      progressWidth = 48.0,
+      progressHeight = 5.0,
+      stepCircleSize = 44.0,
+      stepTargetSize = 52.0,
+      stepIconSize = 20.0,
+      stepValueWidth = 68.0,
+    )
+
+    /**
+     * The short side a window needs for the roomy sizes. A full-size tablet
+     * window has it; half of a split screen does not.
+     */
+    public const val roomyShortSide: Double = 700.0
+  }
+}
+
 /**
  * Every size the player chrome uses, from the window size, insets and text
  * scale. Ported from `playerLayoutMetrics` in `mobile/lib/player-presentation.ts`.
@@ -50,6 +168,7 @@ public data class PlayerLayoutMetrics(
   val titleLineHeight: Double,
   val titleMaxLines: Int,
   val drawerWidth: Double,
+  val drawerSizes: PlayerDrawerSizes,
   val drawerTopInset: Double,
   val drawerBottomInset: Double,
   val drawerTrailingInset: Double,
@@ -131,9 +250,11 @@ public data class PlayerLayoutMetrics(
       val drawerTrailingRadius = max(drawerRadius, swiftRound(displayRadius - margin))
       // Match native iOS. Give chapter titles and track names more room
       // while keeping most of the video visible.
+      val drawerSizes = if (min(width, height) >= PlayerDrawerSizes.roomyShortSide) PlayerDrawerSizes.roomy else PlayerDrawerSizes.compact
       val drawerWidth = minOf(
         drawerAvailable,
-        if (tablet) 460.0 else 400.0,
+        // a narrow tablet window keeps the drawer width it had.
+        if (drawerSizes.roomy) drawerSizes.widthLimit else if (tablet) 460.0 else 400.0,
         max(260.0, swiftRound(safeWidth * (if (landscape) 0.46 else 0.86))),
       )
 
@@ -167,6 +288,7 @@ public data class PlayerLayoutMetrics(
         titleLineHeight = titleLineHeight,
         titleMaxLines = titleMaxLines,
         drawerWidth = drawerWidth,
+        drawerSizes = drawerSizes,
         drawerTopInset = drawerTopInset,
         drawerBottomInset = drawerBottomInset,
         drawerTrailingInset = drawerTrailingInset,

@@ -113,8 +113,8 @@ class PlayerLayoutMetricsTests {
     assertEquals(32.0, tablet.bottomPadding)
     assertEquals(32.0, tablet.chromeBottomPadding)
     assertEquals(20.0, tablet.drawerBottomInset)
-    assertEquals(460.0, tablet.drawerWidth)
-    assertEquals(460.0, metrics(834.0, 1194.0, top = 24.0, bottom = 20.0).drawerWidth)
+    assertEquals(549.0, tablet.drawerWidth)
+    assertEquals(560.0, metrics(834.0, 1194.0, top = 24.0, bottom = 20.0).drawerWidth)
   }
 
   @Test

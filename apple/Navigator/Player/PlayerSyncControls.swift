@@ -9,6 +9,8 @@ struct PlayerTimingSection: View {
     let model: PlayerModel
     let engine: any PlayerEngine
 
+    @Environment(\.playerDrawerSizes) private var sizes
+
     var body: some View {
         let showsSubtitles = !engine.subtitleTracks.isEmpty
         // only aether can move audio; avplayer has no control for it
@@ -41,7 +43,7 @@ struct PlayerTimingSection: View {
     private func header(resettable: Bool) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text("Timing")
-                .playerFont(.drawerSection)
+                .playerFont(.drawerSection(sizes.sectionFont))
                 .foregroundStyle(.white.opacity(0.58))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
@@ -51,7 +53,7 @@ struct PlayerTimingSection: View {
                 model.setAudioDelay(0)
             } label: {
                 Text("Reset")
-                    .playerFont(.drawerSection)
+                    .playerFont(.drawerSection(sizes.sectionFont))
                     .foregroundStyle(.white.opacity(0.78))
                     // a 44-point target around the small label, without moving the header text
                     .frame(minWidth: 44, minHeight: 32)
@@ -66,7 +68,7 @@ struct PlayerTimingSection: View {
             .accessibilityLabel("Reset timing")
             .accessibilityIdentifier("player-timing-reset")
         }
-        .padding(.leading, 10)
+        .padding(.leading, sizes.rowPadding)
         .padding(.trailing, 2)
     }
 }
@@ -89,16 +91,18 @@ struct PlayerSyncRow: View {
     let unavailableReason: String?
     let onChange: (Double) -> Void
 
+    @Environment(\.playerDrawerSizes) private var sizes
+
     private var enabled: Bool { unavailableReason == nil }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: sizes.rowSpacing) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.label)
-                    .playerFont(.drawerRow)
+                    .playerFont(.drawerRow(sizes.rowFont))
                     .foregroundStyle(.white.opacity(0.92))
                 Text(unavailableReason ?? meaning)
-                    .playerFont(.drawerDetail)
+                    .playerFont(.drawerDetail(sizes.detailFont))
                     .foregroundStyle(.white.opacity(0.58))
                     .lineLimit(1)
                     .contentTransition(.opacity)
@@ -110,10 +114,10 @@ struct PlayerSyncRow: View {
             HStack(spacing: 4) {
                 PlayerSyncStepButton(direction: -1, kind: kind, seconds: seconds, enabled: enabled, onChange: onChange)
                 Text(PlayerSyncMath.label(seconds))
-                    .playerFont(.drawerDetail)
+                    .playerFont(.drawerDetail(sizes.detailFont))
                     .foregroundStyle(seconds == 0 ? .white.opacity(0.58) : .white)
                     // wide enough for −30.0 s, so the buttons never move while the value changes
-                    .frame(width: 52)
+                    .frame(width: sizes.stepValueWidth)
                     .contentTransition(.numericText(value: seconds))
                     .animation(PlayerStyle.ease(0.12), value: seconds)
                     .accessibilityLabel(PlayerSyncMath.spokenValue(seconds, audio: kind == .audio))
@@ -122,10 +126,10 @@ struct PlayerSyncRow: View {
             }
             .opacity(enabled ? 1 : 0.45)
         }
-        .padding(.leading, 10)
+        .padding(.leading, sizes.rowPadding)
         .padding(.trailing, 2)
         .padding(.vertical, 2)
-        .frame(minHeight: 48)
+        .frame(minHeight: sizes.rowHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(kind.identifier)
     }
@@ -154,6 +158,7 @@ private struct PlayerSyncStepButton: View {
     @State private var repeated = false
     /// The latest value while repeating; the parent's value lags a frame.
     @State private var running = 0.0
+    @Environment(\.playerDrawerSizes) private var sizes
 
     private var canStep: Bool { enabled && PlayerSyncMath.canStep(seconds, direction: direction) }
 
@@ -167,12 +172,12 @@ private struct PlayerSyncStepButton: View {
             PlayerHaptics.selection()
             onChange(PlayerSyncMath.stepped(seconds, direction: direction))
         } label: {
-            PlayerIconView(icon: direction < 0 ? .minus : .plus, size: 16, color: .white)
-                .frame(width: 36, height: 36)
+            PlayerIconView(icon: direction < 0 ? .minus : .plus, size: sizes.stepIconSize, color: .white)
+                .frame(width: sizes.stepCircleSize, height: sizes.stepCircleSize)
         }
         .buttonStyle(PlayerSyncStepStyle(onPressChange: pressChanged))
-        // a 44-point target; the 36-point circle is what shows
-        .frame(width: 44, height: 44)
+        // the target is larger than the circle that shows, and never under 44 points
+        .frame(width: sizes.stepTargetSize, height: sizes.stepTargetSize)
         .contentShape(Rectangle())
         .disabled(!canStep)
         .accessibilityLabel("\(kind.verb) 0.1 seconds \(direction < 0 ? "earlier" : "later")")

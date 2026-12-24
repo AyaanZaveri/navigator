@@ -1,5 +1,6 @@
 package app.navigator.ui.player.components
 
+import app.navigator.core.player.PlayerDrawerSizes
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -162,9 +163,9 @@ class PlayerMenuAndDrawerTest {
 
   @Test
   fun `chapter frames take a quarter of the drawer within bounds`() {
-    assertEquals(56.0, PlayerDrawerMetrics.chapterThumbnailWidth(180.0))
-    assertEquals(77.0, PlayerDrawerMetrics.chapterThumbnailWidth(308.0))
-    assertEquals(96.0, PlayerDrawerMetrics.chapterThumbnailWidth(420.0))
+    assertEquals(56.0, PlayerDrawerSizes.compact.chapterWidth(180.0))
+    assertEquals(77.0, PlayerDrawerSizes.compact.chapterWidth(308.0))
+    assertEquals(96.0, PlayerDrawerSizes.compact.chapterWidth(420.0))
   }
 
   @Test

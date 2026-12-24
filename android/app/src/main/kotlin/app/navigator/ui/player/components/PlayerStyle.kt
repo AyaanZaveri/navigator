@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.navigator.core.IconElement
 import app.navigator.core.Lucide
 import app.navigator.core.SVGPath
+import app.navigator.core.player.PlayerDrawerSizes
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.toComposePath
 import app.navigator.ui.theme.Motion
@@ -144,11 +145,14 @@ object PlayerType {
   val errorDetail: TextStyle = TypeRole(NavigatorFace.regular, 14f, 20f).style
   val retry: TextStyle = TypeRole(NavigatorFace.semibold, 15f).style
   val loadingTitle: TextStyle = TypeRole(NavigatorFace.semibold, 24f).style
-  val drawerTitle: TextStyle = TypeRole(NavigatorFace.semibold, 17f).style
-  val drawerSection: TextStyle = TypeRole(NavigatorFace.semibold, 12f).style
-  val drawerRow: TextStyle = TypeRole(NavigatorFace.medium, 15f).style
-  val drawerDetail: TextStyle = TypeRole(NavigatorFace.regular, 13f).style.copy(fontFeatureSettings = tabular)
-  val drawerEmpty: TextStyle = TypeRole(NavigatorFace.regular, 14f, 20f).style
+  // drawer text is sized by the drawer: larger on a full-size tablet.
+  fun drawerTitle(sizes: PlayerDrawerSizes): TextStyle = TypeRole(NavigatorFace.semibold, sizes.titleFont.toFloat()).style
+  fun drawerSection(sizes: PlayerDrawerSizes): TextStyle = TypeRole(NavigatorFace.semibold, sizes.sectionFont.toFloat()).style
+  fun drawerRow(sizes: PlayerDrawerSizes): TextStyle = TypeRole(NavigatorFace.medium, sizes.rowFont.toFloat()).style
+  fun drawerDetail(sizes: PlayerDrawerSizes): TextStyle =
+    TypeRole(NavigatorFace.regular, sizes.detailFont.toFloat()).style.copy(fontFeatureSettings = tabular)
+  fun drawerEmpty(sizes: PlayerDrawerSizes): TextStyle =
+    TypeRole(NavigatorFace.regular, sizes.emptyFont.toFloat(), sizes.emptyFont.toFloat() * 20f / 14f).style
   val speedRow: TextStyle = TypeRole(NavigatorFace.medium, 15f).style.copy(fontFeatureSettings = tabular)
   fun skipPill(size: Float): TextStyle = TypeRole(NavigatorFace.semibold, size).style
   val upNextCaption: TextStyle = TypeRole(NavigatorFace.medium, 12f).style

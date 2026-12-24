@@ -168,3 +168,25 @@ class PreviewPlanningTests {
     assertFalse(PreviewPlanning.isMostlyBlack(image(128), 64, 36))
   }
 }
+
+class PlayerDrawerSizesTests {
+  @Test
+  fun `tablet drawer contents are larger`() {
+    val tablet = PlayerLayoutMetrics(1376.0, 1032.0, PlayerInsets(bottom = 20.0))
+    assertEquals(PlayerDrawerSizes.roomy, tablet.drawerSizes)
+    assertEquals(560.0, tablet.drawerWidth)
+    assertTrue(tablet.drawerSizes.rowFont > PlayerDrawerSizes.compact.rowFont)
+    assertEquals(140.0, tablet.drawerSizes.chapterWidth(tablet.drawerWidth))
+    // a phone keeps its sizes in both orientations.
+    assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(956.0, 440.0, PlayerInsets(bottom = 21.0, leading = 62.0, trailing = 62.0)).drawerSizes)
+    assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(440.0, 956.0, PlayerInsets(top = 62.0, bottom = 34.0)).drawerSizes)
+    assertEquals(96.0, PlayerDrawerSizes.compact.chapterWidth(400.0))
+    // half of a split screen and a narrow window stay compact.
+    val split = PlayerLayoutMetrics(683.0, 1032.0, PlayerInsets(bottom = 20.0))
+    assertEquals(PlayerDrawerSizes.compact, split.drawerSizes)
+    assertEquals(460.0, split.drawerWidth)
+    assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(375.0, 1032.0, PlayerInsets(bottom = 20.0)).drawerSizes)
+    // a tablet with a 744dp short side is wide enough.
+    assertEquals(PlayerDrawerSizes.roomy, PlayerLayoutMetrics(744.0, 1133.0, PlayerInsets(top = 24.0, bottom = 20.0)).drawerSizes)
+  }
+}

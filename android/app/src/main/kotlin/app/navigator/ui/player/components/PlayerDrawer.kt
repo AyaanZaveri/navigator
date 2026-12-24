@@ -42,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +82,7 @@ import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.player.PlayerChapter
 import app.navigator.core.player.PlayerClockFormat
+import app.navigator.core.player.PlayerDrawerSizes
 import app.navigator.core.player.PlayerInsets
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.platform.LocalHaptics
@@ -98,9 +101,7 @@ object PlayerDrawerMetrics {
   /** The android surface's corner, and the floor for the trailing corners. */
   val radius: Dp = 22.dp
 
-  /** The title row: a 44dp line with 8dp above and below, as the swift drawer pads its title. */
-  val titleMinHeight: Dp = 44.dp
-  val titleHorizontalPadding: Dp = 18.dp
+  /** Above and below the title's line, as the swift drawer pads its title. */
   val titleVerticalPadding: Dp = 8.dp
 
   /** Choice rows. */
@@ -126,9 +127,6 @@ object PlayerDrawerMetrics {
   /** Or a fling right faster than this, in dp per second. */
   const val dismissVelocity: Float = 650f
 
-  /** The chapter frame: a quarter of the drawer, 56dp to 96dp wide. */
-  fun chapterThumbnailWidth(drawerWidth: Double): Double = Math.round(minOf(96.0, maxOf(56.0, drawerWidth * 0.25))).toDouble()
-
   /**
    * A trailing corner concentric with the display corner, in dp: the
    * display radius less the drawer's inset from that corner (the larger of
@@ -143,6 +141,9 @@ object PlayerDrawerMetrics {
   fun shouldDismiss(drag: Float, width: Float, velocity: Float): Boolean =
     drag > width * dismissShare || velocity > dismissVelocity
 }
+
+/** Set by [PlayerDrawer] for every panel inside it. */
+val LocalPlayerDrawerSizes = staticCompositionLocalOf { PlayerDrawerSizes.compact }
 
 // parity: player.tracks
 /**
@@ -169,6 +170,7 @@ fun PlayerDrawer(
   val density = LocalDensity.current
   val scope = rememberCoroutineScope()
   val width = layout.drawerWidth.dp
+  val sizes = layout.drawerSizes
   val slide = with(density) { (width + layout.drawerTrailingInset.dp + 24.dp).toPx() }
   val offset = remember { Animatable(if (reduceMotion) 0f else slide) }
   // the dim is its own value so it can follow a swipe, as on expo.
@@ -265,18 +267,19 @@ fun PlayerDrawer(
       // as swift's frame(minHeight:) then padding; inside, the title hugged the top edge.
       Box(
         Modifier
-          .padding(horizontal = PlayerDrawerMetrics.titleHorizontalPadding, vertical = PlayerDrawerMetrics.titleVerticalPadding)
-          .heightIn(min = PlayerDrawerMetrics.titleMinHeight),
+          // lines up with the rows: the list's 8dp inset and the row's own.
+          .padding(horizontal = (8 + sizes.rowPadding).dp, vertical = PlayerDrawerMetrics.titleVerticalPadding)
+          .heightIn(min = sizes.titleHeight.dp),
         contentAlignment = Alignment.CenterStart,
       ) {
         Text(
           title,
           modifier = Modifier.semantics { heading() },
-          style = PlayerType.drawerTitle,
+          style = PlayerType.drawerTitle(sizes),
           color = Color.White,
         )
       }
-      content()
+      CompositionLocalProvider(LocalPlayerDrawerSizes provides sizes) { this@Column.content() }
     }
   }
 }
@@ -322,13 +325,14 @@ private object DisplayCorners {
 /** A section heading inside the drawer: "Audio", "Subtitles", "Timing". */
 @Composable
 fun PlayerDrawerSection(title: String, modifier: Modifier = Modifier, rows: @Composable ColumnScope.() -> Unit) {
+  val sizes = LocalPlayerDrawerSizes.current
   Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(
       title,
       modifier = Modifier
-        .padding(horizontal = 10.dp)
+        .padding(horizontal = sizes.rowPadding.dp)
         .semantics { heading() },
-      style = PlayerType.drawerSection,
+      style = PlayerType.drawerSection(sizes),
       color = PlayerColors.drawerSection,
     )
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp), content = rows)
@@ -371,13 +375,14 @@ fun PlayerDrawerRow(
   thumbnail: (@Composable () -> Unit)? = null,
 ) {
   val haptics = LocalHaptics.current
+  val sizes = LocalPlayerDrawerSizes.current
   val interaction = remember { MutableInteractionSource() }
   val shape = RoundedCornerShape(PlayerDrawerMetrics.rowRadius)
   val spoken = if (spokenDetail != null) stringResource(R.string.player_row_with_detail, label, spokenDetail) else label
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = 48.dp)
+      .heightIn(min = sizes.rowHeight.dp)
       .clip(shape)
       .background(if (selected) PlayerColors.drawerSelectedFill else Color.Transparent)
       // the expo android rows take the bounded white ripple.
@@ -386,8 +391,13 @@ fun PlayerDrawerRow(
         onClick()
       }
       .semantics(mergeDescendants = true) { contentDescription = spoken }
-      .padding(start = if (thumbnail != null) 6.dp else 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-    horizontalArrangement = Arrangement.spacedBy(if (thumbnail != null) 12.dp else 10.dp),
+      .padding(
+        start = (if (thumbnail != null) sizes.rowPicturePadding else sizes.rowPadding).dp,
+        end = sizes.rowPadding.dp,
+        top = sizes.rowPaddingVertical.dp,
+        bottom = sizes.rowPaddingVertical.dp,
+      ),
+    horizontalArrangement = Arrangement.spacedBy((if (thumbnail != null) sizes.rowPictureSpacing else sizes.rowSpacing).dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (thumbnail != null) {
@@ -395,43 +405,51 @@ fun PlayerDrawerRow(
     } else {
       when (leading) {
         PlayerDrawerLeading.None -> Unit
-        is PlayerDrawerLeading.Icon -> Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
-          PlayerIconView(leading.icon, size = 18.dp, color = PlayerColors.drawerIcon)
+        is PlayerDrawerLeading.Icon -> Box(Modifier.width(sizes.leadingWidth.dp), contentAlignment = Alignment.Center) {
+          PlayerIconView(leading.icon, size = sizes.iconSize.dp, color = PlayerColors.drawerIcon)
         }
-        is PlayerDrawerLeading.Language -> Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+        is PlayerDrawerLeading.Language -> Box(Modifier.width(sizes.leadingWidth.dp), contentAlignment = Alignment.Center) {
           val flag = leading.flag
           if (flag != null && flagImage != null) {
             Box(
               Modifier
-                .size(20.dp)
+                .size(sizes.flagSize.dp)
                 .clip(CircleShape)
                 .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
             ) { flagImage(flag) }
           } else {
-            PlayerIconView(if (leading.language == null) PlayerIcon.circleHelp else PlayerIcon.earth, size = 18.dp, color = PlayerColors.drawerIcon)
+            PlayerIconView(if (leading.language == null) PlayerIcon.circleHelp else PlayerIcon.earth, size = sizes.iconSize.dp, color = PlayerColors.drawerIcon)
           }
         }
       }
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(label, style = PlayerType.drawerRow, color = if (selected) Color.White else PlayerColors.drawerRow, maxLines = labelLines, overflow = TextOverflow.Ellipsis)
+      Text(label, style = PlayerType.drawerRow(sizes), color = if (selected) Color.White else PlayerColors.drawerRow, maxLines = labelLines, overflow = TextOverflow.Ellipsis)
       if (format != null && hasStreamFormatLogo(format)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
           // the same artwork as the stream filters, so a format reads the same everywhere.
-          StreamFormatLogo(format, color = PlayerColors.drawerFormat, lightInk = true, compact = true)
+          StreamFormatLogo(format, color = PlayerColors.drawerFormat, lightInk = true, compact = !sizes.roomy)
           // a blank line keeps the row as tall as a text detail when the logo stands alone.
-          Text(formatDetail ?: " ", style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(formatDetail ?: " ", style = PlayerType.drawerDetail(sizes), color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       } else if (detail != null) {
         Row(horizontalArrangement = Arrangement.spacedBy(ProgressCapsuleGap), verticalAlignment = Alignment.CenterVertically) {
           // the text's own gray, so the bar does not outshine the channel's name.
-          if (progress != null) ProgressCapsule(progress, fill = PlayerColors.drawerDetail, track = PlayerColors.drawerProgressTrack)
-          Text(detail, style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          if (progress != null) {
+            ProgressCapsule(
+              progress,
+              fill = PlayerColors.drawerDetail,
+              track = PlayerColors.drawerProgressTrack,
+              width = sizes.progressWidth.dp,
+              height = sizes.progressHeight.dp,
+            )
+          }
+          Text(detail, style = PlayerType.drawerDetail(sizes), color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
-    Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
-      if (selected) PlayerIconView(PlayerIcon.check, size = 17.dp)
+    Box(Modifier.width(sizes.leadingWidth.dp), contentAlignment = Alignment.Center) {
+      if (selected) PlayerIconView(PlayerIcon.check, size = sizes.checkSize.dp)
     }
   }
 }
@@ -454,6 +472,7 @@ fun ColumnScope.PlayerTracksPanel(
   /** Says why there are no subtitles. Null leaves the section out. */
   noSubtitles: String? = null,
 ) {
+  val sizes = LocalPlayerDrawerSizes.current
   Column(
     Modifier
       .weight(1f, fill = false)
@@ -501,8 +520,8 @@ fun ColumnScope.PlayerTracksPanel(
       PlayerDrawerSection(stringResource(R.string.player_subtitles)) {
         Text(
           noSubtitles,
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-          style = PlayerType.drawerEmpty,
+          modifier = Modifier.padding(horizontal = sizes.rowPadding.dp, vertical = 6.dp),
+          style = PlayerType.drawerEmpty(sizes),
           color = Color.White.copy(alpha = 0.65f),
         )
       }
@@ -531,7 +550,7 @@ fun ColumnScope.PlayerTracksPanel(
       Text(
         stringResource(R.string.player_no_tracks),
         modifier = Modifier.padding(12.dp),
-        style = PlayerType.drawerEmpty,
+        style = PlayerType.drawerEmpty(sizes),
         color = Color.White.copy(alpha = 0.65f),
       )
     }
@@ -570,7 +589,8 @@ fun ColumnScope.PlayerChaptersPanel(
   thumbnail: (@Composable BoxScope.(index: Int, chapter: PlayerChapter) -> Unit)? = null,
 ) {
   val list = rememberLazyListState()
-  val frameWidth = PlayerDrawerMetrics.chapterThumbnailWidth(drawerWidth).dp
+  val sizes = LocalPlayerDrawerSizes.current
+  val frameWidth = sizes.chapterWidth(drawerWidth).dp
   val frameShape = RoundedCornerShape(PlayerDrawerMetrics.frameRadius)
   LaunchedEffect(Unit) {
     activeIndex?.let { list.centerItem(it) }
@@ -598,7 +618,7 @@ fun ColumnScope.PlayerChaptersPanel(
               .border(1.dp, Color.White.copy(alpha = 0.1f), frameShape),
             contentAlignment = Alignment.Center,
           ) {
-            PlayerIconView(PlayerIcon.clapperboard, size = 16.dp, color = Color.White.copy(alpha = 0.5f))
+            PlayerIconView(PlayerIcon.clapperboard, size = sizes.chapterIconSize.dp, color = Color.White.copy(alpha = 0.5f))
             val frame = frames[chapter.time]
             // only a frame that arrives while the row is on screen fades in.
             val reveal = remember { frame == null }

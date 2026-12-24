@@ -19,6 +19,7 @@ struct PlayerDrawerShell<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var width: CGFloat { layout.drawerWidth }
+    private var sizes: PlayerDrawerSizes { layout.drawerSizes }
     private var slideOffset: CGFloat { width + layout.drawerTrailingInset + 24 }
 
     /// A drawer is a large surface, so it moves on a 0.45-second spring with
@@ -74,10 +75,11 @@ struct PlayerDrawerShell<Content: View>: View {
     @ViewBuilder private var surface: some View {
         let panel = VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .playerFont(.drawerTitle)
+                .playerFont(.drawerTitle(sizes.titleFont))
                 .foregroundStyle(.white)
-                .frame(minHeight: 44, alignment: .leading)
-                .padding(.horizontal, 18)
+                .frame(minHeight: sizes.titleHeight, alignment: .leading)
+                // lines up with the rows: the list's 8-point inset and the row's own.
+                .padding(.horizontal, 8 + sizes.rowPadding)
                 .padding(.vertical, 8)
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
@@ -91,6 +93,7 @@ struct PlayerDrawerShell<Content: View>: View {
             .scrollIndicators(.automatic)
         }
         .clipShape(shape)
+        .environment(\.playerDrawerSizes, sizes)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { dismiss() }
@@ -142,6 +145,11 @@ struct PlayerDrawerShell<Content: View>: View {
     #endif
 }
 
+extension EnvironmentValues {
+    /// Set by `PlayerDrawerShell` for every panel inside it.
+    @Entry var playerDrawerSizes = PlayerDrawerSizes.compact
+}
+
 /// The Audio and Subtitles sections of the drawer.
 struct PlayerTrackSections: View {
     let engine: any PlayerEngine
@@ -149,6 +157,8 @@ struct PlayerTrackSections: View {
     var noSubtitles: String?
     let onSelectAudio: (Int) -> Void
     let onSelectSubtitle: (Int?) -> Void
+
+    @Environment(\.playerDrawerSizes) private var sizes
 
     var body: some View {
         let audio = PlayerTrackLanguage.sorted(Array(engine.audioTracks.enumerated())) { $0.element.display(index: $0.offset) }
@@ -196,17 +206,17 @@ struct PlayerTrackSections: View {
         if subtitles.isEmpty, let noSubtitles {
             PlayerDrawerSection("Subtitles") {
                 Text(noSubtitles)
-                    .playerFont(.drawerEmpty)
+                    .playerFont(.drawerEmpty(sizes.emptyFont))
                     .foregroundStyle(.white.opacity(0.65))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, sizes.rowPadding)
                     .padding(.vertical, 6)
                     .accessibilityIdentifier("playback-subtitle-none")
             }
         }
         if audio.isEmpty, subtitles.isEmpty, noSubtitles == nil {
             Text("No audio or subtitle tracks are available for this stream.")
-                .playerFont(.drawerEmpty)
+                .playerFont(.drawerEmpty(sizes.emptyFont))
                 .foregroundStyle(.white.opacity(0.65))
                 .padding(12)
         }
@@ -217,6 +227,7 @@ struct PlayerTrackSections: View {
 struct PlayerDrawerSection<Rows: View>: View {
     let title: String
     @ViewBuilder let rows: Rows
+    @Environment(\.playerDrawerSizes) private var sizes
 
     init(_ title: String, @ViewBuilder rows: () -> Rows) {
         self.title = title
@@ -226,9 +237,9 @@ struct PlayerDrawerSection<Rows: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .playerFont(.drawerSection)
+                .playerFont(.drawerSection(sizes.sectionFont))
                 .foregroundStyle(.white.opacity(0.58))
-                .padding(.horizontal, 10)
+                .padding(.horizontal, sizes.rowPadding)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 2) { rows }
         }
@@ -306,7 +317,7 @@ struct PlayerDrawer: View {
     @ViewBuilder private var chapters: some View {
         let list = model.chapters
         let current = PlayerTimelineMath.activeChapterIndex(list, currentTime: model.effectiveTime)
-        let thumbnailWidth = (min(96, max(56, layout.drawerWidth * 0.25))).rounded()
+        let thumbnailWidth = layout.drawerSizes.chapterWidth(drawerWidth: layout.drawerWidth)
         ScrollViewReader { proxy in
             VStack(spacing: 2) {
                 ForEach(Array(list.enumerated()), id: \.offset) { index, chapter in
@@ -363,16 +374,18 @@ struct DrawerRow: View {
     var selectedIdentifier: String?
     let action: () -> Void
 
+    @Environment(\.playerDrawerSizes) private var sizes
+
     var body: some View {
         Button {
             PlayerHaptics.selection()
             action()
         } label: {
-            HStack(spacing: hasPicture ? 12 : 10) {
+            HStack(spacing: hasPicture ? sizes.rowPictureSpacing : sizes.rowSpacing) {
                 leadingView
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
-                        .playerFont(.drawerRow)
+                        .playerFont(.drawerRow(sizes.rowFont))
                         .foregroundStyle(selected ? Color.white : Color.white.opacity(0.92))
                         .lineLimit(labelLines)
                         .multilineTextAlignment(.leading)
@@ -380,10 +393,10 @@ struct DrawerRow: View {
                         HStack(spacing: 6) {
                             // the same artwork as the stream filters, so a format reads the same everywhere.
                             // a little brighter than the detail text; the thin atmos and truehd marks wash out at 0.58
-                            StreamFormatLogo(format: format, color: .white.opacity(0.72), lightInk: true, compact: true)
+                            StreamFormatLogo(format: format, color: .white.opacity(0.72), lightInk: true, compact: !sizes.roomy)
                             // a blank line keeps the row as tall as a text detail when the logo stands alone
                             Text(formatDetail ?? " ")
-                                .playerFont(.drawerDetail)
+                                .playerFont(.drawerDetail(sizes.detailFont))
                                 .foregroundStyle(.white.opacity(0.58))
                                 .lineLimit(1)
                         }
@@ -392,10 +405,11 @@ struct DrawerRow: View {
                             // before the text, as on the Continue Watching cards. a bar under it would make a third line.
                             if let progress {
                                 // the text's own gray, so a column of bars stays behind the names.
-                                ProgressCapsule(progress: progress, track: .white.opacity(0.2), fill: .white.opacity(0.58))
+                                ProgressCapsule(progress: progress, track: .white.opacity(0.2), fill: .white.opacity(0.58),
+                                                width: sizes.progressWidth, height: sizes.progressHeight)
                             }
                             Text(detail)
-                                .playerFont(.drawerDetail)
+                                .playerFont(.drawerDetail(sizes.detailFont))
                                 .foregroundStyle(.white.opacity(0.58))
                                 .lineLimit(1)
                         }
@@ -404,16 +418,16 @@ struct DrawerRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 ZStack {
                     if selected {
-                        PlayerIconView(icon: .check, size: 17)
+                        PlayerIconView(icon: .check, size: sizes.checkSize)
                             .accessibilityIdentifier(selectedIdentifier ?? "")
                     }
                 }
-                .frame(width: 20)
+                .frame(width: sizes.leadingWidth)
             }
-            .padding(.leading, hasPicture ? 6 : 10)
-            .padding(.trailing, 10)
-            .padding(.vertical, 6)
-            .frame(minHeight: 48)
+            .padding(.leading, hasPicture ? sizes.rowPicturePadding : sizes.rowPadding)
+            .padding(.trailing, sizes.rowPadding)
+            .padding(.vertical, sizes.rowPaddingVertical)
+            .frame(minHeight: sizes.rowHeight)
             .background(
                 RoundedRectangle(cornerRadius: DrawerRow.radius, style: .continuous)
                     .fill(selected ? Color.white.opacity(0.14) : Color.clear)
@@ -439,17 +453,19 @@ struct DrawerRow: View {
         case .none:
             EmptyView()
         case .icon(let icon):
-            PlayerIconView(icon: icon, size: 18, color: .white.opacity(0.62)).frame(width: 20)
+            PlayerIconView(icon: icon, size: sizes.iconSize, color: .white.opacity(0.62)).frame(width: sizes.leadingWidth)
         case .language(let language, let flag):
             if let flag {
                 Image("flag-\(flag)")
                     .resizable()
-                    .frame(width: 20, height: 20)
+                    .frame(width: sizes.flagSize, height: sizes.flagSize)
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
                     .accessibilityHidden(true)
+                    .frame(width: sizes.leadingWidth)
             } else {
-                PlayerIconView(icon: language == nil ? .circleHelp : .earth, size: 18, color: .white.opacity(0.62)).frame(width: 20)
+                PlayerIconView(icon: language == nil ? .circleHelp : .earth, size: sizes.iconSize, color: .white.opacity(0.62))
+                    .frame(width: sizes.leadingWidth)
             }
         case .chapter(let image, let width):
             // Concentric with the row: its corner minus the 6-point inset.
@@ -462,7 +478,7 @@ struct DrawerRow: View {
                         .aspectRatio(contentMode: .fill)
                         .transition(.opacity.animation(.easeOut(duration: 0.15)))
                 } else {
-                    PlayerIconView(icon: .clapperboard, size: 16, color: .white.opacity(0.5))
+                    PlayerIconView(icon: .clapperboard, size: sizes.chapterIconSize, color: .white.opacity(0.5))
                 }
             }
             .frame(width: width, height: (width * 9 / 16).rounded())
@@ -471,7 +487,8 @@ struct DrawerRow: View {
         #if os(iOS)
         case .channel(let channel):
             // the guide's tile in the guide's shape, with the chapter frame's corner.
-            LiveChannelLogo(channel: channel, size: CGSize(width: 60, height: 40), cornerRadius: DrawerRow.radius - 6, hasEdge: false)
+            LiveChannelLogo(channel: channel, size: CGSize(width: sizes.channelLogoWidth, height: sizes.channelLogoHeight),
+                            cornerRadius: DrawerRow.radius - 6, hasEdge: false)
         #endif
         }
     }

@@ -361,6 +361,7 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
       }
     }
   }
+  val channelTile = DpSize(layout.drawerSizes.channelLogoWidth.dp, layout.drawerSizes.channelLogoHeight.dp)
   PlayerDrawer(title = stringResource(R.string.live_player_channels), layout = layout, onDismiss = model::closeDrawer) {
     LaunchedEffect(Unit) { if (current >= 0) list.centerItem(current) }
     LazyColumn(
@@ -381,14 +382,12 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
           selected = row.id == channel.id,
           onClick = { model.selectChannel(row) },
           modifier = Modifier.testTag("live-player-channel-$index"),
-          thumbnail = { LiveChannelLogo(row, CHANNEL_TILE, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
+          thumbnail = { LiveChannelLogo(row, channelTile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
         )
       }
     }
   }
 }
-
-private val CHANNEL_TILE = DpSize(60.dp, 40.dp)
 
 // parity: player.tracks
 /** The main player's drawer with a channel's tracks. No timing: a channel's sound and words come together. */

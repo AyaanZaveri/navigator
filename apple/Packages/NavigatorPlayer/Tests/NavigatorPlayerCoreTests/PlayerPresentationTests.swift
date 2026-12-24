@@ -87,8 +87,27 @@ struct PlayerLayoutTests {
         // The timeline row's touch area stops at the home indicator inset.
         #expect(iPad.chromeBottomPadding == 20)
         #expect(iPad.drawerBottomInset == 20)
-        #expect(iPad.drawerWidth == 460)
-        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 460)
+        #expect(iPad.drawerWidth == 549)
+        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 560)
+    }
+
+    @Test func tabletDrawerContentsAreLarger() {
+        let iPad = metrics(1376, 1032, bottom: 20)
+        #expect(iPad.drawerSizes == .roomy)
+        #expect(iPad.drawerWidth == 560)
+        #expect(iPad.drawerSizes.rowFont > PlayerDrawerSizes.compact.rowFont)
+        #expect(iPad.drawerSizes.chapterWidth(drawerWidth: iPad.drawerWidth) == 140)
+        // a phone keeps its sizes in both orientations.
+        #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerSizes == .compact)
+        #expect(metrics(440, 956, top: 62, bottom: 34, iPhone: true).drawerSizes == .compact)
+        #expect(PlayerDrawerSizes.compact.chapterWidth(drawerWidth: 400) == 96)
+        // half of a split 13-inch ipad and a slide over window stay compact.
+        let split = metrics(683, 1032, bottom: 20)
+        #expect(split.drawerSizes == .compact)
+        #expect(split.drawerWidth == 460)
+        #expect(metrics(375, 1032, bottom: 20).drawerSizes == .compact)
+        // the smallest full ipad window is wide enough.
+        #expect(metrics(744, 1133, top: 24, bottom: 20).drawerSizes == .roomy)
     }
 
     @Test func tabletCornersBalance() {

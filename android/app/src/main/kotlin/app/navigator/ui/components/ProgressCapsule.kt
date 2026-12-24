@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The space between the bar and the text after it. */
@@ -31,17 +32,20 @@ internal fun ProgressCapsule(
   fill: Color,
   track: Color,
   modifier: Modifier = Modifier,
+  // larger only in a tablet's player drawer, to stay with its text.
+  width: Dp = CAPSULE_WIDTH,
+  height: Dp = CAPSULE_HEIGHT,
 ) {
   Box(
     modifier
-      .size(width = CAPSULE_WIDTH, height = CAPSULE_HEIGHT)
+      .size(width = width, height = height)
       .clip(CircleShape)
       .background(track),
   ) {
     Box(
       Modifier
         // a title that just started shows a dot, not a thin square line.
-        .size(width = (CAPSULE_WIDTH * progress.coerceIn(0f, 1f)).coerceAtLeast(CAPSULE_HEIGHT), height = CAPSULE_HEIGHT)
+        .size(width = (width * progress.coerceIn(0f, 1f)).coerceAtLeast(height), height = height)
         .background(fill, CircleShape),
     )
   }
