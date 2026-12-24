@@ -260,8 +260,8 @@ private enum LiveLogoFiles {
         let picture: Data
     }
 
-    /// Change the number when a rule in `LogoTile` or `LiveLogoTiles` changes.
-    private static let name = "channel-tiles-6"
+    /// Change the number when a rule in `LogoTile`, `LiveLogoTiles` or `ChannelName` changes.
+    private static let name = "channel-tiles-7"
     /// A channel can change its logo, so a tile is made again after a month.
     private static let life: TimeInterval = 30 * 24 * 60 * 60
     private static let limit = 4000

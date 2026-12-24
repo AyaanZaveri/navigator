@@ -1036,6 +1036,27 @@ struct ChannelLogoCatalogTests {
         #expect(path("IT | Eurosport 1") == "eurosport-1-uk.png")
     }
 
+    @Test(arguments: [
+        ("UHD: Sky Sports 1 4K", "sky-sports-hz-uk.png"), ("UHD: Now HK Sports 4K", "now-sports-4k-hk.png"),
+        ("UHD: Inultra 4K", "inultra-cz.png"), ("UHD: Stingray Now 4K", "stingray-now-4k-ca.png"),
+        // its own name still comes first.
+        ("UHD: ESPN2 4K", "espn-2-us.png"), ("UHD: Sky Sports F1 4K", "sky-sports-f1-uk.png"),
+    ])
+    func aFourKFeedMayUseALooserName(name: String, file: String) {
+        #expect(path(name) == file)
+    }
+
+    @Test func onlyAFourKFeedUsesALooserName() {
+        #expect(path("Sky Sports 1") == nil)
+        #expect(path("Inultra") == nil)
+        #expect(path("Now HK Sports") == nil)
+        #expect(path("UHD: 4K Live") == nil)
+        #expect(path("UHD: 4K Live 2") == nil)
+        #expect(path("SG | Live 2") == "live-2-sg.png")
+        // a known country is never swapped for another.
+        #expect(ChannelName("ES | Canal 5 UHD").fallbacks.isEmpty)
+    }
+
     @Test func aLongerTagHasItsCountryInside() {
         #expect(path("MX-VIX | Canal 5") == "canal-5-mx.png")
         #expect(path("SP-PT | Eleven Sports 2") == "eleven-sports-2-pt.png")

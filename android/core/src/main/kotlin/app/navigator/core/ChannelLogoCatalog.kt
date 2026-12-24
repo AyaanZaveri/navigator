@@ -39,6 +39,14 @@ class ChannelLogoCatalog private constructor() {
     if (parsed.country == null || parsed.country == "lam" || parsed.country == "car") {
       parsed.rareKeys.firstNotNullOfOrNull { onlyAddress(it) }?.let { return Match(it, isSeries = false) }
     }
+    for ((key, country) in parsed.fallbacks) {
+      val url = if (country != null) {
+        lookup(key)[country]?.let { url(it) }
+      } else {
+        address(key, null, region, abroad = false) ?: onlyAddress(key)
+      }
+      if (url != null) return Match(url, isSeries = false)
+    }
     for (key in parsed.seriesKeys) {
       address(key, parsed.country, region, abroad = true)?.let { return Match(it, isSeries = true) }
     }
@@ -195,10 +203,14 @@ internal class ChannelName(name: String) {
   /** Those of two words, a long word, or with a number or a plus. Few channels share such a name. */
   val rareKeys: List<String> get() = rare
 
+  /** Looser names for a 4K feed, tried after its own, some in one country only. */
+  val fallbacks: List<Pair<String, String?>> get() = loose
+
   private val names = mutableListOf<String>()
   private val series = mutableListOf<String>()
   private val whole = mutableListOf<String>()
   private val rare = mutableListOf<String>()
+  private val loose = mutableListOf<Pair<String, String?>>()
 
   init {
     parse(name)
@@ -252,6 +264,7 @@ internal class ChannelName(name: String) {
     }
     add(body)
     addInitials(body)
+    if (country == null && containsWord(ultraHD, name)) addFallbacks(body)
     before?.let { addSeries(it) }
     if (parts.size > 1 && country(parts[0]) == null) {
       // "US (ESPN+ 12)" is a feed of ESPN+.
@@ -271,7 +284,7 @@ internal class ChannelName(name: String) {
     if (key.length <= 1) return
     whole += key
     val words = bare.split(' ').filter { word -> word.any { it.isLetter() } && word.lowercase(Locale.ROOT) != "the" }
-    if (words.size > 1 || words.size == 1 && (key.length > 7 || bare.any { it.isDigit() || it == '+' })) rare += key
+    if (words.size > 1 || words.size == 1 && !isPlainLive(key) && (key.length > 7 || bare.any { it.isDigit() || it == '+' })) rare += key
     val found = mutableListOf(key)
     // Providers spell beIN SPORTS 1 as "Bee n Sport 1". Keep the exact feed number.
     beinFeed.matchEntire(key)?.let { found += "beinsports${it.groupValues[1]}" }
@@ -296,6 +309,30 @@ internal class ChannelName(name: String) {
     if (brackets.findAll(name).any { ChannelLogoCatalog.key(it.value) == initials }) names += initials
   }
 
+  // providers put one "4K UHD" picture on a whole group of these, so their own
+  // picture says nothing and a looser match beats it.
+  /** "Sky Sports 1 4K" is Sky Sports, and "Now HK Sports 4K" is Now Sports 4K of Hong Kong. */
+  private fun addFallbacks(name: String) {
+    val bare = withoutTags(name)
+    val key = ChannelLogoCatalog.key(bare)
+    if (key.length <= 2 || isPlainLive(key)) return
+    loose += "${key}4k" to null
+    val words = bare.split(' ').filter { it.isNotEmpty() }
+    // in a name of capitals only, "IN" and "IT" are words.
+    if (words.size > 2 && bare != bare.uppercase(Locale.ROOT)) {
+      words.forEachIndexed { index, word ->
+        val country = word.lowercase(Locale.ROOT)
+        if (word.length != 2 || word != word.uppercase(Locale.ROOT) || country !in EPGLogoDirectory.countries) return@forEachIndexed
+        val rest = ChannelLogoCatalog.key((words.take(index) + words.drop(index + 1)).joinToString(" "))
+        loose += listOf("${rest}4k" to country, rest to country)
+      }
+    }
+    // few names are 4K feeds, so a shorter one than in `rareKeys` is still rare.
+    if (key.length > 6) loose += key to null
+    val brand = ChannelLogoCatalog.key(bare.replace(feedNumber, ""))
+    if (brand != key && brand.length > 2) loose += brand to null
+  }
+
   /** "Peacock 12" is one of many numbered feeds of Peacock. */
   private fun addSeries(name: String) {
     val key = ChannelLogoCatalog.key(withoutTags(name).replace(feedNumber, ""))
@@ -312,6 +349,7 @@ internal class ChannelName(name: String) {
       "(?:hd|fhd|uhd|sd|4k|8k|hevc|h\\.?26[45]|raw|vip|720p|1080p|2160p|50fps|60fps)",
       RegexOption.IGNORE_CASE,
     )
+    private val ultraHD = Regex("(?:4k|8k|uhd)", RegexOption.IGNORE_CASE)
     // swift's \s and \d cover all of unicode, and java's cover ascii only.
     private val coast = Regex("[\\s\\p{Z}]+(?:east|west)[\\s\\p{Z}]*$", RegexOption.IGNORE_CASE)
     private val feed = Regex("[(\\[]([^)\\]]*\\p{Nd})[)\\]]")
@@ -320,6 +358,9 @@ internal class ChannelName(name: String) {
     private val beinFeed = Regex("(?:beensports?|beinsport)([0-9]+)")
     // the word boundary before the sign is given: a dash, a space or a bracket.
     private val callSign = Regex("(?:- *|\\()([KW][A-Z]{2,3})")
+
+    /** "4K Live 2" is any provider's feed, not Live 2 of Singapore. */
+    private fun isPlainLive(key: String): Boolean = key.filter { it.isLetter() } == "live"
 
     /** The name without the picture size, the coast and notes in brackets. */
     fun withoutTags(name: String): String = replacingWords(pictureSize, name.replace(brackets, " "), " ").replace(coast, "")

@@ -344,8 +344,8 @@ private class LiveLogoFiles(private val caches: File) {
   }
 
   private companion object {
-    /** Change the number when a rule in `LogoTile` or [LiveLogoTiles] changes. */
-    const val NAME = "channel-tiles-6"
+    /** Change the number when a rule in `LogoTile`, [LiveLogoTiles] or `ChannelName` changes. */
+    const val NAME = "channel-tiles-7"
 
     /** A channel can change its logo, so a tile is made again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000

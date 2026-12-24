@@ -40,6 +40,10 @@ public struct ChannelLogoCatalog: Sendable {
         }
         // "LAT" and "CARIB" are many countries.
         if [nil, "lam", "car"].contains(parsed.country), let url = parsed.rareKeys.lazy.compactMap(onlyAddress).first { return Match(url: url, isSeries: false) }
+        for (key, country) in parsed.fallbacks {
+            let url = country.map { lookup(key)[$0].flatMap(Self.url) } ?? address(key, country: nil, region: region, abroad: false) ?? onlyAddress(key)
+            if let url { return Match(url: url, isSeries: false) }
+        }
         for key in parsed.seriesKeys {
             if let url = address(key, country: parsed.country, region: region, abroad: true) { return Match(url: url, isSeries: true) }
         }
@@ -143,6 +147,8 @@ struct ChannelName {
     private(set) var fullKeys: [String] = []
     /// Those of two words, a long word, or with a number or a plus. Few channels share such a name.
     private(set) var rareKeys: [String] = []
+    /// Looser names for a 4K feed, tried after its own, some in one country only.
+    private(set) var fallbacks: [(key: String, country: String?)] = []
 
     init(_ name: String) {
         var parts = name.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -181,6 +187,7 @@ struct ChannelName {
         }
         add(body)
         addInitials(body)
+        if country == nil, name.contains(/(?i)\b(?:4k|8k|uhd)\b/) { addFallbacks(body) }
         if let before { addSeries(before) }
         if parts.count > 1, Self.country(parts[0]) == nil {
             // "US (ESPN+ 12)" is a feed of ESPN+.
@@ -200,7 +207,7 @@ struct ChannelName {
         guard key.count > 1 else { return }
         fullKeys.append(key)
         let words = bare.split(separator: " ").filter { $0.contains(where: \.isLetter) && $0.lowercased() != "the" }
-        if words.count > 1 || (words.count == 1 && (key.count > 7 || bare.contains { $0.isNumber || $0 == "+" })) { rareKeys.append(key) }
+        if words.count > 1 || (words.count == 1 && !Self.isPlainLive(key) && (key.count > 7 || bare.contains { $0.isNumber || $0 == "+" })) { rareKeys.append(key) }
         var found = [key]
         // Providers spell beIN SPORTS 1 as "Bee n Sport 1". Keep the exact feed number.
         if let feed = key.wholeMatch(of: /(?:beensports?|beinsport)([0-9]+)/) {
@@ -230,12 +237,36 @@ struct ChannelName {
         }
     }
 
+    // providers put one "4K UHD" picture on a whole group of these, so their own
+    // picture says nothing and a looser match beats it.
+    /// "Sky Sports 1 4K" is Sky Sports, and "Now HK Sports 4K" is Now Sports 4K of Hong Kong.
+    private mutating func addFallbacks(_ name: String) {
+        let bare = Self.withoutTags(name), key = ChannelLogoCatalog.key(for: bare)
+        guard key.count > 2, !Self.isPlainLive(key) else { return }
+        fallbacks.append((key + "4k", nil))
+        let words = bare.split(separator: " ").map(String.init)
+        // in a name of capitals only, "IN" and "IT" are words.
+        if words.count > 2, bare != bare.uppercased() {
+            for (index, word) in words.enumerated() where word.count == 2 && word == word.uppercased() && EPGLogoDirectory.countries.contains(word.lowercased()) {
+                let rest = ChannelLogoCatalog.key(for: (words[..<index] + words[(index + 1)...]).joined(separator: " "))
+                fallbacks += [(rest + "4k", word.lowercased()), (rest, word.lowercased())]
+            }
+        }
+        // few names are 4K feeds, so a shorter one than in `rareKeys` is still rare.
+        if key.count > 6 { fallbacks.append((key, nil)) }
+        let brand = ChannelLogoCatalog.key(for: bare.replacing(/\s*\d+\s*$/, with: ""))
+        if brand != key, brand.count > 2 { fallbacks.append((brand, nil)) }
+    }
+
     /// "Peacock 12" is one of many numbered feeds of Peacock.
     private mutating func addSeries(_ name: String) {
         let key = ChannelLogoCatalog.key(for: Self.withoutTags(name).replacing(/\s*\d+\s*$/, with: ""))
         guard key.count > 2 else { return }
         seriesKeys += [key, key + "tv", key + "network"]
     }
+
+    /// "4K Live 2" is any provider's feed, not Live 2 of Singapore.
+    private static func isPlainLive(_ key: String) -> Bool { key.filter(\.isLetter) == "live" }
 
     /// The name without the picture size, the coast and notes in brackets.
     static func withoutTags(_ name: String) -> String {

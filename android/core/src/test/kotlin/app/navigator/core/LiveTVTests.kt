@@ -1176,6 +1176,28 @@ class ChannelLogoCatalogTests {
     assertEquals("eurosport-1-uk.png", path("IT | Eurosport 1"))
   }
 
+  @Test
+  fun aFourKFeedMayUseALooserName() {
+    val names = mapOf(
+      "UHD: Sky Sports 1 4K" to "sky-sports-hz-uk.png",
+      "UHD: Now HK Sports 4K" to "now-sports-4k-hk.png",
+      "UHD: Inultra 4K" to "inultra-cz.png",
+      "UHD: Stingray Now 4K" to "stingray-now-4k-ca.png",
+      // its own name still comes first.
+      "UHD: ESPN2 4K" to "espn-2-us.png",
+      "UHD: Sky Sports F1 4K" to "sky-sports-f1-uk.png",
+    )
+    for ((name, file) in names) assertEquals(file, path(name), name)
+  }
+
+  @Test
+  fun onlyAFourKFeedUsesALooserName() {
+    for (name in listOf("Sky Sports 1", "Inultra", "Now HK Sports", "UHD: 4K Live", "UHD: 4K Live 2")) assertNull(path(name), name)
+    assertEquals("live-2-sg.png", path("SG | Live 2"))
+    // a known country is never swapped for another.
+    assertTrue(ChannelName("ES | Canal 5 UHD").fallbacks.isEmpty())
+  }
+
   @Test fun `a longer tag has its country inside`() {
     assertEquals("canal-5-mx.png", path("MX-VIX | Canal 5"))
     assertEquals("eleven-sports-2-pt.png", path("SP-PT | Eleven Sports 2"))
