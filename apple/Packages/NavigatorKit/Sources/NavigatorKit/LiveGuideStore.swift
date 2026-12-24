@@ -1,10 +1,12 @@
 import Foundation
 import Observation
 
+// parity: browse.live-tv, browse.live-versions
 /// One group's channels and their schedules. A provider can list more than
-/// ten thousand channels, so the rows on screen load first, then the ones a
-/// scroll will reach. The names of the rest follow one page at a time, so a
-/// long scroll meets no empty rows.
+/// ten thousand channels, so the first screen loads first and the rest
+/// follows page by page. Copies of a channel share one row, and a copy can be
+/// anywhere in the list, so the store reads from the start to the end. A new
+/// row only ever goes to the end, so none moves under the viewer.
 @MainActor
 @Observable
 public final class LiveGuideStore {
@@ -16,9 +18,10 @@ public final class LiveGuideStore {
     public static let opening = 60
     /// Channels in every later request. A page this long is about 50 kB.
     public static let pageSize = 500
-    /// The same while groups are hidden. The list is then read from the start,
-    /// and the channels to show can be at its end, so fewer requests matter more.
-    public static let hidingPageSize = 5000
+    /// Rows without a channel at the end of a list that is still on its way.
+    static let waitingRows = 8
+    /// How close to the end of the read rows the viewer is when the store hurries.
+    static let hurry = 300
     /// Channels asked for in one schedule request.
     static let scheduleBatch = 60
     /// Rows to load schedules for beyond the ones on screen, the way the list moves.
@@ -30,9 +33,15 @@ public final class LiveGuideStore {
 
     public let group: LiveChannelGroup
     public private(set) var phase = Phase.loading
-    /// How many channels the group has. Nil until the first page arrives.
+    /// How many rows the list has so far. Nil until the first page arrives.
     public private(set) var total: Int?
-    private var pages: [Int: [LiveChannel]] = [:]
+    /// Counts the changes to `rows`, which the views read through it.
+    private var revision = 0
+    // changed in place: thousands of rows would be copied for each page if a view watched them.
+    @ObservationIgnored private var rows = LiveChannelMerger()
+    /// A reload's rows. The old ones stay until these are as many.
+    @ObservationIgnored private var incoming = LiveChannelMerger()
+    @ObservationIgnored private var isReloading = false
     private var programs: [String: [LiveProgram]] = [:]
     /// The schedule chunks each channel has.
     private var loadedChunks: [String: Set<Int>] = [:]
@@ -40,9 +49,21 @@ public final class LiveGuideStore {
     @ObservationIgnored private let source: any LiveTVSource
     @ObservationIgnored private let opening: Int
     @ObservationIgnored private let pageSize: Int
-    /// The pages that have all their channels. The first one starts with a few.
-    @ObservationIgnored private var fullPages: Set<Int> = []
-    @ObservationIgnored private var pagesInFlight: Set<Int> = []
+    /// How much of the server's list the rows have.
+    @ObservationIgnored private var taken = 0
+    /// Where the next request starts.
+    @ObservationIgnored private var next = 0
+    /// What the server says is in its list. Some servers count only a page ahead.
+    @ObservationIgnored private var listed = 0
+    /// What one answer holds. A server can have a limit of its own, so it is known only after a full request.
+    @ObservationIgnored private var step: Int?
+    /// Answers that came before the one they follow.
+    @ObservationIgnored private var early: [Int: (page: LiveChannelPage, limit: Int)] = [:]
+    @ObservationIgnored private var pageRequests = 0
+    /// Answers to requests from before this changed do not count.
+    @ObservationIgnored private var reading = 0
+    /// The names the rows have. Another source makes the ones on their way stale.
+    @ObservationIgnored private var naming = 0
     @ObservationIgnored private var schedulesInFlight: Set<ScheduleKey> = []
     @ObservationIgnored private var scheduleRequests = 0
     @ObservationIgnored private var failures = 0
@@ -50,16 +71,12 @@ public final class LiveGuideStore {
     @ObservationIgnored private var movesUp = false
     /// Favorites changed here, for a page that was already on its way.
     @ObservationIgnored private var changedFavorites: [String: Bool] = [:]
+    /// Channels whose programs are from before a reload.
+    @ObservationIgnored private var isStale: Set<String> = []
     /// A reload makes answers to older requests stale.
     @ObservationIgnored private var generation = 0
-    /// Groups left out of the list. No server can leave out a group, so the
-    /// store reads the pages in order and keeps the other channels.
+    /// Groups left out of the list. No server can leave out a group.
     @ObservationIgnored private let hidden: Set<String>
-    @ObservationIgnored private var kept: [LiveChannel] = []
-    /// The next page to read for `kept`. Nil when all are in.
-    @ObservationIgnored private var unread: Int?
-    /// A reload reads from the start, and the old rows stay until it is as far.
-    @ObservationIgnored private var catchesUp = false
     @ObservationIgnored private var shown: (rows: Range<Int>, from: Date, to: Date)?
 
     private struct ScheduleKey: Hashable {
@@ -68,8 +85,7 @@ public final class LiveGuideStore {
     }
 
     public init(group: LiveChannelGroup, source: any LiveTVSource, hidden: Set<String> = [], opening: Int = LiveGuideStore.opening,
-                pageSize: Int? = nil) {
-        let pageSize = pageSize ?? (hidden.isEmpty ? Self.pageSize : Self.hidingPageSize)
+                pageSize: Int = LiveGuideStore.pageSize) {
         self.group = group
         self.hidden = hidden
         self.source = source
@@ -78,9 +94,12 @@ public final class LiveGuideStore {
     }
 
     public func channel(at index: Int) -> LiveChannel? {
-        guard index >= 0, let page = pages[index / pageSize], index % pageSize < page.count else { return nil }
-        return page[index % pageSize]
+        _ = revision
+        return rows.rows.indices.contains(index) ? rows.rows[index] : nil
     }
+
+    /// The row that stands for the same channel.
+    func row(like identity: String) -> LiveChannel? { rows.row(of: identity) }
 
     /// The row for a channel between two times.
     public func blocks(for channel: LiveChannel, from: Date, to: Date) -> [LiveGuideBlock] {
@@ -117,37 +136,72 @@ public final class LiveGuideStore {
 
     /// Loads the first channels. Does nothing once they are there.
     public func start() async {
-        guard total == nil, !pagesInFlight.contains(0) else { return }
+        guard total == nil, pageRequests == 0 else { return }
         phase = .loading
+        next = opening
         await loadPage(0, limit: opening)
     }
 
-    /// Loads the group again and keeps the old rows until the answer.
+    /// Loads the group again and keeps the old rows until the new ones are as many.
     public func reload() async {
         generation += 1
         let mine = generation
         retryTask?.cancel()
         retryTask = nil
         failures = 0
-        pagesInFlight = []
         schedulesInFlight = []
         scheduleRequests = 0
+        readAgain(from: 0)
+        (incoming, isReloading) = (LiveChannelMerger(), true)
         if total == nil { phase = .loading }
+        let size = step ?? pageSize
+        // no other page until this one is in.
+        pageRequests = Self.requestLimit
         do {
-            let page = try await source.liveChannels(in: group, startIndex: 0, limit: pageSize)
+            let page = await named(try await source.liveChannels(in: group, startIndex: 0, limit: size))
             guard mine == generation else { return }
-            if hidden.isEmpty { pages = [:] }
-            catchesUp = !hidden.isEmpty
-            programs = [:]
             loadedChunks = [:]
-            fullPages = []
             changedFavorites = [:]
-            take(page, page: 0, limit: pageSize)
+            isStale = Set(programs.keys)
+            pageRequests = 0
+            next = size
+            take(page, limit: size)
             loadNext()
         } catch {
-            guard mine == generation, !Task.isCancelled, total == nil else { return }
-            phase = .failed
+            guard mine == generation else { return }
+            isReloading = false
+            pageRequests = 0
+            // the rows that are here stay. reading again adds only what they lack.
+            if total != nil { retryLater() } else if !Task.isCancelled { phase = .failed }
         }
+    }
+
+    /// The names or the guide data come from another source, or more of it arrived.
+    public func relist() async {
+        naming += 1
+        let mine = naming
+        let versions = rows.rows.flatMap(\.versions)
+        let names = Dictionary(await source.named(versions).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard mine == naming else { return }
+        // rows that came while the names did have the new names already.
+        rows = LiveChannelMerger(rows.rows.flatMap(\.versions).map { channel in
+            guard let new = names[channel.id] else { return channel }
+            var channel = channel
+            channel.name = new.name
+            channel.listing = new.listing
+            return channel
+        })
+        revision += 1
+        if isReloading { return await reload() }
+        // the programs stay on screen until the new ones come.
+        generation += 1
+        schedulesInFlight = []
+        scheduleRequests = 0
+        loadedChunks = [:]
+        isStale = Set(programs.keys)
+        // a page that waits for the one before it still has the old names.
+        if !early.isEmpty { readAgain(from: taken) }
+        loadNext()
     }
 
     /// Loads what the rows and times on screen lack, then what is near them.
@@ -162,10 +216,9 @@ public final class LiveGuideStore {
     /// A favorite changed somewhere else.
     func setFavorite(_ favorite: Bool, channelID: String) {
         changedFavorites[channelID] = favorite
-        for (number, page) in pages {
-            for (index, channel) in page.enumerated() where channel.id == channelID { pages[number]?[index].isFavorite = favorite }
-        }
-        for index in kept.indices where kept[index].id == channelID { kept[index].isFavorite = favorite }
+        rows.setFavorite(favorite, channelID: channelID)
+        incoming.setFavorite(favorite, channelID: channelID)
+        revision += 1
     }
 
     // MARK: Loading
@@ -173,137 +226,158 @@ public final class LiveGuideStore {
     /// Sends the most useful requests the limit allows. Each answer calls it again.
     private func loadNext() {
         guard let total, retryTask == nil else { return }
-        if let unread, pagesInFlight.isEmpty {
-            pagesInFlight.insert(unread)
-            Task { [weak self] in await self?.loadPage(unread, limit: self?.pageSize ?? 0) }
+        let isNearEnd = (shown?.rows.upperBound ?? 0) + Self.hurry > total
+        let limit = step == nil ? 1 : isReloading || isNearEnd ? Self.requestLimit : 1
+        while pageRequests < limit, next < listed {
+            let start = next
+            let size = step ?? pageSize
+            next += size
+            pageRequests += 1
+            Task { [weak self] in await self?.loadPage(start, limit: size) }
         }
-        guard total > 0 else { return }
         let rows = (shown?.rows ?? 0..<0).clamped(to: 0..<total)
-        while hidden.isEmpty, pagesInFlight.count < Self.requestLimit, let page = nextPage(rows: rows, total: total) {
-            pagesInFlight.insert(page)
-            Task { [weak self] in await self?.loadPage(page, limit: self?.pageSize ?? 0) }
-        }
         guard let shown, !rows.isEmpty else { return }
         for chunk in LiveGuideTimeline.chunks(from: shown.from, to: shown.to) {
             while scheduleRequests < Self.requestLimit {
-                let ids = missingSchedules(rows: rows, total: total, chunk: chunk)
-                guard !ids.isEmpty else { break }
+                let channels = missingSchedules(rows: rows, total: total, chunk: chunk)
+                guard !channels.isEmpty else { break }
                 scheduleRequests += 1
-                schedulesInFlight.formUnion(ids.map { ScheduleKey(channelID: $0, chunk: chunk) })
-                Task { [weak self] in await self?.loadSchedule(ids, chunk: chunk) }
+                schedulesInFlight.formUnion(channels.map { ScheduleKey(channelID: $0.id, chunk: chunk) })
+                Task { [weak self] in await self?.loadSchedule(channels, chunk: chunk) }
             }
         }
-    }
-
-    /// The page on screen, then the one the list moves to, then the nearest of the rest.
-    private func nextPage(rows: Range<Int>, total: Int) -> Int? {
-        let last = (total - 1) / pageSize
-        func isMissing(_ page: Int) -> Bool { (0...last).contains(page) && !fullPages.contains(page) && !pagesInFlight.contains(page) }
-        let first = rows.lowerBound / pageSize, end = max(first, (rows.upperBound - 1) / pageSize)
-        if let page = (first...end).first(where: isMissing) { return page }
-        // everything else takes turns, so it never holds up the rows on screen.
-        guard pagesInFlight.isEmpty else { return nil }
-        for step in 1...(last + 1) {
-            let next = movesUp ? [first - step, end + step] : [end + step, first - step]
-            if let page = next.first(where: isMissing) { return page }
-        }
-        return nil
     }
 
     /// One request's worth of channels without a schedule, the ones on screen
     /// first. Empty while the list is far from a row that needs one, so a slow
     /// scroll sends a full request now and then, and not a small one per row.
-    private func missingSchedules(rows: Range<Int>, total: Int, chunk: Int) -> [String] {
+    private func missingSchedules(rows: Range<Int>, total: Int, chunk: Int) -> [LiveChannel] {
         let below = rows.upperBound..<min(total, rows.upperBound + (movesUp ? Self.behind : Self.ahead))
         let above = max(0, rows.lowerBound - (movesUp ? Self.ahead : Self.behind))..<rows.lowerBound
         let order = movesUp ? Array(rows) + above.reversed() + below : Array(rows) + below + above.reversed()
-        var ids: [String] = []
+        var missing: [LiveChannel] = []
         var isUrgent = false
-        for (place, index) in order.enumerated() where ids.count < Self.scheduleBatch {
-            guard let id = channel(at: index)?.id, loadedChunks[id]?.contains(chunk) != true,
-                  !schedulesInFlight.contains(ScheduleKey(channelID: id, chunk: chunk)) else { continue }
-            ids.append(id)
+        for (place, index) in order.enumerated() where missing.count < Self.scheduleBatch {
+            guard let channel = channel(at: index), loadedChunks[channel.id]?.contains(chunk) != true,
+                  !schedulesInFlight.contains(ScheduleKey(channelID: channel.id, chunk: chunk)) else { continue }
+            missing.append(channel)
             if place < rows.count + Self.ahead / 2 { isUrgent = true }
         }
-        return isUrgent ? ids : []
+        return isUrgent ? missing : []
     }
 
-    private func loadPage(_ page: Int, limit: Int) async {
-        pagesInFlight.insert(page)
-        let mine = generation
+    /// Forgets the pages on their way and reads on from here.
+    private func readAgain(from start: Int) {
+        reading += 1
+        early = [:]
+        pageRequests = 0
+        taken = start
+        next = start
+    }
+
+    /// The page with the names the app shows.
+    private func named(_ page: LiveChannelPage) async -> LiveChannelPage {
+        var page = page
+        let asked = page.channels
+        var mine: Int
+        repeat {
+            mine = naming
+            page.channels = await source.named(asked)
+        } while mine != naming
+        return page
+    }
+
+    private func loadPage(_ start: Int, limit: Int) async {
+        let mine = reading
+        if start == 0 { pageRequests += 1 }
         do {
-            let answer = try await source.liveChannels(in: group, startIndex: page * pageSize, limit: limit)
-            guard mine == generation else { return }
-            pagesInFlight.remove(page)
+            let answer = await named(try await source.liveChannels(in: group, startIndex: start, limit: limit))
+            guard mine == reading else { return }
+            pageRequests -= 1
             failures = 0
-            take(answer, page: page, limit: limit)
+            early[start] = (answer, limit)
+            while let (page, limit) = early.removeValue(forKey: taken) { take(page, limit: limit) }
             loadNext()
         } catch {
-            guard mine == generation else { return }
-            pagesInFlight.remove(page)
+            guard mine == reading else { return }
             if total == nil {
+                pageRequests -= 1
                 if !Task.isCancelled { phase = .failed }
             } else {
+                readAgain(from: taken)
                 retryLater()
             }
         }
     }
 
-    private func take(_ answer: LiveChannelPage, page: Int, limit: Int) {
-        // the reply often says what is on now, so a row has its program at once.
-        var next = programs
-        let channels = answer.channels.map { channel in
-            var channel = channel
-            if let favorite = changedFavorites[channel.id] { channel.isFavorite = favorite }
-            if let current = channel.current, next[channel.id] == nil { next[channel.id] = [current] }
-            channel.current = nil
-            return channel
+    /// Adds a page to the end of the rows.
+    private func take(_ answer: LiveChannelPage, limit: Int) {
+        let isWhole = answer.read >= limit
+        taken += answer.read
+        listed = answer.read == 0 ? taken : answer.total
+        if taken < listed {
+            if !isWhole {
+                // the server gives less than it was asked for, so the next page starts sooner.
+                readAgain(from: taken)
+                step = answer.read
+            } else if limit == pageSize {
+                step = pageSize
+            }
         }
-        programs = next
-        guard hidden.isEmpty else { return keep(channels, page: page, limit: limit, total: answer.total) }
-        pages[page] = channels
-        if limit >= pageSize || answer.total <= limit { fullPages.insert(page) }
-        total = answer.total
-        phase = .loaded
+        var list = isReloading ? incoming : rows
+        // one owner at a time, or adding a row would copy them all.
+        if isReloading { incoming = LiveChannelMerger() } else { rows = LiveChannelMerger() }
+        // the reply often says what is on now, so a row has its program at once.
+        var known = programs
+        var unread = loadedChunks
+        for var channel in answer.channels where !channel.isIn(hidden) {
+            if let favorite = changedFavorites[channel.id] { channel.isFavorite = favorite }
+            let current = channel.current
+            channel.current = nil
+            let place = list.add(channel)
+            let id = list.rows[place].id
+            guard let current else { continue }
+            if known[id] == nil || isStale.remove(id) != nil { known[id] = [current.on(id)] }
+            // the first copy with guide data: what was asked of the ones before it had no answer.
+            if id != channel.id, list.rows[place].scheduleID == channel.id { unread[id] = nil }
+        }
+        programs = known
+        if unread != loadedChunks { loadedChunks = unread }
+        let isDone = taken >= listed
+        if let total, isReloading, !isDone, list.rows.count < total { incoming = list } else {
+            rows = list
+            isReloading = false
+            revision += 1
+            total = rows.rows.isEmpty || isDone ? rows.rows.count : rows.rows.count + Self.waitingRows
+            phase = rows.rows.isEmpty && !isDone ? .loading : .loaded
+        }
     }
 
-    /// Adds a page's channels that are not hidden to the end of the list, so
-    /// no row moves while the list is read.
-    private func keep(_ channels: [LiveChannel], page: Int, limit: Int, total serverTotal: Int) {
-        if page == 0 { kept = [] }
-        kept += channels.filter { !$0.isIn(hidden) }
-        // the opening page is only its first few, so it is read again in full.
-        let read = limit >= pageSize ? page + 1 : 0
-        unread = (limit >= pageSize ? read * pageSize : limit) < serverTotal ? read : nil
-        if catchesUp, unread != nil, kept.count < total ?? 0 { return }
-        catchesUp = false
-        pages = Dictionary(uniqueKeysWithValues: stride(from: 0, to: kept.count, by: pageSize).map {
-            ($0 / pageSize, Array(kept[$0..<min(kept.count, $0 + pageSize)]))
-        })
-        total = kept.count
-        phase = kept.isEmpty && unread != nil ? .loading : .loaded
-    }
-
-    private func loadSchedule(_ ids: [String], chunk: Int) async {
+    private func loadSchedule(_ channels: [LiveChannel], chunk: Int) async {
         let mine = generation
         let times = LiveGuideTimeline.interval(ofChunk: chunk)
-        let found = try? await source.livePrograms(channelIDs: ids, from: times.start, to: times.end)
+        let found = try? await source.livePrograms(for: channels, from: times.start, to: times.end)
         guard mine == generation else { return }
         scheduleRequests -= 1
-        schedulesInFlight.subtract(ids.map { ScheduleKey(channelID: $0, chunk: chunk) })
+        schedulesInFlight.subtract(channels.map { ScheduleKey(channelID: $0.id, chunk: chunk) })
         // a failed request stays unloaded, so a later one asks again.
         guard let found else { return retryLater() }
         failures = 0
         var nextPrograms = programs
-        for (id, new) in Dictionary(grouping: found, by: \.channelID) {
+        let byChannel = Dictionary(grouping: found, by: \.channelID)
+        for channel in channels {
+            let new = byChannel[channel.id] ?? []
+            // what came before a reload, or from the other source, makes room.
+            let isListed = new.first?.isListed
+            let old = isStale.remove(channel.id) != nil ? [] : (nextPrograms[channel.id] ?? []).filter { isListed == nil || $0.isListed == isListed }
             // a program that crosses two chunks comes with both. the new copy
             // wins, since the one from the channel list has no description.
             var seen = Set<String>()
-            nextPrograms[id] = (new + (nextPrograms[id] ?? [])).filter { seen.insert($0.id).inserted }.sorted { $0.start < $1.start }
+            nextPrograms[channel.id] = (new + old).filter { seen.insert($0.id).inserted }.sorted { $0.start < $1.start }
         }
         programs = nextPrograms
         var nextLoaded = loadedChunks
-        for id in ids { nextLoaded[id, default: []].insert(chunk) }
+        for channel in channels { nextLoaded[channel.id, default: []].insert(chunk) }
         loadedChunks = nextLoaded
         loadNext()
     }

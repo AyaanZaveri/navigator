@@ -240,23 +240,3 @@ public extension PlayerEngine {
     func setAirPlayReceiverShowsVideo(_ shows: Bool) {}
     #endif
 }
-
-/// What the picture on screen is.
-public struct PlayerVideoFacts: Equatable, Sendable {
-    public var width: Int
-    public var height: Int
-    public var frameRate: Double?
-
-    public init(width: Int, height: Int, frameRate: Double? = nil) {
-        self.width = width
-        self.height = height
-        self.frameRate = frameRate
-    }
-
-    /// Such as "1080p · 60 fps". 4K goes by width, since a wide film has fewer lines.
-    public var label: String {
-        let size = width >= 3840 || height >= 2160 ? "4K" : "\(height)p"
-        guard let frameRate, frameRate >= 1 else { return size }
-        return "\(size) · \(Int(frameRate.rounded())) fps"
-    }
-}

@@ -28,7 +28,7 @@ struct LivePlayerScreen: View {
         .onAppear {
             PlayerOrientation.enterPlayer()
             guard model == nil else { return }
-            let model = LivePlayerModel(request: request, service: app.service, settings: settings)
+            let model = LivePlayerModel(request: request, service: app.service, live: app.liveTV, settings: settings)
             self.model = model
             // the engine starts after the fade, as in the main player: its set-up drops frames.
             withAnimation(.easeOut(duration: 0.25)) { shown = true } completion: { model.start() }
@@ -172,6 +172,14 @@ private struct LivePlayerContent: View {
         if model.drawer == .channels {
             PlayerDrawerShell(title: "Channels", identifier: "player-drawer-channels", layout: layout, onClose: model.closeDrawer) {
                 LiveChannelList(model: model)
+            }
+            .zIndex(40)
+        }
+
+        // parity: browse.live-versions
+        if model.drawer == .versions {
+            PlayerDrawerShell(title: "Versions", identifier: "player-drawer-versions", layout: layout, onClose: model.closeDrawer) {
+                LiveVersionList(model: model)
             }
             .zIndex(40)
         }
@@ -365,7 +373,7 @@ private struct LivePlayerContent: View {
 
     /// What the line under the title says about the picture.
     private func status(live: Bool) -> LiveStatusText.Status? {
-        if live { return (model.engine?.videoFacts).map { .quality($0) } }
+        if live { return model.videoFacts.map { .quality($0) } }
         return model.slow ? .connecting : nil
     }
 
@@ -379,6 +387,15 @@ private struct LivePlayerContent: View {
                     } label: {
                         PlayerStatusText(text: "Go live")
                     }
+                }
+                // first in the row: it can come a moment later, and must not push next channel away from the finger.
+                if model.versions.count > 1 {
+                    PlayerChromeButton(accessibilityLabel: "Versions", identifier: "live-player-versions", size: layout.chromeButtonSize, visible: visible) {
+                        model.openDrawer(.versions)
+                    } label: {
+                        PlayerIconView(icon: .layers, size: layout.chromeIconSize)
+                    }
+                    .accessibilityValue("\(model.versions.count) versions, \(model.drawer == .versions ? "Expanded" : "Collapsed")")
                 }
                 if model.lineup.channels.count > 1 {
                     PlayerChromeButton(accessibilityLabel: "Previous channel\(model.previousChannel.map { ": \($0.name)" } ?? "")",
@@ -495,6 +512,65 @@ private struct LivePlayerContent: View {
             PlayerHaptics.play(.failure)
             AccessibilityNotification.Announcement("\(model.channel.name) is not available").post()
         }
+    }
+}
+
+/// Every version of the channel, each with its picture and its provider.
+private struct LiveVersionList: View {
+    let model: LivePlayerModel
+
+    /// The provider of each version, as far as the server has said.
+    @State private var sources: [String: String] = [:]
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(model.versions.enumerated()), id: \.element.id) { index, version in
+                DrawerRow(
+                    // the provider's own name for it, so two versions from one provider differ.
+                    label: version.serverName,
+                    labelLines: 1,
+                    detail: detail(version),
+                    leading: .channel(model.channel),
+                    selected: version.id == model.versionID,
+                    identifier: "live-player-version-\(index)",
+                    selectedIdentifier: "live-player-version-active"
+                ) { model.selectVersion(version) }
+            }
+        }
+        .task(id: model.versions.map(\.id)) {
+            guard let live = model.live else { return }
+            // a server in trouble gets two more looks while the list is open.
+            for wait in [0, 3, 10] {
+                guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
+                var failed = false
+                await withTaskGroup(of: (String, Result<String?, any Error>).self) { group in
+                    var waiting = model.versions.filter { sources[$0.id] == nil }[...]
+                    // three at a time: each one makes the server ask its provider.
+                    func next() {
+                        guard let version = waiting.popFirst() else { return }
+                        group.addTask {
+                            do { return (version.id, .success(try await live.origin(of: version)?.name)) } catch { return (version.id, .failure(error)) }
+                        }
+                    }
+                    for _ in 0..<3 { next() }
+                    for await (id, answer) in group {
+                        switch answer {
+                        case .success(let name): sources[id] = name
+                        case .failure: failed = true
+                        }
+                        next()
+                    }
+                }
+                if !failed { return }
+            }
+        }
+    }
+
+    /// The picture, then the provider. The space keeps the row's height
+    /// while there is nothing to say.
+    private func detail(_ version: LiveChannel) -> String {
+        let facts = [model.live?.picture(of: version.id)?.label ?? version.quality.label, sources[version.id]].compactMap { $0 }
+        return facts.isEmpty ? " " : facts.joined(separator: " · ")
     }
 }
 

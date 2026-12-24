@@ -333,9 +333,9 @@ struct SearchView: View {
     private var phaseHasTitles: Bool { store.results.term != term || store.phase == .results || store.phase == .loading }
 
     private func searchChannels() async {
-        guard !term.isEmpty, hasLiveTV, let service = model.service, let live = model.liveTV else { channels = []; return }
+        guard !term.isEmpty, hasLiveTV, let live = model.liveTV else { channels = []; return }
         guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-        let found = (try? await service.searchLiveChannels(term, hiding: live.hiddenGroups)) ?? []
+        let found = (try? await live.search(term)) ?? []
         guard !Task.isCancelled else { return }
         channels = found
         // the names show first; what is on fills in under them.

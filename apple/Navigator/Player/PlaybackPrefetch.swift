@@ -49,7 +49,7 @@ final class PlaybackPrefetch {
     private var nextWarm: (url: URL, task: Task<Void, Never>)?
     /// Version lists, keyed with a nil source.
     private var lists: [PlaybackPrefetchKey: (created: Date, task: Task<StreamSelection?, Never>)] = [:]
-    private let network = NetworkConditions()
+    private let network = NetworkConditions.shared
 
     /// Whether prefetching may run now, given the viewer's setting.
     func allowed(by preferences: PlaybackPreferences) -> Bool {
@@ -227,13 +227,15 @@ final class PlaybackPrefetch {
 }
 
 /// Low Data Mode and cellular, from the system's network path.
-private final class NetworkConditions: @unchecked Sendable {
+final class NetworkConditions: @unchecked Sendable {
+    static let shared = NetworkConditions()
+
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
     private var constrained = false
     private var expensive = false
 
-    init() {
+    private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             self.lock.withLock {

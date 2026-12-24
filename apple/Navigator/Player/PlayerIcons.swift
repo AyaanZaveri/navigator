@@ -19,6 +19,7 @@ import SwiftUI
 /// - listVideo: `list-video`, chromeIconSize, 2
 /// - check: `check`, 17, 2
 /// - circleHelp: `circle-question-mark` (formerly `circle-help`), 18, 2
+/// - layers: `layers`, chromeIconSize, 2 (the versions of a live channel)
 /// - clapperboard: `clapperboard`, 16, 2
 /// - earth: `earth` (mobile imports it as `Globe2`), 18, 2
 /// - gauge: `gauge`, chromeIconSize, 2
@@ -32,7 +33,7 @@ import SwiftUI
 ///   Lucide grid, seekButtonSize * 0.5, 1.75. Keep these paths after the move.
 enum PlayerIcon {
     case close, play, pause, replay, chevronsLeft, chevronsRight, fastForward
-    case captions, captionsOff, listVideo, check, circleHelp, clapperboard, earth, gauge
+    case captions, captionsOff, listVideo, layers, check, circleHelp, clapperboard, earth, gauge
     case fitScan, fitCrop, fitStretch, pip, skipForward
     case airplay, minus, plus
     case brightness, volume, volumeLow, volumeMuted
@@ -51,6 +52,7 @@ enum PlayerIcon {
         case .captions: "captions"
         case .captionsOff: "captions-off"
         case .listVideo: "list-video"
+        case .layers: "layers"
         case .check: "check"
         case .circleHelp: "circle-question-mark"
         case .clapperboard: "clapperboard"
@@ -99,7 +101,7 @@ enum PlayerIcon {
         case .seekForward: .seek10Forward
         // drawn from the path data below: the generated lucide set has only the icons mobile imports
         case .brightness: .sun
-        case .pip, .skipForward, .airplay, .minus, .plus, .volume, .volumeLow, .volumeMuted: nil
+        case .pip, .skipForward, .layers, .airplay, .minus, .plus, .volume, .volumeLow, .volumeMuted: nil
         }
     }
 
@@ -148,6 +150,9 @@ enum PlayerIcon {
             ["M20 6 9 17l-5-5"]
         case .circleHelp:
             [Self.circle(x: 12, y: 12, radius: 10), "M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5", "M12 17h.01"]
+        case .layers:
+            ["M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z",
+             "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12", "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"]
         case .clapperboard:
             ["m12.296 3.464 3.02 3.956", "M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z", "M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "m6.18 5.276 3.1 3.899"]
         case .earth:

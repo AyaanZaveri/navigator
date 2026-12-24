@@ -89,6 +89,29 @@ struct LiveRows: Decodable {
     }
 }
 
+/// What a channel's streams are called.
+struct LiveSources: Decodable {
+    struct Source: Decodable {
+        struct Extra: Decodable { let addon: String? }
+        let name: String?
+        let extra: Extra?
+        enum CodingKeys: String, CodingKey {
+            case name = "Name"
+            case extra = "aiostreams"
+        }
+    }
+
+    let sources: [Source]?
+    enum CodingKeys: String, CodingKey { case sources = "MediaSources" }
+
+    var origin: LiveOrigin? {
+        guard let source = sources?.first else { return nil }
+        if let addon = source.extra?.addon?.nonBlank { return LiveOrigin(name: addon, isProvider: true) }
+        // a name of several lines is a whole description.
+        return source.name?.nonBlank.flatMap { $0.contains(where: \.isNewline) ? nil : LiveOrigin(name: $0, isProvider: false) }
+    }
+}
+
 /// The server's ID for each channel group's name.
 final class LiveGroupMemory: Sendable {
     private let ids = Mutex<[String: String]>([:])
@@ -180,7 +203,8 @@ extension JellyfinService: LiveTVSource {
         ] + filter)
         let reply = try await client.send(request).value
         let channels = (reply.items ?? []).compactMap(\.channel)
-        return LiveChannelPage(channels: channels, total: reply.total ?? startIndex + channels.count)
+        let read = reply.items?.count ?? 0
+        return LiveChannelPage(channels: channels, total: reply.total ?? startIndex + read, read: read)
     }
 
     public func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram] {
@@ -204,9 +228,9 @@ extension JellyfinService: LiveTVSource {
         _ = try await setFavorite(favorite, itemID: channelID)
     }
 
-    /// Channels whose name matches, with what is on now.
+    /// Channels whose name matches, in the server's order.
     // the channel list has no search of its own; the item search covers channels.
-    public func searchLiveChannels(_ term: String, hiding hidden: Set<String> = [], limit: Int = 20) async throws -> [LiveChannel] {
+    public func searchLiveChannels(_ term: String) async throws -> [LiveChannel] {
         let request = Request<LiveRows>(path: "/Items", query: [
             ("userId", session.userID),
             ("searchTerm", term),
@@ -214,11 +238,17 @@ extension JellyfinService: LiveTVSource {
             ("recursive", "true"),
             ("fields", "Genres"),
             // the server's own order is not by match, so the best ones can be far down.
-            ("limit", String(max(limit, 300))),
+            ("limit", "500"),
             ("enableTotalRecordCount", "false"),
         ])
-        let found = (try await client.send(request).value.items ?? []).compactMap(\.channel).filter { !$0.isIn(hidden) }
-        return Array(found.bestMatches(for: term).prefix(limit))
+        return (try await client.send(request).value.items ?? []).compactMap(\.channel)
+    }
+
+    /// The provider behind a channel. AIOStreams names it on the stream; a
+    /// plain server can only say what the stream is called.
+    public func liveOrigin(channelID: String) async throws -> LiveOrigin? {
+        let request = Request<LiveSources>(path: "/Items/\(channelID)/PlaybackInfo", query: [("userId", session.userID)])
+        return try await client.send(request).value.origin
     }
 
     // MARK: Playback
@@ -261,7 +291,7 @@ extension JellyfinService: LiveTVSource {
                 }
             }
             if let path = source.transcodingURL, let url = URL(string: server.absoluteString + path) {
-                fallback.append(LiveStream(url: url))
+                fallback.append(LiveStream(url: url, isConverted: true))
             }
         }
         var seen = Set<URL>()

@@ -151,6 +151,7 @@ struct ChannelName {
     private(set) var fallbacks: [(key: String, country: String?)] = []
 
     init(_ name: String) {
+        let name = Self.plain(name)
         var parts = name.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
         parts.removeAll { ChannelLogoCatalog.key(for: Self.withoutTags($0)).isEmpty }
         guard var body = parts.last else { return }
@@ -247,7 +248,7 @@ struct ChannelName {
         let words = bare.split(separator: " ").map(String.init)
         // in a name of capitals only, "IN" and "IT" are words.
         if words.count > 2, bare != bare.uppercased() {
-            for (index, word) in words.enumerated() where word.count == 2 && word == word.uppercased() && EPGLogoDirectory.countries.contains(word.lowercased()) {
+            for (index, word) in words.enumerated() where word.count == 2 && word == word.uppercased() && EPGDirectory.countries.contains(word.lowercased()) {
                 let rest = ChannelLogoCatalog.key(for: (words[..<index] + words[(index + 1)...]).joined(separator: " "))
                 fallbacks += [(rest + "4k", word.lowercased()), (rest, word.lowercased())]
             }
@@ -268,6 +269,12 @@ struct ChannelName {
     /// "4K Live 2" is any provider's feed, not Live 2 of Singapore.
     private static func isPlainLive(_ key: String) -> Bool { key.filter(\.isLetter) == "live" }
 
+    /// The name in plain letters: providers write "RAW" and "HD" small and raised, as in "MTV ᴿᴬᵂ".
+    static func plain(_ name: String) -> String {
+        guard !name.utf8.allSatisfy({ $0 < 0x80 }) else { return name }
+        return name.replacing(/[℠®™]/, with: " ").precomposedStringWithCompatibilityMapping
+    }
+
     /// The name without the picture size, the coast and notes in brackets.
     static func withoutTags(_ name: String) -> String {
         name.replacing(/[\(\[][^\)\]]*[\)\]]/, with: " ")
@@ -275,20 +282,20 @@ struct ChannelName {
             .replacing(/(?i)\s+(?:east|west)\s*$/, with: "")
     }
 
-    private static func country(_ tag: String) -> String? {
+    static func country(_ tag: String) -> String? {
         let tag = tag.trimmingCharacters(in: .whitespaces).lowercased()
         if let known = tags[tag] { return known }
         return tag.count == 2 && tag.allSatisfy { $0.isASCII && $0.isLetter } ? tag : nil
     }
 
     /// The country in a longer tag: "DAZN CA", "MX-VIX" or "US-Music Choice".
-    private static func countryInside(_ tag: String) -> String? {
+    static func countryInside(_ tag: String) -> String? {
         let words = tag.split { !$0.isLetter }.map(String.init)
         guard words.count > 1 else { return nil }
         // small letters are words: "Die Welt in HD" is not from India.
         return [words[words.count - 1], words[0]].lazy.filter { $0 == $0.uppercased() }.compactMap { word in
             let code = word.lowercased()
-            return tags[code] ?? (EPGLogoDirectory.countries.contains(code) || code == "uk" ? code : nil)
+            return tags[code] ?? (EPGDirectory.countries.contains(code) || code == "uk" ? code : nil)
         }.first
     }
 

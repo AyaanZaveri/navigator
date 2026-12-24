@@ -222,7 +222,7 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
     }
 
     @ViewBuilder private var items: some View {
-        let favorite = app.liveTV?.isFavorite(channel) ?? channel.isFavorite
+        let favorite = app.liveTV?.isFavorite(channel) ?? channel.hasFavorite
         Button {
             haptics.play(.impact)
             playback.watch(channel, lineup: lineup())

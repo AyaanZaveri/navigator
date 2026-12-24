@@ -103,11 +103,11 @@ final class LiveLogoTiles {
         // Automatic compares both sources. IPTV-EPG only needs the server for
         // a missing mark or a white mark that can borrow the banner's color.
         let automatic = source == .automatic ? Task { await Self.image(server) } : nil
-        let guide = source == .iptvEPG ? await EPGLogoDirectory.shared.logo(for: channel.name) : nil
+        let guide = source == .iptvEPG ? await EPGDirectory.shared.logo(for: channel.serverName) : nil
         var sharp = await publicTile(guide)
         var missed = guide != nil && sharp == nil
         var series: URL?
-        if sharp == nil, source != .server, let match = await Self.match(channel.name), match.url != guide {
+        if sharp == nil, source != .server, let match = await Self.match(channel.serverName), match.url != guide {
             if match.isSeries {
                 series = match.url
             } else {
@@ -261,7 +261,7 @@ private enum LiveLogoFiles {
     }
 
     /// Change the number when a rule in `LogoTile`, `LiveLogoTiles` or `ChannelName` changes.
-    private static let name = "channel-tiles-7"
+    private static let name = "channel-tiles-8"
     /// A channel can change its logo, so a tile is made again after a month.
     private static let life: TimeInterval = 30 * 24 * 60 * 60
     private static let limit = 4000

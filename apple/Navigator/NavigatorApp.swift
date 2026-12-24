@@ -30,6 +30,7 @@ struct NavigatorApp: App {
         #else
         _model = State(initialValue: AppModel(clientInfo: info))
         #endif
+        _model.wrappedValue.channelSource = settings.channelLogoSource
         _settings = State(initialValue: settings)
         let haptics = HapticsService(settings: settings)
         _haptics = State(initialValue: haptics)
@@ -183,6 +184,7 @@ struct RootView: View {
             }
         }
         #endif
+        .onChange(of: settings.channelLogoSource) { _, source in model.channelSource = source }
         .onChange(of: model.phase) { _, phase in
             guard phase == .signedOut else { return }
             #if os(tvOS)

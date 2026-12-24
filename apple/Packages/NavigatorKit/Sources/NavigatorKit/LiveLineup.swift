@@ -49,14 +49,15 @@ public final class LiveLineup {
         func isKnown(_ id: String) -> Bool { program(on: id, at: now) != nil && program(on: id, at: soon) != nil }
         let missing = channels.indices
             .sorted { abs($0 - middle) < abs($1 - middle) }
-            .map { channels[$0].id }
-            .filter { id in !isKnown(id) && empty[id].map { now.timeIntervalSince($0) >= Self.rest } ?? true }
+            .map { channels[$0] }
+            .filter { [empty] channel in !isKnown(channel.id) && empty[channel.id].map { now.timeIntervalSince($0) >= Self.rest } ?? true }
         for start in stride(from: 0, to: missing.count, by: Self.batch) {
-            let ids = Array(missing[start..<min(missing.count, start + Self.batch)])
+            let asked = Array(missing[start..<min(missing.count, start + Self.batch)])
             // a failure is not an answer, so the next refresh asks again.
-            guard let found = try? await source.livePrograms(channelIDs: ids, from: now, to: now.addingTimeInterval(Self.reach)), !Task.isCancelled else { return }
+            guard let found = try? await source.livePrograms(for: asked, from: now, to: now.addingTimeInterval(Self.reach)), !Task.isCancelled else { return }
             let byChannel = Dictionary(grouping: found, by: \.channelID)
             var next = programs
+            let ids = asked.map(\.id)
             for id in ids {
                 // the program on screen stays until it ends, even when the server no longer lists it.
                 let current = program(on: id, at: now)

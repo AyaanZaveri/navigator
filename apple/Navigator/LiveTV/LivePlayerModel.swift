@@ -18,6 +18,10 @@ import SwiftUI
 @Observable
 final class LivePlayerModel {
     private(set) var channel: LiveChannel
+    // parity: browse.live-versions
+    /// The server's channels that show this one, best first, and the one that plays.
+    private(set) var versions: [LiveChannel] = []
+    private(set) var versionID: String
     /// What is on, and what follows it.
     private(set) var program: LiveProgram?
     private(set) var engine: (any PlayerEngine)?
@@ -37,11 +41,12 @@ final class LivePlayerModel {
     /// The drawer on screen.
     private(set) var drawer: Drawer?
 
-    enum Drawer { case tracks, channels }
+    enum Drawer { case tracks, channels, versions }
 
     let lineup: LiveLineup
 
     @ObservationIgnored private let service: JellyfinService?
+    @ObservationIgnored let live: LiveTVModel?
     @ObservationIgnored private let settings: AppSettings
     // a new channel and a reconnect both bring new tracks, so the choice is kept as what it was, not as an id.
     @ObservationIgnored private var audioChoice: PlayerTrack?
@@ -50,6 +55,11 @@ final class LivePlayerModel {
     @ObservationIgnored private var schedule: [LiveProgram] = []
     @ObservationIgnored private var playback: LivePlayback?
     @ObservationIgnored private var streamIndex = 0
+    /// The versions of this channel that did not play.
+    @ObservationIgnored private var broken: Set<String> = []
+    /// The version the viewer chose from the list, until it shows a picture.
+    @ObservationIgnored private var choice: String?
+    @ObservationIgnored private var versionsTask: Task<Void, Never>?
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var waitTask: Task<Void, Never>?
     @ObservationIgnored private var scheduleTask: Task<Void, Never>?
@@ -72,11 +82,15 @@ final class LivePlayerModel {
     private static let stallTimeout: TimeInterval = 20
     /// A stream that breaks sooner than this gives its turn to the channel's next one.
     private static let steady: TimeInterval = 120
+    /// Versions of one channel to try before the viewer hears that it does not open.
+    private static let versionTries = 3
 
-    init(request: LiveRequest, service: JellyfinService?, settings: AppSettings) {
+    init(request: LiveRequest, service: JellyfinService?, live: LiveTVModel?, settings: AppSettings) {
         channel = request.channel
-        lineup = LiveLineup(channels: request.lineup, source: service)
+        versionID = request.channel.id
+        lineup = LiveLineup(channels: request.lineup, source: live?.source)
         self.service = service
+        self.live = live
         self.settings = settings
     }
 
@@ -127,13 +141,51 @@ final class LivePlayerModel {
         audioChoice = nil
         recovery = LiveRecovery()
         streamIndex = 0
+        broken = []
+        choice = nil
+        versions = next.bestFirst
+        versionID = live?.chosenVersion(of: next) ?? versions[0].id
+        findVersions()
         loadSchedule()
+        open()
+    }
+
+    /// Looks for the copies that the list this channel came from does not have.
+    private func findVersions() {
+        versionsTask?.cancel()
+        let channel = channel
+        versionsTask = Task { [weak self, live] in
+            guard let found = await live?.versions(of: channel), !Task.isCancelled else { return }
+            self?.versions = found
+            self?.measureVersions()
+        }
+    }
+
+    /// Changes to another version of the channel, and closes the list.
+    func selectVersion(_ version: LiveChannel) {
+        closeDrawer()
+        guard version.id != versionID else {
+            if failed { retry() }
+            return
+        }
+        choice = version.id
+        broken = []
+        change(to: version.id)
+    }
+
+    private func change(to id: String) {
+        versionID = id
+        audioChoice = nil
+        recovery = LiveRecovery()
+        streamIndex = 0
+        firstFrame = false
         open()
     }
 
     func retry() {
         recovery = LiveRecovery()
         streamIndex = 0
+        broken = []
         // a channel that played before starts over, with its loading state.
         firstFrame = false
         held = nil
@@ -163,6 +215,8 @@ final class LivePlayerModel {
         // the provider gets its connection back before the next one opens: many plans allow only one.
         engine?.stop()
         release()
+        await live?.stopMeasuring()
+        guard !Task.isCancelled, !closed else { return }
         await play()
     }
 
@@ -182,6 +236,7 @@ final class LivePlayerModel {
         pictureUp = true
         firstFrame = true
         reconnecting = false
+        measureVersions()
         waitTask?.cancel()
         waitTask = Task { [weak self] in
             // after its fade.
@@ -196,8 +251,8 @@ final class LivePlayerModel {
     private func play() async {
         guard let service else { return fail() }
         if playback == nil {
-            guard let found = try? await service.livePlayback(channelID: channel.id, client: .aether) else {
-                if !Task.isCancelled { missed() }
+            guard let found = try? await service.livePlayback(channelID: versionID, client: .aether) else {
+                if !Task.isCancelled { await missed() }
                 return
             }
             // the viewer moved on while the server opened a tuner; give it back.
@@ -215,18 +270,31 @@ final class LivePlayerModel {
             }
             guard !Task.isCancelled, !closed else { return }
         }
-        if let hls = streams.first(where: { $0.url.pathExtension.lowercased() == "m3u8" }), await show(hls, with: AVPlayerEngine()) { return }
+        if let hls = streams.first(where: \.isPlaylist), await show(hls, with: AVPlayerEngine()) { return }
         guard !Task.isCancelled, !closed else { return }
-        missed()
+        await missed()
     }
 
     /// No stream showed a picture. A channel that played before gets the rest of its tries first.
-    private func missed() {
+    private func missed() async {
         guard !closed else { return }
-        guard reconnecting else { return fail() }
+        guard reconnecting else { return await giveUp() }
         // the stream that worked last may be the one that broke.
         streamIndex = 0
         reconnect(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// This version does not play. The copies share one row, so the next one
+    /// gets its turn before the viewer hears that the channel does not open.
+    private func giveUp() async {
+        broken.insert(versionID)
+        // a channel from a rail has its other versions only after this.
+        await versionsTask?.value
+        guard !Task.isCancelled, !closed else { return }
+        guard broken.count < Self.versionTries, let next = versions.first(where: { !broken.contains($0.id) }) else { return fail() }
+        choice = nil
+        if drawer == .tracks { setDrawer(nil) }
+        change(to: next.id)
     }
 
     private func aether() -> any PlayerEngine {
@@ -262,6 +330,8 @@ final class LivePlayerModel {
                 showPicture()
                 shownAt = ProcessInfo.processInfo.systemUptime
                 recovery.played(at: shownAt)
+                if let choice { live?.choose(choice, of: channel) }
+                choice = nil
                 bumpAutoHide()
                 return true
             }
@@ -274,7 +344,8 @@ final class LivePlayerModel {
     }
 
     private func fail() {
-        // the tracks went with the channel. the channel list is the way to another one, so it stays.
+        // the tracks went with the channel.
+        // the lists are the way to another channel or version, so they stay.
         if drawer == .tracks { drawer = nil }
         reconnecting = false
         failed = true
@@ -300,9 +371,12 @@ final class LivePlayerModel {
         openTask?.cancel()
         waitTask?.cancel()
         scheduleTask?.cancel()
+        versionsTask?.cancel()
         feedbackTask?.cancel()
         engine?.stop()
         release()
+        // the versions of the same provider had to wait until now.
+        if !failed, !NetworkConditions.shared.isExpensive, !NetworkConditions.shared.isConstrained { measureVersions(playing: false) }
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -310,11 +384,11 @@ final class LivePlayerModel {
 
     private func loadSchedule() {
         scheduleTask?.cancel()
-        let id = channel.id
+        let channel = channel
         scheduleTask = Task { [weak self] in
             let now = Date.now
-            guard let found = try? await self?.service?.livePrograms(channelIDs: [id], from: now.addingTimeInterval(-1800),
-                                                                     to: now.addingTimeInterval(LiveGuideTimeline.chunk)),
+            guard let found = try? await self?.live?.source.livePrograms(for: [channel], from: now.addingTimeInterval(-1800),
+                                                                         to: now.addingTimeInterval(LiveGuideTimeline.chunk)),
                   let self, !Task.isCancelled else { return }
             schedule = found
             updateProgram()
@@ -340,6 +414,7 @@ final class LivePlayerModel {
         guard firstFrame, !failed, !reconnecting, let engine else { return }
         let uptime = ProcessInfo.processInfo.systemUptime
         applyTracks(engine)
+        if let facts = engine.videoFacts { live?.remember(picture: facts, of: versionID) }
 
         if engine.isBuffering {
             stalledSince = stalledSince ?? uptime
@@ -365,10 +440,13 @@ final class LivePlayerModel {
     /// The channel broke: opens it again, a little later each time, and
     /// says so when it does not come back.
     private func reconnect(at uptime: TimeInterval) {
-        guard let delay = recovery.next(at: uptime) else { return fail() }
         reconnecting = true
         stalledSince = nil
         openTask?.cancel()
+        guard let delay = recovery.next(at: uptime) else {
+            openTask = Task { [weak self] in await self?.giveUp() }
+            return
+        }
         openTask = Task { [weak self] in
             guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
             // a new look-up: a server can hand out addresses that work once.
@@ -452,9 +530,31 @@ final class LivePlayerModel {
 
     func openDrawer(_ panel: Drawer) {
         // a channel that loads has no tracks yet, but the viewer can always choose another channel.
-        guard panel == .channels || (firstFrame && !failed) else { return }
+        guard panel != .tracks || (firstFrame && !failed) else { return }
         setDrawer(panel)
         bumpAutoHide()
+        if panel == .versions { measureVersions() }
+    }
+
+    /// What the picture on screen is. A count of its frames beats what the stream says.
+    var videoFacts: PlayerVideoFacts? {
+        guard let facts = engine?.videoFacts else { return nil }
+        return live?.picture(of: versionID)?.updated(with: facts) ?? facts
+    }
+
+    /// Learns what the versions look like, while their list is open or after the player closes.
+    private func measureVersions(playing: Bool = true) {
+        guard let live, let service, !playing || (drawer == .versions && firstFrame) else { return }
+        live.measurePictures(of: versions, besides: versionID, playing: playing) { version in
+            let playback = try await service.livePlayback(channelID: version.id, client: .aether)
+            // the server's own copy has another picture. a playlist takes two requests more than a plain stream.
+            let streams = playback.streams.filter { !$0.isConverted }
+            var facts: PlayerVideoFacts?
+            if let stream = streams.first(where: { !$0.isPlaylist }) ?? streams.first { facts = try? await StreamMeter.measure(stream) }
+            // in a task of its own: the tuner goes back even when nobody waits for the answer.
+            await Task { await service.closeLive(playback) }.value
+            return facts
+        }
     }
 
     func closeDrawer() {

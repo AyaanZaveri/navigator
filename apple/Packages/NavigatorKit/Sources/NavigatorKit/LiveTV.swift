@@ -1,29 +1,126 @@
 import Foundation
 
-/// A TV channel on the server.
+/// A TV channel. Providers list the same channel many times, once per
+/// picture size and once per provider, so one channel can stand for several
+/// of the server's: the first one, and its `copies`.
 public struct LiveChannel: Identifiable, Hashable, Sendable {
     public let id: String
+    /// What the app calls it.
     public var name: String
+    /// The provider's own name for it, with its marks: "CA | Cable Pulse 24 (CP24) [HD]".
+    public let serverName: String
+    /// The server's name without the marks.
+    let plainName: String
+    /// The same for every copy of a channel. See `ChannelIdentity`.
+    public let identity: String
+    /// What the server's name says about the picture.
+    public let quality: ChannelQuality
     public var number: String?
     public var logo: ImageRef?
     public var isFavorite: Bool
     /// What is on, when the reply that made the channel asked for it.
-    public var current: LiveProgram?
+    public var current: LiveProgram? { didSet { if current != nil { airs = true } } }
     /// The provider's group the channel is in.
     public var group: String?
+    /// The server has guide data for it.
+    var airs: Bool
+    /// The channel in IPTV-EPG's guide, when that is the source.
+    public internal(set) var listing: EPGListing?
+    /// The server's other channels that show the same thing.
+    public internal(set) var copies: [LiveChannel] = []
 
     public init(id: String, name: String, number: String? = nil, logo: ImageRef? = nil, isFavorite: Bool = false, current: LiveProgram? = nil,
                 group: String? = nil) {
+        let parsed = ChannelIdentity(name, group: group)
+        self.init(id: id, serverName: name, plainName: parsed.title, identity: parsed.key ?? "id:\(id)", quality: parsed.quality,
+                  number: number, logo: logo, isFavorite: isFavorite, group: group, airs: current != nil)
+        self.current = current
+    }
+
+    /// For a channel whose name was read before.
+    init(id: String, serverName: String, plainName: String, identity: String, quality: ChannelQuality, number: String?, logo: ImageRef?,
+         isFavorite: Bool, group: String?, airs: Bool) {
         self.id = id
-        self.name = name
+        name = serverName
+        self.serverName = serverName
+        self.plainName = plainName
+        self.identity = identity
+        self.quality = quality
         self.number = number
         self.logo = logo
         self.isFavorite = isFavorite
-        self.current = current
         self.group = group
+        self.airs = airs
     }
 
+    /// Every one of the server's channels behind this one, in the server's order.
+    public var versions: [LiveChannel] {
+        guard !copies.isEmpty else { return [self] }
+        var first = self
+        first.copies = []
+        return [first] + copies
+    }
+
+    /// The versions in the order to try them in.
+    public var bestFirst: [LiveChannel] {
+        versions.enumerated().sorted { ($1.element.quality.rank, $0.offset) < ($0.element.quality.rank, $1.offset) }.map(\.element)
+    }
+
+    /// The viewer marked this one or a copy.
+    public var hasFavorite: Bool { isFavorite || copies.contains(where: \.isFavorite) }
+
+    /// The server's channel to read the schedule of: some copies have none.
+    var scheduleID: String { airs ? id : copies.first(where: \.airs)?.id ?? id }
+
     func isIn(_ groups: Set<String>) -> Bool { group.map(groups.contains) ?? false }
+}
+
+/// Folds copies of a channel into the first of them, so no row moves while
+/// a list is read.
+struct LiveChannelMerger {
+    private(set) var rows: [LiveChannel] = []
+    private var places: [String: Int] = [:]
+    private var ids: Set<String> = []
+
+    init(_ channels: [LiveChannel] = []) {
+        for channel in channels { add(channel) }
+    }
+
+    /// Adds a channel and returns its row. The same one twice counts once.
+    @discardableResult
+    mutating func add(_ channel: LiveChannel) -> Int {
+        guard let place = places[channel.identity] else {
+            places[channel.identity] = rows.count
+            ids.formUnion(channel.versions.map(\.id))
+            rows.append(channel)
+            return rows.count - 1
+        }
+        for copy in channel.versions where ids.insert(copy.id).inserted {
+            rows[place].copies.append(copy)
+            rows[place].logo = rows[place].logo ?? copy.logo
+            // one provider writes "DISCOVERY LIFE" and the next "Discovery Life".
+            if rows[place].listing == nil, copy.listing != nil || (Self.shouts(rows[place].name) && !Self.shouts(copy.name)) {
+                rows[place].listing = copy.listing
+                rows[place].name = copy.name
+            }
+        }
+        return place
+    }
+
+    func row(of identity: String) -> LiveChannel? { places[identity].map { rows[$0] } }
+
+    /// Changes every copy of one of the server's channels.
+    mutating func setFavorite(_ favorite: Bool, channelID: String) {
+        for index in rows.indices {
+            if rows[index].id == channelID { rows[index].isFavorite = favorite }
+            for copy in rows[index].copies.indices where rows[index].copies[copy].id == channelID { rows[index].copies[copy].isFavorite = favorite }
+        }
+    }
+
+    /// A word of capitals only that is too long for initials.
+    private static func shouts(_ name: String) -> Bool {
+        name == name.uppercased() && name.split(separator: " ").contains { $0.filter(\.isLetter).count > 4 }
+    }
 }
 
 extension [LiveChannel] {
@@ -31,17 +128,24 @@ extension [LiveChannel] {
     /// then the rest. Each part keeps its order.
     // "tsn" is also inside "Sportsnet", which must not come before TSN.
     func bestMatches(for term: String) -> [LiveChannel] {
-        func words(_ text: String) -> String {
+        func words(_ text: String) -> [String] {
             text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
                 .split { !$0.isLetter && !$0.isNumber }
-                .joined(separator: " ")
+                .map(String.init)
         }
-        let wanted = words(term)
+        // without the spaces: "cp24" is "CP 24".
+        let wanted = words(term).joined()
         guard !wanted.isEmpty else { return self }
+        /// The first word the search starts at.
+        func place(in text: String) -> Int? {
+            let words = words(text)
+            return words.indices.first { words[$0...].joined().hasPrefix(wanted) }
+        }
         var parts: [[LiveChannel]] = [[], [], []]
         for channel in self {
-            let name = words(channel.name)
-            parts[name.hasPrefix(wanted) ? 0 : name.contains(" " + wanted) ? 1 : 2].append(channel)
+            // the provider's name counts too: "Cable Pulse 24" is there only.
+            let first = [place(in: channel.name), place(in: channel.plainName)].compactMap { $0 }.min()
+            parts[first.map { $0 == 0 ? 0 : 1 } ?? 2].append(channel)
         }
         return parts.flatMap { $0 }
     }
@@ -50,7 +154,7 @@ extension [LiveChannel] {
 /// One program in a channel's schedule.
 public struct LiveProgram: Identifiable, Hashable, Sendable {
     public let id: String
-    public let channelID: String
+    public var channelID: String
     public var name: String
     public var episodeTitle: String?
     public var overview: String?
@@ -68,6 +172,16 @@ public struct LiveProgram: Identifiable, Hashable, Sendable {
     }
 
     public func isAiring(at date: Date) -> Bool { start <= date && date < end }
+
+    static let listedPrefix = "epg:"
+    /// It is from IPTV-EPG and not from the server.
+    var isListed: Bool { id.hasPrefix(Self.listedPrefix) }
+
+    func on(_ channelID: String) -> LiveProgram {
+        var program = self
+        program.channelID = channelID
+        return program
+    }
 
     /// How much of the program has aired, from 0 to 1.
     public func progress(at date: Date) -> Double {
@@ -141,10 +255,13 @@ public enum LiveChannelGroup: Hashable, Sendable, Identifiable {
 public struct LiveChannelPage: Sendable {
     public var channels: [LiveChannel]
     public var total: Int
+    /// How far the server's answer went. One without a name is not in `channels`.
+    public var read: Int
 
-    public init(channels: [LiveChannel], total: Int) {
+    public init(channels: [LiveChannel], total: Int, read: Int? = nil) {
         self.channels = channels
         self.total = total
+        self.read = read ?? channels.count
     }
 }
 
@@ -153,10 +270,27 @@ public struct LiveChannelPage: Sendable {
 public struct LiveStream: Hashable, Sendable {
     public var url: URL
     public var headers: [String: String]
+    /// The server makes this stream itself, so its picture is not the channel's own.
+    public var isConverted: Bool
 
-    public init(url: URL, headers: [String: String] = [:]) {
+    public init(url: URL, headers: [String: String] = [:], isConverted: Bool = false) {
         self.url = url
         self.headers = headers
+        self.isConverted = isConverted
+    }
+
+    public var isPlaylist: Bool { url.pathExtension.lowercased() == "m3u8" }
+}
+
+/// Where a channel's stream comes from, as far as the server says.
+public struct LiveOrigin: Hashable, Sendable {
+    public var name: String
+    /// The name of the provider, not only of this one stream.
+    public var isProvider: Bool
+
+    public init(name: String, isProvider: Bool) {
+        self.name = name
+        self.isProvider = isProvider
     }
 }
 
@@ -178,7 +312,25 @@ public protocol LiveTVSource: Sendable {
     func liveGroups() async throws -> [LiveChannelGroup]
     func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage
     func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram]
+    /// The same for channels with copies: the programs name the channel itself.
+    func livePrograms(for channels: [LiveChannel], from: Date, to: Date) async throws -> [LiveProgram]
+    /// The channels as the app calls them.
+    func named(_ channels: [LiveChannel]) async -> [LiveChannel]
     func setLiveFavorite(_ favorite: Bool, channelID: String) async throws
+    func searchLiveChannels(_ term: String) async throws -> [LiveChannel]
+    /// The provider behind a channel, when the server says.
+    func liveOrigin(channelID: String) async throws -> LiveOrigin?
+}
+
+extension LiveTVSource {
+    public func livePrograms(for channels: [LiveChannel], from: Date, to: Date) async throws -> [LiveProgram] {
+        let ids = Dictionary(channels.map { ($0.scheduleID, $0.id) }, uniquingKeysWith: { first, _ in first })
+        return try await livePrograms(channelIDs: channels.map(\.scheduleID), from: from, to: to).map { $0.on(ids[$0.channelID] ?? $0.channelID) }
+    }
+
+    public func named(_ channels: [LiveChannel]) async -> [LiveChannel] { channels }
+    public func searchLiveChannels(_ term: String) async throws -> [LiveChannel] { [] }
+    public func liveOrigin(channelID: String) async throws -> LiveOrigin? { nil }
 }
 
 // MARK: Guide layout

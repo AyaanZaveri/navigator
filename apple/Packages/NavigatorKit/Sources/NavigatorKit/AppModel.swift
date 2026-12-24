@@ -49,6 +49,12 @@ public final class AppModel {
 
     /// Live TV on the signed-in server. Nil when signed out.
     public private(set) var liveTV: LiveTVModel?
+    @ObservationIgnored private var liveListings: LiveListings?
+    @ObservationIgnored private var listingsTask: Task<Void, Never>?
+    /// Where the names and the guide data of the channels come from.
+    @ObservationIgnored public var channelSource = ChannelLogoSource.automatic {
+        didSet { liveListings?.follow(channelSource) }
+    }
 
     private let keychain: KeychainStore
     private let clientInfo: JellyfinService.ClientInfo
@@ -162,8 +168,14 @@ public final class AppModel {
     private func loadLiveTV() {
         guard let service else { return }
         let session = service.session
-        let model = LiveTVModel(source: service, accountKey: "\(session.server.absoluteString)|\(session.userID)", defaults: defaults)
+        let listings = LiveListings(server: service, choice: channelSource)
+        liveListings = listings
+        let model = LiveTVModel(source: listings, accountKey: "\(session.server.absoluteString)|\(session.userID)", defaults: defaults)
         liveTV = model
+        listingsTask?.cancel()
+        listingsTask = Task { [weak model] in
+            for await _ in listings.changes() { await model?.relist() }
+        }
         Task { await model.checkAvailability() }
     }
 
@@ -180,6 +192,8 @@ public final class AppModel {
         service = nil
         account = nil
         liveTV = nil
+        listingsTask?.cancel()
+        liveListings = nil
         homeStore = makeHomeStore(library: nil)
         homeState = .idle
         phase = .signedOut

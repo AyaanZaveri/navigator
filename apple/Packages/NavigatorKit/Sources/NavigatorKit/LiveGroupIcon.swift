@@ -26,6 +26,8 @@ public enum LiveGroupIcon: Hashable, Sendable {
     /// Every flag the app must have a picture of.
     static var flags: Set<String> { Set(places.values).union(peoples.values).union(codes.values) }
 
+    static func isCountry(_ code: String) -> Bool { codes[code] != nil }
+
     private static func named(_ name: String) -> LiveGroupIcon {
         let plain = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
         let words = plain.split { !$0.isLetter && !$0.isNumber }.map(String.init)

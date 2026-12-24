@@ -412,7 +412,7 @@ private struct LiveGuideChannel: View, Equatable {
             }
             .cardButton()
             .liveChannelMenu(channel, lineup: { store.lineup(around: index) })
-            .accessibilityLabel([channel.name, channel.number.map { "channel \($0)" }, channel.isFavorite ? "favorite" : nil]
+            .accessibilityLabel([channel.name, channel.number.map { "channel \($0)" }, channel.hasFavorite ? "favorite" : nil]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint("Watch channel")
             .accessibilityIdentifier("live-channel-\(channel.id)")
