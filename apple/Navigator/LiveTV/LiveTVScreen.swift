@@ -41,12 +41,11 @@ private struct LiveTVBrowser: View {
             // the other tab roots' gutter, so the title and the guide share an edge.
             let gutter = PosterGridLayout(metrics: metrics, textScale: 1).gutter
             let layout = LiveGuideLayout(metrics: metrics, gutter: gutter, textLines: titleLine + detailLine + Spacing.xxs)
-            // the title, groups and times stay put, so the hours and the
+            // the groups and times stay put, so the hours and the
             // way to another group are there on any of thousands of rows.
             VStack(alignment: .leading, spacing: 0) {
-                TabRootLargeTitle(gutter: gutter)
                 groups(gutter: gutter)
-                    .padding(.top, Spacing.m)
+                    .padding(.top, TabRootBar.contentGap(sizeClass))
                     .padding(.bottom, Spacing.s)
                 content(layout: layout, bottomInset: proxy.safeAreaInsets.bottom)
             }

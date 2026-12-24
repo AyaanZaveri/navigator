@@ -19,22 +19,23 @@ import SwiftUI
 /// 26) replaces the large title's content but keeps it on its own row, and
 /// UIKit's inline large title mode never collapses.
 ///
-/// On iPad the bar's row belongs to the floating tab bar, so the title
-/// leaves it: the page shows it as its first row (`TabRootLargeTitle`) on
-/// the content's leading edge, as iPadOS puts a title under the tab bar.
-/// The system bar is hidden there, and the page draws its buttons on the
-/// tab bar's row at the content's gutter (`tabBarRowControls`), so the
-/// page has one edge on both sides.
+/// On iPad the title sits on the floating tab bar's row too, in the empty
+/// space before the tabs, across from the buttons. A row of its own under
+/// the tab bar pushed the content down and only repeated the tab's name.
+/// The system bar is hidden there, so the page draws the title and its
+/// buttons (`tabBarRowControls`) at the content's gutter, and the page has
+/// one edge on both sides.
 struct TabRootTitleModifier: ViewModifier {
     let title: String
     /// Whether the content has scrolled away from the top.
     let collapsed: Bool
     /// The page's leading gutter, which the title lines up with.
     let gutter: CGFloat
+    /// The page's width, which the iPad title shares with the tab bar.
+    let width: CGFloat
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var barMargin: CGFloat { TabRootBar.margin(sizeClass) }
 
     func body(content: Content) -> some View {
         content
@@ -51,48 +52,69 @@ struct TabRootTitleModifier: ViewModifier {
             .toolbar {
                 if sizeClass != .regular {
                     if #available(iOS 26, *) {
-                        ToolbarItem(placement: .topBarLeading) { large }
+                        ToolbarItem(placement: .topBarLeading) { barTitle }
                             .sharedBackgroundVisibility(.hidden)
                     } else {
-                        ToolbarItem(placement: .topBarLeading) { large }
+                        ToolbarItem(placement: .topBarLeading) { barTitle }
                     }
                 }
             }
-            .environment(\.tabRootContentTitle, sizeClass == .regular ? title : nil)
-            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: showsInline)
+            .overlay(alignment: .topLeading) {
+                if sizeClass == .regular, room >= Self.minRoom {
+                    label
+                        .frame(maxWidth: room, alignment: .leading)
+                        .frame(height: TabRootBar.rowHeight)
+                        .padding(.leading, gutter)
+                        .padding(.top, TabBarRow.top)
+                        .allowsHitTesting(false)
+                        // measured from the top of the screen, as the tab bar is.
+                        .ignoresSafeArea(edges: .top)
+                }
+            }
+            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: collapsed)
     }
 
-    /// iPad keeps the large title: its tab bar fills the middle of the bar,
-    /// where the inline title would go.
-    private var showsInline: Bool { collapsed && sizeClass != .regular }
+    /// iPad: the space between the gutter and the centered tab bar.
+    private var room: CGFloat { width / 2 - Self.tabBarHalfWidth - Spacing.m - gutter }
+    /// Half the floating tab bar with all five tabs, as measured on iPadOS 27.
+    // fixed, as the system does not report it. without Live TV the bar is
+    // narrower, which only leaves the title more air.
+    private static let tabBarHalfWidth: CGFloat = 216
+    /// Under this the title would be too small to read. The selected tab
+    /// names the page anyway, so a narrow window leaves it out.
+    private static let minRoom: CGFloat = 104
 
-    /// The title in the bar's leading place: large at rest, the inline
-    /// title's size once scrolled. The two sizes cross-fade while each scales
-    /// toward the other from the leading edge, so the title reads as one word
-    /// shrinking in place.
-    private var large: some View {
+    private var barTitle: some View {
+        label
+            .fixedSize(horizontal: true, vertical: false)
+            // the bar's margin is narrower than the page gutter on wide windows; make up the rest, never more.
+            .padding(.leading, min(gutter, max(0, gutter - TabRootBar.compactMargin)))
+    }
+
+    /// The title at the leading edge: large at rest, the inline title's size
+    /// once scrolled. The two sizes cross-fade while each scales toward the
+    /// other from the leading edge, so the title reads as one word shrinking
+    /// in place.
+    private var label: some View {
         ZStack(alignment: .leading) {
             Text(title)
                 .navigatorFont(.largeTitle)
                 .lineLimit(1)
                 // the bar row does not grow, so the title shrinks rather than clips at large text sizes.
                 .minimumScaleFactor(0.7)
-                .opacity(showsInline ? 0 : 1)
-                .scaleEffect(showsInline ? Self.inlineScale : 1, anchor: .leading)
+                .opacity(collapsed ? 0 : 1)
+                .scaleEffect(collapsed ? Self.inlineScale : 1, anchor: .leading)
                 // a little blur on the size going away hides the moment both words show.
-                .blur(radius: showsInline ? Self.fadeBlur : 0)
+                .blur(radius: collapsed ? Self.fadeBlur : 0)
             Text(title)
                 .navigatorFont(.navigationTitle)
                 .lineLimit(1)
-                .opacity(showsInline ? 1 : 0)
-                .scaleEffect(showsInline ? 1 : 1 / Self.inlineScale, anchor: .leading)
-                .blur(radius: showsInline ? 0 : Self.fadeBlur)
+                .opacity(collapsed ? 1 : 0)
+                .scaleEffect(collapsed ? 1 : 1 / Self.inlineScale, anchor: .leading)
+                .blur(radius: collapsed ? 0 : Self.fadeBlur)
         }
         .foregroundStyle(Palette.foreground)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .fixedSize(horizontal: true, vertical: false)
-        // the bar's margin is narrower than the page gutter on wide windows; make up the rest, never more.
-        .padding(.leading, min(gutter, max(0, gutter - barMargin)))
         // one heading, whichever size shows.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
@@ -103,37 +125,6 @@ struct TabRootTitleModifier: ViewModifier {
     /// to the other's.
     private static let inlineScale = TypeRole.navigationTitle.size / TypeRole.largeTitle.size
     private static let fadeBlur: CGFloat = 2
-}
-
-extension EnvironmentValues {
-    /// The tab root's title when the page shows it as its first row (iPad).
-    @Entry var tabRootContentTitle: String?
-}
-
-/// A tab root's title as the page's first row on iPad, on the content's
-/// leading edge under the tab bar. Nothing on a phone, where the title
-/// sits in the bar. `gutter` is the page's leading margin.
-struct TabRootLargeTitle: View {
-    let gutter: CGFloat
-
-    @Environment(\.tabRootContentTitle) private var title
-
-    var body: some View {
-        if let title {
-            Text(title)
-                .navigatorFont(.largeTitle)
-                .foregroundStyle(Palette.foreground)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .padding(.horizontal, gutter)
-                // a page title over a row of controls: a clear step more than
-                // the chips' own 12, so the two do not read as one block.
-                .padding(.bottom, Spacing.m)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-        }
-    }
 }
 
 /// Where a tab root's bar puts its buttons. Home hides its bar and draws
@@ -155,6 +146,12 @@ enum TabRootBar {
     /// 16 points on a phone, 10 on a full-screen iPad.
     static func margin(_ sizeClass: UserInterfaceSizeClass?) -> CGFloat {
         sizeClass == .regular ? regularMargin : compactMargin
+    }
+
+    /// The air over a tab root's first row of controls. The iPad's tab bar
+    /// already keeps 20 points clear under it, so the page adds none.
+    static func contentGap(_ sizeClass: UserInterfaceSizeClass?) -> CGFloat {
+        sizeClass == .regular ? 0 : Spacing.m
     }
 }
 
@@ -287,7 +284,7 @@ private struct TabRootTitleHost: ViewModifier {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onPreferenceChange(TabRootCollapsedKey.self) { collapsed = $0 }
-            .modifier(TabRootTitleModifier(title: title, collapsed: collapsed, gutter: gutter))
+            .modifier(TabRootTitleModifier(title: title, collapsed: collapsed, gutter: gutter, width: width))
             .modifier(TabBarRowEdge())
             // ipad: the page's buttons on the tab bar's row, on the grid's gutter, so the page has one edge.
             .tabBarRowControlsHost(top: TabBarRow.top, height: TabRootBar.rowHeight, trailing: gutter)

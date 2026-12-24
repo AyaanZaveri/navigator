@@ -36,6 +36,7 @@ struct LibraryGrid: View {
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var chipPosition = ScrollPosition(idType: String.self)
     @State private var headerHeight: CGFloat = 0
@@ -48,8 +49,6 @@ struct LibraryGrid: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // ipad: the tab root's title, under the tab bar on the grid's edge.
-                TabRootLargeTitle(gutter: layout.gutter)
                 header
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 content
@@ -133,12 +132,12 @@ struct LibraryGrid: View {
                 .fill(Palette.skeleton)
                 .frame(height: ControlMetrics.railHeight)
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, Spacing.m)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
                 .padding(.bottom, chipsToGrid)
                 .accessibilityHidden(true)
         } else if model.views.count > 1 {
             libraryPicker
-                .padding(.top, Spacing.m)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
                 .padding(.bottom, chipsToGrid)
         } else {
             Color.clear.frame(height: Spacing.s)

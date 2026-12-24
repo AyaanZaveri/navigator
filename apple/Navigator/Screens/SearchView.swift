@@ -135,23 +135,21 @@ struct SearchView: View {
 
     #if os(iOS)
     // parity: platform.page-headers
-    /// What stays over the results: iPad's title, as on the other tab roots,
-    /// then the field and the type chips.
+    /// What stays over the results: the field and the type chips.
     private func header(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            TabRootLargeTitle(gutter: layout.gutter)
             if layout.horizontalToolbar {
                 HStack(spacing: Spacing.xl) {
                     field.frame(width: layout.fieldWidth)
                     typeChips(phase)
                 }
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, Spacing.m)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
             } else {
                 field
                     .frame(maxWidth: layout.fieldWidth)
                     .padding(.horizontal, layout.gutter)
-                    .padding(.top, Spacing.m)
+                    .padding(.top, TabRootBar.contentGap(sizeClass))
                 if showsFilters(phase) {
                     ScrollView(.horizontal) {
                         typeChips(phase).padding(.horizontal, layout.gutter)
