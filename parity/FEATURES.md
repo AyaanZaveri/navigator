@@ -93,7 +93,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.subtitle-text` | Text subtitles in the Navigator style | yes | yes | |
 | `player.subtitle-bitmap` | Picture subtitles (PGS, DVB) | yes | partial | Android lets Media3 draw them, so they do not use the Navigator placement rules. |
 | `player.subtitle-external` | External subtitle files | yes | yes | |
-| `player.subtitle-secondary` | Second subtitle track with its own placement, size and opacity | yes | yes | Text tracks only; picture tracks (PGS, DVD) cannot be the second line. Both apps fetch the track as WebVTT from Jellyfin and draw it themselves, because the engines decode one subtitle track. It follows the main subtitle's delay, color, weight and outline. The choice lasts for one playback. |
+| `player.subtitle-secondary` | Second subtitle track with its own placement, size and opacity | yes | yes | Text tracks only; picture tracks (PGS, DVD) cannot be the second line. Both apps fetch the track as WebVTT from Jellyfin and draw it themselves, because the engines decode one subtitle track. It follows the main subtitle's delay, color, weight and outline. The choice lasts for one playback. A track the server cannot send says so on its row in place of the detail. |
 | `player.audio-delay` | Audio delay | yes | yes | Android adds silence or drops decoded samples (`AudioDelayProcessor`). It hides the control for Dolby or DTS sent untouched to a receiver. |
 | `player.subtitle-delay` | Subtitle delay | yes | yes | Android moves the text renderer's clock (`DelayedTextRenderer`). After a seek, a positive delay leaves a gap as long as the delay. |
 | `player.speed` | Speed menu | yes | yes | |

@@ -151,6 +151,8 @@ data class PlayerUiState(
   val secondarySubtitleTracks: List<PlayerTrackRow> = emptyList(),
   /** Null when the second subtitle is off. */
   val selectedSecondarySubtitleID: Int? = null,
+  /** The chosen second subtitle could not load. */
+  val secondarySubtitleFailed: Boolean = false,
   /** The second subtitle's line at the playback clock, empty when none shows. */
   val secondarySubtitleText: String = "",
   val subtitleDelay: Double = 0.0,

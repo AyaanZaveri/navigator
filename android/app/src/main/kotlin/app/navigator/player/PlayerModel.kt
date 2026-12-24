@@ -145,6 +145,8 @@ class PlayerModel(
   // the second subtitle lasts for this playback only, and the host draws it from a webvtt fetch.
   private var secondaryID: Int? = null
   private var secondaryCues: List<PlayerTextCue> = emptyList()
+  /** The file could not be fetched or held no cues. */
+  private var secondaryFailed = false
   private var secondaryLoad: Job? = null
   private var secondaryChoices: Triple<PlaybackSession, Int?, List<PlayerTrackRow>>? = null
 
@@ -297,6 +299,7 @@ class PlayerModel(
     secondaryLoad = null
     secondaryID = null
     secondaryCues = emptyList()
+    secondaryFailed = false
   }
 
   /** Rebuilds [state] from the engine and the model's own values. */
@@ -343,6 +346,7 @@ class PlayerModel(
       subtitleTracks = subtitleRows,
       secondarySubtitleTracks = secondaryRows,
       selectedSecondarySubtitleID = secondaryID,
+      secondarySubtitleFailed = secondaryFailed,
       // the main delay moves this line too; cues are on the file clock, so the clock runs that far behind.
       secondarySubtitleText = if (secondaryID == null) "" else SecondarySubtitle.activeText(secondaryCues, s.position, s.subtitleDelay),
       selectedAudioTrackID = s.selectedAudioTrackID,
@@ -1024,10 +1028,11 @@ class PlayerModel(
     if (id != null && url != null) {
       secondaryID = id
       secondaryLoad = viewModelScope.launch {
-        // a failed fetch leaves the pick on with nothing to show, so the row still reads as chosen.
+        // a failed fetch keeps the pick, and its row says so: some servers cannot send a track built into the video.
         val cues = runCatchingCancellable { environment.subtitleCues(url) }.getOrDefault(emptyList())
         if (secondaryID == id) {
           secondaryCues = cues
+          secondaryFailed = cues.isEmpty()
           publish()
         }
       }

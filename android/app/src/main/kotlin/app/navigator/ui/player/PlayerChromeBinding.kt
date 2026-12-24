@@ -125,6 +125,7 @@ internal fun PlayerUiState.tracksState(): PlayerTracksState = PlayerTracksState(
   subtitlesOff = selectedSubtitleTrackID == null,
   secondarySubtitles = secondarySubtitleTracks.map { it.toOption(it.id == selectedSecondarySubtitleID) },
   secondaryOff = selectedSecondarySubtitleID == null,
+  secondaryFailed = secondarySubtitleFailed,
   timing = timingState(),
 )
 

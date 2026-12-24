@@ -285,11 +285,13 @@ struct PlayerDrawer: View {
                 ) { model.selectSecondarySubtitle(nil) }
                 ForEach(Array(options.enumerated()), id: \.element.element.id) { position, entry in
                     let display = PlayerTrackLanguage.display(name: entry.element.title, language: entry.element.language, codec: entry.element.codec, index: entry.offset)
+                    let selected = model.secondarySubtitle.selectedIndex == entry.element.streamIndex
                     DrawerRow(
                         label: display.label,
-                        detail: display.detail,
+                        // some servers cannot send a track built into the video; say so on the row, not nothing.
+                        detail: selected && model.secondarySubtitle.failed ? "Could not load. Choose another track." : display.detail,
                         leading: .language(display.language, flag: display.flag),
-                        selected: model.secondarySubtitle.selectedIndex == entry.element.streamIndex,
+                        selected: selected,
                         identifier: position == 0 ? "playback-second-subtitle-select-first" : "playback-second-subtitle-select-\(position)",
                         selectedIdentifier: "playback-second-subtitle-active"
                     ) { model.selectSecondarySubtitle(entry.element) }

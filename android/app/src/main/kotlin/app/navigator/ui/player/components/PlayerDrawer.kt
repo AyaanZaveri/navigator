@@ -518,7 +518,7 @@ fun ColumnScope.PlayerTracksPanel(
         for (track in state.secondarySubtitles) {
           PlayerDrawerRow(
             label = track.label,
-            detail = track.detail,
+            detail = if (track.selected && state.secondaryFailed) stringResource(R.string.player_second_subtitles_failed) else track.detail,
             leading = track.leading,
             selected = track.selected,
             flagImage = flagImage,

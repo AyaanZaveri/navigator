@@ -537,6 +537,26 @@ class PlayerModelTests {
   }
 
   @Test
+  fun secondSubtitleSaysWhenItCouldNotLoad() = runTest(dispatcher) {
+    val environment = FakeEnvironment(this)
+    val (model, engine) = secondaryModel(environment)
+    // a failed check must still stop the clock loop, or the test never ends.
+    try {
+      // this server cannot send the french track.
+      environment.cueFiles -= "u4"
+      model.selectSecondarySubtitle(4)
+      play(0.5) { engine }
+      assertEquals(4, model.state.value.selectedSecondarySubtitleID)
+      assertTrue(model.state.value.secondarySubtitleFailed)
+      model.selectSecondarySubtitle(3)
+      play(0.5) { engine }
+      assertFalse(model.state.value.secondarySubtitleFailed)
+    } finally {
+      model.close()
+    }
+  }
+
+  @Test
   fun secondSubtitleTurnsOffWhenItBecomesTheMainTrack() = runTest(dispatcher) {
     val (model, engine) = secondaryModel(FakeEnvironment(this))
     // a failed check must still stop the clock loop, or the test never ends.

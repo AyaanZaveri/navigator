@@ -115,6 +115,8 @@ data class PlayerTracksState(
   val secondarySubtitles: List<PlayerTrackOption> = emptyList(),
   /** The second subtitle is off: the Off row is selected. */
   val secondaryOff: Boolean = true,
+  /** The chosen second subtitle could not load. */
+  val secondaryFailed: Boolean = false,
   val timing: PlayerTimingState? = null,
 )
 
