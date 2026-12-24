@@ -131,6 +131,21 @@ class MenuGeometryTest {
   }
 
   @Test
+  fun `a card longer than the window lifts only the part on screen, at full size`() {
+    val room = frame.width - 48f
+    val short = MenuRect(100f, 300f, 200f, 64f)
+    assertEquals(short, CardMenuGeometry.lifted(short, frame.width, from = 40f))
+    // a day without a schedule, scrolled 1000dp in.
+    val day = MenuRect(-1000f, 300f, 7200f, 64f)
+    val part = CardMenuGeometry.lifted(day, frame.width, from = 1090f)
+    assertEquals(MenuRect(90f, 300f, room, 64f), part)
+    assertEquals(1f, CardMenuGeometry.layout(frame, MenuInsets(), part, 256f, 200f).scale)
+    // near its end the part stops at the end.
+    assertEquals(6200f - room, CardMenuGeometry.lifted(day, frame.width, from = 7190f).x)
+    assertEquals(6200f - room - 90f, CardMenuGeometry.lifted(day, frame.width, from = 90f, rtl = true).x)
+  }
+
+  @Test
   fun `a measured multiline menu keeps a 16dp gap from the plate throughout the lift`() {
     for (anchor in listOf(MenuRect(24f, 100f, 264f, 149f), MenuRect(24f, 570f, 264f, 149f), MenuRect(0f, 540f, 400f, 225f))) {
       val layout = CardMenuGeometry.layout(frame, insets, anchor, 256f, 223f)

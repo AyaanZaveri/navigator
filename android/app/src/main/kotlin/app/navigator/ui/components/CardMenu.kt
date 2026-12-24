@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -67,6 +69,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,6 +82,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -214,6 +218,10 @@ internal class CardMenuSource(val layer: GraphicsLayer) {
   var liftedLabel by mutableStateOf<String?>(null)
   var lifted: (() -> Unit)? = null
   var bottomPadding by mutableFloatStateOf(CardMenuGeometry.LIFT_PADDING)
+
+  /** Where the part to lift begins, for a card that can be longer than the screen. Null lifts the whole card. */
+  var liftFrom: (() -> Dp)? = null
+  var rtl = false
   var menu: @Composable () -> Unit by mutableStateOf({})
   var locals by mutableStateOf<CompositionLocalContext?>(null)
 
@@ -223,7 +231,7 @@ internal class CardMenuSource(val layer: GraphicsLayer) {
 
 /** One lift: mounted nearly transparent during the hold, [shown] once it commits. */
 @Stable
-internal class CardMenuRequest(val id: Int, val source: CardMenuSource, val anchor: MenuRect) {
+internal class CardMenuRequest(val id: Int, val source: CardMenuSource, val anchor: MenuRect, val card: MenuRect) {
   var shown by mutableStateOf(false)
 
   /** The holding finger's drag onto a row. */
@@ -242,8 +250,11 @@ internal class CardMenuController(private val host: MenuOverlayState) {
       if (current.source === source) return current
       if (current.shown) return null
     }
-    val anchor = host.rectOf(source.coordinates, density) ?: return null
-    return CardMenuRequest(++sequence, source, anchor).also { request = it }
+    val card = host.rectOf(source.coordinates, density) ?: return null
+    val anchor = source.liftFrom?.let { from ->
+      CardMenuGeometry.lifted(card, host.size.width / density, from().value, rtl = source.rtl)
+    } ?: card
+    return CardMenuRequest(++sequence, source, anchor, card).also { request = it }
   }
 
   /** The hold is complete (or talkback asked): start the lift. */
@@ -319,6 +330,7 @@ fun Modifier.cardMenuButton(
   holdScale: Float = CardMenuDefaults.posterHoldScale,
   pressScale: Float = Motion.cardPressScale,
   bottomPadding: Float = CardMenuDefaults.platePadding,
+  liftFrom: (() -> Dp)? = null,
   liftedAction: (() -> Unit)? = onClick,
   liftedActionLabel: String? = null,
   onPressBegan: (() -> Unit)? = null,
@@ -335,6 +347,7 @@ fun Modifier.cardMenuButton(
   val haptics = LocalHaptics.current
   val reduceMotion = NavigatorTheme.reduceMotion
   val density = LocalDensity.current.density
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val layer = rememberGraphicsLayer()
   val source = remember(layer) { CardMenuSource(layer) }
   val locals = currentCompositionLocalContext
@@ -343,6 +356,8 @@ fun Modifier.cardMenuButton(
     source.liftedLabel = liftedActionLabel
     source.lifted = liftedAction
     source.bottomPadding = bottomPadding
+    source.liftFrom = liftFrom
+    source.rtl = rtl
     source.menu = menu
     source.locals = locals
   }
@@ -575,7 +590,9 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
             .offset(CardMenuGeometry.LIFT_PADDING.dp, CardMenuGeometry.LIFT_PADDING.dp)
             .size(request.anchor.width.dp, request.anchor.height.dp)
             .graphicsLayer { alpha = if (prepared()) PREPARE_ALPHA else alphas().preview }
-            .drawBehind { drawLayer(source.layer) },
+            // a part of a card has cut edges, so it gets corners of its own.
+            .then(if (request.anchor != request.card) Modifier.clip(RoundedCornerShape(Radius.large)) else Modifier)
+            .drawBehind { translate(left = (request.card.x - request.anchor.x) * density) { drawLayer(source.layer) } },
         )
       }
       Box(

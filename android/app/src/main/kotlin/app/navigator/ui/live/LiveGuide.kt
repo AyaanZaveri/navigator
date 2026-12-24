@@ -668,6 +668,7 @@ private fun ProgramCell(
 ) {
   val palette = NavigatorTheme.palette
   val block = cell.block
+  val density = LocalDensity.current
   val full = cell.lead + cell.width
   val shape = RoundedCornerShape(minOf(Radius.large, full / 2))
   val aired = airedWidth(layout.x(secondsBetween(block.start, now)), cell.width, cell.lead)
@@ -679,7 +680,7 @@ private fun ProgramCell(
   }
   val channel = shown.channel
   val program = block.program
-  // Only the program on now observes the logo, and only while drawing.
+  // Only the cell on now observes the logo, and only while drawing.
   val fill = {
     block.programColor(
       cell.airing, palette,
@@ -689,6 +690,9 @@ private fun ProgramCell(
   }
   val showInfo: (LiveProgram) -> Unit = { onShowInfo(LiveProgramInfo(channel, it, store.lineup(around = index))) }
   val opensInfo = program != null && !cell.airing
+  // a cell can be hours long. it shrinks by as much as a short one, or the part on screen would slide toward
+  // a center that is far away.
+  val shrink = minOf(1f, 300.dp / full)
   val onNow = stringResource(R.string.live_on_now)
   val noSchedule = stringResource(R.string.live_no_schedule_named, channel.name)
   val spoken = when {
@@ -704,8 +708,10 @@ private fun ProgramCell(
         label = program?.name ?: channel.name,
         onClickLabel = stringResource(if (opensInfo) R.string.live_program_info else R.string.live_watch),
         onLongClickLabel = stringResource(R.string.live_channel_options),
-        holdScale = CardMenuDefaults.wideHoldScale,
-        pressScale = Motion.episodePressScale,
+        holdScale = 1f - (1f - CardMenuDefaults.wideHoldScale) * shrink,
+        pressScale = 1f - (1f - Motion.episodePressScale) * shrink,
+        // the name waits at the logo, so a long program lifts from there.
+        liftFrom = { cell.lead + maxOf(0.dp, with(density) { scroll.x.toDp() } - cell.x) },
         menu = { LiveChannelMenu(channel, actions, { store.lineup(around = index) }, showInfo = program?.let { { showInfo(it) } }) },
       )
       .semantics { contentDescription = spoken }

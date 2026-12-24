@@ -516,12 +516,33 @@ private struct LiveGuideRow: View, Equatable {
             } label: {
                 label(block, channel: channel, airing: airing, width: width, lead: lead)
             }
-            .cardButton(scale: Motion.episodePressScale)
-            .liveChannelMenu(channel, lineup: lineup, showInfo: program.map { program in { showInfo(program) } })
+            // a cell can be hours long. it shrinks by as much as a short one, or the
+            // part on screen would slide toward a center that is far away.
+            .cardButton(scale: 1 - (1 - Motion.episodePressScale) * min(1, 300 / (lead + width)))
+            .liveChannelMenu(channel, lineup: lineup, showInfo: program.map { program in { showInfo(program) } }) {
+                preview(block, channel: channel, airing: airing)
+            }
             .accessibilityLabel(spoken(block, channel: channel, airing: airing))
             .accessibilityHint(program != nil && !airing ? "Show program info" : "Watch channel")
             .accessibilityIdentifier(program.map { "live-program-\($0.id)" } ?? "live-row-\(channel.id)")
         }
+    }
+
+    /// The cell over its hold menu. ios fits the whole cell on the screen, and
+    /// a long one, such as a day without a schedule, would shrink to a line.
+    private func preview(_ block: LiveGuideBlock, channel: LiveChannel, airing: Bool) -> some View {
+        HStack(spacing: 0) {
+            LiveChannelLogo(channel: channel, size: CGSize(width: layout.tileWidth, height: layout.rowHeight), guideDisplay: logo)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(title(block, channel: channel)).navigatorFont(.cardTitle).foregroundStyle(Palette.foreground)
+                Text(detail(block, channel: channel, airing: airing)).navigatorFont(.cardSubtitle).monospacedDigit()
+                    .foregroundStyle(Palette.mutedForeground)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, Spacing.m)
+            .frame(width: 208, alignment: .leading)
+        }
+        .background(programFill(block, channel: channel, airing: airing))
     }
 
     /// The part of a cell before the time now, with what lies under the logo.

@@ -190,44 +190,56 @@ struct LiveChannelCard: View {
 
 /// Press and hold on a channel: watch it, read about the program, or
 /// change the favorite.
-private struct LiveChannelMenu: ViewModifier {
+private struct LiveChannelMenu<Preview: View>: ViewModifier {
     let channel: LiveChannel
     let lineup: () -> [LiveChannel]
     let showInfo: (() -> Void)?
+    /// What to show over the menu. Nil shows the view itself.
+    let preview: Preview?
 
     @Environment(AppModel.self) private var app
+    @Environment(AppSettings.self) private var settings
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
     @State private var failed = false
 
     func body(content: Content) -> some View {
-        let favorite = app.liveTV?.isFavorite(channel) ?? channel.isFavorite
-        content
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
-            .contextMenu {
-                Button {
-                    haptics.play(.impact)
-                    playback.watch(channel, lineup: lineup())
-                } label: {
-                    Label("Watch Channel", systemImage: "play.fill")
-                }
-                .accessibilityIdentifier("live-menu-watch")
-                if let showInfo {
-                    Button(action: showInfo) { Label("Program Info", systemImage: "info.circle") }
-                        .accessibilityIdentifier("live-menu-info")
-                }
-                Button {
-                    setFavorite(!favorite)
-                } label: {
-                    Label(favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart")
-                }
-                .accessibilityIdentifier("live-menu-favorite")
-            }
+        menu(content.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous)))
             .alert("Could not change favorites", isPresented: $failed) {
                 Button("OK") {}
             } message: {
                 Text("Check your connection and try again.")
             }
+    }
+
+    @ViewBuilder private func menu(_ content: some View) -> some View {
+        if let preview {
+            // ios draws a preview outside the page, where these are missing and a logo would crash.
+            content.contextMenu { items } preview: { preview.environment(app).environment(settings) }
+        } else {
+            content.contextMenu { items }
+        }
+    }
+
+    @ViewBuilder private var items: some View {
+        let favorite = app.liveTV?.isFavorite(channel) ?? channel.isFavorite
+        Button {
+            haptics.play(.impact)
+            playback.watch(channel, lineup: lineup())
+        } label: {
+            Label("Watch Channel", systemImage: "play.fill")
+        }
+        .accessibilityIdentifier("live-menu-watch")
+        if let showInfo {
+            Button(action: showInfo) { Label("Program Info", systemImage: "info.circle") }
+                .accessibilityIdentifier("live-menu-info")
+        }
+        Button {
+            setFavorite(!favorite)
+        } label: {
+            Label(favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart")
+        }
+        .accessibilityIdentifier("live-menu-favorite")
     }
 
     private func setFavorite(_ favorite: Bool) {
@@ -247,7 +259,13 @@ private struct LiveChannelMenu: ViewModifier {
 extension View {
     /// Adds a channel's hold menu. `lineup` runs only when the viewer chooses to watch.
     func liveChannelMenu(_ channel: LiveChannel, lineup: @escaping () -> [LiveChannel], showInfo: (() -> Void)? = nil) -> some View {
-        modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo))
+        modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo, preview: EmptyView?.none))
+    }
+
+    /// The same menu under a view of its own, for a cell that is longer than the screen.
+    func liveChannelMenu(_ channel: LiveChannel, lineup: @escaping () -> [LiveChannel], showInfo: (() -> Void)?,
+                         @ViewBuilder preview: () -> some View) -> some View {
+        modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo, preview: preview()))
     }
 }
 
