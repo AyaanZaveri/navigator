@@ -35,13 +35,14 @@ internal class PlayerAutoChapters(
   ): List<Mark> {
     val existing = original.map { Mark(it.startSeconds, it.name.orEmpty()) }
     val markers = AutoChapters.markers(existing, duration)
+    val unnamed = AutoChapters.placeholders(existing.map { it.title })
     if (!duration.isFinite() || duration <= 0 || duration > 86400 ||
-      markers == null && original.none { AutoChapters.generic(it.name.orEmpty()) }) return emptyList()
+      markers == null && true !in unnamed) return emptyList()
     // the file's own marks match this cut, so they win over looked-up timings.
     val skips = markers.orEmpty() + segments.filter { it.kind in setOf(SkipSegment.Kind.intro, SkipSegment.Kind.recap, SkipSegment.Kind.credits) }
       .map { PlayerTextCue(it.start, it.end, it.kind.rawValue.replaceFirstChar(Char::uppercase)) }
       .filter { skip -> markers.orEmpty().none { it.text == skip.text } }
-    val times = original.joinToString(",") { "${it.startSeconds}:${AutoChapters.generic(it.name.orEmpty())}" }
+    val times = existing.zip(unnamed).joinToString(",") { (mark, blank) -> "${mark.time}:$blank" }
     val edges = skips.joinToString(",") { "${it.text} ${it.start}-${it.end}" }
     val identity = listOf(account, session.itemID, session.mediaSourceID, duration, times, edges).joinToString("|")
     val key = "navigator.chapters.v2." + identity.sha256Hex()

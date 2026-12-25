@@ -197,8 +197,8 @@ final class PlayerModel {
         if AutoChapters.markers(source.map { .init($0.time, $0.title) }, duration: duration) != nil {
             return generated.map { PlayerChapter(title: $0.title, time: $0.time) }
         }
-        return source.map { chapter in
-            guard AutoChapters.generic(chapter.title),
+        return zip(source, AutoChapters.placeholders(source.map(\.title))).map { chapter, unnamed in
+            guard unnamed,
                   let name = generated.first(where: { $0.time == chapter.time }) else { return chapter }
             var named = chapter
             named.title = name.title

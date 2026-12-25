@@ -20,6 +20,37 @@ struct AutoChaptersTests {
         #expect(!AutoChapters.english("fr"))
     }
 
+    @Test(arguments: [
+        "Chapitre 1", "Kapitel 12", "Capítulo 3", "CAPÍTULO 3", "1. Bölüm", "2. jelenet", "Глава 4", "第 1 章", "第十二章", "チャプター 2", "챕터 3", "1장", "الفصل ٣", "अध्याय २", "Chapter １", "Chapter 3 of 12", "Scene IV", "00:07:41.250",
+    ]) func knowsNumberedLabelsInOtherLanguages(label: String) {
+        #expect(AutoChapters.generic(label))
+    }
+
+    @Test(arguments: [
+        "Chapter House", "Chill", "Scene It", "Chapitre 2 : La fête", "Room 101", "11:14", "Chapter 2: The Visit",
+    ]) func keepsNamesThatOnlyLookNumbered(label: String) {
+        #expect(!AutoChapters.generic(label))
+    }
+
+    @Test func findsAnyTextThatOnlyCountsUp() {
+        let menus: [([String], String)] = [
+            (["Recap", "Scene 1", "Scene 2", "Scene 3", "Scene 4", "Scene 5", "Scene 6", "Scene 7", "Credits"], "011111110"), // a rip with a recap and credits
+            (["Generique", "Didanedi 2", "Didanedi 3", "Didanedi 4"], "0111"), // words no list knows
+            (["1-р бүлэг", "2-р бүлэг", "3-р бүлэг"], "111"), // number first
+            (["Kapituj", "Kapituj", "Kapituj"], "111"), // one repeated text
+            (["Loki S01E02 - 01", "Loki S01E02 - 02", "Loki S01E02 - 03"], "111"), // the film's own title
+            (["Day 1", "Day 2", "Day 3"], "000"), // days
+            (["1. Runde", "2. Runde", "3. Runde"], "000"), // rounds
+            (["Apollo 11", "Apollo 12", "Apollo 13"], "000"), // numbers past the menu
+            (["1984", "1985", "1986"], "000"), // years
+            (["Solo 1", "Solo 2", "Solo 3", "Encore", "Duet", "Finale", "Bows"], "0000000"), // a few songs in a long menu
+            (["1. The Party", "2. The Visit", "3. The Lake"], "000"), // numbered names
+        ]
+        for (titles, expected) in menus {
+            #expect(AutoChapters.placeholders(titles).map { $0 ? "1" : "0" }.joined() == expected, "\(titles)")
+        }
+    }
+
     @Test func usesSubtitleBreaksAndKeepsSkipEdges() {
         let cues = (0..<240).map { i in PlayerTextCue(start: Double(i * 5), end: Double(i * 5 + 4), text: "Visit Room \(i)") }
         let plan = AutoChapters(original: [], cues: cues, skips: [
