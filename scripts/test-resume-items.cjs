@@ -183,6 +183,8 @@ async function run() {
       if (name === '@/app/actions/auth') return { getUser: async () => ({ _id: 'fixture-user' }), getInstalledAddons: async () => [] };
       if (name === '@/lib/home-catalogs') return { INITIAL_CATALOG_COUNT: 4, CATALOG_BATCH_SIZE: 2 };
       if (name === '@/lib/server/home-hero') return { loadHomeHeroItems: async () => [] };
+      // no jellyfin-only account, so home renders its usual rows
+      if (name === '@/lib/server/jellyfin/library') return { jellyfinOnlySession: async () => null };
       return new Proxy({}, { get: (_, key) => key });
     },
   }).default;
