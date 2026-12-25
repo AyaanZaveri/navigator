@@ -468,6 +468,11 @@ since that is when a viewer wants another channel. A row stays at two lines:
 the channel, then `ProgressCapsule` and the program in one gray. No channel
 numbers, favorite marks or next program, so more channels fit on screen.
 
+A control on a drawer's title line is a `PlayerDrawerButton`: the same faint
+circle as the timing buttons. `PlayerDrawerSizes.titleButtonInset` places it,
+because an iPhone's drawer has the display's large corner and a bare icon at
+the rows' edge looks pushed into the curve.
+
 Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
 the mark and the inset avatar in one glass capsule of two 44-point slots, at
 the top trailing edge of every tab) and from the round

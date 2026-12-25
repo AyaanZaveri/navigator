@@ -81,6 +81,13 @@ public struct PlayerDrawerSizes: Equatable, Sendable {
     public func chapterWidth(drawerWidth: Double) -> Double {
         min(chapterMaxWidth, max(chapterMinWidth, drawerWidth * 0.25)).rounded()
     }
+
+    /// From the drawer's trailing edge to the round button on the title's
+    /// line. A small corner puts it over the checkmarks' edge. An iPhone's
+    /// large one curves into that spot, so half its radius keeps the circle clear.
+    public func titleButtonInset(cornerRadius: Double) -> Double {
+        max(8 + rowPadding, (cornerRadius / 2).rounded())
+    }
 }
 
 /// Every size the player chrome uses, from the window size, insets and text

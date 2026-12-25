@@ -77,6 +77,21 @@ struct PlayerLayoutTests {
         #expect(portrait.drawerTrailingRadius == 24)
     }
 
+    @Test func titleButtonStaysClearOfTheDrawerCorner() {
+        // a plain corner: the circle ends where the checkmarks do.
+        #expect(PlayerDrawerSizes.compact.titleButtonInset(cornerRadius: 24) == 18)
+        #expect(PlayerDrawerSizes.roomy.titleButtonInset(cornerRadius: 24) == 20)
+        // an iphone's display corner: the circle keeps about 10 points from the curve.
+        for radius in [31.0, 39, 45, 47, 54] {
+            let sizes = PlayerDrawerSizes.compact
+            let circle = sizes.stepCircleSize / 2
+            // zero once the circle's center is past the curve.
+            let x = max(0, radius - sizes.titleButtonInset(cornerRadius: radius) - circle)
+            let y = max(0, radius - 8 - sizes.titleHeight / 2)
+            #expect(radius - (x * x + y * y).squareRoot() - circle >= 10)
+        }
+    }
+
     @Test func tablet() {
         let iPad = metrics(1194, 834, top: 24, bottom: 20)
         #expect(iPad.tablet)

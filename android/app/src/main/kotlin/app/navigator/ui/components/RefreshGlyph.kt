@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.core.Lucide
 import app.navigator.ui.theme.NavigatorTheme
@@ -22,7 +23,7 @@ import app.navigator.ui.theme.NavigatorTheme
  * reduce motion the arrows dim instead.
  */
 @Composable
-fun RefreshGlyph(spinning: Boolean, tint: Color) {
+fun RefreshGlyph(spinning: Boolean, tint: Color, size: Dp = 18.dp) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val rotation = remember { Animatable(0f) }
   LaunchedEffect(spinning, reduceMotion) {
@@ -44,7 +45,7 @@ fun RefreshGlyph(spinning: Boolean, tint: Color) {
   }
   LucideIcon(
     Lucide.refreshCw,
-    size = 18.dp,
+    size = size,
     tint = tint,
     modifier = Modifier
       .graphicsLayer { rotationZ = rotation.value }

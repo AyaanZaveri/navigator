@@ -184,8 +184,8 @@ private struct LivePlayerContent: View {
                 let checking = model.live?.isChecking == true
                 PlayerDrawerButton(label: checking ? "Checking versions" : "Check versions again", identifier: "live-player-versions-check") {
                     model.checkVersions()
-                } glyph: {
-                    RefreshGlyph(spinning: checking)
+                } glyph: { size in
+                    RefreshGlyph(spinning: checking, size: size)
                 }
                 .disabled(!model.canCheckVersions)
             }

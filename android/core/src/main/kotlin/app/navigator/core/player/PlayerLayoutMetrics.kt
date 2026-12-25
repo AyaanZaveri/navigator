@@ -61,6 +61,14 @@ public data class PlayerDrawerSizes(
   public fun chapterWidth(drawerWidth: Double): Double =
     swiftRound(min(chapterMaxWidth, max(chapterMinWidth, drawerWidth * 0.25)))
 
+  /**
+   * From the drawer's trailing edge to the round button on the title's
+   * line. A small corner puts it over the checkmarks' edge. A phone's large
+   * one curves into that spot, so half its radius keeps the circle clear.
+   */
+  public fun titleButtonInset(cornerRadius: Double): Double =
+    max(8 + rowPadding, swiftRound(cornerRadius / 2))
+
   public companion object {
     /** Phones and narrow tablet windows. */
     public val compact: PlayerDrawerSizes = PlayerDrawerSizes(

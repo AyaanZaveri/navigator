@@ -84,8 +84,9 @@ struct PlayerDrawerShell<Content: View, Accessory: View>: View {
                     // the taller control would be read first.
                     .accessibilitySortPriority(1)
                 Spacer(minLength: 8)
-                // its glyph sits over the rows' checkmarks.
-                accessory.padding(.trailing, (sizes.leadingWidth - playerDrawerButtonTarget) / 2)
+                // measured to the circle that shows, not to the larger target around it.
+                accessory.padding(.trailing, sizes.titleButtonInset(cornerRadius: layout.drawerTrailingRadius)
+                    - (8 + sizes.rowPadding) - (sizes.stepTargetSize - sizes.stepCircleSize) / 2)
             }
             .frame(minHeight: sizes.titleHeight, alignment: .leading)
             // lines up with the rows: the list's 8-point inset and the row's own.
@@ -518,39 +519,32 @@ struct DrawerRow: View {
     }
 }
 
-/// The smallest size a finger hits well.
-private let playerDrawerButtonTarget: CGFloat = 44
-
-/// An icon at the end of a drawer's title line, with the rows' own press.
+/// A round button at the end of a drawer's title line, the same circle as the timing buttons.
 struct PlayerDrawerButton<Glyph: View>: View {
     let label: String
     var identifier: String?
     let action: () -> Void
-    @ViewBuilder let glyph: Glyph
+    /// Gets the icon size of the drawer it is in.
+    @ViewBuilder let glyph: (Double) -> Glyph
+
+    @Environment(\.playerDrawerSizes) private var sizes
 
     var body: some View {
         Button {
             PlayerHaptics.selection()
             action()
         } label: {
-            glyph
-                .foregroundStyle(.white.opacity(0.62))
-                .frame(width: playerDrawerButtonTarget, height: playerDrawerButtonTarget)
-                .contentShape(Circle())
+            glyph(sizes.iconSize)
+                .foregroundStyle(.white)
+                .frame(width: sizes.stepCircleSize, height: sizes.stepCircleSize)
+                // the target is larger than the circle, and never under 44 points.
+                .contentShape(Circle().inset(by: (sizes.stepCircleSize - sizes.stepTargetSize) / 2))
         }
-        .buttonStyle(PlayerDrawerButtonStyle())
+        // it turns while it works, so it does not dim too.
+        .buttonStyle(PlayerDrawerCircleStyle(dimsWhenDisabled: false))
+        .frame(width: sizes.stepTargetSize, height: sizes.stepTargetSize)
         .accessibilityLabel(label)
         .accessibilityIdentifier(identifier ?? "")
-    }
-}
-
-private struct PlayerDrawerButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Circle().fill(Color.white.opacity(configuration.isPressed ? 0.1 : 0)).padding(4))
-            #if os(tvOS)
-            .modifier(TVFocusLift())
-            #endif
     }
 }
 

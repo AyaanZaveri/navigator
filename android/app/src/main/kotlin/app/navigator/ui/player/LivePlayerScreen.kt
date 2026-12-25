@@ -455,7 +455,7 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
         enabled = live != null && !checking && !state.loading,
         onClick = model::checkVersions,
         modifier = Modifier.testTag("live-player-versions-check"),
-      ) { RefreshGlyph(spinning = checking, tint = PlayerColors.drawerIcon) }
+      ) { size -> RefreshGlyph(spinning = checking, tint = Color.White, size = size) }
     },
   ) {
     LazyColumn(

@@ -171,6 +171,22 @@ class PreviewPlanningTests {
 
 class PlayerDrawerSizesTests {
   @Test
+  fun titleButtonStaysClearOfTheDrawerCorner() {
+    // a plain corner: the circle ends where the checkmarks do.
+    assertEquals(18.0, PlayerDrawerSizes.compact.titleButtonInset(24.0))
+    assertEquals(20.0, PlayerDrawerSizes.roomy.titleButtonInset(24.0))
+    // a large display corner: the circle keeps about 10dp from the curve.
+    for (radius in listOf(31.0, 39.0, 45.0, 47.0, 54.0)) {
+      val sizes = PlayerDrawerSizes.compact
+      val circle = sizes.stepCircleSize / 2
+      // zero once the circle's center is past the curve.
+      val x = maxOf(0.0, radius - sizes.titleButtonInset(radius) - circle)
+      val y = maxOf(0.0, radius - 8 - sizes.titleHeight / 2)
+      assertTrue(radius - kotlin.math.hypot(x, y) - circle >= 10)
+    }
+  }
+
+  @Test
   fun `tablet drawer contents are larger`() {
     val tablet = PlayerLayoutMetrics(1376.0, 1032.0, PlayerInsets(bottom = 20.0))
     assertEquals(PlayerDrawerSizes.roomy, tablet.drawerSizes)

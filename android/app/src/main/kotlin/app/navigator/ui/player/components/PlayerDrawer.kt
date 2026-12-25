@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -272,10 +273,14 @@ fun PlayerDrawer(
         Modifier
           .fillMaxWidth()
           // lines up with the rows: the list's 8dp inset and the row's own.
-          // a control's glyph sits over the rows' checkmarks.
+          // a control is measured to the circle that shows, not to the larger target around it.
           .padding(
             start = (8 + sizes.rowPadding).dp,
-            end = if (accessory == null) (8 + sizes.rowPadding).dp else (8 + sizes.rowPadding + sizes.leadingWidth / 2).dp - DrawerButtonTarget / 2,
+            end = if (accessory == null) {
+              (8 + sizes.rowPadding).dp
+            } else {
+              (sizes.titleButtonInset(topEnd.toDouble()) - (sizes.stepTargetSize - sizes.stepCircleSize) / 2).dp
+            },
           )
           .padding(vertical = PlayerDrawerMetrics.titleVerticalPadding)
           .heightIn(min = sizes.titleHeight.dp),
@@ -287,31 +292,43 @@ fun PlayerDrawer(
           style = PlayerType.drawerTitle(sizes),
           color = Color.White,
         )
-        accessory?.invoke()
+        if (accessory != null) CompositionLocalProvider(LocalPlayerDrawerSizes provides sizes, content = accessory)
       }
       CompositionLocalProvider(LocalPlayerDrawerSizes provides sizes) { this@Column.content() }
     }
   }
 }
 
-/** As tall as the title's line, so the line does not grow. */
-private val DrawerButtonTarget = 44.dp
-
-/** An icon at the end of a drawer's title line, with the rows' own press. */
+/**
+ * A round button at the end of a drawer's title line, the same circle as
+ * the timing buttons. Its target is as tall as the title's line, so the
+ * line does not grow. [glyph] gets the icon size of the drawer it is in.
+ */
 @Composable
-fun PlayerDrawerButton(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: @Composable () -> Unit) {
+fun PlayerDrawerButton(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: @Composable (Dp) -> Unit) {
   val haptics = LocalHaptics.current
+  val sizes = LocalPlayerDrawerSizes.current
+  val interaction = remember { MutableInteractionSource() }
   Box(
     modifier
-      .size(DrawerButtonTarget)
-      .clip(CircleShape)
-      .clickable(interactionSource = null, indication = ripple(bounded = true, color = Color.White), enabled = enabled, role = Role.Button) {
+      .size(sizes.stepTargetSize.dp)
+      .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button) {
         haptics.play(HapticFeedback.selection)
         onClick()
       }
       .semantics { contentDescription = label },
     contentAlignment = Alignment.Center,
-  ) { glyph() }
+  ) {
+    Box(
+      Modifier
+        .size(sizes.stepCircleSize.dp)
+        .clip(CircleShape)
+        .background(Color.White.copy(alpha = 0.1f))
+        // the ripple fills the circle that shows, not the target.
+        .indication(interaction, ripple(bounded = true, color = Color.White)),
+      contentAlignment = Alignment.Center,
+    ) { glyph(sizes.iconSize.dp) }
+  }
 }
 
 /** The display's corner radii on the drawer's side, in dp. */
