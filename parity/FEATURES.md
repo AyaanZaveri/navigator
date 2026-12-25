@@ -157,6 +157,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `settings.metadata-sources` | Metadata provider, TMDB token, MDBList key | yes | yes | With Jellyfin as the source, titles outside the library come from a connected Seerr, then from Cinemeta. The line under the choices names the one in use. |
 | `settings.seerr-requests` | Connect Seerr (Jellyseerr, Overseerr) and request missing movies and shows from title pages | yes | yes | Settings, Requests: sign in or API key, kept in the Keychain or the secure store. Web and desktop have it too (Settings, Connections, Requests). See [docs/seerr-requests.md](../docs/seerr-requests.md). |
 | `settings.licenses` | Licenses | yes | yes | |
+| `settings.privacy-policy` | Privacy policy | yes | yes | Settings, About. Opens [PRIVACY.md](../PRIVACY.md) in the browser. |
 | `settings.version` | App version | yes | yes | |
 
 ## Platform

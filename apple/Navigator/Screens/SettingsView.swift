@@ -203,14 +203,36 @@ private struct JellyfinSection: View {
     }
 }
 
-/// Licenses, the app version and the TMDB attribution.
+/// Licenses, the privacy policy, the app version and the TMDB attribution.
 private struct AboutSection: View {
+    // the page on main, so the app always shows the current policy.
+    private static let privacyPolicy = URL(string: "https://github.com/AyaanZaveri/navigator/blob/main/PRIVACY.md")!
+
+    @Environment(\.openURL) private var openURL
+    @Environment(HapticsService.self) private var haptics
+    @State private var openFailed = false
+
     var body: some View {
         Section {
             NavigationLink(value: RoutePush(route: .licenses)) {
                 Text("Open source licenses")
             }
             .accessibilityIdentifier("open-licenses")
+            // parity: settings.privacy-policy
+            Button {
+                haptics.play(.selection)
+                openURL(Self.privacyPolicy) { accepted in openFailed = !accepted }
+            } label: {
+                HStack {
+                    Text("Privacy policy")
+                    Spacer(minLength: Spacing.s)
+                    LucideIcon(.externalLink, size: 17)
+                        .foregroundStyle(Palette.mutedForeground)
+                }
+            }
+            .accessibilityHint("Opens the privacy policy in your browser")
+            .accessibilityIdentifier("open-privacy-policy")
+            .alert("Could not open the link", isPresented: $openFailed) {}
             LabeledContent("Version", value: Self.version)
                 .accessibilityIdentifier("settings-app-info")
         } header: {

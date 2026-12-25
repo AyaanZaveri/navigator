@@ -39,6 +39,7 @@
     <string name="settings_glass_tab_bar">Liquid glass</string>
     <string name="settings_glass_tab_bar_footer">The tab bar, menus and the buttons at the top of each page bend and blur the page behind them, like glass. Other buttons get a glass edge. When it is off, the tab bar, menus and top buttons are frosted.</string>
     <string name="settings_about_header">About</string>
+    <string name="settings_privacy_policy">Privacy policy</string>
     <string name="settings_version">Version</string>
     <string name="settings_attribution">Movie and TV data by TMDB. Streaming availability by JustWatch (US). This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="settings_sign_out">Sign out</string>

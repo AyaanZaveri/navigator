@@ -133,7 +133,7 @@ fun LicenseScreen(id: String) {
 }
 
 /** A row that opens a link in the browser, with the external link icon. */
-private fun app.navigator.ui.components.GroupedSectionScope.linkRow(key: String, label: String, onClick: () -> Unit) {
+internal fun app.navigator.ui.components.GroupedSectionScope.linkRow(key: String, label: String, onClick: () -> Unit) {
   row(key = key, onClick = onClick) {
     Text(label, Modifier.weight(1f))
     LucideIcon(Lucide.externalLink, size = 17.dp, tint = NavigatorTheme.palette.mutedForeground)

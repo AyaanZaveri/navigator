@@ -191,6 +191,8 @@ For a Node.js deployment, run `npm run build` and then `npm start`.
 
 Found a bug? [Open an issue](https://github.com/AyaanZaveri/navigator/issues/new) with your device, app version and the steps to reproduce it. Please leave out tokens, private server addresses and stream URLs. Ideas and pull requests are welcome too.
 
+The mobile apps have no ads, tracking or Navigator account. The [privacy policy](PRIVACY.md) lists what they send and to whom.
+
 [Desktop development](desktop/README.md#development) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Desktop builds](docs/desktop-actions-builds.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Playback sync](docs/stremio-playback-sync.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Web playback](docs/webgpu-playback.md)
 
 Navigator started as [Finetic](https://github.com/AyaanZaveri/navigator/tree/finetic-legacy). The web app uses [GPL-3.0](LICENSE) and the desktop shell uses [AGPL-3.0](desktop/THIRD-PARTY.md). See [third-party credits](THIRD-PARTY.md) for libraries, artwork and trademarks.
