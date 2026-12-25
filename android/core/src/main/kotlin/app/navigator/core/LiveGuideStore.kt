@@ -1,7 +1,12 @@
 package app.navigator.core
 
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -11,6 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.api.client.exception.ApiClientException
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
+import org.jellyfin.sdk.api.client.exception.SecureConnectionException
+import org.jellyfin.sdk.api.client.exception.TimeoutException
 
 // parity: browse.live-tv, browse.live-versions
 /**
@@ -41,11 +50,22 @@ public class LiveGuideStore(
     failed,
   }
 
+  /** The waits, apart so that tests need not take seconds. */
+  internal data class Waits(
+    /** After one failed request, two, three and so on. The last one repeats. */
+    val rests: List<Duration> = listOf(1, 2, 4, 8, 15, 30).map { it.seconds },
+    /** How long the rows on screen hold still before another request makes room for them. */
+    val settle: Duration = 150.milliseconds,
+    /** After the server says that it gets too many requests. */
+    val busy: Duration = 5.seconds,
+  )
+
   // its own job, so a guide that was replaced stops asking for more.
   private val job = SupervisorJob(scope.coroutineContext[Job])
   private val scope = CoroutineScope(scope.coroutineContext + job)
 
   private val opening: Int = minOf(opening, pageSize)
+  internal var waits = Waits()
 
   private val _phase = MutableStateFlow(Phase.loading)
   public val phase: StateFlow<Phase> = _phase.asStateFlow()
@@ -68,7 +88,10 @@ public class LiveGuideStore(
   private var isReloading = false
   private val programs = HashMap<String, List<LiveProgram>>()
 
-  /** The schedule chunks each channel has. */
+  /**
+   * The schedule chunks each channel has. The views draw these and the
+   * programs, so nothing leaves them before a new answer is in.
+   */
   private val loadedChunks = HashMap<String, Set<Int>>()
 
   /** How much of the server's list the rows have. */
@@ -92,25 +115,50 @@ public class LiveGuideStore(
 
   /** The names the rows have. Another source makes the ones on their way stale. */
   private var naming = 0
-  private val schedulesInFlight = HashSet<ScheduleKey>()
-  private var scheduleRequests = 0
-  private var failures = 0
-  private var retryTask: Job? = null
+
+  /** The schedule requests on their way. */
+  private val requests = LinkedHashMap<Int, ScheduleRequest>()
+  private var sent = 0
+
+  /** How many requests in a row have failed with a channel in them. */
+  private val tries = HashMap<String, Int>()
+
+  /** The channels of failed requests, until their rest ends. */
+  private val resting = HashSet<String>()
+  private val rests = HashMap<Int, Job>()
+
+  /** Set while no request can work: the server is away, or gets too many. */
+  private var pause: Job? = null
+
+  /** How many times in a row the server was away. */
+  private var absences = 0
+
+  /** Waits for the rows on screen to hold still. */
+  private var settling: Job? = null
+  private var pageFailures = 0
+  private var pageRetry: Job? = null
   private var movesUp = false
 
   /** Favorites changed here, for a page that was already on its way. */
   private val changedFavorites = HashMap<String, Boolean>()
 
-  /** Channels whose programs are from before a reload. */
+  /** Channels whose schedule is old. It stays on screen, and loads again. */
   private val isStale = HashSet<String>()
 
-  /** A reload makes answers to older requests stale. */
+  /** A reload makes the answer to the one before it stale. */
   private var generation = 0
   private var shown: Shown? = null
 
-  private data class ScheduleKey(val channelID: String, val chunk: Int)
+  private data class Shown(val rows: IntRange, val from: Instant)
 
-  private data class Shown(val lower: Int, val upper: Int, val from: Instant, val to: Instant)
+  private class ScheduleRequest(
+    /** Where the channels were in the list when it was sent. */
+    val rows: List<Int>,
+    var channels: List<LiveChannel>,
+    val chunks: IntRange,
+  ) {
+    var job: Job? = null
+  }
 
   public fun channel(at: Int): LiveChannel? = if (at < 0) null else rows.rows.getOrNull(at)
 
@@ -158,11 +206,17 @@ public class LiveGuideStore(
   public suspend fun reload() {
     generation += 1
     val mine = generation
-    retryTask?.cancel()
-    retryTask = null
-    failures = 0
-    schedulesInFlight.clear()
-    scheduleRequests = 0
+    pageRetry?.cancel()
+    pageRetry = null
+    pageFailures = 0
+    rests.values.forEach { it.cancel() }
+    rests.clear()
+    resting.clear()
+    tries.clear()
+    pause?.cancel()
+    pause = null
+    absences = 0
+    askAgain()
     readAgain(0)
     incoming = LiveChannelMerger()
     isReloading = true
@@ -173,13 +227,12 @@ public class LiveGuideStore(
     val size = step ?: pageSize
     // no other page until this one is in.
     pageRequests = requestLimit
+    // the schedules on screen need not wait for the channels.
+    loadNext()
     try {
       val page = named(source.liveChannels(group, startIndex = 0, limit = size))
       if (mine != generation) return
-      loadedChunks.clear()
       changedFavorites.clear()
-      isStale.clear()
-      isStale.addAll(programs.keys)
       pageRequests = 0
       next = size
       take(page, limit = size)
@@ -192,7 +245,7 @@ public class LiveGuideStore(
       pageRequests = 0
       // the rows that are here stay. reading again adds only what they lack.
       if (_total.value != null) {
-        retryLater()
+        retryPages()
       } else {
         _phase.value = Phase.failed
         changed()
@@ -216,26 +269,29 @@ public class LiveGuideStore(
     )
     changed()
     if (isReloading) return reload()
-    // the programs stay on screen until the new ones come.
-    generation += 1
-    schedulesInFlight.clear()
-    scheduleRequests = 0
-    loadedChunks.clear()
-    isStale.clear()
-    isStale.addAll(programs.keys)
+    askAgain()
     // a page that waits for the one before it still has the old names.
     if (early.isNotEmpty()) readAgain(taken)
     loadNext()
   }
 
-  /** Loads what the rows and times on screen lack, then what is near them. */
+  /**
+   * Loads the schedules that the rows on screen lack, then those near them,
+   * for the whole length of the guide from its start. So a sideways scroll
+   * never has to load.
+   */
   // no wait for the scroll to rest: a finger that keeps moving would never
   // load a row. the request limit is what keeps a fling cheap.
-  public fun show(rows: IntRange, from: Instant, to: Instant) {
-    val lower = rows.first
-    val upper = maxOf(lower, rows.last + 1)
-    shown?.let { if (it.lower != lower) movesUp = lower < it.lower }
-    shown = Shown(lower, upper, from, to)
+  public fun show(rows: IntRange, from: Instant) {
+    shown?.let {
+      if (it.rows != rows) {
+        if (it.rows.first != rows.first) movesUp = rows.first < it.rows.first
+        // the wait for the rows to hold still starts over.
+        settling?.cancel()
+        settling = null
+      }
+    }
+    shown = Shown(rows, from)
     loadNext()
   }
 
@@ -258,12 +314,16 @@ public class LiveGuideStore(
     _revision.value += 1
   }
 
-  /** Sends the most useful requests the limit allows. Each answer calls it again. */
+  /** Sends the most useful requests the limits allow. Each answer calls it again. */
   private fun loadNext() {
     val total = _total.value ?: return
-    if (retryTask != null || job.isCancelled) return
-    val shown = shown
-    val isNearEnd = (shown?.upper ?: 0) + hurry > total
+    if (job.isCancelled) return
+    if (pageRetry == null) loadPages(total)
+    loadSchedules(total)
+  }
+
+  private fun loadPages(total: Int) {
+    val isNearEnd = (shown?.let { it.rows.last + 1 } ?: 0) + hurry > total
     val limit = if (step == null) 1 else if (isReloading || isNearEnd) requestLimit else 1
     while (pageRequests < limit && next < listed) {
       val start = next
@@ -273,21 +333,28 @@ public class LiveGuideStore(
       val mine = reading
       scope.launch { if (mine == reading) loadPage(start, limit = size) }
     }
-    if (shown == null) return
-    val lower = shown.lower.coerceIn(0, total)
-    val upper = shown.upper.coerceIn(0, total)
-    if (lower >= upper) return
-    for (chunk in LiveGuideTimeline.chunks(from = shown.from, to = shown.to)) {
-      while (scheduleRequests < requestLimit) {
-        val channels = missingSchedules(lower, upper, total, chunk)
-        if (channels.isEmpty()) break
-        scheduleRequests += 1
-        channels.forEach { schedulesInFlight.add(ScheduleKey(it.id, chunk)) }
-        val mine = generation
-        // a reload before this runs has already forgotten the request.
-        scope.launch { if (mine == generation) loadSchedule(channels, chunk) }
+  }
+
+  private fun loadSchedules(total: Int) {
+    val screen = screen(total)
+    if (pause != null || screen.isEmpty()) return
+    while (requests.size < requestLimit) {
+      val batch = nextBatch(screen, total)
+      if (batch.isEmpty()) return
+      send(batch)
+    }
+    // every slot is taken. a row on screen that no request has gets one once the rows hold still.
+    if (settling == null && passedRequest(screen) != null && lacksSchedules(screen)) {
+      settling = later(waits.settle) {
+        settling = null
+        makeRoom()
       }
     }
+  }
+
+  private fun screen(total: Int): IntRange {
+    val rows = shown?.rows ?: return IntRange.EMPTY
+    return rows.first.coerceIn(0, total) until (rows.last + 1).coerceIn(0, total)
   }
 
   /**
@@ -295,21 +362,85 @@ public class LiveGuideStore(
    * first. Empty while the list is far from a row that needs one, so a slow
    * scroll sends a full request now and then, and not a small one per row.
    */
-  private fun missingSchedules(lower: Int, upper: Int, total: Int, chunk: Int): List<LiveChannel> {
-    val rows = lower until upper
-    val below = upper until minOf(total, upper + if (movesUp) behind else ahead)
-    val above = maxOf(0, lower - if (movesUp) ahead else behind) until lower
-    val order = if (movesUp) rows + above.reversed() + below else rows + below + above.reversed()
-    val missing = ArrayList<LiveChannel>()
-    var isUrgent = false
-    for ((place, index) in order.withIndex()) {
-      if (missing.size >= scheduleBatch) break
-      val channel = channel(at = index) ?: continue
-      if (loadedChunks[channel.id]?.contains(chunk) == true || ScheduleKey(channel.id, chunk) in schedulesInFlight) continue
-      missing.add(channel)
-      if (place < (upper - lower) + ahead / 2) isUrgent = true
+  private fun nextBatch(screen: IntRange, total: Int): List<Pair<Int, LiveChannel>> {
+    val end = screen.last + 1
+    val below = (end until minOf(total, end + if (movesUp) behind else ahead)).toList()
+    val above = (maxOf(0, screen.first - if (movesUp) ahead else behind) until screen.first).reversed().toList()
+    val front = if (movesUp) above else below
+    val back = if (movesUp) below else above
+    val wanted = wanted()
+    // a request is worth sending for a row less than half way to the end of what is loaded.
+    val near = screen + front.take(ahead / 2) + back.take(behind / 2)
+    val lead = near.firstNotNullOfOrNull(wanted) ?: return emptyList()
+    // channels that failed go on their own, in smaller requests each time,
+    // so one bad channel cannot keep the others empty.
+    val failed = tries[lead.id] ?: 0
+    val most = maxOf(1, scheduleBatch shr minOf(failed, 6))
+    val batch = ArrayList<Pair<Int, LiveChannel>>()
+    for (row in screen + front + back) {
+      if (batch.size >= most) break
+      val channel = wanted(row) ?: continue
+      if ((tries[channel.id] ?: 0) == failed) batch.add(row to channel)
     }
-    return if (isUrgent) missing else emptyList()
+    return batch
+  }
+
+  /** Gives a row's channel when it lacks its schedule and can be asked for now. */
+  private fun wanted(): (Int) -> LiveChannel? {
+    val asked = requests.values.flatMapTo(HashSet()) { request -> request.channels.map { it.id } }
+    return { row ->
+      channel(at = row)?.takeIf { it.id !in asked && it.id !in resting && missing(it.id).isNotEmpty() }
+    }
+  }
+
+  private fun lacksSchedules(rows: IntRange): Boolean {
+    val wanted = wanted()
+    return rows.any { wanted(it) != null }
+  }
+
+  /** The chunks of the guide that a channel lacks. */
+  private fun missing(channelID: String): List<Int> {
+    val from = shown?.from ?: return emptyList()
+    val chunks = LiveGuideTimeline.chunks(from = from, to = from.plusSeconds(LiveGuideTimeline.length.toLong()))
+    if (channelID in isStale) return chunks.toList()
+    return chunks.filter { loadedChunks[channelID]?.contains(it) != true }
+  }
+
+  private fun send(batch: List<Pair<Int, LiveChannel>>) {
+    // one request, from the first chunk that one of them lacks to the last.
+    val chunks = batch.flatMap { missing(it.second.id) }
+    if (chunks.isEmpty()) return
+    sent += 1
+    val id = sent
+    val request = ScheduleRequest(batch.map { it.first }, batch.map { it.second }, chunks.min()..chunks.max())
+    requests[id] = request
+    request.job = scope.launch { loadSchedule(id) }
+  }
+
+  /** The request with all its rows off the screen and farthest from it. */
+  private fun passedRequest(screen: IntRange): Int? {
+    fun distance(row: Int) = if (row in screen) 0 else maxOf(screen.first - row, row - screen.last)
+    val far = requests.entries.map { entry -> entry.key to (entry.value.rows.minOfOrNull(::distance) ?: 0) }.maxByOrNull { it.second }
+    return far?.takeIf { it.second > 0 }?.first
+  }
+
+  /** Cancels a passed request, so that the rows on screen get its slot. */
+  private fun makeRoom() {
+    val total = _total.value ?: return
+    if (pause != null || requests.size < requestLimit) return
+    val screen = screen(total)
+    if (!lacksSchedules(screen)) return
+    val passed = passedRequest(screen) ?: return
+    requests.remove(passed)?.job?.cancel()
+  }
+
+  /** What is on screen stays there, and loads again. */
+  private fun askAgain() {
+    requests.values.forEach { it.job?.cancel() }
+    requests.clear()
+    isStale.clear()
+    isStale.addAll(programs.keys)
+    isStale.addAll(loadedChunks.keys)
   }
 
   /** Forgets the pages on their way and reads on from here. */
@@ -339,7 +470,7 @@ public class LiveGuideStore(
       val answer = named(source.liveChannels(group, startIndex = start, limit = limit))
       if (mine != reading) return
       pageRequests -= 1
-      failures = 0
+      pageFailures = 0
       early[start] = answer to limit
       while (true) {
         val (page, size) = early.remove(taken) ?: break
@@ -358,7 +489,7 @@ public class LiveGuideStore(
         changed()
       } else {
         readAgain(taken)
-        retryLater()
+        retryPages()
       }
     }
   }
@@ -385,9 +516,18 @@ public class LiveGuideStore(
       val place = list.add(channel.copy(isFavorite = changedFavorites[channel.id] ?: channel.isFavorite, current = null))
       val id = list.rows[place].id
       if (current == null) continue
-      if (programs[id] == null || isStale.remove(id)) programs[id] = listOf(current.on(id))
+      // a row with a schedule keeps it until the new one is in.
+      val isUnloaded = id !in loadedChunks
+      if (programs[id].isNullOrEmpty() || (isUnloaded && id in isStale)) {
+        programs[id] = listOf(current.on(id))
+        if (isUnloaded) isStale.remove(id)
+      }
       // the first copy with guide data: what was asked of the ones before it had no answer.
-      if (id != channel.id && list.rows[place].scheduleID == channel.id) loadedChunks.remove(id)
+      val before = if (isReloading) rows.row(channel.identity)?.scheduleID else null
+      if (id != channel.id && list.rows[place].scheduleID == channel.id && before != channel.id) {
+        isStale.add(id)
+        requests.values.forEach { request -> request.channels = request.channels.filterNot { it.id == id && it.scheduleID != channel.id } }
+      }
     }
     val isDone = taken >= listed
     val known = _total.value
@@ -403,58 +543,95 @@ public class LiveGuideStore(
     }
   }
 
-  private suspend fun loadSchedule(channels: List<LiveChannel>, chunk: Int) {
-    val mine = generation
-    val times = LiveGuideTimeline.interval(ofChunk = chunk)
-    fun finished() {
-      scheduleRequests -= 1
-      channels.forEach { schedulesInFlight.remove(ScheduleKey(it.id, chunk)) }
-    }
-    val found = try {
-      source.liveProgramsFor(channels, from = times.start, to = times.end)
+  private suspend fun loadSchedule(id: Int) {
+    val asked = requests[id] ?: return
+    val from = LiveGuideTimeline.interval(ofChunk = asked.chunks.first).start
+    val to = LiveGuideTimeline.interval(ofChunk = asked.chunks.last).end
+    val answer = try {
+      Result.success(source.liveProgramsFor(asked.channels, from = from, to = to))
     } catch (cancel: CancellationException) {
-      if (mine == generation) finished()
+      requests.remove(id)
       throw cancel
     } catch (error: Throwable) {
-      null
+      Result.failure(error)
     }
-    if (mine != generation) return
-    finished()
-    // a failed request stays unloaded, so a later one asks again.
-    if (found == null) {
-      retryLater()
-      return
-    }
-    failures = 0
-    val byChannel = found.groupBy { it.channelID }
-    for (channel in channels) {
-      val new = byChannel[channel.id].orEmpty()
-      // what came before a reload, or from the other source, makes room.
-      val isListed = new.firstOrNull()?.isListed
-      val old = if (isStale.remove(channel.id)) {
-        emptyList()
-      } else {
-        programs[channel.id].orEmpty().filter { isListed == null || it.isListed == isListed }
-      }
-      // a program that crosses two chunks comes with both. the new copy
-      // wins, since the one from the channel list has no description.
-      programs[channel.id] = (new + old).distinctBy { it.id }.sortedBy { it.start }
-    }
-    for (channel in channels) loadedChunks[channel.id] = loadedChunks[channel.id].orEmpty() + chunk
-    changed()
+    // a cancelled request is gone, so neither its answer nor its error counts.
+    val request = requests.remove(id) ?: return
+    answer.fold(
+      onSuccess = {
+        absences = 0
+        keep(it, request)
+      },
+      onFailure = { rest(request, id, it) },
+    )
     loadNext()
   }
 
-  /** Rests after a failure, longer each time, so a server in trouble is not asked in a loop. */
-  private fun retryLater() {
-    if (retryTask != null) return
-    failures += 1
-    val wait = minOf(30, 2 shl minOf(failures, 4))
-    retryTask = scope.launch {
-      delay(wait.seconds)
-      retryTask = null
-      loadNext()
+  /** Puts an answer in the rows. */
+  private fun keep(found: List<LiveProgram>, request: ScheduleRequest) {
+    val byChannel = found.groupBy { it.channelID }
+    for (channel in request.channels) {
+      val new = byChannel[channel.id].orEmpty()
+      // what is old, or from the other source, makes room.
+      val isOld = isStale.remove(channel.id)
+      val isListed = new.firstOrNull()?.isListed
+      val old = if (isOld) emptyList() else programs[channel.id].orEmpty().filter { isListed == null || it.isListed == isListed }
+      // a program that crosses two chunks can come twice. the new copy
+      // wins, since the one from the channel list has no description.
+      programs[channel.id] = (new + old).distinctBy { it.id }.sortedBy { it.start }
+      loadedChunks[channel.id] = (if (isOld) emptySet() else loadedChunks[channel.id].orEmpty()) + request.chunks
+      tries.remove(channel.id)
     }
+    changed()
+  }
+
+  /** Leaves the channels of a failed request alone for a while. Everything else goes on. */
+  private fun rest(request: ScheduleRequest, id: Int, error: Throwable) {
+    // no fault of these channels, and any other request would get the same.
+    val wait = if (isBusy(error)) waits.busy else if (isAway(error)) wait(after = absences + 1) else null
+    if (wait != null) {
+      if (pause != null) return
+      absences += 1
+      pause = later(wait) { pause = null }
+      return
+    }
+    val ids = request.channels.map { it.id }
+    ids.forEach { tries[it] = (tries[it] ?: 0) + 1 }
+    resting.addAll(ids)
+    rests[id] = later(wait(after = ids.maxOfOrNull { tries[it] ?: 1 } ?: 1)) {
+      resting.removeAll(ids.toSet())
+      rests.remove(id)
+    }
+  }
+
+  private fun isBusy(error: Throwable) = (error as? InvalidStatusException)?.status == 429
+
+  /** The request never got to the server. A timeout can be the request's own fault: it was too large. */
+  private fun isAway(error: Throwable): Boolean = when (error) {
+    is InvalidStatusException -> error.status == 502 || error.status == 503
+    is TimeoutException, is SocketTimeoutException -> false
+    is SecureConnectionException, is IOException -> true
+    is ApiClientException -> error.cause is IOException && error.cause !is SocketTimeoutException
+    else -> false
+  }
+
+  private fun retryPages() {
+    if (pageRetry != null) return
+    pageFailures += 1
+    pageRetry = later(wait(after = pageFailures)) { pageRetry = null }
+  }
+
+  /**
+   * Longer each time, so a server in trouble is not asked in a loop, and
+   * uneven, so failed requests do not all come back at once.
+   */
+  private fun wait(after: Int): Duration = waits.rests[minOf(after, waits.rests.size) - 1] * Random.nextDouble(0.8, 1.2)
+
+  /** Waits, does [then], and loads again. */
+  private fun later(wait: Duration, then: () -> Unit): Job = scope.launch {
+    delay(wait)
+    then()
+    loadNext()
   }
 
   public companion object {
@@ -471,11 +648,11 @@ public class LiveGuideStore(
     internal const val hurry: Int = 300
 
     /** Channels asked for in one schedule request. */
-    internal const val scheduleBatch: Int = 60
+    internal const val scheduleBatch: Int = 40
 
     /** Rows to load schedules for beyond the ones on screen, the way the list moves. */
-    internal const val ahead: Int = 60
-    internal const val behind: Int = 20
+    internal const val ahead: Int = 160
+    internal const val behind: Int = 40
 
     /**
      * Requests at one time. The next one goes to the rows on screen by then,

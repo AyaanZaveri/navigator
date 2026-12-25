@@ -1,4 +1,5 @@
 import Foundation
+import Get
 import Observation
 
 // parity: browse.live-tv, browse.live-versions
@@ -23,13 +24,22 @@ public final class LiveGuideStore {
     /// How close to the end of the read rows the viewer is when the store hurries.
     static let hurry = 300
     /// Channels asked for in one schedule request.
-    static let scheduleBatch = 60
+    static let scheduleBatch = 40
     /// Rows to load schedules for beyond the ones on screen, the way the list moves.
-    static let ahead = 60
-    static let behind = 20
+    static let ahead = 160
+    static let behind = 40
     /// Requests at one time. The next one goes to the rows on screen by then,
     /// so a fling does not leave a queue of rows it only passed.
     private static let requestLimit = 3
+    /// The waits, apart so that tests need not take seconds.
+    struct Waits {
+        /// After one failed request, two, three and so on. The last one repeats.
+        var rests: [Duration] = [1, 2, 4, 8, 15, 30].map { .seconds($0) }
+        /// How long the rows on screen hold still before another request makes room for them.
+        var settle = Duration.milliseconds(150)
+        /// After the server says that it gets too many requests.
+        var busy = Duration.seconds(5)
+    }
 
     public let group: LiveChannelGroup
     public private(set) var phase = Phase.loading
@@ -43,12 +53,14 @@ public final class LiveGuideStore {
     @ObservationIgnored private var incoming = LiveChannelMerger()
     @ObservationIgnored private var isReloading = false
     private var programs: [String: [LiveProgram]] = [:]
-    /// The schedule chunks each channel has.
+    /// The schedule chunks each channel has. The views draw these and the
+    /// programs, so nothing leaves them before a new answer is in.
     private var loadedChunks: [String: Set<Int>] = [:]
 
     @ObservationIgnored private let source: any LiveTVSource
     @ObservationIgnored private let opening: Int
     @ObservationIgnored private let pageSize: Int
+    @ObservationIgnored var waits = Waits()
     /// How much of the server's list the rows have.
     @ObservationIgnored private var taken = 0
     /// Where the next request starts.
@@ -64,24 +76,39 @@ public final class LiveGuideStore {
     @ObservationIgnored private var reading = 0
     /// The names the rows have. Another source makes the ones on their way stale.
     @ObservationIgnored private var naming = 0
-    @ObservationIgnored private var schedulesInFlight: Set<ScheduleKey> = []
-    @ObservationIgnored private var scheduleRequests = 0
-    @ObservationIgnored private var failures = 0
-    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    /// The schedule requests on their way.
+    @ObservationIgnored private var requests: [Int: ScheduleRequest] = [:]
+    @ObservationIgnored private var sent = 0
+    /// How many requests in a row have failed with a channel in them.
+    @ObservationIgnored private var tries: [String: Int] = [:]
+    /// The channels of failed requests, until their rest ends.
+    @ObservationIgnored private var resting: Set<String> = []
+    @ObservationIgnored private var rests: [Int: Task<Void, Never>] = [:]
+    /// Set while no request can work: the server is away, or gets too many.
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    /// How many times in a row the server was away.
+    @ObservationIgnored private var absences = 0
+    /// Waits for the rows on screen to hold still.
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    @ObservationIgnored private var pageFailures = 0
+    @ObservationIgnored private var pageRetry: Task<Void, Never>?
     @ObservationIgnored private var movesUp = false
     /// Favorites changed here, for a page that was already on its way.
     @ObservationIgnored private var changedFavorites: [String: Bool] = [:]
-    /// Channels whose programs are from before a reload.
+    /// Channels whose schedule is old. It stays on screen, and loads again.
     @ObservationIgnored private var isStale: Set<String> = []
-    /// A reload makes answers to older requests stale.
+    /// A reload makes the answer to the one before it stale.
     @ObservationIgnored private var generation = 0
     /// Groups left out of the list. No server can leave out a group.
     @ObservationIgnored private let hidden: Set<String>
-    @ObservationIgnored private var shown: (rows: Range<Int>, from: Date, to: Date)?
+    @ObservationIgnored private var shown: (rows: Range<Int>, from: Date)?
 
-    private struct ScheduleKey: Hashable {
-        let channelID: String
-        let chunk: Int
+    private struct ScheduleRequest {
+        /// Where the channels were in the list when it was sent.
+        let rows: [Int]
+        var channels: [LiveChannel]
+        let chunks: ClosedRange<Int>
+        var task: Task<Void, Never>?
     }
 
     public init(group: LiveChannelGroup, source: any LiveTVSource, hidden: Set<String> = [], opening: Int = LiveGuideStore.opening,
@@ -146,23 +173,29 @@ public final class LiveGuideStore {
     public func reload() async {
         generation += 1
         let mine = generation
-        retryTask?.cancel()
-        retryTask = nil
-        failures = 0
-        schedulesInFlight = []
-        scheduleRequests = 0
+        pageRetry?.cancel()
+        pageRetry = nil
+        pageFailures = 0
+        for rest in rests.values { rest.cancel() }
+        rests = [:]
+        resting = []
+        tries = [:]
+        pause?.cancel()
+        pause = nil
+        absences = 0
+        askAgain()
         readAgain(from: 0)
         (incoming, isReloading) = (LiveChannelMerger(), true)
         if total == nil { phase = .loading }
         let size = step ?? pageSize
         // no other page until this one is in.
         pageRequests = Self.requestLimit
+        // the schedules on screen need not wait for the channels.
+        loadNext()
         do {
             let page = await named(try await source.liveChannels(in: group, startIndex: 0, limit: size))
             guard mine == generation else { return }
-            loadedChunks = [:]
             changedFavorites = [:]
-            isStale = Set(programs.keys)
             pageRequests = 0
             next = size
             take(page, limit: size)
@@ -172,7 +205,7 @@ public final class LiveGuideStore {
             isReloading = false
             pageRequests = 0
             // the rows that are here stay. reading again adds only what they lack.
-            if total != nil { retryLater() } else if !Task.isCancelled { phase = .failed }
+            if total != nil { retryPages() } else if !Task.isCancelled { phase = .failed }
         }
     }
 
@@ -193,23 +226,25 @@ public final class LiveGuideStore {
         })
         revision += 1
         if isReloading { return await reload() }
-        // the programs stay on screen until the new ones come.
-        generation += 1
-        schedulesInFlight = []
-        scheduleRequests = 0
-        loadedChunks = [:]
-        isStale = Set(programs.keys)
+        askAgain()
         // a page that waits for the one before it still has the old names.
         if !early.isEmpty { readAgain(from: taken) }
         loadNext()
     }
 
-    /// Loads what the rows and times on screen lack, then what is near them.
+    /// Loads the schedules that the rows on screen lack, then those near them,
+    /// for the whole length of the guide from its start. So a sideways scroll
+    /// never has to load.
     // no wait for the scroll to rest: a finger that keeps moving would never
     // load a row. the request limit is what keeps a fling cheap.
-    public func show(rows: Range<Int>, from: Date, to: Date) {
-        if let shown, shown.rows.lowerBound != rows.lowerBound { movesUp = rows.lowerBound < shown.rows.lowerBound }
-        shown = (rows, from, to)
+    public func show(rows: Range<Int>, from: Date) {
+        if let shown, shown.rows != rows {
+            if shown.rows.lowerBound != rows.lowerBound { movesUp = rows.lowerBound < shown.rows.lowerBound }
+            // the wait for the rows to hold still starts over.
+            settling?.cancel()
+            settling = nil
+        }
+        shown = (rows, from)
         loadNext()
     }
 
@@ -223,9 +258,14 @@ public final class LiveGuideStore {
 
     // MARK: Loading
 
-    /// Sends the most useful requests the limit allows. Each answer calls it again.
+    /// Sends the most useful requests the limits allow. Each answer calls it again.
     private func loadNext() {
-        guard let total, retryTask == nil else { return }
+        guard let total else { return }
+        if pageRetry == nil { loadPages(total: total) }
+        loadSchedules(total: total)
+    }
+
+    private func loadPages(total: Int) {
         let isNearEnd = (shown?.rows.upperBound ?? 0) + Self.hurry > total
         let limit = step == nil ? 1 : isReloading || isNearEnd ? Self.requestLimit : 1
         while pageRequests < limit, next < listed {
@@ -235,35 +275,103 @@ public final class LiveGuideStore {
             pageRequests += 1
             Task { [weak self] in await self?.loadPage(start, limit: size) }
         }
-        let rows = (shown?.rows ?? 0..<0).clamped(to: 0..<total)
-        guard let shown, !rows.isEmpty else { return }
-        for chunk in LiveGuideTimeline.chunks(from: shown.from, to: shown.to) {
-            while scheduleRequests < Self.requestLimit {
-                let channels = missingSchedules(rows: rows, total: total, chunk: chunk)
-                guard !channels.isEmpty else { break }
-                scheduleRequests += 1
-                schedulesInFlight.formUnion(channels.map { ScheduleKey(channelID: $0.id, chunk: chunk) })
-                Task { [weak self] in await self?.loadSchedule(channels, chunk: chunk) }
+    }
+
+    private func loadSchedules(total: Int) {
+        let screen = screen(total: total)
+        guard pause == nil, !screen.isEmpty else { return }
+        while requests.count < Self.requestLimit {
+            let batch = nextBatch(screen, total: total)
+            guard !batch.isEmpty else { return }
+            send(batch)
+        }
+        // every slot is taken. a row on screen that no request has gets one once the rows hold still.
+        if settling == nil, passedRequest(screen) != nil, lacksSchedules(screen) {
+            settling = later(waits.settle) { store in
+                store.settling = nil
+                store.makeRoom()
             }
         }
     }
 
+    private func screen(total: Int) -> Range<Int> { (shown?.rows ?? 0..<0).clamped(to: 0..<total) }
+
     /// One request's worth of channels without a schedule, the ones on screen
     /// first. Empty while the list is far from a row that needs one, so a slow
     /// scroll sends a full request now and then, and not a small one per row.
-    private func missingSchedules(rows: Range<Int>, total: Int, chunk: Int) -> [LiveChannel] {
-        let below = rows.upperBound..<min(total, rows.upperBound + (movesUp ? Self.behind : Self.ahead))
-        let above = max(0, rows.lowerBound - (movesUp ? Self.ahead : Self.behind))..<rows.lowerBound
-        let order = movesUp ? Array(rows) + above.reversed() + below : Array(rows) + below + above.reversed()
-        var missing: [LiveChannel] = []
-        var isUrgent = false
-        for (place, index) in order.enumerated() where missing.count < Self.scheduleBatch {
-            guard let channel = channel(at: index), loadedChunks[channel.id]?.contains(chunk) != true,
-                  !schedulesInFlight.contains(ScheduleKey(channelID: channel.id, chunk: chunk)) else { continue }
-            missing.append(channel)
-            if place < rows.count + Self.ahead / 2 { isUrgent = true }
+    private func nextBatch(_ screen: Range<Int>, total: Int) -> [(row: Int, channel: LiveChannel)] {
+        let below = Array(screen.upperBound..<min(total, screen.upperBound + (movesUp ? Self.behind : Self.ahead)))
+        let above = Array((max(0, screen.lowerBound - (movesUp ? Self.ahead : Self.behind))..<screen.lowerBound).reversed())
+        let front = movesUp ? above : below
+        let back = movesUp ? below : above
+        let wanted = wanted()
+        // a request is worth sending for a row less than half way to the end of what is loaded.
+        let near = Array(screen) + front.prefix(Self.ahead / 2) + back.prefix(Self.behind / 2)
+        guard let lead = near.lazy.compactMap(wanted).first else { return [] }
+        // channels that failed go on their own, in smaller requests each time,
+        // so one bad channel cannot keep the others empty.
+        let failed = tries[lead.id, default: 0]
+        let most = max(1, Self.scheduleBatch >> min(failed, 6))
+        var batch: [(row: Int, channel: LiveChannel)] = []
+        for row in Array(screen) + front + back where batch.count < most {
+            if let channel = wanted(row), tries[channel.id, default: 0] == failed { batch.append((row, channel)) }
         }
-        return isUrgent ? missing : []
+        return batch
+    }
+
+    /// Gives a row's channel when it lacks its schedule and can be asked for now.
+    private func wanted() -> (Int) -> LiveChannel? {
+        let asked = Set(requests.values.flatMap { $0.channels.map(\.id) })
+        return { row in
+            guard let channel = self.channel(at: row), !asked.contains(channel.id), !self.resting.contains(channel.id),
+                  !self.missing(channel.id).isEmpty else { return nil }
+            return channel
+        }
+    }
+
+    private func lacksSchedules(_ rows: Range<Int>) -> Bool {
+        let wanted = wanted()
+        return rows.contains { wanted($0) != nil }
+    }
+
+    /// The chunks of the guide that a channel lacks.
+    private func missing(_ channelID: String) -> [Int] {
+        guard let from = shown?.from else { return [] }
+        let chunks = LiveGuideTimeline.chunks(from: from, to: from.addingTimeInterval(LiveGuideTimeline.length))
+        if isStale.contains(channelID) { return Array(chunks) }
+        return chunks.filter { loadedChunks[channelID]?.contains($0) != true }
+    }
+
+    private func send(_ batch: [(row: Int, channel: LiveChannel)]) {
+        // one request, from the first chunk that one of them lacks to the last.
+        let chunks = batch.flatMap { missing($0.channel.id) }
+        guard let first = chunks.min(), let last = chunks.max() else { return }
+        sent += 1
+        let id = sent
+        requests[id] = ScheduleRequest(rows: batch.map(\.row), channels: batch.map(\.channel), chunks: first...last)
+        requests[id]?.task = Task { [weak self] in await self?.loadSchedule(id) }
+    }
+
+    /// The request with all its rows off the screen and farthest from it.
+    private func passedRequest(_ screen: Range<Int>) -> Int? {
+        func distance(_ row: Int) -> Int { screen.contains(row) ? 0 : max(screen.lowerBound - row, row - screen.upperBound + 1) }
+        let far = requests.map { (id: $0.key, rows: $0.value.rows.map(distance).min() ?? 0) }.max { $0.rows < $1.rows }
+        return far.flatMap { $0.rows > 0 ? $0.id : nil }
+    }
+
+    /// Cancels a passed request, so that the rows on screen get its slot.
+    private func makeRoom() {
+        guard pause == nil, let total, requests.count >= Self.requestLimit else { return }
+        let screen = screen(total: total)
+        guard lacksSchedules(screen), let passed = passedRequest(screen) else { return }
+        requests.removeValue(forKey: passed)?.task?.cancel()
+    }
+
+    /// What is on screen stays there, and loads again.
+    private func askAgain() {
+        for request in requests.values { request.task?.cancel() }
+        requests = [:]
+        isStale = Set(programs.keys).union(loadedChunks.keys)
     }
 
     /// Forgets the pages on their way and reads on from here.
@@ -294,7 +402,7 @@ public final class LiveGuideStore {
             let answer = await named(try await source.liveChannels(in: group, startIndex: start, limit: limit))
             guard mine == reading else { return }
             pageRequests -= 1
-            failures = 0
+            pageFailures = 0
             early[start] = (answer, limit)
             while let (page, limit) = early.removeValue(forKey: taken) { take(page, limit: limit) }
             loadNext()
@@ -305,7 +413,7 @@ public final class LiveGuideStore {
                 if !Task.isCancelled { phase = .failed }
             } else {
                 readAgain(from: taken)
-                retryLater()
+                retryPages()
             }
         }
     }
@@ -329,7 +437,6 @@ public final class LiveGuideStore {
         if isReloading { incoming = LiveChannelMerger() } else { rows = LiveChannelMerger() }
         // the reply often says what is on now, so a row has its program at once.
         var known = programs
-        var unread = loadedChunks
         for var channel in answer.channels where !channel.isIn(hidden) {
             if let favorite = changedFavorites[channel.id] { channel.isFavorite = favorite }
             let current = channel.current
@@ -337,12 +444,20 @@ public final class LiveGuideStore {
             let place = list.add(channel)
             let id = list.rows[place].id
             guard let current else { continue }
-            if known[id] == nil || isStale.remove(id) != nil { known[id] = [current.on(id)] }
+            // a row with a schedule keeps it until the new one is in.
+            let isUnloaded = loadedChunks[id] == nil
+            if known[id]?.isEmpty != false || (isUnloaded && isStale.contains(id)) {
+                known[id] = [current.on(id)]
+                if isUnloaded { isStale.remove(id) }
+            }
             // the first copy with guide data: what was asked of the ones before it had no answer.
-            if id != channel.id, list.rows[place].scheduleID == channel.id { unread[id] = nil }
+            if id != channel.id, list.rows[place].scheduleID == channel.id,
+               (isReloading ? rows.row(of: channel.identity)?.scheduleID : nil) != channel.id {
+                isStale.insert(id)
+                for key in requests.keys { requests[key]?.channels.removeAll { $0.id == id && $0.scheduleID != channel.id } }
+            }
         }
         programs = known
-        if unread != loadedChunks { loadedChunks = unread }
         let isDone = taken >= listed
         if let total, isReloading, !isDone, list.rows.count < total { incoming = list } else {
             rows = list
@@ -353,44 +468,98 @@ public final class LiveGuideStore {
         }
     }
 
-    private func loadSchedule(_ channels: [LiveChannel], chunk: Int) async {
-        let mine = generation
-        let times = LiveGuideTimeline.interval(ofChunk: chunk)
-        let found = try? await source.livePrograms(for: channels, from: times.start, to: times.end)
-        guard mine == generation else { return }
-        scheduleRequests -= 1
-        schedulesInFlight.subtract(channels.map { ScheduleKey(channelID: $0.id, chunk: chunk) })
-        // a failed request stays unloaded, so a later one asks again.
-        guard let found else { return retryLater() }
-        failures = 0
-        var nextPrograms = programs
-        let byChannel = Dictionary(grouping: found, by: \.channelID)
-        for channel in channels {
-            let new = byChannel[channel.id] ?? []
-            // what came before a reload, or from the other source, makes room.
-            let isListed = new.first?.isListed
-            let old = isStale.remove(channel.id) != nil ? [] : (nextPrograms[channel.id] ?? []).filter { isListed == nil || $0.isListed == isListed }
-            // a program that crosses two chunks comes with both. the new copy
-            // wins, since the one from the channel list has no description.
-            var seen = Set<String>()
-            nextPrograms[channel.id] = (new + old).filter { seen.insert($0.id).inserted }.sorted { $0.start < $1.start }
+    private func loadSchedule(_ id: Int) async {
+        guard let asked = requests[id] else { return }
+        let from = LiveGuideTimeline.interval(ofChunk: asked.chunks.lowerBound).start
+        let to = LiveGuideTimeline.interval(ofChunk: asked.chunks.upperBound).end
+        let answer: Result<[LiveProgram], any Error>
+        do {
+            answer = .success(try await source.livePrograms(for: asked.channels, from: from, to: to))
+        } catch {
+            answer = .failure(error)
         }
-        programs = nextPrograms
-        var nextLoaded = loadedChunks
-        for channel in channels { nextLoaded[channel.id, default: []].insert(chunk) }
-        loadedChunks = nextLoaded
+        // a cancelled request is gone, so neither its answer nor its error counts.
+        guard let request = requests.removeValue(forKey: id) else { return }
+        switch answer {
+        case let .success(found):
+            absences = 0
+            keep(found, for: request)
+        case let .failure(error): rest(request, id: id, after: error)
+        }
         loadNext()
     }
 
-    /// Rests after a failure, longer each time, so a server in trouble is not asked in a loop.
-    private func retryLater() {
-        guard retryTask == nil else { return }
-        failures += 1
-        let wait = min(30, 2 << min(failures, 4))
-        retryTask = Task { [weak self] in
-            guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
-            self?.retryTask = nil
-            self?.loadNext()
+    /// Puts an answer in the rows.
+    private func keep(_ found: [LiveProgram], for request: ScheduleRequest) {
+        var nextPrograms = programs
+        var nextLoaded = loadedChunks
+        let byChannel = Dictionary(grouping: found, by: \.channelID)
+        for channel in request.channels {
+            let new = byChannel[channel.id] ?? []
+            // what is old, or from the other source, makes room.
+            let isOld = isStale.remove(channel.id) != nil
+            let isListed = new.first?.isListed
+            let old = isOld ? [] : (nextPrograms[channel.id] ?? []).filter { isListed == nil || $0.isListed == isListed }
+            // a program that crosses two chunks can come twice. the new copy
+            // wins, since the one from the channel list has no description.
+            var seen = Set<String>()
+            nextPrograms[channel.id] = (new + old).filter { seen.insert($0.id).inserted }.sorted { $0.start < $1.start }
+            nextLoaded[channel.id] = (isOld ? [] : nextLoaded[channel.id] ?? []).union(request.chunks)
+            tries[channel.id] = nil
+        }
+        programs = nextPrograms
+        loadedChunks = nextLoaded
+    }
+
+    /// Leaves the channels of a failed request alone for a while. Everything else goes on.
+    private func rest(_ request: ScheduleRequest, id: Int, after error: any Error) {
+        // no fault of these channels, and any other request would get the same.
+        if let wait = Self.isBusy(error) ? waits.busy : Self.isAway(error) ? wait(after: absences + 1) : nil {
+            guard pause == nil else { return }
+            absences += 1
+            pause = later(wait) { $0.pause = nil }
+            return
+        }
+        let ids = request.channels.map(\.id)
+        for channel in ids { tries[channel, default: 0] += 1 }
+        resting.formUnion(ids)
+        rests[id] = later(wait(after: ids.compactMap { tries[$0] }.max() ?? 1)) { store in
+            store.resting.subtract(ids)
+            store.rests[id] = nil
+        }
+    }
+
+    private static func isBusy(_ error: any Error) -> Bool {
+        if case APIError.unacceptableStatusCode(429) = error { true } else { false }
+    }
+
+    /// The request never got to the server. A timeout can be the request's own fault: it was too large.
+    private static func isAway(_ error: any Error) -> Bool {
+        switch error {
+        case APIError.unacceptableStatusCode(502), APIError.unacceptableStatusCode(503): true
+        case let error as URLError: error.code != .timedOut
+        default: false
+        }
+    }
+
+    private func retryPages() {
+        guard pageRetry == nil else { return }
+        pageFailures += 1
+        pageRetry = later(wait(after: pageFailures)) { $0.pageRetry = nil }
+    }
+
+    /// Longer each time, so a server in trouble is not asked in a loop, and
+    /// uneven, so failed requests do not all come back at once.
+    private func wait(after failures: Int) -> Duration {
+        waits.rests[min(failures, waits.rests.count) - 1] * Double.random(in: 0.8...1.2)
+    }
+
+    /// Waits, does `then`, and loads again.
+    private func later(_ wait: Duration, then: @escaping @MainActor (LiveGuideStore) -> Void) -> Task<Void, Never> {
+        Task { [weak self] in
+            guard (try? await Task.sleep(for: wait)) != nil, let self else { return }
+            then(self)
+            loadNext()
         }
     }
 }

@@ -266,14 +266,11 @@ fun LiveGuide(
 
   LaunchedEffect(store, start, total) {
     val count = total ?: return@LaunchedEffect
-    snapshotFlow { rows to slots }.collect { (rows, slots) ->
+    // the store loads the guide's whole length, so a sideways scroll asks for nothing.
+    snapshotFlow { rows }.collect { rows ->
       if (count == 0) return@collect
       // a few rows past each edge, which the list composes before they show.
-      store.show(
-        rows = max(0, rows.first - SPARE_ROWS) until min(count, rows.last + 1 + SPARE_ROWS),
-        from = start.plusSeconds(slots.first * LiveGuideTimeline.slot),
-        to = start.plusSeconds((slots.last + 1) * LiveGuideTimeline.slot),
-      )
+      store.show(rows = max(0, rows.first - SPARE_ROWS) until min(count, rows.last + 1 + SPARE_ROWS), from = start)
     }
   }
   LaunchedEffect(store, source) {

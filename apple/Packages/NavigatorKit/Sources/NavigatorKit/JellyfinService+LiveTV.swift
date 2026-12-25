@@ -210,7 +210,7 @@ extension JellyfinService: LiveTVSource {
     public func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram] {
         guard !channelIDs.isEmpty else { return [] }
         // everything that airs at some point between the two times.
-        let request = Request<LiveRows>(path: "/LiveTv/Programs", query: [
+        let query: [(String, String?)] = [
             ("userId", session.userID),
             ("channelIds", channelIDs.joined(separator: ",")),
             ("minEndDate", from.formatted(.iso8601)),
@@ -219,9 +219,20 @@ extension JellyfinService: LiveTVSource {
             ("fields", "Overview"),
             ("enableImages", "false"),
             ("enableUserData", "false"),
-            ("enableTotalRecordCount", "false"),
-        ])
-        return (try await client.send(request).value.items ?? []).compactMap(\.program)
+            ("enableTotalRecordCount", "true"),
+            ("limit", "2000"),
+        ]
+        var rows: [LiveRows.Row] = []
+        // a server can cut a long answer. sorted by start, what a cut one lacks
+        // is the latest programs of every channel.
+        for _ in 0..<20 {
+            let request = Request<LiveRows>(path: "/LiveTv/Programs", query: query + [("startIndex", String(rows.count))])
+            // whole days of many channels can take a server a while.
+            let reply = try await client.send(request) { $0.timeoutInterval = 30 }.value
+            rows += reply.items ?? []
+            if reply.items?.isEmpty != false || rows.count >= reply.total ?? 0 { break }
+        }
+        return rows.compactMap(\.program)
     }
 
     public func setLiveFavorite(_ favorite: Bool, channelID: String) async throws {

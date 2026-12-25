@@ -207,10 +207,10 @@ class LiveTVStoreTests {
     // the rows on their way show as empty ones.
     assertEquals(10 + LiveGuideStore.waitingRows, store.total.value)
     assertNotNull(store.channel(at = 9))
-    store.show(rows = 0 until 0, from = at(0.0), to = at(1.0))
+    store.show(rows = 0 until 0, from = at(0.0))
     until { store.total.value == 150 }
 
-    store.show(rows = 100 until 110, from = at(0.0), to = at(1.0))
+    store.show(rows = 100 until 110, from = at(0.0))
     fun shownProgram() = store.channel(at = 105)?.let { store.program(on = it.id, at = at(0.5)) }
     until { shownProgram() != null }
     assertEquals("Show", shownProgram()?.name)
@@ -227,7 +227,7 @@ class LiveTVStoreTests {
     until { store.total.value == 150 }
     // a new row every few milliseconds, as under a moving finger.
     for (first in 0 until 60) {
-      store.show(rows = first until first + 10, from = at(0.0), to = at(1.0))
+      store.show(rows = first until first + 10, from = at(0.0))
       delay(4)
     }
     assertTrue((60 until 70).all { store.channel(at = it) != null })
@@ -239,7 +239,7 @@ class LiveTVStoreTests {
     val server = FakeLiveTV()
     val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, opening = 10, pageSize = 50)
     store.start()
-    store.show(rows = 0 until 10, from = at(0.0), to = at(1.0))
+    store.show(rows = 0 until 10, from = at(0.0))
     until { store.channel(at = 149) != null }
     assertEquals("c149", store.channel(at = 149)?.id)
     assertEquals(listOf(0, 10, 60, 110), server.channelRequests)
@@ -286,7 +286,7 @@ class LiveTVStoreTests {
     val lineup = LiveLineup(channels(150, mapOf(100 to program("known", 0.0, 1.0, channel = "c100"))), server::liveProgramsFor)
     lineup.refresh(around = "c100", now = at(0.5))
     val requests = server.scheduleRequests
-    assertEquals(listOf(60, 60, 29), requests.map { it.size })
+    assertEquals(listOf(40, 40, 40, 29), requests.map { it.size })
     assertEquals(setOf("c99", "c101"), requests[0].take(2).toSet())
     assertFalse("c100" in requests.flatten())
     assertEquals("known", lineup.program(on = "c100", at = at(0.5))?.id)
@@ -385,7 +385,7 @@ class LiveTVStoreTests {
     store.start()
     // the first channels are all hidden, which is not an empty list.
     assertEquals(LiveGuideStore.Phase.loading, store.phase.value)
-    store.show(rows = 0 until 10, from = at(0.0), to = at(1.0))
+    store.show(rows = 0 until 10, from = at(0.0))
     until { store.channel(at = 0) != null }
     assertEquals("c60", store.channel(at = 0)?.id)
     until { store.total.value == 90 }
@@ -1343,7 +1343,7 @@ class LiveVersionTests {
     val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, opening = 2, pageSize = 3)
     store.start()
     assertEquals(listOf("sd", "hd"), store.channel(at = 0)?.versions?.map { it.id })
-    store.show(rows = 0 until 2, from = at(0.0), to = at(1.0))
+    store.show(rows = 0 until 2, from = at(0.0))
     until { store.total.value == 3 }
     // no row moved while the rest of the list came in.
     assertEquals(listOf("sd", "cnn", "old"), (0 until 3).map { store.channel(at = it)?.id })
@@ -1359,7 +1359,7 @@ class LiveVersionTests {
     val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope)
     store.start()
     assertEquals("now", store.program(on = "sd", at = at(0.5))?.id)
-    store.show(rows = 0 until 1, from = at(0.0), to = at(1.0))
+    store.show(rows = 0 until 1, from = at(0.0))
     until { store.program(on = "sd", at = at(0.5))?.name == "Show" }
     assertEquals(listOf("hd"), server.scheduleRequests.first())
     assertEquals("Show", store.program(on = "sd", at = at(0.5))?.name)
@@ -1373,7 +1373,7 @@ class LiveVersionTests {
       val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, hidden = hidden, opening = 10, pageSize = 50)
       store.start()
       val count = if (hidden.isEmpty()) 150 else 90
-      store.show(rows = 0 until 150, from = at(0.0), to = at(1.0))
+      store.show(rows = 0 until 150, from = at(0.0))
       until { store.total.value == count }
       assertEquals((150 - count until 150).map { "c$it" }, (0 until count).mapNotNull { store.channel(at = it)?.id })
     }

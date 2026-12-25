@@ -265,9 +265,23 @@ public suspend fun JellyfinService.livePrograms(channelIDs: List<String>, from: 
     "fields" to "Overview",
     "enableImages" to false,
     "enableUserData" to false,
-    "enableTotalRecordCount" to false,
+    "enableTotalRecordCount" to true,
+    "limit" to 2000,
   )
-  return liveRows("/LiveTv/Programs", query).items.orEmpty().mapNotNull { it.program }
+  return withContext(Dispatchers.Default) {
+    // whole days of many channels can take a server a while.
+    val patient = clientWithTimeout(30.0)
+    val rows = mutableListOf<LiveRows.Row>()
+    // a server can cut a long answer. sorted by start, what a cut one lacks
+    // is the latest programs of every channel.
+    for (page in 0 until 20) {
+      val reply = patient.get<LiveRows>("/LiveTv/Programs", queryParameters = query + ("startIndex" to rows.size)).content
+      val items = reply.items.orEmpty()
+      rows += items
+      if (items.isEmpty() || rows.size >= (reply.total ?: 0)) break
+    }
+    rows.mapNotNull { it.program }
+  }
 }
 
 public suspend fun JellyfinService.setLiveFavorite(favorite: Boolean, channelID: String) {

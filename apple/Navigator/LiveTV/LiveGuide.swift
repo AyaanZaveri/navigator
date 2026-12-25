@@ -121,7 +121,6 @@ struct LiveGuide: View {
                     }
                     .onScrollGeometryChange(for: Range<Int>.self) { visibleSlots($0) } action: { _, slots in
                         self.slots = slots
-                        load()
                     }
                 }
                 .padding(.leading, layout.gutter)
@@ -230,11 +229,8 @@ struct LiveGuide: View {
         return max(0, first - 1)..<max(1, min(last, first + count + 1))
     }
 
-    private func load() {
-        store.show(rows: rows,
-                   from: start.addingTimeInterval(Double(slots.lowerBound) * LiveGuideTimeline.slot),
-                   to: start.addingTimeInterval(Double(slots.upperBound) * LiveGuideTimeline.slot))
-    }
+    // the store loads the guide's whole length, so a sideways scroll asks for nothing.
+    private func load() { store.show(rows: rows, from: start) }
 
     /// Makes the logos of the rows a scroll reaches next: five screens the
     /// way it moves, and one the other way. Channels that just arrived need the

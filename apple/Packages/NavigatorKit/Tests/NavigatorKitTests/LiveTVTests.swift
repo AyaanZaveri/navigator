@@ -148,10 +148,10 @@ struct LiveTVStoreTests {
         // the rows on their way show as empty ones.
         #expect(store.total == 10 + LiveGuideStore.waitingRows)
         #expect(store.channel(at: 9) != nil)
-        store.show(rows: 0..<0, from: at(0), to: at(1))
+        store.show(rows: 0..<0, from: at(0))
         await until { store.total == 150 }
 
-        store.show(rows: 100..<110, from: at(0), to: at(1))
+        store.show(rows: 100..<110, from: at(0))
         await until { store.channel(at: 105).map { store.program(on: $0.id, at: at(0.5)) != nil } == true }
         #expect(store.channel(at: 105).flatMap { store.program(on: $0.id, at: at(0.5)) }?.name == "Show")
         // the top of the list was never near the screen.
@@ -166,7 +166,7 @@ struct LiveTVStoreTests {
         await until { store.total == 150 }
         // a new row every few milliseconds, as under a moving finger.
         for first in 0..<60 {
-            store.show(rows: first..<first + 10, from: at(0), to: at(1))
+            store.show(rows: first..<first + 10, from: at(0))
             try? await Task.sleep(for: .milliseconds(4))
         }
         #expect((60..<70).allSatisfy { store.channel(at: $0) != nil })
@@ -177,7 +177,7 @@ struct LiveTVStoreTests {
         let server = FakeLiveTV()
         let store = LiveGuideStore(group: .all, source: server, opening: 10, pageSize: 50)
         await store.start()
-        store.show(rows: 0..<10, from: at(0), to: at(1))
+        store.show(rows: 0..<10, from: at(0))
         await until { store.channel(at: 149) != nil }
         #expect(store.channel(at: 149)?.id == "c149")
         #expect(await server.channelRequests == [0, 10, 60, 110])
@@ -223,7 +223,7 @@ struct LiveTVStoreTests {
         let lineup = LiveLineup(channels: channels(150, current: [100: program("known", 0, 1, channel: "c100")]), source: server)
         await lineup.refresh(around: "c100", now: at(0.5))
         let requests = await server.scheduleRequests
-        #expect(requests.map(\.count) == [60, 60, 29])
+        #expect(requests.map(\.count) == [40, 40, 40, 29])
         #expect(Set(requests[0].prefix(2)) == ["c99", "c101"])
         #expect(!requests.joined().contains("c100"))
         #expect(lineup.program(on: "c100", at: at(0.5))?.id == "known")
@@ -315,7 +315,7 @@ struct LiveTVStoreTests {
         await store.start()
         // the first channels are all hidden, which is not an empty list.
         #expect(store.phase == .loading)
-        store.show(rows: 0..<10, from: at(0), to: at(1))
+        store.show(rows: 0..<10, from: at(0))
         await until { store.channel(at: 0) != nil }
         #expect(store.channel(at: 0)?.id == "c60")
         await until { store.total == 90 }
@@ -441,7 +441,7 @@ struct LiveVersionTests {
         let store = LiveGuideStore(group: .all, source: server, opening: 2, pageSize: 3)
         await store.start()
         #expect(store.channel(at: 0)?.versions.map(\.id) == ["sd", "hd"])
-        store.show(rows: 0..<2, from: at(0), to: at(1))
+        store.show(rows: 0..<2, from: at(0))
         await until { store.total == 3 }
         // no row moved while the rest of the list came in.
         #expect((0..<3).map { store.channel(at: $0)?.id } == ["sd", "cnn", "old"])
@@ -456,7 +456,7 @@ struct LiveVersionTests {
         let store = LiveGuideStore(group: .all, source: server)
         await store.start()
         #expect(store.program(on: "sd", at: at(0.5))?.id == "now")
-        store.show(rows: 0..<1, from: at(0), to: at(1))
+        store.show(rows: 0..<1, from: at(0))
         await until { store.program(on: "sd", at: at(0.5))?.name == "Show" }
         #expect(await server.scheduleRequests.first == ["hd"])
         #expect(store.program(on: "sd", at: at(0.5))?.name == "Show")
@@ -469,7 +469,7 @@ struct LiveVersionTests {
             let store = LiveGuideStore(group: .all, source: server, hidden: hidden, opening: 10, pageSize: 50)
             await store.start()
             let count = hidden.isEmpty ? 150 : 90
-            store.show(rows: 0..<150, from: at(0), to: at(1))
+            store.show(rows: 0..<150, from: at(0))
             await until { store.total == count }
             #expect((0..<count).compactMap { store.channel(at: $0)?.id } == (150 - count..<150).map { "c\($0)" })
         }
