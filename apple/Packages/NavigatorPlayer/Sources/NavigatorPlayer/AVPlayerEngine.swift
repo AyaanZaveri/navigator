@@ -62,6 +62,7 @@ public final class AVPlayerEngine: PlayerEngine {
     @ObservationIgnored private var wantsPlayback = true
     @ObservationIgnored private var ended = false
     @ObservationIgnored private var failure: String?
+    @ObservationIgnored private var seekGeneration: UInt64 = 0
     @ObservationIgnored private var nowPlayingSession: MPNowPlayingSession?
 
     /// External subtitle ids start here, after the file's own options.
@@ -74,6 +75,7 @@ public final class AVPlayerEngine: PlayerEngine {
     // MARK: Loading
 
     public func load(_ request: PlayerLoadRequest) async throws {
+        seekGeneration &+= 1
         self.request = request
         // timing belongs to one file, so a new load starts from the original
         subtitleDelay = 0
@@ -174,9 +176,13 @@ public final class AVPlayerEngine: PlayerEngine {
 
     public func seek(to seconds: Double) async {
         guard seconds.isFinite, let item = player.currentItem else { return }
+        let target = max(0, seconds)
+        seekGeneration &+= 1
+        let generation = seekGeneration
         ended = false
-        position = max(0, seconds)
-        await item.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        position = target
+        await item.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        guard seekGeneration == generation else { return }
         tick()
     }
 
@@ -215,6 +221,7 @@ public final class AVPlayerEngine: PlayerEngine {
     public func setVolume(_ volume: Double) { player.volume = Float(volume) }
 
     public func stop() {
+        seekGeneration &+= 1
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
