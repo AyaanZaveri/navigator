@@ -34,10 +34,12 @@ App Store Connect asks about encryption for each build. The account holder answe
 ## Testers
 
 - **Internal:** up to 100 people with a role in App Store Connect. No review.
-- **External:** up to 10,000 people, by email or public link. Apple reviews the first build. It needs a description, a feedback email, and a server and sign-in that the reviewer can use.
+- **External:** up to 10,000 people, by email or public link. Apple reviews the first build. It needs a description, a feedback email, and a server and sign-in that the reviewer can use. The group is "Public beta". The reviewer uses the public Jellyfin demo server, `https://demo.jellyfin.org/stable`, with the user name `demo` and no password. That account cannot download, and the review notes say so. Check that the server is online before you submit a build.
 
 A build works for 90 days.
 
 ## Privacy manifest
 
 `Navigator/PrivacyInfo.xcprivacy` gives Apple's reason for each restricted API that the app, NavigatorKit and NavigatorPlayer use. Update it when code starts to use another one. The FFmpeg and AetherEngine libraries have their own.
+
+The [privacy policy](../../PRIVACY.md) must match the app. Update it when the app sends data to a new service.
