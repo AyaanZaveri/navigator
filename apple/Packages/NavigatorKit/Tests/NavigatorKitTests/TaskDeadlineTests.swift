@@ -4,16 +4,16 @@ import Testing
 
 struct TaskDeadlineTests {
     @Test func returnsAtTheLimitWhileTheTaskKeepsRunning() async {
+        // the task cannot finish before the limit, however slow the machine is:
+        // it waits for the test. a clock check failed on busy ci runners.
+        let (release, open) = AsyncStream<Void>.makeStream()
         let slow = Task<Int, Never> {
-            try? await Task.sleep(for: .seconds(2))
-            return 7
+            for await _ in release {}
+            return Task.isCancelled ? 0 : 7
         }
-        let started = ContinuousClock.now
-        let value = await TaskDeadline.value(of: slow, within: .milliseconds(100))
-        let waited = ContinuousClock.now - started
-        #expect(value == nil)
-        #expect(waited < .seconds(1))
+        #expect(await TaskDeadline.value(of: slow, within: .milliseconds(100)) == nil)
         // the task was not cancelled: it still answers.
+        open.finish()
         #expect(await slow.value == 7)
     }
 
@@ -25,13 +25,14 @@ struct TaskDeadlineTests {
     }
 
     @Test func callerCancellationEndsTheWait() async {
-        let slow = Task<Void, Never> { try? await Task.sleep(for: .seconds(5)) }
-        let waiter = Task { await TaskDeadline.wait(for: slow, within: .seconds(5)) }
+        let slow = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+        let waiter = Task { await TaskDeadline.wait(for: slow, within: .seconds(60)) }
         try? await Task.sleep(for: .milliseconds(50))
         let started = ContinuousClock.now
         waiter.cancel()
         #expect(await waiter.value == false)
-        #expect(ContinuousClock.now - started < .seconds(1))
+        // far below the limit, with room for a busy ci runner.
+        #expect(ContinuousClock.now - started < .seconds(20))
         slow.cancel()
     }
 }

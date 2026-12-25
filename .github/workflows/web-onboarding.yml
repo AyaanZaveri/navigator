@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 18
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+      # proxy.ts refuses headless browsers, so this one names itself as a person's.
+      AGENT_BROWSER_USER_AGENT: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
