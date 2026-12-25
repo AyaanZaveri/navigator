@@ -47,6 +47,9 @@ jobs:
           node scripts/test-artwork-settings.cjs
           node scripts/test-resume-items.cjs
           node scripts/test-artwork-loading.cjs
+          node scripts/test-guest-titles.cjs
+          node scripts/test-security.cjs
+          node scripts/test-bot-blocklist.cjs
           npx tsc --noEmit
       - run: npm run build
       - name: Install the browser driver
@@ -57,7 +60,8 @@ jobs:
         run: |
           cp -R public .next/standalone/public
           cp -R .next/static .next/standalone/.next/static
-          HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js > /tmp/navigator-web.log 2>&1 &
+          # title pages need an account by default. test-security.cjs checks that; this run opens them.
+          NAVIGATOR_GUEST_TITLES=1 HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js > /tmp/navigator-web.log 2>&1 &
           trap 'agent-browser --session onboarding close || true; cat /tmp/navigator-web.log' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/ > /dev/null
           node scripts/verify-web-onboarding.mjs
