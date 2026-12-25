@@ -4,6 +4,18 @@ on:
   push:
     branches: [cinemeta-onboarding]
   pull_request:
+    # the native apps have their own checks and share no code with the web app.
+    paths-ignore:
+      - 'apple/**'
+      - 'android/**'
+      - 'parity/**'
+      - 'scripts/parity.py'
+      - 'docs/**'
+      - '*.md'
+      - '.github/workflows/ios-native.yml'
+      - '.github/workflows/native-ios-ipa.yml'
+      - '.github/workflows/android-*.yml'
+      - '.github/workflows/parity.yml'
   workflow_dispatch:
 
 permissions:

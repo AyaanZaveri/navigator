@@ -18,9 +18,12 @@ for (const type of ["movie", "series"]) {
     assert.ok(feed.section.mediaItems.every(item => item.type === type && /^tt\d+$/.test(item.id)));
 }
 assert.equal((await response("/api/discovery/home?feed=unlisted")).status, 404);
-const suggestions = await json("/api/search/suggestions?q=alien");
-assert.equal(suggestions.sections[0].title, "Cinemeta");
-assert.ok(suggestions.sections[0].items.some(item => item.id === "tt0078748"));
+// suggestions stream one JSON event per line, as each provider answers
+const suggestions = await response("/api/search/suggestions?q=alien");
+assert.equal(suggestions.status, 200);
+const events = (await suggestions.text()).trim().split("\n").map(line => JSON.parse(line));
+const cinemeta = events.flatMap(event => event.sections ?? []).filter(section => section.title === "Cinemeta");
+assert.ok(cinemeta.some(section => section.items.some(item => item.id === "tt0078748")));
 const search = await json("/api/search/results?q=breaking%20bad&type=series");
 assert.equal(search.provider, "Cinemeta");
 assert.ok(search.results.some(item => item.id === "tt0903747"));
