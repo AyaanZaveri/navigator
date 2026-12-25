@@ -23,9 +23,16 @@ public final class LiveTVModel {
     @ObservationIgnored private let accountKey: String
     @ObservationIgnored private var origins: [String: LiveOrigin] = [:]
     private var pictures: [String: PlayerVideoFacts]
+    /// The version whose picture is being read now.
+    public private(set) var measuringID: String?
+    /// A check the viewer asked for is running.
+    public private(set) var isChecking = false
+    /// When a version last gave no stream.
+    private var misses: [String: Date] = [:]
     /// The versions that gave no picture, so they are not asked again and again.
     @ObservationIgnored private var unmeasured: Set<String> = []
     @ObservationIgnored private var measuring: Task<Void, Never>?
+    @ObservationIgnored private var measurements = 0
     @ObservationIgnored private let closingTime: Duration
     /// What the guide on screen leaves out.
     @ObservationIgnored private var guideHides: Set<String>
@@ -236,30 +243,65 @@ public final class LiveTVModel {
         defaults.set(try? JSONEncoder().encode(pictures), forKey: "livetv.pictures.\(accountKey)")
     }
 
+    /// Whether no stream came the last time this device tried the version.
+    // a provider's bad moment passes, so the note does too.
+    public func didNotOpen(_ versionID: String) -> Bool {
+        misses[versionID].map { Date.now.timeIntervalSince($0) < 3600 } ?? false
+    }
+
+    public func note(opened: Bool, _ versionID: String) {
+        if !opened { misses[versionID] = .now } else if misses[versionID] != nil { misses[versionID] = nil }
+    }
+
     /// Learns the pictures of a channel's versions, one at a time, while
-    /// `playingID` plays or after it closed.
+    /// `own` plays or after it closed. Nil means that nothing plays, so
+    /// every provider is free. `again` names versions to look at even when
+    /// their picture is known. `measure` throws when no stream comes.
     // most providers allow one stream at a time and cut off the older one. so
     // while a version plays only other providers get asked, and after it only its own.
-    public func measurePictures(of versions: [LiveChannel], besides playingID: String, playing: Bool,
+    public func measurePictures(of versions: [LiveChannel], besides own: LiveChannel?, playing: Bool, again: Set<String> = [],
                                 with measure: @escaping @Sendable (LiveChannel) async throws -> PlayerVideoFacts?) {
         let before = measuring
         before?.cancel()
-        measuring = Task { [weak self, closingTime] in
+        measurements += 1
+        let mine = measurements
+        isChecking = !again.isEmpty
+        measuring = Task { [weak self] in
             await before?.value
+            await self?.look(at: versions, besides: own, playing: playing, again: again, with: measure)
+            guard let self, measurements == mine else { return }
+            isChecking = false
+        }
+    }
+
+    private func look(at versions: [LiveChannel], besides own: LiveChannel?, playing: Bool, again: Set<String>,
+                      with measure: @Sendable (LiveChannel) async throws -> PlayerVideoFacts?) async {
+        var provider: String?
+        if let own {
             // the provider needs a moment to see that its stream closed.
             if !playing { try? await Task.sleep(for: closingTime) }
-            guard let own = versions.first(where: { $0.id == playingID }), let provider = try? await self?.provider(of: own) else { return }
-            for version in versions {
-                guard let self, !Task.isCancelled else { return }
-                guard pictures[version.id]?.isCounted != true, !unmeasured.contains(version.id),
-                      let other = try? await self.provider(of: version),
+            guard let name = try? await self.provider(of: own) else { return }
+            provider = name
+        }
+        for version in versions {
+            guard !Task.isCancelled else { return }
+            guard again.contains(version.id) || (pictures[version.id]?.isCounted != true && !unmeasured.contains(version.id)) else { continue }
+            if let provider {
+                guard let other = try? await self.provider(of: version),
                       playing ? !provider.isEmpty && !other.isEmpty && other != provider : other == provider else { continue }
-                let facts = try? await measure(version)
-                if let facts {
-                    remember(picture: facts, of: version.id)
-                } else if !Task.isCancelled {
-                    unmeasured.insert(version.id)
-                }
+            }
+            guard !Task.isCancelled else { return }
+            measuringID = version.id
+            defer { measuringID = nil }
+            do {
+                let facts = try await measure(version)
+                note(opened: true, version.id)
+                if let facts { remember(picture: facts, of: version.id) } else { unmeasured.insert(version.id) }
+            } catch {
+                // a look that was called off says nothing about the version.
+                guard !Task.isCancelled else { return }
+                note(opened: false, version.id)
+                unmeasured.insert(version.id)
             }
         }
     }

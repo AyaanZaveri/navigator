@@ -20,6 +20,7 @@ import app.navigator.core.livePrograms
 import app.navigator.core.runCatchingCancellable
 import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.core.player.PlayerVideoFit
+import java.io.IOException
 import java.time.Instant
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
@@ -115,6 +116,8 @@ data class LivePlayerState(
   val versions: List<LiveChannel> = emptyList(),
   /** The one that plays. */
   val versionID: String = channel.id,
+  /** The versions that a check the viewer asked for has not reached. */
+  val unchecked: Set<String> = emptySet(),
 ) {
   /** The picture is up, so the controls that act on it make sense. */
   val live: Boolean get() = firstFrame && !failed
@@ -152,6 +155,8 @@ class LivePlayerModel(
   val live: LiveTVModel? = null,
   /** Reads the picture of a stream without playing it. */
   private val measureStream: suspend (LiveStream) -> PlayerVideoFacts? = { null },
+  /** Whether the app may look at other versions by itself. */
+  private val checksVersions: Boolean = true,
   /** The network is not cellular and the data saver is off, so a look at other streams is cheap. */
   private val mayMeasureAfterClose: () -> Boolean = { false },
 ) {
@@ -230,7 +235,7 @@ class LivePlayerModel(
         // the list can be hours old by now, and an old program must not name the new channel.
         program = lineup.program(on = next.id, at = clock()) ?: next.current?.takeIf { program -> program.isAiring(clock()) },
         firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
-        rewind = null, drawer = null,
+        rewind = null, drawer = null, unchecked = emptySet(),
         // several quick changes keep the first picture. a slow channel's has faded out, and must not come back.
         holdsPicture = it.live || (it.holdsPicture && !it.slow),
       )
@@ -359,6 +364,7 @@ class LivePlayerModel(
   private fun giveUp() {
     if (closed) return
     broken = broken + versionID
+    live?.note(opened = false, versionID)
     openJob?.cancel()
     openJob = scope.launch {
       // a channel from a rail has its other versions only after this.
@@ -407,6 +413,7 @@ class LivePlayerModel(
         if (began && snapshot.hasFirstFrame && !snapshot.isBuffering) {
           waitJob?.cancel()
           _state.update { it.copy(firstFrame = true, reconnecting = false, slow = false, holdsPicture = false) }
+          live?.note(opened = true, versionID)
           shownAt = uptime()
           recovery.played(shownAt)
           choice?.let { chosen -> live?.choose(chosen, of = channel) }
@@ -463,7 +470,7 @@ class LivePlayerModel(
     _engine.value = null
     release()
     // the versions of the same provider had to wait until now.
-    if (!_state.value.failed && mayMeasureAfterClose()) measureVersions(playing = false)
+    if (!_state.value.failed) measureAfterClose()
   }
 
   // MARK: Schedule
@@ -706,21 +713,49 @@ class LivePlayerModel(
   }
 
   // parity: browse.live-versions
-  /** Learns what the versions look like, while their list is open or after the player closes. */
-  private fun measureVersions(playing: Boolean = true) {
-    val live = live ?: return
+  /** Looks at every version again because the viewer asked for it. */
+  fun checkVersions() {
+    val state = _state.value
+    // a check needs a channel that plays, or one that gave up.
+    if (live == null || live.isChecking.value || state.loading) return
+    // the player already says what the one on screen looks like.
+    val again = state.versions.map { it.id }.toSet() - if (state.failed) emptySet() else setOf(versionID)
+    _state.update { it.copy(unchecked = again) }
+    look(state.versions, playing = if (state.failed) null else true, again = again)
+  }
+
+  /** Learns what the versions look like while their list is open. */
+  private fun measureVersions() {
+    val state = _state.value
+    if (state.drawer != LiveDrawer.versions || !state.firstFrame || !checksVersions || live?.isChecking?.value != false) return
+    look(state.versions, playing = true)
+  }
+
+  /** Then the versions of the provider that played. The ones the viewer asked for get their look on any network. */
+  private fun measureAfterClose() {
+    val state = _state.value
+    val all = checksVersions && mayMeasureAfterClose()
+    if (!all && state.unchecked.isEmpty()) return
+    val versions = if (all) state.versions else state.versions.filter { it.id in state.unchecked }
+    look(versions, playing = false, again = state.unchecked)
+  }
+
+  /** [playing] is null when the channel did not open, so no provider is busy. */
+  private fun look(versions: List<LiveChannel>, playing: Boolean?, again: Set<String> = emptySet()) {
     val source = source ?: return
-    if (playing && !(_state.value.drawer == LiveDrawer.versions && _state.value.firstFrame)) return
-    live.measurePictures(of = _state.value.versions, besides = versionID, playing = playing) { version ->
+    val own = _state.value.versions.firstOrNull { it.id == versionID }
+    if (playing != null && own == null) return
+    live?.measurePictures(of = versions, besides = own.takeIf { playing != null }, playing = playing ?: true, again = again) { version ->
       val opened = source.playback(version.id)
       try {
         // the server's own copy has another picture. a playlist takes two requests more than a plain stream.
         val streams = opened.streams.filter { !it.isConverted }
-        val stream = streams.firstOrNull { !it.isPlaylist } ?: streams.firstOrNull()
-        stream?.let { runCatchingCancellable { measureStream(it) }.getOrNull() }
+        val stream = streams.firstOrNull { !it.isPlaylist } ?: streams.firstOrNull() ?: throw IOException("no stream")
+        measureStream(stream)
       } finally {
         // the tuner goes back even when nobody waits for the answer.
         withContext(NonCancellable) { runCatchingCancellable { source.close(opened) } }
+        if (currentCoroutineContext().isActive) _state.update { it.copy(unchecked = it.unchecked - version.id) }
       }
     }
   }

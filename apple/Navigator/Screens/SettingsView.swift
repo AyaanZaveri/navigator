@@ -71,7 +71,10 @@ struct SettingsView: View {
             #endif
 
             #if os(iOS)
-            if model.liveTV?.isAvailable == true { ChannelLogoSettingsSection() }
+            if model.liveTV?.isAvailable == true {
+                ChannelLogoSettingsSection()
+                LiveVersionSettingsSection()
+            }
             #endif
 
             MetadataSettingsSection(settings: model.metadataSettings)

@@ -154,6 +154,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     public const val liquidGlassEnabled: String = "navigator.liquidGlass.enabled"
     public const val askNavigatorEnabled: String = "navigator.askNavigator.enabled"
     public const val channelLogoSource: String = "navigator.liveTV.channelLogos"
+    public const val checksLiveVersions: String = "navigator.liveTV.checkVersions"
     public const val liveSubtitlesEnabled: String = "navigator.liveTV.subtitles"
     public const val subtitleSize: String = "navigator.subtitles.size"
     public const val subtitleColor: String = "navigator.subtitles.color"
@@ -220,6 +221,17 @@ public class AppSettings(private val defaults: SettingsStore) {
   public fun setChannelLogoSource(value: ChannelLogoSource) {
     _channelLogoSource.value = value
     defaults.setString(Key.channelLogoSource, value.rawValue)
+  }
+
+  // parity: settings.version-checks
+  private val _checksLiveVersions = MutableStateFlow(defaults.getBoolean(Key.checksLiveVersions) ?: true)
+
+  /** Whether Live TV opens a channel's other versions by itself to learn their pictures. On by default. */
+  public val checksLiveVersions: StateFlow<Boolean> = _checksLiveVersions.asStateFlow()
+
+  public fun setChecksLiveVersions(value: Boolean) {
+    _checksLiveVersions.value = value
+    defaults.setBoolean(Key.checksLiveVersions, value)
   }
 
   private val _liveSubtitlesEnabled = MutableStateFlow(defaults.getBoolean(Key.liveSubtitlesEnabled) ?: false)

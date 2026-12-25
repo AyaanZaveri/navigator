@@ -43,6 +43,23 @@ struct ChannelLogoSettingsSection: View {
     }
 }
 
+// parity: settings.version-checks
+/// Whether Live TV looks at a channel's other versions by itself.
+struct LiveVersionSettingsSection: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        Section {
+            Toggle("Check channel versions", isOn: $settings.checksLiveVersions)
+                .accessibilityIdentifier("settings-version-checks")
+        } footer: {
+            ListFooter("Opens each version of a channel you watch once, for a few seconds, to find its resolution and frame rate. If your provider allows one stream, this can briefly interrupt another device.")
+        }
+        .groupedRows()
+    }
+}
+
 private extension ChannelLogoSource {
     var title: String {
         switch self {

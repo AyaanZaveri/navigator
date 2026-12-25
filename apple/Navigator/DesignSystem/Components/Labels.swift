@@ -250,6 +250,8 @@ private struct DetailChipSurface: ViewModifier {
 struct ShimmerText: View {
     let text: String
     var role: TypeRole = .body
+    /// The player's own type, in place of the role.
+    var playerFont: PlayerFont?
     var color: Color = Palette.mutedForeground
     var highlight: Color = Palette.foreground
     var active = true
@@ -267,12 +269,14 @@ struct ShimmerText: View {
     var body: some View {
         let moving = active && !reduceMotion && width > 0
         TimelineView(.animation(paused: !moving)) { context in
-            Text(text)
-                .navigatorFont(role)
-                .foregroundStyle(fill(at: moving ? context.date : nil))
+            label.foregroundStyle(fill(at: moving ? context.date : nil))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    @ViewBuilder private var label: some View {
+        if let playerFont { Text(text).playerFont(playerFont) } else { Text(text).navigatorFont(role) }
     }
 
     /// The glint's center sweeps from one half band before the text to one
@@ -302,6 +306,56 @@ struct ShimmerText: View {
             let weight = (1 - cos(location * 2 * .pi)) / 2
             return Gradient.Stop(color: color.mix(with: highlight, by: weight), location: location)
         }
+    }
+}
+
+// MARK: Refresh
+
+/// The Refresh arrows turn while a list loads, instead of giving way to a
+/// spinner, so the control keeps its shape. A turn takes 0.8 seconds on a
+/// linear clock. When the load ends, the arrows finish the turn they are
+/// on and stop upright, so even a fast refresh shows one full turn. With
+/// Reduce Motion the arrows dim instead.
+struct RefreshGlyph: View {
+    let spinning: Bool
+    var size: Double = 18
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start: Date?
+    @State private var stop: Date?
+
+    static let turn: TimeInterval = 0.8
+
+    var body: some View {
+        TimelineView(.animation(paused: start == nil)) { context in
+            LucideIcon(.refreshCw, size: size)
+                .rotationEffect(.degrees(angle(at: context.date)))
+                .opacity(reduceMotion && spinning ? 0.45 : 1)
+        }
+        .onChange(of: spinning, initial: true) { _, now in
+            guard !reduceMotion else { return }
+            if now {
+                if start == nil { start = .now }
+                stop = nil
+            } else if let start {
+                let turns = (Date.now.timeIntervalSince(start) / Self.turn).rounded(.up)
+                let end = start.addingTimeInterval(max(1, turns) * Self.turn)
+                stop = end
+                Task {
+                    try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+                    if stop == end {
+                        self.start = nil
+                        self.stop = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func angle(at date: Date) -> Double {
+        guard let start else { return 0 }
+        let now = min(date, stop ?? date)
+        return now.timeIntervalSince(start) / Self.turn * 360
     }
 }
 

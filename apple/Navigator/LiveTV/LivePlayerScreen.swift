@@ -180,6 +180,14 @@ private struct LivePlayerContent: View {
         if model.drawer == .versions {
             PlayerDrawerShell(title: "Versions", identifier: "player-drawer-versions", layout: layout, onClose: model.closeDrawer) {
                 LiveVersionList(model: model)
+            } accessory: {
+                let checking = model.live?.isChecking == true
+                PlayerDrawerButton(label: checking ? "Checking versions" : "Check versions again", identifier: "live-player-versions-check") {
+                    model.checkVersions()
+                } glyph: {
+                    RefreshGlyph(spinning: checking)
+                }
+                .disabled(!model.canCheckVersions)
             }
             .zIndex(40)
         }
@@ -521,6 +529,7 @@ private struct LiveVersionList: View {
 
     /// The provider of each version, as far as the server has said.
     @State private var sources: [String: String] = [:]
+    @Environment(\.playerDrawerSizes) private var sizes
 
     var body: some View {
         VStack(spacing: 2) {
@@ -530,11 +539,22 @@ private struct LiveVersionList: View {
                     label: version.serverName,
                     labelLines: 1,
                     detail: detail(version),
+                    detailShimmers: model.live?.measuringID == version.id,
                     leading: .channel(model.channel),
                     selected: version.id == model.versionID,
                     identifier: "live-player-version-\(index)",
                     selectedIdentifier: "live-player-version-active"
                 ) { model.selectVersion(version) }
+            }
+            if model.checksAfterClose {
+                Text("Versions from the provider you're watching are checked after you close the player.")
+                    .playerFont(.drawerDetail(sizes.detailFont))
+                    .foregroundStyle(.white.opacity(0.58))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, sizes.rowPadding)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("live-player-versions-note")
             }
         }
         .task(id: model.versions.map(\.id)) {
@@ -569,7 +589,15 @@ private struct LiveVersionList: View {
     /// The picture, then the provider. The space keeps the row's height
     /// while there is nothing to say.
     private func detail(_ version: LiveChannel) -> String {
-        let facts = [model.live?.picture(of: version.id)?.label ?? version.quality.label, sources[version.id]].compactMap { $0 }
+        let live = model.live
+        let state: String? = if live?.measuringID == version.id {
+            "Checking…"
+        } else if live?.didNotOpen(version.id) == true {
+            "Didn't open"
+        } else {
+            live?.picture(of: version.id)?.label ?? version.quality.label
+        }
+        let facts = [state, sources[version.id]].compactMap { $0 }
         return facts.isEmpty ? " " : facts.joined(separator: " · ")
     }
 }

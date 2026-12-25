@@ -86,6 +86,11 @@
     <string name="live_player_next_none">Next channel</string>
     <string name="live_player_channels">Channels</string>
     <string name="live_player_versions">Versions</string>
+    <string name="live_player_versions_check">Check versions again</string>
+    <string name="live_player_versions_checking">Checking versions</string>
+    <string name="live_player_versions_note">Versions from the provider you\'re watching are checked after you close the player.</string>
+    <string name="live_player_version_checking">Checking…</string>
+    <string name="live_player_version_closed">Didn\'t open</string>
     <string name="live_player_versions_state">%1$d versions, %2$s</string>
     <string name="live_player_channel_program">%1$s, ends at %2$s</string>
     <string name="live_player_quality">Picture quality: %1$s</string>
@@ -99,6 +104,8 @@
     <string name="live_player_unavailable_hint">The channel may be off the air. Try again, or choose another channel.</string>
 
     <!-- settings, as ChannelLogoSettingsSection.swift -->
+    <string name="settings_version_checks">Check channel versions</string>
+    <string name="settings_version_checks_footer">Opens each version of a channel you watch once, for a few seconds, to find its resolution and frame rate. If your provider allows one stream, this can briefly interrupt another device.</string>
     <string name="settings_channel_logos">Channel names, logos and guide</string>
     <string name="settings_channel_logos_automatic">Automatic</string>
     <string name="settings_channel_logos_automatic_message">Live TV uses your server\'s logos and guide. Small or missing logos come from public collections.</string>

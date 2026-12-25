@@ -1,11 +1,19 @@
 package app.navigator.player
 
+import app.navigator.core.InMemorySettingsStore
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveChannelGroup
+import app.navigator.core.LiveChannelPage
+import app.navigator.core.LiveOrigin
 import app.navigator.core.LivePlayback
 import app.navigator.core.LiveProgram
 import app.navigator.core.LiveStream
+import app.navigator.core.LiveTVModel
+import app.navigator.core.LiveTVSource
 import app.navigator.core.PlaybackClient
+import app.navigator.core.PlayerVideoFacts
 import app.navigator.core.player.PlayerVideoFit
+import java.io.IOException
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -289,6 +297,52 @@ class LivePlayerModelTests {
   }
 
   @Test
+  fun `a check spares the provider on screen until the player closes`() = runTest {
+    val providers = mapOf("1" to "A", "3" to "A", "4" to "B")
+    val live = LiveTVModel(ProviderLiveTV(providers), accountKey = "test", defaults = InMemorySettingsStore(), scope = backgroundScope)
+    val channel = one.copy(copies = listOf("3", "4").map { LiveChannel(id = it, name = "One") })
+    val measured = mutableListOf<String>()
+    val model = LivePlayerModel(
+      request = LiveRequest(channel, listOf(channel)),
+      source = source,
+      scope = backgroundScope,
+      backgroundScope = backgroundScope,
+      makeEngine = { FakeLiveEngine(broken = emptySet()) },
+      uptime = { testScheduler.currentTime / 1000.0 },
+      clock = { Instant.ofEpochMilli(1_800_000_000_000L + testScheduler.currentTime) },
+      live = live,
+      measureStream = {
+        measured += it.url
+        if ("/4" in it.url) throw IOException("bad server response") else PlayerVideoFacts(1920, 1080, 50.0, isCounted = true)
+      },
+      // the setting is off and the network is cellular, so only what the viewer asks for gets a look.
+      checksVersions = false,
+      mayMeasureAfterClose = { false },
+    )
+    model.start()
+    advanceTimeBy(1_000)
+    model.openDrawer(LiveDrawer.versions)
+    advanceTimeBy(1_000)
+    assertTrue(measured.isEmpty())
+    model.checkVersions()
+    assertTrue(live.isChecking.value)
+    advanceTimeBy(1_000)
+    assertFalse(live.isChecking.value)
+    assertEquals(listOf("http://tv/4.ts"), measured)
+    assertTrue(live.didNotOpen("4"))
+    assertEquals(setOf("3"), model.state.value.unchecked)
+    model.close()
+    // the provider needs a moment to see that its stream closed.
+    advanceTimeBy(1_000)
+    assertEquals(1, measured.size)
+    advanceTimeBy(2_000)
+    assertEquals(listOf("http://tv/4.ts", "http://tv/3.ts"), measured)
+    assertEquals("1080p · 50 fps", live.picture(of = "3")?.label)
+    // every tuner went back.
+    assertEquals(source.opened.size, source.closed.size)
+  }
+
+  @Test
   fun `a channel with three broken versions says so`() = runTest {
     val engine = FakeLiveEngine(broken = setOf("1", "3", "4", "5").flatMap { listOf("http://tv/$it.ts", "http://tv/$it.m3u8") }.toSet())
     val channel = one.copy(copies = listOf("3", "4", "5").map { LiveChannel(id = it, name = "One") })
@@ -469,4 +523,13 @@ class LivePlayerModelTests {
     assertFalse(model.state.value.isBehind)
     assertEquals(60.0, engine.state.position)
   }
+}
+
+private class ProviderLiveTV(private val providers: Map<String, String>) : LiveTVSource {
+  override suspend fun hasLiveTV(): Boolean = true
+  override suspend fun liveGroups(): List<LiveChannelGroup> = emptyList()
+  override suspend fun liveChannels(group: LiveChannelGroup, startIndex: Int, limit: Int): LiveChannelPage = LiveChannelPage(emptyList(), 0)
+  override suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> = emptyList()
+  override suspend fun setLiveFavorite(favorite: Boolean, channelID: String) = Unit
+  override suspend fun liveOrigin(channelID: String): LiveOrigin? = providers[channelID]?.let { LiveOrigin(it, isProvider = true) }
 }

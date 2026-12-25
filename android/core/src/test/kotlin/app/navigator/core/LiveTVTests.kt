@@ -1417,7 +1417,7 @@ class LiveVersionTests {
     val asked = mutableListOf<String>()
     val full = PlayerVideoFacts(width = 1920, height = 1080, frameRate = 59.94, isCounted = true)
     fun measure(playing: Boolean) {
-      model.measurePictures(of = versions, besides = "hd", playing = playing) { version ->
+      model.measurePictures(of = versions, besides = list[1], playing = playing) { version ->
         asked.add(version.id)
         if (version.id == "4k") null else full
       }
@@ -1446,13 +1446,50 @@ class LiveVersionTests {
     val model = model(server, closingTime = Duration.ZERO)
     val asked = mutableListOf<String>()
     for (playing in listOf(true, false)) {
-      model.measurePictures(of = listOf(list[1], list[0]), besides = "hd", playing = playing) {
+      model.measurePictures(of = listOf(list[1], list[0]), besides = list[1], playing = playing) {
         asked.add(it.id)
         null
       }
       model.waitForPictures()
       assertEquals(if (playing) emptyList() else listOf("hd", "sd"), asked)
     }
+  }
+
+  @Test
+  fun `a check the viewer asks for looks again`() = runTest {
+    val server = FakeLiveTV()
+    server.providers = mapOf("hd" to "A", "sd" to "A", "pony" to "B", "4k" to "C")
+    val model = LiveTVModel(server, "a", InMemorySettingsStore(), backgroundScope, closingTime = Duration.ZERO)
+    val versions = listOf(list[1], list[0], list[3], list[6])
+    val asked = mutableListOf<String>()
+    val old = PlayerVideoFacts(width = 1920, height = 1080, frameRate = 60.0, isCounted = true)
+    val new = PlayerVideoFacts(width = 1280, height = 720, frameRate = 60.0, isCounted = true)
+    for (version in versions) model.remember(old, of = version.id)
+    suspend fun check(besides: LiveChannel?) {
+      model.measurePictures(of = versions, besides = besides, playing = true, again = versions.map { it.id }.toSet()) { version ->
+        asked.add(version.id)
+        if (version.id == "4k") throw java.io.IOException("bad server response")
+        new
+      }
+      assertTrue(model.isChecking.value)
+      model.waitForPictures()
+      assertFalse(model.isChecking.value)
+      assertNull(model.measuringID.value)
+    }
+    // the provider on screen is left alone, also when the viewer asks.
+    check(besides = list[1])
+    assertEquals(listOf("pony", "4k"), asked)
+    assertEquals(new, model.picture(of = "pony"))
+    assertEquals(old, model.picture(of = "sd"))
+    // what gave no stream says so, and keeps the picture it had.
+    assertTrue(model.didNotOpen("4k"))
+    assertFalse(model.didNotOpen("pony"))
+    assertEquals(old, model.picture(of = "4k"))
+    // nothing plays, so nothing is spared.
+    check(besides = null)
+    assertEquals(listOf("pony", "4k", "hd", "sd", "pony", "4k"), asked)
+    model.note(opened = true, "4k")
+    assertFalse(model.didNotOpen("4k"))
   }
 
   @Test

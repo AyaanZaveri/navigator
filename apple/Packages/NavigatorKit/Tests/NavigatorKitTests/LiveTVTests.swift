@@ -514,7 +514,7 @@ struct LiveVersionTests {
         let versions = [list[1], list[0], list[3], list[6]], asked = Asked()
         let full = PlayerVideoFacts(width: 1920, height: 1080, frameRate: 59.94, isCounted: true)
         func measure(playing: Bool) {
-            model.measurePictures(of: versions, besides: "hd", playing: playing) { version in
+            model.measurePictures(of: versions, besides: list[1], playing: playing) { version in
                 await asked.add(version.id)
                 return version.id == "4k" ? nil : full
             }
@@ -542,10 +542,41 @@ struct LiveVersionTests {
         let model = LiveTVModel(source: server, accountKey: "a", defaults: UserDefaults(suiteName: "livetv-\(UUID().uuidString)")!, closingTime: .zero)
         let asked = Asked()
         for playing in [true, false] {
-            model.measurePictures(of: [list[1], list[0]], besides: "hd", playing: playing) { await asked.add($0.id); return nil }
+            model.measurePictures(of: [list[1], list[0]], besides: list[1], playing: playing) { await asked.add($0.id); return nil }
             await model.waitForPictures()
             #expect(await asked.ids == (playing ? [] : ["hd", "sd"]))
         }
+    }
+
+    @Test func aCheckTheViewerAsksForLooksAgain() async {
+        let server = FakeLiveTV()
+        await server.provide(["hd": "A", "sd": "A", "pony": "B", "4k": "C"])
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: UserDefaults(suiteName: "livetv-\(UUID().uuidString)")!, closingTime: .zero)
+        let versions = [list[1], list[0], list[3], list[6]], ids = Set(versions.map(\.id)), asked = Asked()
+        let old = PlayerVideoFacts(width: 1920, height: 1080, frameRate: 60, isCounted: true)
+        let new = PlayerVideoFacts(width: 1280, height: 720, frameRate: 60, isCounted: true)
+        for version in versions { model.remember(picture: old, of: version.id) }
+        func check(besides own: LiveChannel?) async {
+            model.measurePictures(of: versions, besides: own, playing: true, again: ids) { version in
+                await asked.add(version.id)
+                if version.id == "4k" { throw URLError(.badServerResponse) }
+                return new
+            }
+            #expect(model.isChecking)
+            await model.waitForPictures()
+            #expect(!model.isChecking && model.measuringID == nil)
+        }
+        // the provider on screen is left alone, also when the viewer asks.
+        await check(besides: list[1])
+        #expect(await asked.ids == ["pony", "4k"])
+        #expect(model.picture(of: "pony") == new && model.picture(of: "sd") == old)
+        // what gave no stream says so, and keeps the picture it had.
+        #expect(model.didNotOpen("4k") && !model.didNotOpen("pony") && model.picture(of: "4k") == old)
+        // nothing plays, so nothing is spared.
+        await check(besides: nil)
+        #expect(await asked.ids == ["pony", "4k", "hd", "sd", "pony", "4k"])
+        model.note(opened: true, "4k")
+        #expect(!model.didNotOpen("4k"))
     }
 
     @Test func aPictureKeepsTheBetterLook() {

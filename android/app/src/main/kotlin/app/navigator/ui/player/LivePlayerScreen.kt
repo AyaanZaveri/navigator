@@ -101,6 +101,7 @@ import app.navigator.player.PlayerSessionBridge
 import app.navigator.ui.live.LiveChannelLogo
 import app.navigator.ui.live.LiveLogoTiles
 import app.navigator.ui.live.rememberLiveTime
+import app.navigator.ui.components.RefreshGlyph
 import app.navigator.ui.player.components.LocalPlayerBackdrop
 import app.navigator.ui.player.components.PlayerAdjustKind
 import app.navigator.ui.player.components.PlayerBackdropCopier
@@ -108,6 +109,7 @@ import app.navigator.ui.player.components.PlayerChromeButton
 import app.navigator.ui.player.components.PlayerChromePill
 import app.navigator.ui.player.components.PlayerColors
 import app.navigator.ui.player.components.PlayerDrawer
+import app.navigator.ui.player.components.PlayerDrawerButton
 import app.navigator.ui.player.components.PlayerDrawerMetrics
 import app.navigator.ui.player.components.PlayerDrawerRow
 import app.navigator.ui.player.components.PlayerFlag
@@ -163,6 +165,7 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
       source = service?.let { JellyfinLivePlayerSource(it, live) },
       live = live,
       measureStream = meter::measure,
+      checksVersions = container.appSettings.checksLiveVersions.value,
       mayMeasureAfterClose = { !network.isExpensive && !network.isConstrained },
       scope = scope,
       backgroundScope = environment.backgroundScope,
@@ -413,6 +416,9 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
 private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, layout: PlayerLayoutMetrics) {
   val live = model.live
   val pictures by (live?.pictures ?: MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
+  val measuringID by (live?.measuringID ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
+  val checking by (live?.isChecking ?: MutableStateFlow(false)).collectAsStateWithLifecycle()
+  val misses by (live?.misses ?: MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
   // the provider of each version, as far as the server has said.
   val sources = remember { mutableStateMapOf<String, String>() }
   val ids = state.versions.map { it.id }
@@ -443,6 +449,14 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
     layout = layout,
     onDismiss = model::closeDrawer,
     modifier = Modifier.testTag("player-drawer-versions"),
+    accessory = {
+      PlayerDrawerButton(
+        label = stringResource(if (checking) R.string.live_player_versions_checking else R.string.live_player_versions_check),
+        enabled = live != null && !checking && !state.loading,
+        onClick = model::checkVersions,
+        modifier = Modifier.testTag("live-player-versions-check"),
+      ) { RefreshGlyph(spinning = checking, tint = PlayerColors.drawerIcon) }
+    },
   ) {
     LazyColumn(
       modifier = Modifier.weight(1f, fill = false).selectableGroup(),
@@ -452,17 +466,34 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
       itemsIndexed(state.versions, key = { _, version -> version.id }) { index, version ->
         val selected = version.id == state.versionID
         // the picture, then the provider. the space keeps the row's height while there is nothing to say.
-        val facts = listOfNotNull(pictures[version.id]?.label ?: version.quality.label, sources[version.id])
+        val status = when {
+          measuringID == version.id -> stringResource(R.string.live_player_version_checking)
+          version.id in misses && live?.didNotOpen(version.id) == true -> stringResource(R.string.live_player_version_closed)
+          else -> pictures[version.id]?.label ?: version.quality.label
+        }
+        val facts = listOfNotNull(status, sources[version.id])
         PlayerDrawerRow(
           // the provider's own name for it, so two versions from one provider differ.
           label = version.serverName,
           labelLines = 1,
           detail = if (facts.isEmpty()) " " else facts.joinToString(" · "),
+          detailShimmers = measuringID == version.id,
           selected = selected,
           onClick = { model.selectVersion(version) },
           modifier = Modifier.testTag(if (selected) "live-player-version-active" else "live-player-version-$index"),
           thumbnail = { LiveChannelLogo(state.channel, tile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
         )
+      }
+      // some versions wait until the provider on screen is free.
+      if (state.live && !checking && state.unchecked.isNotEmpty()) {
+        item(key = "note", contentType = "note") {
+          Text(
+            stringResource(R.string.live_player_versions_note),
+            Modifier.padding(start = layout.drawerSizes.rowPadding.dp, top = 8.dp, end = layout.drawerSizes.rowPadding.dp).testTag("live-player-versions-note"),
+            style = PlayerType.drawerDetail(layout.drawerSizes),
+            color = PlayerColors.drawerDetail,
+          )
+        }
       }
     }
   }

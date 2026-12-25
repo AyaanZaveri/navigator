@@ -28,6 +28,7 @@ public final class AppSettings {
         public static let liquidGlassEnabled = "navigator.liquidGlass.enabled"
         public static let askNavigatorEnabled = "navigator.askNavigator.enabled"
         public static let channelLogoSource = "navigator.liveTV.channelLogos"
+        public static let checksLiveVersions = "navigator.liveTV.checkVersions"
         public static let liveSubtitlesEnabled = "navigator.liveTV.subtitles"
         public static let subtitleSize = "navigator.subtitles.size"
         public static let subtitleColor = "navigator.subtitles.color"
@@ -64,6 +65,12 @@ public final class AppSettings {
     /// Where channel logos come from. Automatic by default: it needs no download.
     public var channelLogoSource: ChannelLogoSource {
         didSet { defaults.set(channelLogoSource.rawValue, forKey: Key.channelLogoSource) }
+    }
+
+    // parity: settings.version-checks
+    /// Whether Live TV opens a channel's other versions by itself to learn their pictures. On by default.
+    public var checksLiveVersions: Bool {
+        didSet { defaults.set(checksLiveVersions, forKey: Key.checksLiveVersions) }
     }
 
     /// Subtitles on TV channels. The last choice in the player holds for every channel.
@@ -142,6 +149,7 @@ public final class AppSettings {
         liquidGlassEnabled = defaults.object(forKey: Key.liquidGlassEnabled) as? Bool ?? true
         askNavigatorEnabled = defaults.object(forKey: Key.askNavigatorEnabled) as? Bool ?? true
         channelLogoSource = defaults.string(forKey: Key.channelLogoSource).flatMap(ChannelLogoSource.init(rawValue:)) ?? .automatic
+        checksLiveVersions = defaults.object(forKey: Key.checksLiveVersions) as? Bool ?? true
         liveSubtitlesEnabled = defaults.object(forKey: Key.liveSubtitlesEnabled) as? Bool ?? false
         subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard
         subtitleColor = defaults.string(forKey: Key.subtitleColor).flatMap(SubtitleColor.init(rawValue:)) ?? .white

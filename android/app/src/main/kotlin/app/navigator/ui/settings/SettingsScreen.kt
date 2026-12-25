@@ -160,6 +160,7 @@ private fun SettingsContent(
   // the logo choice shows only where there are channels.
   val live by appModel.liveTV.collectAsStateWithLifecycle()
   val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
+  val checksLiveVersions by appSettings.checksLiveVersions.collectAsStateWithLifecycle()
   val channelLogoSource by appSettings.channelLogoSource.collectAsStateWithLifecycle()
   val playback = collectPlaybackValues(playbackPreferences)
   val providerReorder = remember { ProviderReorder() }
@@ -333,6 +334,15 @@ private fun SettingsContent(
           appSettings.setChannelLogoSource(source)
           // names and guide data follow the choice too.
           appModel.channelSource = source
+        }
+        // parity: settings.version-checks
+        groupedSection(key = "version-checks", footer = resources.getString(R.string.settings_version_checks_footer)) {
+          toggleRow(
+            key = "version-checks",
+            label = resources.getString(R.string.settings_version_checks),
+            checked = checksLiveVersions,
+            onChange = appSettings::setChecksLiveVersions,
+          )
         }
       }
 

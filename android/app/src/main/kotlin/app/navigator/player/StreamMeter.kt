@@ -35,7 +35,7 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
     .callTimeout(0, TimeUnit.SECONDS)
     .build()
 
-  /** The picture of a stream, or null when it does not say. */
+  /** The picture of a stream, or null when it does not say. Throws when no stream comes. */
   suspend fun measure(stream: LiveStream): PlayerVideoFacts? = withContext(Dispatchers.IO) {
     if (!stream.isPlaylist) return@withContext video(stream.url, stream)
     var url = stream.url
@@ -43,10 +43,11 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
     repeat(2) {
       val (text, at) = client.newCall(request(url, stream)).closingOnCancel { call ->
         call.execute().use { response ->
+          if (!response.isSuccessful) throw IOException("bad server response ${response.code}")
           // a relative address counts from where the playlist really came from.
-          if (response.isSuccessful) response.body.string() to response.request.url.toString() else null
+          response.body.string() to response.request.url.toString()
         }
-      } ?: return@withContext null
+      }
       val outline = HLSOutline(text, at) ?: return@withContext null
       outline.segment?.let { return@withContext video(it, stream) }
       val best = outline.best ?: return@withContext null
@@ -73,24 +74,20 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
     // the platform reads the size from a file. one connection is all a provider has to give.
     val file = File(folder, "sample-${UUID.randomUUID()}")
     try {
-      val rate = sample(request(url, stream), file) ?: return null
-      return probe(file, rate.value)
+      return probe(file, sample(request(url, stream), file))
     } finally {
       file.delete()
     }
   }
 
-  /** The counted rate, or null when the pictures could not be counted. */
-  private class Counted(val value: Double?)
-
-  /** Writes the start of the stream to [file]. Null when nothing came. */
-  private suspend fun sample(request: Request, file: File): Counted? = client.newCall(request).closingOnCancel { call ->
+  /** Writes the start of the stream to [file]. Gives the counted rate, or null when the pictures could not be counted. */
+  private suspend fun sample(request: Request, file: File): Double? = client.newCall(request).closingOnCancel { call ->
     val frames = TransportFrames()
     var total = 0L
     try {
       call.execute().use { response ->
         // an error page is no video.
-        if (!response.isSuccessful) return@closingOnCancel null
+        if (!response.isSuccessful) throw IOException("bad server response ${response.code}")
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_SECONDS)
         val buffer = ByteArray(CHUNK)
         FileOutputStream(file).use { output ->
@@ -113,7 +110,8 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
     } finally {
       call.cancel()
     }
-    if (total == 0L) null else Counted(frames.rate)
+    if (total == 0L) throw IOException("the stream is empty")
+    frames.rate
   }
 
   /** Reads the size from the sample. */

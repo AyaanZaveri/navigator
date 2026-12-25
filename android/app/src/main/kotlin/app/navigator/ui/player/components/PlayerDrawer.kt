@@ -86,6 +86,7 @@ import app.navigator.core.player.PlayerDrawerSizes
 import app.navigator.core.player.PlayerInsets
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.ProgressCapsule
 import app.navigator.ui.components.ProgressCapsuleGap
@@ -164,6 +165,8 @@ fun PlayerDrawer(
   layout: PlayerLayoutMetrics,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
+  /** A control at the end of the title's line. */
+  accessory: (@Composable () -> Unit)? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -265,23 +268,50 @@ fun PlayerDrawer(
     ) {
       // the padding sits outside the 44dp line and the title centers in it,
       // as swift's frame(minHeight:) then padding; inside, the title hugged the top edge.
-      Box(
+      Row(
         Modifier
+          .fillMaxWidth()
           // lines up with the rows: the list's 8dp inset and the row's own.
-          .padding(horizontal = (8 + sizes.rowPadding).dp, vertical = PlayerDrawerMetrics.titleVerticalPadding)
+          // a control's glyph sits over the rows' checkmarks.
+          .padding(
+            start = (8 + sizes.rowPadding).dp,
+            end = if (accessory == null) (8 + sizes.rowPadding).dp else (8 + sizes.rowPadding + sizes.leadingWidth / 2).dp - DrawerButtonTarget / 2,
+          )
+          .padding(vertical = PlayerDrawerMetrics.titleVerticalPadding)
           .heightIn(min = sizes.titleHeight.dp),
-        contentAlignment = Alignment.CenterStart,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
           title,
-          modifier = Modifier.semantics { heading() },
+          modifier = Modifier.weight(1f).semantics { heading() },
           style = PlayerType.drawerTitle(sizes),
           color = Color.White,
         )
+        accessory?.invoke()
       }
       CompositionLocalProvider(LocalPlayerDrawerSizes provides sizes) { this@Column.content() }
     }
   }
+}
+
+/** As tall as the title's line, so the line does not grow. */
+private val DrawerButtonTarget = 44.dp
+
+/** An icon at the end of a drawer's title line, with the rows' own press. */
+@Composable
+fun PlayerDrawerButton(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: @Composable () -> Unit) {
+  val haptics = LocalHaptics.current
+  Box(
+    modifier
+      .size(DrawerButtonTarget)
+      .clip(CircleShape)
+      .clickable(interactionSource = null, indication = ripple(bounded = true, color = Color.White), enabled = enabled, role = Role.Button) {
+        haptics.play(HapticFeedback.selection)
+        onClick()
+      }
+      .semantics { contentDescription = label },
+    contentAlignment = Alignment.Center,
+  ) { glyph() }
 }
 
 /** The display's corner radii on the drawer's side, in dp. */
@@ -365,6 +395,8 @@ fun PlayerDrawerRow(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   detail: String? = null,
+  /** The detail is about something that goes on now, so a glint crosses it. */
+  detailShimmers: Boolean = false,
   labelLines: Int = 2,
   progress: Float? = null,
   spokenDetail: String? = detail,
@@ -444,7 +476,20 @@ fun PlayerDrawerRow(
               height = sizes.progressHeight.dp,
             )
           }
-          Text(detail, style = PlayerType.drawerDetail(sizes), color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          if (detailShimmers) {
+            ShimmerText(
+              detail,
+              style = PlayerType.drawerDetail(sizes),
+              color = PlayerColors.drawerDetail,
+              highlight = Color.White,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              // the row says it already.
+              announcePolite = false,
+            )
+          } else {
+            Text(detail, style = PlayerType.drawerDetail(sizes), color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
         }
       }
     }

@@ -6,13 +6,15 @@ import NavigatorPlayerCore
 // parity: browse.live-versions
 /// Reads the first seconds of a live stream to learn its picture, without playing it.
 public enum StreamMeter {
-    /// The picture of a stream, or nil when it does not say. The connection is closed when this returns.
+    /// The picture of a stream, or nil when it does not say. Throws when no
+    /// stream comes. The connection is closed when this returns.
     public static func measure(_ stream: LiveStream) async throws -> PlayerVideoFacts? {
         guard stream.isPlaylist else { return try await video(at: stream.url, of: stream) }
         var url = stream.url
         // a list of versions, then the list of one version's segments.
         for _ in 0..<2 {
             let (data, response) = try await URLSession.shared.data(for: request(url, of: stream))
+            if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) { throw URLError(.badServerResponse) }
             // a relative address counts from where the playlist really came from.
             guard let outline = HLSOutline(String(decoding: data, as: UTF8.self), at: response.url ?? url) else { return nil }
             if let segment = outline.segment { return try await video(at: segment, of: stream) }
@@ -38,15 +40,16 @@ public enum StreamMeter {
         let sample = StreamSample()
         try await sample.read(request(url, of: stream))
         let (data, rate) = sample.found
-        guard !data.isEmpty else { return nil }
+        guard !data.isEmpty else { throw URLError(.zeroByteResource) }
         // the engine reads the size from a file. one connection is all a provider has to give.
         let file = FileManager.default.temporaryDirectory.appending(path: "sample-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
         try data.write(to: file)
-        let probe = try await Task.detached(priority: .utility) {
-            try AetherEngine.probe(url: file, limits: ProbeLimits(maxInputBytes: 64 << 20, timeBudget: 5))
+        // a stream the engine can't read did open.
+        let probe = await Task.detached(priority: .utility) {
+            try? AetherEngine.probe(url: file, limits: ProbeLimits(maxInputBytes: 64 << 20, timeBudget: 5))
         }.value
-        guard probe.videoHeight > 0 else { return nil }
+        guard let probe, probe.videoHeight > 0 else { return nil }
         return PlayerVideoFacts(width: Int(probe.videoWidth), height: Int(probe.videoHeight), frameRate: rate ?? probe.videoFrameRate, isCounted: true)
     }
 }

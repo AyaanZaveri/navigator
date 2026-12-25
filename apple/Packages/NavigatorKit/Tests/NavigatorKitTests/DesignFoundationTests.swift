@@ -17,6 +17,7 @@ struct AppSettingsTests {
         #expect(settings.hapticsEnabled)
         #expect(settings.liquidGlassEnabled)
         #expect(settings.askNavigatorEnabled)
+        #expect(settings.checksLiveVersions)
     }
 
     @Test func changesPersistAcrossInstances() {
@@ -25,12 +26,14 @@ struct AppSettingsTests {
         settings.hapticsEnabled = false
         settings.liquidGlassEnabled = false
         settings.askNavigatorEnabled = false
+        settings.checksLiveVersions = false
 
         let reloaded = AppSettings(defaults: defaults)
         #expect(reloaded.appearance == .dark)
         #expect(!reloaded.hapticsEnabled)
         #expect(!reloaded.liquidGlassEnabled)
         #expect(!reloaded.askNavigatorEnabled)
+        #expect(!reloaded.checksLiveVersions)
     }
 
     @Test func unknownStoredAppearanceFallsBackToSystem() {

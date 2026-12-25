@@ -5,13 +5,15 @@ import SwiftUI
 /// The floating right drawer of the player and the live player: its glass,
 /// its motion and its ways to close.
 /// Ported from `mobile/components/playback/player-drawer.tsx`.
-struct PlayerDrawerShell<Content: View>: View {
+struct PlayerDrawerShell<Content: View, Accessory: View>: View {
     let title: String
     let identifier: String
     let layout: PlayerLayoutMetrics
     /// Called when the drawer has closed.
     let onClose: () -> Void
     @ViewBuilder let content: Content
+    /// A control at the end of the title's line.
+    @ViewBuilder let accessory: Accessory
 
     @State private var shown = false
     @State private var drag: CGFloat = 0
@@ -74,14 +76,21 @@ struct PlayerDrawerShell<Content: View>: View {
 
     @ViewBuilder private var surface: some View {
         let panel = VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .playerFont(.drawerTitle(sizes.titleFont))
-                .foregroundStyle(.white)
-                .frame(minHeight: sizes.titleHeight, alignment: .leading)
-                // lines up with the rows: the list's 8-point inset and the row's own.
-                .padding(.horizontal, 8 + sizes.rowPadding)
-                .padding(.vertical, 8)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 0) {
+                Text(title)
+                    .playerFont(.drawerTitle(sizes.titleFont))
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                    // the taller control would be read first.
+                    .accessibilitySortPriority(1)
+                Spacer(minLength: 8)
+                // its glyph sits over the rows' checkmarks.
+                accessory.padding(.trailing, (sizes.leadingWidth - playerDrawerButtonTarget) / 2)
+            }
+            .frame(minHeight: sizes.titleHeight, alignment: .leading)
+            // lines up with the rows: the list's 8-point inset and the row's own.
+            .padding(.horizontal, 8 + sizes.rowPadding)
+            .padding(.vertical, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     content
@@ -246,6 +255,12 @@ struct PlayerDrawerSection<Rows: View>: View {
     }
 }
 
+extension PlayerDrawerShell where Accessory == EmptyView {
+    init(title: String, identifier: String, layout: PlayerLayoutMetrics, onClose: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.init(title: title, identifier: identifier, layout: layout, onClose: onClose, content: content) { EmptyView() }
+    }
+}
+
 // parity: player.tracks
 /// The drawer for audio and subtitle tracks and chapters.
 struct PlayerDrawer: View {
@@ -360,6 +375,8 @@ struct DrawerRow: View {
     let label: String
     var labelLines = 2
     var detail: String?
+    /// The detail is about something that goes on now, so a glint crosses it.
+    var detailShimmers = false
     /// How much of what the detail names has run, from 0 to 1.
     var progress: Double?
     /// The detail in words for VoiceOver, where the row shows more than text.
@@ -408,10 +425,17 @@ struct DrawerRow: View {
                                 ProgressCapsule(progress: progress, track: .white.opacity(0.2), fill: .white.opacity(0.58),
                                                 width: sizes.progressWidth, height: sizes.progressHeight)
                             }
-                            Text(detail)
-                                .playerFont(.drawerDetail(sizes.detailFont))
-                                .foregroundStyle(.white.opacity(0.58))
-                                .lineLimit(1)
+                            Group {
+                                if detailShimmers {
+                                    ShimmerText(text: detail, playerFont: .drawerDetail(sizes.detailFont),
+                                                color: .white.opacity(0.58), highlight: .white)
+                                } else {
+                                    Text(detail)
+                                        .playerFont(.drawerDetail(sizes.detailFont))
+                                        .foregroundStyle(.white.opacity(0.58))
+                                }
+                            }
+                            .lineLimit(1)
                         }
                     }
                 }
@@ -491,6 +515,42 @@ struct DrawerRow: View {
                             cornerRadius: DrawerRow.radius - 6, hasEdge: false)
         #endif
         }
+    }
+}
+
+/// The smallest size a finger hits well.
+private let playerDrawerButtonTarget: CGFloat = 44
+
+/// An icon at the end of a drawer's title line, with the rows' own press.
+struct PlayerDrawerButton<Glyph: View>: View {
+    let label: String
+    var identifier: String?
+    let action: () -> Void
+    @ViewBuilder let glyph: Glyph
+
+    var body: some View {
+        Button {
+            PlayerHaptics.selection()
+            action()
+        } label: {
+            glyph
+                .foregroundStyle(.white.opacity(0.62))
+                .frame(width: playerDrawerButtonTarget, height: playerDrawerButtonTarget)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PlayerDrawerButtonStyle())
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
+private struct PlayerDrawerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Circle().fill(Color.white.opacity(configuration.isPressed ? 0.1 : 0)).padding(4))
+            #if os(tvOS)
+            .modifier(TVFocusLift())
+            #endif
     }
 }
 

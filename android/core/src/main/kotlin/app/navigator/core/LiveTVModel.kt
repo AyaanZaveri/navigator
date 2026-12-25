@@ -2,6 +2,7 @@ package app.navigator.core
 
 import java.time.Instant
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +77,21 @@ public class LiveTVModel(
   /** The versions that gave no picture, so they are not asked again and again. */
   private val unmeasured = HashSet<String>()
   private var measuring: Job? = null
+  private var measurements = 0
+  private val _measuringID = MutableStateFlow<String?>(null)
+
+  /** The version whose picture is being read now. */
+  public val measuringID: StateFlow<String?> = _measuringID.asStateFlow()
+
+  private val _isChecking = MutableStateFlow(false)
+
+  /** A check the viewer asked for is running. */
+  public val isChecking: StateFlow<Boolean> = _isChecking.asStateFlow()
+
+  private val _misses = MutableStateFlow<Map<String, Instant>>(emptyMap())
+
+  /** When a version last gave no stream. */
+  public val misses: StateFlow<Map<String, Instant>> = _misses.asStateFlow()
 
   /** What the guide on screen leaves out. */
   private var guideHides: Set<String> = _hiddenGroups.value
@@ -247,34 +263,80 @@ public class LiveTVModel(
     defaults.setBytes("livetv.pictures.$accountKey", NavigatorJson.encodeToString(_pictures.value).encodeToByteArray())
   }
 
+  /** Whether no stream came the last time this device tried the version. */
+  // a provider's bad moment passes, so the note does too.
+  public fun didNotOpen(versionID: String): Boolean =
+    _misses.value[versionID]?.let { it.plusSeconds(3600).isAfter(Instant.now()) } ?: false
+
+  public fun note(opened: Boolean, versionID: String) {
+    _misses.value = if (opened) _misses.value - versionID else _misses.value + (versionID to Instant.now())
+  }
+
   /**
    * Learns the pictures of a channel's versions, one at a time, while
-   * `playingID` plays or after it closed.
+   * `besides` plays or after it closed. Null means that nothing plays, so
+   * every provider is free. `again` names versions to look at even when
+   * their picture is known. `measure` throws when no stream comes.
    */
   // most providers allow one stream at a time and cut off the older one. so
   // while a version plays only other providers get asked, and after it only its own.
   public fun measurePictures(
     of: List<LiveChannel>,
-    besides: String,
+    besides: LiveChannel?,
     playing: Boolean,
+    again: Set<String> = emptySet(),
     measure: suspend (LiveChannel) -> PlayerVideoFacts?,
   ) {
     val before = measuring
     before?.cancel()
+    measurements += 1
+    val mine = measurements
+    _isChecking.value = again.isNotEmpty()
     measuring = scope.launch {
-      before?.join()
+      try {
+        before?.join()
+        look(of, besides, playing, again, measure)
+      } finally {
+        if (measurements == mine) _isChecking.value = false
+      }
+    }
+  }
+
+  private suspend fun look(
+    versions: List<LiveChannel>,
+    besides: LiveChannel?,
+    playing: Boolean,
+    again: Set<String>,
+    measure: suspend (LiveChannel) -> PlayerVideoFacts?,
+  ) {
+    var provider: String? = null
+    if (besides != null) {
       // the provider needs a moment to see that its stream closed.
       if (!playing) delay(closingTime)
-      val own = of.firstOrNull { it.id == besides } ?: return@launch
-      val provider = runCatchingCancellable { provider(own) }.getOrNull() ?: return@launch
-      for (version in of) {
-        ensureActive()
-        if (_pictures.value[version.id]?.isCounted == true || version.id in unmeasured) continue
+      provider = runCatchingCancellable { provider(besides) }.getOrNull() ?: return
+    }
+    for (version in versions) {
+      currentCoroutineContext().ensureActive()
+      if (version.id !in again && (_pictures.value[version.id]?.isCounted == true || version.id in unmeasured)) continue
+      if (provider != null) {
         val other = runCatchingCancellable { provider(version) }.getOrNull() ?: continue
-        val isOurs = if (playing) provider.isNotEmpty() && other.isNotEmpty() && other != provider else other == provider
-        if (!isOurs) continue
-        val facts = runCatchingCancellable { measure(version) }.getOrNull()
-        if (facts != null) remember(facts, of = version.id) else if (isActive) unmeasured.add(version.id)
+        val isFree = if (playing) provider.isNotEmpty() && other.isNotEmpty() && other != provider else other == provider
+        if (!isFree) continue
+      }
+      _measuringID.value = version.id
+      try {
+        val facts = measure(version)
+        note(opened = true, version.id)
+        if (facts != null) remember(facts, of = version.id) else unmeasured.add(version.id)
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (_: Throwable) {
+        // a look that was called off says nothing about the version.
+        currentCoroutineContext().ensureActive()
+        note(opened = false, version.id)
+        unmeasured.add(version.id)
+      } finally {
+        _measuringID.value = null
       }
     }
   }
@@ -282,6 +344,8 @@ public class LiveTVModel(
   /** Ends the look at other streams, so a provider is free for the one that opens now. */
   public suspend fun stopMeasuring() {
     measuring?.cancelAndJoin()
+    // a look that ends before it begins never gets to say so.
+    _isChecking.value = false
   }
 
   /** For the tests. */

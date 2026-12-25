@@ -13,10 +13,8 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -143,6 +141,7 @@ import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.ProgressiveArtwork
+import app.navigator.ui.components.RefreshGlyph
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
@@ -1442,46 +1441,6 @@ private fun ControlSegment(
 
 /** The pressed layer's strength: material's pressed state layer, which Back's ripple also uses. */
 private const val pressedLayerAlpha = 0.1f
-
-/**
- * The Refresh arrows turn while streams load, instead of giving way to a
- * spinner, so the control keeps its shape. A turn takes 0.8 seconds on a
- * linear clock. When the load ends, the arrows finish the turn they are on
- * and stop upright, so even a fast refresh shows one full turn. Under
- * reduce motion the arrows dim instead.
- */
-@Composable
-private fun RefreshGlyph(spinning: Boolean, tint: Color) {
-  val reduceMotion = NavigatorTheme.reduceMotion
-  val rotation = remember { Animatable(0f) }
-  LaunchedEffect(spinning, reduceMotion) {
-    if (reduceMotion) {
-      rotation.snapTo(0f)
-      return@LaunchedEffect
-    }
-    if (spinning) {
-      while (true) {
-        val left = 1f - rotation.value / 360f
-        rotation.animateTo(360f, tween((turnMillis * left).toInt().coerceAtLeast(1), easing = LinearEasing))
-        rotation.snapTo(0f)
-      }
-    } else if (rotation.value > 0f) {
-      val left = 1f - rotation.value / 360f
-      rotation.animateTo(360f, tween((turnMillis * left).toInt().coerceAtLeast(1), easing = LinearEasing))
-      rotation.snapTo(0f)
-    }
-  }
-  LucideIcon(
-    Lucide.refreshCw,
-    size = 18.dp,
-    tint = tint,
-    modifier = Modifier
-      .graphicsLayer { rotationZ = rotation.value }
-      .alpha(if (reduceMotion && spinning) 0.45f else 1f),
-  )
-}
-
-private const val turnMillis = 800f
 
 // MARK: previews
 

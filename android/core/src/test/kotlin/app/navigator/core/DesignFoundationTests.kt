@@ -27,6 +27,7 @@ class AppSettingsTests {
     assertTrue(settings.hapticsEnabled.value)
     assertTrue(settings.liquidGlassEnabled.value)
     assertTrue(settings.askNavigatorEnabled.value)
+    assertTrue(settings.checksLiveVersions.value)
   }
 
   @Test fun `changes persist across instances`() {
@@ -35,12 +36,14 @@ class AppSettingsTests {
     settings.setHapticsEnabled(false)
     settings.setLiquidGlassEnabled(false)
     settings.setAskNavigatorEnabled(false)
+    settings.setChecksLiveVersions(false)
 
     val reloaded = AppSettings(defaults = defaults)
     assertEquals(AppearancePreference.dark, reloaded.appearance.value)
     assertFalse(reloaded.hapticsEnabled.value)
     assertFalse(reloaded.liquidGlassEnabled.value)
     assertFalse(reloaded.askNavigatorEnabled.value)
+    assertFalse(reloaded.checksLiveVersions.value)
   }
 
   @Test fun `unknown stored appearance falls back to system`() {

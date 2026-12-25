@@ -57,6 +57,8 @@ final class LivePlayerModel {
     @ObservationIgnored private var streamIndex = 0
     /// The versions of this channel that did not play.
     @ObservationIgnored private var broken: Set<String> = []
+    /// The versions that a check the viewer asked for has not reached.
+    private var unchecked: Set<String> = []
     /// The version the viewer chose from the list, until it shows a picture.
     @ObservationIgnored private var choice: String?
     @ObservationIgnored private var versionsTask: Task<Void, Never>?
@@ -142,6 +144,7 @@ final class LivePlayerModel {
         recovery = LiveRecovery()
         streamIndex = 0
         broken = []
+        unchecked = []
         choice = nil
         versions = next.bestFirst
         versionID = live?.chosenVersion(of: next) ?? versions[0].id
@@ -236,6 +239,7 @@ final class LivePlayerModel {
         pictureUp = true
         firstFrame = true
         reconnecting = false
+        live?.note(opened: true, versionID)
         measureVersions()
         waitTask?.cancel()
         waitTask = Task { [weak self] in
@@ -288,6 +292,7 @@ final class LivePlayerModel {
     /// gets its turn before the viewer hears that the channel does not open.
     private func giveUp() async {
         broken.insert(versionID)
+        live?.note(opened: false, versionID)
         // a channel from a rail has its other versions only after this.
         await versionsTask?.value
         guard !Task.isCancelled, !closed else { return }
@@ -376,7 +381,7 @@ final class LivePlayerModel {
         engine?.stop()
         release()
         // the versions of the same provider had to wait until now.
-        if !failed, !NetworkConditions.shared.isExpensive, !NetworkConditions.shared.isConstrained { measureVersions(playing: false) }
+        if !failed { measureAfterClose() }
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -542,20 +547,60 @@ final class LivePlayerModel {
         return live?.picture(of: versionID)?.updated(with: facts) ?? facts
     }
 
-    /// Learns what the versions look like, while their list is open or after the player closes.
-    private func measureVersions(playing: Bool = true) {
-        guard let live, let service, !playing || (drawer == .versions && firstFrame) else { return }
-        live.measurePictures(of: versions, besides: versionID, playing: playing) { version in
+    // parity: browse.live-versions
+    /// A check needs a channel that plays, or one that gave up.
+    var canCheckVersions: Bool { live?.isChecking == false && (firstFrame || failed) }
+
+    /// Some versions wait until the provider on screen is free.
+    var checksAfterClose: Bool { live?.isChecking == false && firstFrame && !unchecked.isEmpty }
+
+    /// Looks at every version again because the viewer asked for it.
+    func checkVersions() {
+        guard canCheckVersions else { return }
+        unchecked = Set(versions.map(\.id))
+        // the player already says what the one on screen looks like.
+        if !failed { unchecked.remove(versionID) }
+        look(at: versions, playing: failed ? nil : true, again: unchecked)
+    }
+
+    /// Learns what the versions look like while their list is open.
+    private func measureVersions() {
+        guard drawer == .versions, firstFrame, settings.checksLiveVersions, live?.isChecking == false else { return }
+        look(at: versions, playing: true)
+    }
+
+    /// Then the versions of the provider that played. The ones the viewer asked for get their look on any network.
+    private func measureAfterClose() {
+        let network = NetworkConditions.shared
+        let all = settings.checksLiveVersions && !network.isExpensive && !network.isConstrained
+        guard all || !unchecked.isEmpty else { return }
+        look(at: all ? versions : versions.filter { unchecked.contains($0.id) }, playing: false, again: unchecked)
+    }
+
+    /// `playing` is nil when the channel did not open, so no provider is busy.
+    private func look(at chosen: [LiveChannel], playing: Bool?, again: Set<String> = []) {
+        guard let live, let service else { return }
+        let own = versions.first { $0.id == versionID }
+        guard playing == nil || own != nil else { return }
+        live.measurePictures(of: chosen, besides: playing == nil ? nil : own, playing: playing ?? true, again: again) { [weak self] version in
             let playback = try await service.livePlayback(channelID: version.id, client: .aether)
             // the server's own copy has another picture. a playlist takes two requests more than a plain stream.
             let streams = playback.streams.filter { !$0.isConverted }
-            var facts: PlayerVideoFacts?
-            if let stream = streams.first(where: { !$0.isPlaylist }) ?? streams.first { facts = try? await StreamMeter.measure(stream) }
+            let found: Result<PlayerVideoFacts?, any Error>
+            do {
+                guard let stream = streams.first(where: { !$0.isPlaylist }) ?? streams.first else { throw URLError(.resourceUnavailable) }
+                found = .success(try await StreamMeter.measure(stream))
+            } catch {
+                found = .failure(error)
+            }
             // in a task of its own: the tuner goes back even when nobody waits for the answer.
             await Task { await service.closeLive(playback) }.value
-            return facts
+            if !Task.isCancelled { await self?.checked(version.id) }
+            return try found.get()
         }
     }
+
+    private func checked(_ versionID: String) { unchecked.remove(versionID) }
 
     func closeDrawer() {
         setDrawer(nil)
