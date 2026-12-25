@@ -10,6 +10,8 @@ import UIKit
 /// - A catalog title (TMDB, Cinemeta): its details, unless already saved on
 ///   the device, and whether the signed-in library has it. A title the
 ///   library has opens straight as the library page (`libraryItem(for:)`).
+///   A title it lacks opens with its Request pill in place, because a
+///   connected Seerr server was asked about it too.
 /// - A library title: the page's first load (details, seasons, episodes)
 ///   through `TitleModel.warm`, kept in memory as the page's first frame.
 ///   This works for every metadata source, Jellyfin's included.
@@ -38,12 +40,17 @@ final class TitlePrefetch {
         let revision: Int
         let service: JellyfinService?
         let tmdbToken: String?
+        let seerr: SeerrAccount?
+        /// The Seerr connection's revision, or nil without one.
+        let seerrRevision: Int?
         let light: Bool
         let scale: CGFloat
 
         var key: String {
             let id = item.map { "item:\($0.id)" } ?? catalog.map { "\($0.kind.rawValue):\($0.id)" } ?? ""
-            return "\(revision):\(light):\(service.map { "\(ObjectIdentifier($0).hashValue)" } ?? "-"):\(id)"
+            // a new seerr connection has something to say about titles already seen
+            let requests = seerrRevision.map(String.init) ?? "-"
+            return "\(revision):\(requests):\(light):\(service.map { "\(ObjectIdentifier($0).hashValue)" } ?? "-"):\(id)"
         }
     }
 
@@ -55,6 +62,8 @@ final class TitlePrefetch {
     private var finished: Set<String> = []
     /// Library items found for catalog titles, per server.
     private var libraryItems: [String: MediaItem] = [:]
+    /// Catalog titles the library did not have when their card was on screen.
+    private var missing: Set<String> = []
     /// The backdrop each warmed page draws, decoded only when its card is
     /// pressed (`pressBegan`).
     private var backdrops: [String: (url: URL, size: CGSize)] = [:]
@@ -85,6 +94,12 @@ final class TitlePrefetch {
     func libraryItem(for title: CatalogTitle, service: JellyfinService?) -> MediaItem? {
         guard let service else { return nil }
         return libraryItems[Self.libraryKey(title, service: service)]
+    }
+
+    /// The library lacked this title a moment ago, so its page can open that
+    /// way instead of drawing Play first. The page still checks again.
+    func isMissing(_ title: CatalogTitle, service: JellyfinService?) -> Bool {
+        service.map { missing.contains(Self.libraryKey(title, service: $0)) } ?? false
     }
 
     private static func libraryKey(_ title: CatalogTitle, service: JellyfinService) -> String {
@@ -131,6 +146,14 @@ final class TitlePrefetch {
                                item: title.mediaSummary, request: request)
         }
 
+        // What Seerr can do about a missing title. Only for a signed-in
+        // library: without one the page offers sign in, not a request.
+        let requests = Task {
+            guard let catalog, request.service != nil, let seerr = request.seerr, seerr.session != nil,
+                  await found.value == nil else { return }
+            await seerr.warm(catalog, type: catalog.kind == .movie ? .movie : .tv, metadata: request.metadata)
+        }
+
         // A library title: its page's first load, then the art that page draws.
         if let item = await found.value, let service = request.service, item.kind == .movie || item.kind == .series {
             let model = TitleModel(summary: item)
@@ -146,14 +169,17 @@ final class TitlePrefetch {
             }
         }
         await catalogArt.value
+        await requests.value
         await plain.value
     }
 
     private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService) async -> MediaItem? {
         let key = Self.libraryKey(catalog, service: service)
         if let item = libraryItems[key] { return item }
-        guard case let .available(id)? = try? await service.libraryAvailability(for: catalog),
-              let item = try? await service.loadItem(id: id) else { return nil }
+        let availability = try? await service.libraryAvailability(for: catalog)
+        if missing.count > 500 { missing.removeAll() }
+        if availability == .missing { missing.insert(key) } else { missing.remove(key) }
+        guard case let .available(id)? = availability, let item = try? await service.loadItem(id: id) else { return nil }
         if libraryItems.count > 200 { libraryItems.removeAll() }
         libraryItems[key] = item
         return item
@@ -207,6 +233,7 @@ private struct TitlePrefetchModifier: ViewModifier {
     let artwork: TitleArtwork?
 
     @Environment(AppModel.self) private var app
+    @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
 
@@ -223,6 +250,7 @@ private struct TitlePrefetchModifier: ViewModifier {
         return TitlePrefetch.Request(catalog: catalog, item: item, artwork: artwork,
                                      metadata: settings.client, revision: settings.titleRevision,
                                      service: app.service, tmdbToken: settings.preferences.tmdbToken,
+                                     seerr: seerr, seerrRevision: seerr?.session == nil ? nil : seerr?.revision,
                                      light: colorScheme == .light, scale: displayScale)
     }
 }

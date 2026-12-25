@@ -4,7 +4,8 @@ import SwiftUI
 /// The signed-in user's picture as a circle: their Jellyfin profile
 /// picture over a generated avatar (a gradient from their user ID with the
 /// first letter of their name), which shows while the picture loads and
-/// when there is none. Signed out, the Lucide user icon. Settings and the
+/// when there is none. It goes once the picture is in, since a logo with a
+/// clear background would show the letter through it. Signed out, the Lucide user icon. Settings and the
 /// account button share it.
 struct AccountAvatar: View {
     @Environment(AppModel.self) private var model
@@ -15,13 +16,22 @@ struct AccountAvatar: View {
     /// button's own glass is the circle.
     var framed = true
 
+    @State private var shownPicture: URL?
+
     var body: some View {
+        // the cache check keeps the letter off the first frame of a view made again.
+        let pictureURL = pictureURL
+        let hasPicture = pictureURL.map { $0 == shownPicture || ImagePipeline.shared.cached($0) != nil } ?? false
         ZStack {
             if let session = model.service?.session {
+                if framed { Circle().fill(Palette.secondary) }
                 GeneratedAvatarView(userID: session.userID, name: model.account?.name ?? session.userName, size: size)
+                    .opacity(hasPicture ? 0 : 1)
+                    .animation(Motion.easeOut(0.3), value: hasPicture)
                 if let pictureURL {
                     // the generated avatar stays under the picture until it loads, or if it fails.
-                    ArtworkImage(url: pictureURL, placeholder: .clear, identity: pictureURL.absoluteString, symbol: false)
+                    ArtworkImage(sources: [pictureURL], placeholder: .clear, identity: pictureURL.absoluteString, symbol: false,
+                                 onDisplay: { shownPicture = $0 })
                         .clipShape(Circle())
                 }
             } else {

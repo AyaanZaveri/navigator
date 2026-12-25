@@ -4,10 +4,12 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import app.navigator.R
+import app.navigator.core.LiveChannel
 import app.navigator.core.Lucide
 import app.navigator.core.MediaItem
 import app.navigator.core.PlayerArtwork
 import app.navigator.core.Route
+import app.navigator.player.LiveRequest
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,12 +24,16 @@ import kotlinx.coroutines.flow.update
 enum class AppTab(@StringRes val title: Int, val icon: Lucide) {
   home(R.string.tab_home, Lucide.house),
   library(R.string.tab_library, Lucide.library),
+
+  // parity: browse.live-tv
+  /** Shows only when the server has live TV. */
+  liveTV(R.string.tab_live_tv, Lucide.tv),
   downloads(R.string.tab_downloads, Lucide.download),
   search(R.string.tab_search, Lucide.search),
   ;
 
   /** Stable test tags, such as `tab-downloads`, shared with the Swift app's accessibility IDs. */
-  val testTag: String get() = "tab-$name"
+  val testTag: String get() = if (this == liveTV) "tab-live-tv" else "tab-$name"
 }
 
 /**
@@ -89,6 +95,20 @@ class PlaybackController {
 
   fun dismiss() {
     _request.value = null
+  }
+
+  private val _live = MutableStateFlow<LiveRequest?>(null)
+
+  /** The channel the live player opened with. It shows over the tabs, as [request] does. */
+  val live: StateFlow<LiveRequest?> = _live.asStateFlow()
+
+  /** Watches a channel. [lineup] is the list it was chosen from, for channel up and down. */
+  fun watch(channel: LiveChannel, lineup: List<LiveChannel>) {
+    _live.value = LiveRequest(channel, lineup)
+  }
+
+  fun dismissLive() {
+    _live.value = null
   }
 }
 

@@ -57,7 +57,7 @@ struct StreamingQualityTests {
     }
 
     @Test func cappedSessionUsesServerHLSOnlyWhenNeeded() throws {
-        let direct = MediaSourceInfo(bitrate: 800_000, isSupportsDirectPlay: true, isSupportsDirectStream: true)
+        let direct = MediaSourceInfo(bitrate: 800_000, isSupportsDirectPlay: true, isSupportsDirectStream: true, isSupportsTranscoding: true)
         let converted = MediaSourceInfo(bitrate: 800_000, isSupportsDirectPlay: false, isSupportsDirectStream: false, transcodingURL: "/Videos/movie/master.m3u8")
         let remux = MediaSourceInfo(bitrate: 800_000, isSupportsDirectPlay: false, isSupportsDirectStream: true, transcodingURL: "/Videos/movie/master.m3u8")
         #expect(try JellyfinService.playbackMethod(for: converted, client: .aether, streamingQuality: .original) == .directPlay)
@@ -70,6 +70,19 @@ struct StreamingQualityTests {
             #expect(throws: JellyfinService.ServiceError.noPlayableSource) {
                 try JellyfinService.playbackMethod(for: direct, client: client, streamingQuality: .mbps0_42)
             }
+        }
+    }
+
+    @Test func cappedSessionPlaysTheOriginalWhenTheServerNeverConverts() throws {
+        // what aiostreams answers for every source, whatever the cap.
+        let fixed = MediaSourceInfo(bitrate: 65_000_000, isSupportsDirectPlay: true, isSupportsDirectStream: false, isSupportsTranscoding: false)
+        let refused = MediaSourceInfo(bitrate: 65_000_000, isSupportsDirectPlay: false, isSupportsDirectStream: false, isSupportsTranscoding: false)
+        for client in [PlaybackClient.aether, .avPlayer] {
+            #expect(try JellyfinService.playbackMethod(for: fixed, client: client, streamingQuality: .mbps2) == .directPlay)
+        }
+        #expect(try JellyfinService.playbackMethod(for: refused, client: .aether, streamingQuality: .mbps2) == .directPlay)
+        #expect(throws: JellyfinService.ServiceError.noPlayableSource) {
+            try JellyfinService.playbackMethod(for: refused, client: .avPlayer, streamingQuality: .mbps2)
         }
     }
 }

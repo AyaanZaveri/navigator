@@ -117,6 +117,7 @@ public suspend fun JellyfinService.playbackSession(
       subtitleIndex = source.defaultSubtitleStreamIndex,
     ),
     streamingQuality = streamingQuality,
+    canConvert = source.supportsTranscoding,
     trickplay = Trickplay.select(detail?.trickplay, mediaSourceID = sourceID),
   )
 }
@@ -160,7 +161,13 @@ internal fun JellyfinService.Companion.playbackMethod(
   val bitrate = source.bitrate
   val exceedsCap = cap != null && bitrate != null && bitrate > cap
   if (source.supportsDirectPlay && !exceedsCap) return PlaybackMethod.directPlay
-  if (source.transcodingUrl == null) throw JellyfinService.ServiceError.NoPlayableSource
+  if (source.transcodingUrl == null) {
+    // some servers never convert (aiostreams). the cap cannot be met there,
+    // so play the original instead of failing.
+    val playsOriginal = client == PlaybackClient.aether || source.supportsDirectPlay
+    if (!source.supportsTranscoding && playsOriginal) return PlaybackMethod.directPlay
+    throw JellyfinService.ServiceError.NoPlayableSource
+  }
   // a remux cannot lower the bitrate, so an over-cap file needs a transcode.
   return if (source.supportsDirectStream && !exceedsCap) PlaybackMethod.directStream else PlaybackMethod.transcode
 }

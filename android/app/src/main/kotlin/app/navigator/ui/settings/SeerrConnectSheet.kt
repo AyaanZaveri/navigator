@@ -268,7 +268,7 @@ private fun SeerrConnectForm(account: SeerrAccount, jellyfinUser: String?, onCon
             stringResource(R.string.seerr_key_hint),
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.l),
             style = TypeRole.footnote.style,
-            color = palette.mutedForeground,
+            color = palette.glassMutedForeground,
           )
         }
       }

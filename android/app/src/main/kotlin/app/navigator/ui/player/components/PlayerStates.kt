@@ -97,7 +97,12 @@ data class PlayerTrackOption(
   val format: String? = null,
   /** The detail left beside the logo, such as "Commentary · 5.1". [detail] stays the spoken text. */
   val formatDetail: String? = null,
-)
+  /** A broadcaster's captions, which seldom say their language. */
+  val captions: Boolean = false,
+) {
+  internal val leading: PlayerDrawerLeading
+    get() = if (captions && language == null) PlayerDrawerLeading.Icon(PlayerIcon.captions) else PlayerDrawerLeading.Language(language, flag)
+}
 
 /** The Audio & subtitles drawer. Lists come sorted, as `PlayerTrackLanguage.sorted`. */
 @Immutable
@@ -110,6 +115,8 @@ data class PlayerTracksState(
   val secondarySubtitles: List<PlayerTrackOption> = emptyList(),
   /** The second subtitle is off: the Off row is selected. */
   val secondaryOff: Boolean = true,
+  /** The chosen second subtitle could not load. */
+  val secondaryFailed: Boolean = false,
   val timing: PlayerTimingState? = null,
 )
 

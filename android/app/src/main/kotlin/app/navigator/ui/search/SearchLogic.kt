@@ -87,7 +87,7 @@ object SearchQuery {
 
 enum class FilterSlot { filter, skeleton, none }
 
-/** A filter segment's label and the count TalkBack reads with it. */
+/** A type chip's label and the count TalkBack reads with it. */
 data class FilterLabel(val filter: SearchFilter, @StringRes val label: Int, val count: Int) {
   companion object {
     fun of(filter: SearchFilter, results: SearchResults): FilterLabel = when (filter) {
@@ -147,12 +147,8 @@ data class SearchLayout(val windowWidth: Dp, val windowHeight: Dp, val textScale
   /** The field and filter share a row on wide windows at ordinary text sizes. */
   val horizontalToolbar: Boolean get() = width >= 720.dp && textScale <= 1.3f
 
-  val filterWidth: Dp
-    get() = when {
-      horizontalToolbar -> 320.dp
-      width >= 600.dp -> min(width, 360.dp * maxOf(1f, textScale))
-      else -> min(width, 560.dp)
-    }
+  /** Room for the type chips beside the field. */
+  private val filterWidth: Dp = 320.dp
 
   /** The field keeps this width whether or not the filter shows, so it never jumps. */
   val fieldWidth: Dp get() = min(560.dp, if (horizontalToolbar) width - filterWidth - Spacing.xl else width)

@@ -1,6 +1,9 @@
 package app.navigator.ui.player.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,10 +18,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.navigator.core.SubtitleBackground
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleOutline
 import app.navigator.core.player.PlayerSubtitleStyle
@@ -32,11 +37,10 @@ val SubtitleColor.color: Color
 
 /**
  * Host-drawn text subtitles: Sunghyun Sans Medium with a black outline and
- * a faint halo, no box (mobile DESIGN.md, the web default). Size, colour
- * and outline follow the viewer's Subtitles settings.
+ * a faint halo. Size, colour, outline and the optional box behind the text
+ * follow the viewer's Subtitles settings.
  *
- * [fontSize] includes the viewer's caption size preference independently of
- * the Android interface text scale.
+ * [fontSize] does not follow the Android interface text scale.
  */
 @Composable
 fun PlayerSubtitleText(
@@ -45,6 +49,7 @@ fun PlayerSubtitleText(
   modifier: Modifier = Modifier,
   color: SubtitleColor = SubtitleColor.white,
   outline: SubtitleOutline = SubtitleOutline.thin,
+  background: SubtitleBackground = SubtitleBackground.none,
 ) {
   val density = LocalDensity.current
   val base = with(density) {
@@ -53,14 +58,20 @@ fun PlayerSubtitleText(
       fontWeight = NavigatorFace.medium.weight,
       fontSize = fontSize.toSp(),
       lineHeight = (fontSize * PlayerSubtitleStyle.lineHeight.toFloat()).toSp(),
+      // the extra line height goes between lines only, as in swift, so the text and its box sit alike.
+      lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
       textAlign = TextAlign.Center,
     )
   }
   val strokePx = with(density) { outline.strokeWidth.toFloat().dp.toPx() }
-  Box(
-    modifier.semantics { contentDescription = text },
-    contentAlignment = Alignment.Center,
-  ) {
+  val box = if (background == SubtitleBackground.none) {
+    Modifier
+  } else {
+    Modifier
+      .background(Color.Black.copy(alpha = background.opacity.toFloat()), RoundedCornerShape(fontSize * PlayerSubtitleStyle.boxRadius.toFloat()))
+      .padding(horizontal = fontSize * PlayerSubtitleStyle.boxPaddingX.toFloat(), vertical = fontSize * PlayerSubtitleStyle.boxPaddingY.toFloat())
+  }
+  Box(modifier.semantics { contentDescription = text }.then(box), contentAlignment = Alignment.Center) {
     if (outline != SubtitleOutline.none) {
       // a centered stroke under the fill: the fill covers the inner half, so
       // the visible outline is the exterior half, as the web's text stroke.

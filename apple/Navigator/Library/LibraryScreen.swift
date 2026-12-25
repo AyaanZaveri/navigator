@@ -14,7 +14,6 @@ struct LibraryScreen: View {
     /// The source the model was made for.
     @State private var modelKey: String?
     @State private var showsSignIn = false
-    @State private var signedOutWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -85,11 +84,6 @@ struct LibraryScreen: View {
                 .accessibilityIdentifier("library-sign-in")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) {
-            // ipad: the title stays at the top of the signed-out page too.
-            TabRootLargeTitle(gutter: LayoutMetrics(size: CGSize(width: signedOutWidth, height: 0)).gutter)
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { signedOutWidth = $0 }
         .background(Palette.background)
         .toolbar {
             if sizeClass != .regular { AccountToolbarItem() }
@@ -372,7 +366,7 @@ private struct LibraryViewOptions: View {
 }
 /// The bar's round glass for a button drawn off the bar: as tall as the
 /// account pill beside it.
-private struct OwnGlassCircle: ViewModifier {
+struct OwnGlassCircle: ViewModifier {
     let enabled: Bool
 
     func body(content: Content) -> some View {

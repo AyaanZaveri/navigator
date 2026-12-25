@@ -1,7 +1,14 @@
 package app.navigator.core
 
 import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +20,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
@@ -239,7 +247,7 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
     }
     if (!reply.ok) {
       return when (reply.status) {
-        404 -> SeerrTitleStatus.Failed("Seerr can’t find this title.")
+        404 -> SeerrTitleStatus.unknownTitle
         // seerr answers 403 when its session cookie has expired, and 401 for a reset API key
         401, 403 -> SeerrTitleStatus.Failed("Seerr no longer accepts this sign-in. Connect it again in Settings.", expired = true)
         else -> SeerrTitleStatus.Failed("Couldn’t reach Seerr.")
@@ -254,7 +262,16 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
     val requests = details.mediaInfo?.requests.orEmpty()
       .map { SeerrRequest(id = it.id ?: 0, status = it.status, is4k = it.is4k == true, seasons = it.seasons?.mapNotNull { season -> season.seasonNumber }) }
       .sortedByDescending { it.id }
-    val state = seerrState(details.mediaInfo?.status, requests)
+    val downloads = details.mediaInfo?.downloadStatus.orEmpty().map {
+      SeerrDownload(
+        status = it.status,
+        season = it.episode?.seasonNumber,
+        size = it.size,
+        sizeLeft = it.sizeLeft,
+        estimatedCompletion = it.estimatedCompletionTime?.let { text -> runCatching { Instant.parse(text) }.getOrNull() },
+      )
+    }
+    val state = seerrState(details.mediaInfo?.status, requests, downloads = downloads)
     val seasons = if (type != SeerrMediaType.tv) {
       null
     } else {
@@ -263,12 +280,14 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
         // specials are season 0, and Seerr's own picker leaves them out
         if (number <= 0) return@mapNotNull null
         val info = details.mediaInfo?.seasons?.firstOrNull { it.seasonNumber == number }
-        val seasonState = if (state == SeerrState.available) SeerrState.available else seerrState(info?.status, requests, number)
+        val seasonState = if (state == SeerrState.available) SeerrState.available else seerrState(info?.status, requests, number, downloads)
         SeerrSeason(
           seasonNumber = number,
           name = season.name?.trim()?.takeIf { it.isNotEmpty() }?.take(120) ?: "Season $number",
           episodeCount = season.episodeCount ?: 0,
-          state = if (seasonState == SeerrState.partial || seasonState == SeerrState.blocked) SeerrState.requestable else seasonState,
+          state = if (seasonState == SeerrState.blocked) SeerrState.requestable else seasonState,
+          poster = poster(season.posterPath) ?: poster(details.posterPath),
+          progress = if (seasonState == SeerrState.downloading) seerrProgress(downloads, number) else null,
         )
       }
     }
@@ -277,7 +296,39 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
       canRequest = seerrCanRequest(session.permissions, type),
       seasons = seasons,
       url = "${session.server}/${type.rawValue}/$tmdbID",
+      // a show with some seasons on the server reads as partial while another one downloads
+      progress = if (state == SeerrState.available) null else seerrProgress(downloads),
+      poster = poster(details.posterPath),
     )
+  }
+
+  /**
+   * The TMDB id behind an IMDb id. Seerr looks it up with its own TMDB access,
+   * so it works without a token in Navigator. One IMDb id can match both a
+   * movie and an unrelated show, so the type decides.
+   */
+  public suspend fun tmdbID(session: SeerrSession, imdbID: String, type: SeerrMediaType): Int? {
+    if (!Regex("^tt\\d+$").matches(imdbID)) return null
+    val url = api(session.server, "/search", mapOf("query" to "imdb:$imdbID"))
+    val reply = call(url, auth = Auth(session.method, session.secret), timeoutSeconds = 6)
+    if (!reply.ok) return null
+    val page = runCatching { NavigatorJson.decodeFromString(SearchPage.serializer(), reply.text) }.getOrNull()
+    return page?.results?.firstOrNull { it.mediaType == type.rawValue }?.id?.takeIf { it > 0 }
+  }
+
+  /** One of Seerr's title endpoints, as sent, for [SeerrMetadata]. */
+  internal suspend fun read(session: SeerrSession, path: String, query: Map<String, String>, timeout: Double): ProviderJSON {
+    val url = api(session.server, "/$path").newBuilder().apply {
+      // a bare colon, plus or star in a query is a 400 in seerr, so every reserved character is encoded
+      for ((name, value) in query.toSortedMap()) addEncodedQueryParameter(name, percentEncodedForProvider(value, providerQueryAllowed))
+    }.build()
+    val reply = try {
+      call(url, auth = Auth(session.method, session.secret), timeoutSeconds = ceil(timeout).toLong())
+    } catch (_: SeerrError) {
+      throw CatalogError.Unavailable
+    }
+    if (!reply.ok) throw CatalogError.HttpStatus(reply.status)
+    return withContext(Dispatchers.Default) { runCatching { ProviderJSON.decode(reply.text) }.getOrNull() } ?: throw CatalogError.InvalidResponse
   }
 
   /**
@@ -297,6 +348,8 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
     } catch (_: SeerrError) {
       throw SeerrError.Refused("Couldn’t reach Seerr. Try again in a moment.")
     }
+    // seerr answers 202 with only a message when every season is on the server or already asked for
+    if (reply.ok && (reply.json?.get("id") as? JsonPrimitive)?.intOrNull == null) throw SeerrError.Refused("Seerr has nothing left to request here.")
     if (reply.ok) return
     throw SeerrError.Refused(
       when {
@@ -312,10 +365,30 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
   }
 
   @Serializable
-  private data class Details(val mediaInfo: Info? = null, val seasons: List<DetailSeason>? = null)
+  private data class Details(val mediaInfo: Info? = null, val seasons: List<DetailSeason>? = null, val posterPath: String? = null)
 
   @Serializable
-  private data class Info(val status: Int? = null, val requests: List<InfoRequest>? = null, val seasons: List<InfoSeason>? = null)
+  private data class Info(
+    val status: Int? = null,
+    val requests: List<InfoRequest>? = null,
+    val seasons: List<InfoSeason>? = null,
+    val downloadStatus: List<InfoDownload>? = null,
+  )
+
+  @Serializable
+  private data class InfoDownload(
+    val status: String? = null,
+    val episode: InfoSeason? = null,
+    val size: Double? = null,
+    val sizeLeft: Double? = null,
+    val estimatedCompletionTime: String? = null,
+  )
+
+  @Serializable
+  private data class SearchPage(val results: List<SearchRow>? = null)
+
+  @Serializable
+  private data class SearchRow(val id: Int? = null, val mediaType: String? = null)
 
   @Serializable
   private data class InfoRequest(val id: Int? = null, val status: Int? = null, val is4k: Boolean? = null, val seasons: List<InfoSeason>? = null)
@@ -324,9 +397,19 @@ public class SeerrClient(session: OkHttpClient = NavigatorHttp.default) {
   private data class InfoSeason(val seasonNumber: Int? = null, val status: Int? = null)
 
   @Serializable
-  private data class DetailSeason(val seasonNumber: Int? = null, val name: String? = null, val episodeCount: Int? = null)
+  private data class DetailSeason(
+    val seasonNumber: Int? = null,
+    val name: String? = null,
+    val episodeCount: Int? = null,
+    val posterPath: String? = null,
+  )
+
+  /** Seerr sends TMDB's bare file path. Anything else is dropped, so a server can't point the app at another host. */
+  private fun poster(path: String?): String? =
+    path?.takeIf { posterPath.matches(it) }?.let { "https://image.tmdb.org/t/p/w342$it" }
 
   private companion object {
+    val posterPath = Regex("^/[\\w.-]+\\.(jpg|jpeg|png|webp)$", RegexOption.IGNORE_CASE)
     const val sessionCookieName = "connect.sid"
     const val MAX_REDIRECTS = 5
     val jsonType = "application/json".toMediaType()
@@ -356,24 +439,45 @@ public class SeerrSessionStore(private val store: SecureStore = SecureStore.defa
   }
 }
 
+/** The title a page or card asks Seerr about. [id] is its IMDb id, or `tmdb:603` when that is all there is. */
+public data class SeerrTitle(val type: SeerrMediaType, val id: String, val tmdbID: Int? = null) {
+  public constructor(title: CatalogTitle) : this(SeerrMediaType.forKind(title.kind), title.id, title.tmdbID)
+
+  internal val key: String get() = "${type.rawValue}-$id"
+}
+
 /**
  * The connected Seerr server for the whole app. Settings connects and
  * disconnects it, and title pages read it: [session] changes when either
  * happens, so an open page asks Seerr again.
+ *
+ * It keeps what Seerr said about each title, so a page a card prefetched
+ * draws its Request pill on the first frame. Pages still ask again.
  */
 public class SeerrAccount(
   private val store: SeerrSessionStore = SeerrSessionStore(),
   public val client: SeerrClient = SeerrClient(),
+  private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
+  /** An answer about a title. A null [status] means Seerr does not know it. */
+  public class Known internal constructor(public val status: SeerrTitleStatus.Ready?, internal val at: Long)
+
   private val _session = MutableStateFlow<SeerrSession?>(runCatching { store.load() }.getOrNull())
 
   /** The saved connection, or null when Seerr is not connected. */
   public val session: StateFlow<SeerrSession?> = _session.asStateFlow()
 
+  private val known = ConcurrentHashMap<String, Known>()
+
+  /** Reads on their way, shared by a card's prefetch, its poster and the page. */
+  private val running = ConcurrentHashMap<String, Deferred<SeerrTitleStatus>>()
+  private val tmdbIDs = ConcurrentHashMap<String, Int>()
+
   /** Connects and keeps the session. Throws [SeerrError.Refused] with the text to show. */
   public suspend fun connect(address: String, credentials: SeerrCredentials): SeerrSession {
     val connected = client.connect(address, credentials)
     store.save(connected)
+    forget()
     _session.value = connected
     return connected
   }
@@ -383,19 +487,88 @@ public class SeerrAccount(
     val current = _session.value
     store.delete()
     _session.value = null
+    forget()
     if (current != null) runCatchingCancellable { client.signOut(current) }
   }
 
-  /** How [tmdbID] stands on the connected server. [SeerrTitleStatus.NotConnected] without a connection. */
-  public suspend fun titleStatus(type: SeerrMediaType, tmdbID: Int): SeerrTitleStatus {
+  private fun forget() {
+    known.clear()
+    running.clear()
+    tmdbIDs.clear()
+  }
+
+  /** The last answer for [title], or null when nobody asked yet. */
+  public fun known(title: SeerrTitle): Known? = known[title.key]
+
+  /**
+   * How [title] stands on the connected server. Callers that ask at the same
+   * time share one request. [SeerrTitleStatus.NotConnected] without a connection.
+   */
+  public suspend fun titleStatus(title: SeerrTitle, metadata: MetadataClient): SeerrTitleStatus {
     val current = _session.value ?: return SeerrTitleStatus.NotConnected
-    return client.titleStatus(current, type, tmdbID)
+    val request = running.computeIfAbsent(title.key) {
+      scope.async {
+        try {
+          val id = tmdbID(title, metadata)
+          if (id == null) SeerrTitleStatus.unknownTitle else client.titleStatus(current, title.type, id)
+        } catch (_: SeerrError) {
+          SeerrTitleStatus.Failed("Couldn’t reach Seerr.")
+        }
+      }
+    }
+    try {
+      val status = request.await()
+      // an answer from a connection that changed meanwhile is not kept
+      if (_session.value === current && (status is SeerrTitleStatus.Ready || status == SeerrTitleStatus.unknownTitle)) {
+        remember(status as? SeerrTitleStatus.Ready, title)
+      }
+      return status
+    } finally {
+      if (request.isCompleted) running.remove(title.key, request)
+    }
+  }
+
+  private fun remember(status: SeerrTitleStatus.Ready?, title: SeerrTitle) {
+    if (known.size > KNOWN_LIMIT) known.clear()
+    known[title.key] = Known(status, System.nanoTime())
+  }
+
+  /** Asks ahead for a card on screen, at most once a minute. */
+  public suspend fun warm(title: SeerrTitle, metadata: MetadataClient) {
+    val entry = known[title.key]
+    if (entry != null && System.nanoTime() - entry.at < WARM_NANOS) return
+    titleStatus(title, metadata)
+  }
+
+  /** TMDB's poster through Seerr, for a title whose own source has none. */
+  public suspend fun poster(title: SeerrTitle, metadata: MetadataClient): String? {
+    val entry = known[title.key]
+    val status = if (entry != null) entry.status else titleStatus(title, metadata) as? SeerrTitleStatus.Ready
+    return status?.poster
+  }
+
+  private suspend fun tmdbID(title: SeerrTitle, metadata: MetadataClient): Int? {
+    (title.tmdbID ?: tmdbIDs[title.key])?.let { return it }
+    if (!title.id.startsWith("tt")) return null
+    val kind = if (title.type == SeerrMediaType.movie) CatalogKind.movie else CatalogKind.series
+    // the app's own TMDB lookup needs a token. without one, seerr finds the id with its own TMDB access.
+    val found = runCatchingCancellable { metadata.tmdbID(kind, title.id) }.getOrNull()
+      ?: _session.value?.let { client.tmdbID(it, title.id, title.type) }
+    return found?.also { tmdbIDs[title.key] = it }
   }
 
   /** Sends a request, then reads the title again. Throws [SeerrError.Refused] with the text to show. */
-  public suspend fun request(type: SeerrMediaType, tmdbID: Int, seasons: List<Int> = emptyList()): SeerrTitleStatus {
+  public suspend fun request(title: SeerrTitle, metadata: MetadataClient, seasons: List<Int> = emptyList()): SeerrTitleStatus {
     val current = _session.value ?: throw SeerrError.Refused("Connect Seerr in Settings first")
-    client.request(current, type, tmdbID, seasons)
-    return client.titleStatus(current, type, tmdbID)
+    val id = tmdbID(title, metadata) ?: throw SeerrError.Refused(SeerrTitleStatus.unknownTitle.error)
+    client.request(current, title.type, id, seasons)
+    val status = client.titleStatus(current, title.type, id)
+    if (status is SeerrTitleStatus.Ready && _session.value === current) remember(status, title)
+    return status
+  }
+
+  private companion object {
+    const val KNOWN_LIMIT = 200
+    const val WARM_NANOS = 60_000_000_000L
   }
 }

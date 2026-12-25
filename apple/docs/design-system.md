@@ -76,7 +76,8 @@ Nested groups hold colors for specific places:
 ### Motion
 
 `Motion` holds the shared curves: `reveal` (300 ms ease-out for artwork),
-`revealGentle`, `layerDissolve`, `select`, `pressIn` and `pressOut` (card
+`revealTile` (300 ms with a soft start, for channel logos: a flat tile of
+color looks like a blink on the ease-out curve), `revealGentle`, `layerDissolve`, `select`, `pressIn` and `pressOut` (card
 press springs), `buttonPressIn` and `buttonPressOut`, `segment` and `expand`.
 `cardPressScale` is 0.97. Check `accessibilityReduceMotion` before you
 animate; the components here already do.
@@ -137,7 +138,7 @@ defaults through NativeWind) or from the inline mobile style.
 
 | Role | Face | Size / line height | Tracking (em) | Mobile source |
 | --- | --- | --- | --- | --- |
-| `largeTitle` | SemiBold | 30 / 36 | -0.025 | Settings and Search titles, `text-3xl` |
+| `largeTitle` | SemiBold | 30 / 36 | -0.025 | Tab root titles, `text-3xl` |
 | `pageHeading` | SemiBold | 28 / 34 | | "Sign in to Jellyfin" |
 | `code` | SemiBold | 44 / 52 | 0.12 | Quick Connect code (native only) |
 | `title` | SemiBold | 24 / 32 | -0.025 | Section titles on roomy windows, `text-2xl` |
@@ -173,9 +174,9 @@ distance, so do not pass TV sizes yourself.
 
 ### Playback subtitles
 
-Keep text subtitles in Sunghyun Sans Medium with a black outline and no
-background box. Use the outline as the main contrast edge. Combine the
-outline and text fill into one compositing group before applying a single
+Keep text subtitles in Sunghyun Sans Medium with a black outline. There is no
+background box by default; the viewer can choose a translucent or solid one.
+Use the outline as the main contrast edge. Combine the outline and text fill into one compositing group before applying a single
 centered black shadow at 30% opacity with a 1-point radius. Do not apply a
 shadow to each outline copy. Keep the Thin, Strong and None outline choices.
 None disables both the outline and shadow. Use the same renderer in playback
@@ -268,6 +269,21 @@ To add an icon, add its name to
 `compact` and `compactIcon`. On tvOS all of these use the system focus
 styles.
 
+### Sheets
+
+Follow [Native sheets and drawers](../../DESIGN.md#native-sheets-and-drawers)
+for order, emphasis, words and glass. The Android app follows the same rules.
+On iOS:
+
+- Use the system sheet and its toolbar. `SheetCloseButton` closes it and
+  `SheetConfirmButton` confirms or ends an editing mode.
+- Put a mode's note in the section header, with its bulk action at the end.
+  Set `.textCase(nil)` on the header.
+- Give the list `.id(editing)` when a mode adds a note. A kept list holds its
+  scroll place and hides the note under the search field.
+- Use `Palette.foreground` or `Palette.glassMutedForeground` for text on the
+  sheet's glass.
+
 ### Artwork
 
 - `ArtworkImage(url:)` or `ArtworkImage(sources:)` loads server artwork into
@@ -293,7 +309,7 @@ styles.
   looks up every slide ahead of time, 3 titles at once. The lookup starts
   with the primary logo, and a colored logo stays hidden until it answers
   (at most 4 s), so neither the colored logo nor the text title shows
-  first. It needs a TMDB token.
+  first. It needs a TMDB token or a connected Seerr.
 - The hero and cards hand their title's IMDb ID to the title page in
   `TitleArtwork`, so the page finds the saved plain logo on its first
   frame. A page opened without it passes `waitsForPlainTitle` while its
@@ -367,7 +383,11 @@ Read `HapticsService` from the environment and play a `HapticFeedback`:
 haptics.play(.impact)
 ```
 
-The kinds are `selection`, `impact`, `carousel`, `railPress` and `railDot`.
+The kinds are the cases of `HapticFeedback` in NavigatorKit. A swipe that passes
+evenly spaced marks, such as the half hours of the live TV guide, uses
+`HapticDetent` and ticks until the fling stops, as a picker wheel does.
+`HapticThrottle` keeps the ticks at least 70 ms apart, so a hard fling does not
+buzz. A move the app makes, such as the Now button, stays quiet.
 `.haptic(_:trigger:)` plays one when a value changes. Nothing plays while
 the Haptic feedback setting is off, and tvOS has no haptics.
 
@@ -412,18 +432,56 @@ iOS 26; the custom floating pill is Android only. The system `TabView` is
 that same bar. It becomes the top tab bar on iPad and Apple TV.
 `.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
 
+Library, Live TV, Downloads and Search share one header: `tabRootTitle`,
+`AccountToolbarItem` (or `tabBarRowControls` on iPad) and
+`TabRootLargeTitle`. Controls that stay over the content, such as Live TV's
+groups or Search's field and type chips, start 12 points under the title.
+A filter under a tab's title is always `FilterChip`, never a segmented
+control.
+
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in
 Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it
 as a plain tab. The tab bar has no badges.
+
+Live TV is a fourth tab after Library, shown only when the server has a live TV
+library (`LiveTVModel.isAvailable`). It is not a chip in Library: a viewer
+finds a title by name and a channel by the clock. A server without live TV
+keeps the three tabs. The answer is saved per account, so the bar does not
+change shape at launch. The Home hero never features a program. Home shows
+the viewer's favorite channels in one rail after Continue Watching.
+
+In the guide a logo and its programs are one strip: 3:2 tiles as in the
+player, no gap between a tile and its programs, and 4 points between programs
+and between rows. Programs slide under the tile. Emerald means selected, so
+the rows do not use it: time that has passed is `foreground` at 8% over
+`muted` (10% drops the second line under 4.5:1), and one emerald mark in the
+time header points at now. The loading state is the guide itself with empty
+tiles and bars for words, never a separate skeleton page, because the times
+are known before the channels are.
+
+The live player has the film player's drawers. Channels takes the place of
+Chapters: the same button icon, a picture row (`DrawerRow` with
+`.channel`) and a list that opens at the current row and closes on a choice.
+Unlike Audio & subtitles, it opens while a channel loads or after one breaks,
+since that is when a viewer wants another channel. A row stays at two lines:
+the channel, then `ProgressCapsule` and the program in one gray. No channel
+numbers, favorite marks or next program, so more channels fit on screen.
+
+A control on a drawer's title line is a `PlayerDrawerButton`: the same
+interactive glass as the buttons over the video. The timing buttons stay flat,
+since they are part of a row. `PlayerDrawerSizes.titleButtonInset` places it,
+because an iPhone's drawer has the display's large corner and a bare icon at
+the rows' edge looks pushed into the curve.
+
 Ask Navigator is an action, so it opens from the account pill (`AccountPill`:
 the mark and the inset avatar in one glass capsule of two 44-point slots, at
-the top trailing edge of Home, Library and Downloads) and from the round
+the top trailing edge of every tab) and from the round
 button across from Back on title pages (`AskTitleControl`). Both call the
 `openAskNavigator` environment action, which is nil when Ask is off or not
 supported, so the buttons hide.
 
-The tab items set `tab-home`, `tab-library`, `tab-downloads`, `tab-search`
+The tab items set `tab-home`, `tab-live-tv`, `tab-library`, `tab-downloads`, `tab-search`
 and, on Apple TV, `tab-settings`.
 
 ### Routes and the router

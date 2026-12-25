@@ -1,5 +1,6 @@
 package app.navigator.ui.player.components
 
+import app.navigator.core.player.PlayerDrawerSizes
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -162,9 +163,9 @@ class PlayerMenuAndDrawerTest {
 
   @Test
   fun `chapter frames take a quarter of the drawer within bounds`() {
-    assertEquals(56.0, PlayerDrawerMetrics.chapterThumbnailWidth(180.0))
-    assertEquals(77.0, PlayerDrawerMetrics.chapterThumbnailWidth(308.0))
-    assertEquals(96.0, PlayerDrawerMetrics.chapterThumbnailWidth(420.0))
+    assertEquals(56.0, PlayerDrawerSizes.compact.chapterWidth(180.0))
+    assertEquals(77.0, PlayerDrawerSizes.compact.chapterWidth(308.0))
+    assertEquals(96.0, PlayerDrawerSizes.compact.chapterWidth(420.0))
   }
 
   @Test
@@ -290,5 +291,13 @@ class PlayerVideoGlassTest {
   private fun luminance(channel: Float): Double {
     val c = channel.toDouble()
     return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+  }
+
+  @Test
+  fun `the scrim's darkness follows its gradient`() {
+    assertEquals(0.49f, PlayerColors.scrimAlpha(-1f), 1e-4f)
+    assertEquals(0.22f, PlayerColors.scrimAlpha(0.4f), 1e-4f)
+    assertEquals(0.39f, PlayerColors.scrimAlpha(0.67f), 1e-4f)
+    assertEquals(0.88f, PlayerColors.scrimAlpha(1f), 1e-4f)
   }
 }

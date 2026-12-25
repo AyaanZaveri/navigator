@@ -1,5 +1,6 @@
 package app.navigator.core
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -53,14 +54,18 @@ public class JellyfinLibraryBrowseSource(private val service: JellyfinService) :
    * ignores the title sort returns a page out of order. Either way a jump would land in the wrong place.
    */
   private suspend fun checkedLetterIndex(query: LibraryQuery, first: String?): LibraryLetterIndex = coroutineScope {
-    // the top of the title sort, read beside the counts so the check adds no wait.
-    val sample = async {
-      val ascending = query.copy(sort = LibrarySort.title, order = LibrarySortOrder.ascending)
+    // the top of the title sort, read beside the counts so the check adds no wait. a page out of order settles it
+    // alone and drops the counts: they can take several seconds, and until then the screen shows a rail that cannot jump.
+    val ascending = query.copy(sort = LibrarySort.title, order = LibrarySortOrder.ascending)
+    // undispatched, so it goes out before the counts take every connection to the server.
+    val sample = async(start = CoroutineStart.UNDISPATCHED) {
       service.libraryPage(ascending, startIndex = 0, limit = LibraryLetterIndex.sortSampleMinimum * 3)
     }
-    val index = service.libraryLetterIndex(query, first)
+    val counts = async { service.libraryLetterIndex(query, first) }
+    val page = sample.await()
+    if (!LibraryLetterIndex.sortsByName(page.items.map { it.sortName })) throw LibraryLettersUnavailable("The server ignores the title sort.", page.total)
+    val index = counts.await()
     if (!index.honorsNameBounds) throw LibraryLettersUnavailable("The server ignores name bounds.", index.total)
-    if (!LibraryLetterIndex.sortsByName(sample.await().items.map { it.sortName })) throw LibraryLettersUnavailable("The server ignores the title sort.", index.total)
     index
   }
 

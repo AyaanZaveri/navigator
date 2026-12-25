@@ -58,6 +58,7 @@ import kotlinx.coroutines.delay
  * - When every source fails, it retries twice (after about 2 and 6 seconds,
  *   spread by [identity]), as `mobile/lib/artwork-retry.ts` does, then shows
  *   a Lucide film icon when [symbol] is on.
+ * - [fallback] finds one more source once every other one failed. The retries include it.
  * - [outline] draws the DESIGN.md inset image outline over the artwork, in
  *   [shape]. Clip the parent to the same shape.
  *
@@ -82,12 +83,19 @@ fun ArtworkImage(
   outline: Boolean = true,
   shape: Shape = RoundedCornerShape(0.dp),
   onDisplay: ((String?) -> Unit)? = null,
+  fallback: (suspend () -> String?)? = null,
 ) {
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
   val context = LocalContext.current
   val inspection = LocalInspectionMode.current
   val displayed by rememberUpdatedState(onDisplay)
+
+  val findMore by rememberUpdatedState(fallback)
+  var found by remember(sources) { mutableStateOf<String?>(null) }
+  // the film icon waits for the backup, so it does not flash before a poster
+  var asking by remember(sources) { mutableStateOf(fallback != null) }
+  val candidates = remember(sources, found) { sources + listOfNotNull(found) }
 
   // one pass through the sources per attempt; a retry starts the list again.
   var attempt by remember(sources) { mutableIntStateOf(0) }
@@ -97,9 +105,20 @@ fun ArtworkImage(
 
   LaunchedEffect(sources) { if (sources.isEmpty()) displayed?.invoke(null) }
   LaunchedEffect(exhausted, attempt) {
-    if (!exhausted || sources.isEmpty() || loaded) return@LaunchedEffect
+    if (!exhausted || loaded) return@LaunchedEffect
+    if (asking) {
+      val more = findMore?.invoke()?.takeIf { it !in sources }
+      asking = false
+      if (more != null) {
+        found = more
+        index = sources.size
+        exhausted = false
+        return@LaunchedEffect
+      }
+    }
+    if (candidates.isEmpty()) return@LaunchedEffect
     if (attempt == 0) displayed?.invoke(null)
-    val wait = ArtworkRetry.delay(attempt, identity ?: sources.first()) ?: return@LaunchedEffect
+    val wait = ArtworkRetry.delay(attempt, identity ?: candidates.first()) ?: return@LaunchedEffect
     delay(wait)
     attempt += 1
     index = 0
@@ -112,7 +131,7 @@ fun ArtworkImage(
       .clip(shape),
     contentAlignment = Alignment.Center,
   ) {
-    val url = sources.getOrNull(index)
+    val url = candidates.getOrNull(index)
     if (url != null && !exhausted && !inspection) {
       val imageLoader = SingletonImageLoader.get(context)
       // a memory hit draws on the first frame; anything else starts hidden and reveals.
@@ -147,13 +166,13 @@ fun ArtworkImage(
               displayed?.invoke(url)
             }
             is AsyncImagePainter.State.Error ->
-              if (index < sources.lastIndex) index += 1 else exhausted = true
+              if (index < candidates.lastIndex) index += 1 else exhausted = true
             else -> Unit
           }
         },
       )
     }
-    if (symbol && exhausted && !loaded) {
+    if (symbol && exhausted && !loaded && !asking) {
       LucideIcon(Lucide.film, size = 24.dp, tint = palette.mutedForeground)
     }
     if (outline) {

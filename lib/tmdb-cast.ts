@@ -9,9 +9,17 @@ export async function getMediaCast(id: string, type: "movie" | "series", names: 
     const fallback = { members: [...new Set(names)].slice(0, 30).map((name) => ({ id: name, name })) };
     if (await getMetadataProvider() === "cinemeta") return fallback;
     const token = await getTMDBToken();
-    if (!token) return fallback;
-
     const mediaType = type === "series" ? "tv" : "movie";
+    if (!token) {
+        const { seerrInPlaceOfTMDB } = await import("@/lib/server/tmdb-source");
+        if (!await seerrInPlaceOfTMDB()) return fallback;
+        const { tmdbIdForTitle, tmdbRequest } = await import("@/lib/tmdb-discovery");
+        const tmdbId = await tmdbIdForTitle(id, type).catch(() => undefined);
+        const credits = tmdbId ? await tmdbRequest<{ cast?: TMDBCastCredit[] }>(`${mediaType}/${tmdbId}/credits`).catch(() => null) : null;
+        const members = Array.isArray(credits?.cast) ? normalizeCast(credits.cast) : [];
+        return members.length ? { members, sourceUrl: `https://www.themoviedb.org/${mediaType}/${tmdbId}/cast` } : fallback;
+    }
+
     const tmdbId = await resolveTMDBId(id, type, token);
     if (!tmdbId) return fallback;
 

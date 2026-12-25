@@ -533,10 +533,11 @@ struct TitleScreen: View {
     }
 
     private var requestAction: AnyView? {
-        guard let type = seerrType, seerrTitle.isVisible, let status = seerrTitle.status else { return nil }
+        guard let type = seerrType, seerr?.session != nil else { return nil }
         let missing = access == .missing
+        // a missing title keeps one pill while seerr answers, so its words change in place.
         // in the library, only a show with seasons left to ask for needs seerr; play already covers the rest
-        guard missing || (type == .tv && status.isRequestable(for: .tv)) else { return nil }
+        guard missing || (type == .tv && seerrTitle.status?.isRequestable(for: .tv) == true) else { return nil }
         return AnyView(SeerrRequestPill(model: seerrTitle, type: type, title: seerrLookup, seasonHeader: !missing))
     }
     #else

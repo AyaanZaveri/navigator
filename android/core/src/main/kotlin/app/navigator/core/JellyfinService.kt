@@ -73,6 +73,7 @@ public class JellyfinService internal constructor(
   internal val libraryIndexMemory: LibraryIndexMemory = LibraryIndexMemory()
   internal val seriesProviderIDMemory: SeriesProviderIDMemory = SeriesProviderIDMemory()
   internal val userConfigurationWriter: UserConfigurationWriter = UserConfigurationWriter()
+  internal val liveGroupMemory: LiveGroupMemory = LiveGroupMemory()
 
   private val timedClients = ConcurrentHashMap<Double, ApiClient>()
 
@@ -286,7 +287,7 @@ public class JellyfinService internal constructor(
       http: OkHttpClient = NavigatorHttp.default,
       timeout: Double = requestTimeout,
     ): ApiClient {
-      val factory = OkHttpFactory(base = http)
+      val factory = OkHttpFactory(base = http.newBuilder().addInterceptor(NavigatorHttp.jsonBodyInterceptor).build())
       val jellyfin = createJellyfin {
         clientInfo = SdkClientInfo(name = info.name, version = info.version)
         deviceInfo = DeviceInfo(id = deviceID, name = info.deviceName)

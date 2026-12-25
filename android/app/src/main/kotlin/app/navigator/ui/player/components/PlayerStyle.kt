@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.navigator.core.IconElement
 import app.navigator.core.Lucide
 import app.navigator.core.SVGPath
+import app.navigator.core.player.PlayerDrawerSizes
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.toComposePath
 import app.navigator.ui.theme.Motion
@@ -37,14 +38,27 @@ import java.util.concurrent.ConcurrentHashMap
  * appearance, so these are fixed values and not palette tokens.
  */
 object PlayerColors {
+  /** The timeline's empty track, and what is loaded on top of it. */
+  val track = Color.White.copy(alpha = 0.26f)
+  val trackLoaded = Color.White.copy(alpha = 0.22f)
+
   /** The top and bottom legibility gradient behind the chrome. */
-  val scrim: Brush = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.49f),
-    0.22f to Color.Black.copy(alpha = 0.22f),
-    0.56f to Color.Black.copy(alpha = 0.22f),
-    0.78f to Color.Black.copy(alpha = 0.56f),
-    1f to Color.Black.copy(alpha = 0.88f),
-  )
+  val scrim: Brush by lazy { scrim(0f, Float.POSITIVE_INFINITY) }
+
+  /** [scrim] from [top] to [bottom], in px, for a surface that covers only a part of it. */
+  fun scrim(top: Float, bottom: Float): Brush =
+    Brush.verticalGradient(*scrimStops.map { (at, alpha) -> at to Color.Black.copy(alpha = alpha) }.toTypedArray(), startY = top, endY = bottom)
+
+  private val scrimStops = listOf(0f to 0.49f, 0.22f to 0.22f, 0.56f to 0.22f, 0.78f to 0.56f, 1f to 0.88f)
+
+  /** How dark [scrim] is [at] of the way down, 0 to 1. */
+  fun scrimAlpha(at: Float): Float {
+    val y = at.coerceIn(0f, 1f)
+    val next = scrimStops.indexOfFirst { it.first >= y }.coerceAtLeast(1)
+    val (from, a) = scrimStops[next - 1]
+    val (to, b) = scrimStops[next]
+    return a + (b - a) * (y - from) / (to - from)
+  }
 
   val time: Color = Color.White.copy(alpha = 0.72f)
   val metadata: Color = Color.White.copy(alpha = 0.78f)
@@ -97,6 +111,7 @@ object PlayerColors {
 
   val drawerSection: Color = Color.White.copy(alpha = 0.58f)
   val drawerDetail: Color = Color.White.copy(alpha = 0.58f)
+  val drawerProgressTrack: Color = Color.White.copy(alpha = 0.2f)
   val drawerRow: Color = Color.White.copy(alpha = 0.92f)
   val drawerSelectedFill: Color = Color.White.copy(alpha = 0.14f)
   val drawerIcon: Color = Color.White.copy(alpha = 0.62f)
@@ -130,11 +145,14 @@ object PlayerType {
   val errorDetail: TextStyle = TypeRole(NavigatorFace.regular, 14f, 20f).style
   val retry: TextStyle = TypeRole(NavigatorFace.semibold, 15f).style
   val loadingTitle: TextStyle = TypeRole(NavigatorFace.semibold, 24f).style
-  val drawerTitle: TextStyle = TypeRole(NavigatorFace.semibold, 17f).style
-  val drawerSection: TextStyle = TypeRole(NavigatorFace.semibold, 12f).style
-  val drawerRow: TextStyle = TypeRole(NavigatorFace.medium, 15f).style
-  val drawerDetail: TextStyle = TypeRole(NavigatorFace.regular, 13f).style.copy(fontFeatureSettings = tabular)
-  val drawerEmpty: TextStyle = TypeRole(NavigatorFace.regular, 14f, 20f).style
+  // drawer text is sized by the drawer: larger on a full-size tablet.
+  fun drawerTitle(sizes: PlayerDrawerSizes): TextStyle = TypeRole(NavigatorFace.semibold, sizes.titleFont.toFloat()).style
+  fun drawerSection(sizes: PlayerDrawerSizes): TextStyle = TypeRole(NavigatorFace.semibold, sizes.sectionFont.toFloat()).style
+  fun drawerRow(sizes: PlayerDrawerSizes): TextStyle = TypeRole(NavigatorFace.medium, sizes.rowFont.toFloat()).style
+  fun drawerDetail(sizes: PlayerDrawerSizes): TextStyle =
+    TypeRole(NavigatorFace.regular, sizes.detailFont.toFloat()).style.copy(fontFeatureSettings = tabular)
+  fun drawerEmpty(sizes: PlayerDrawerSizes): TextStyle =
+    TypeRole(NavigatorFace.regular, sizes.emptyFont.toFloat(), sizes.emptyFont.toFloat() * 20f / 14f).style
   val speedRow: TextStyle = TypeRole(NavigatorFace.medium, 15f).style.copy(fontFeatureSettings = tabular)
   fun skipPill(size: Float): TextStyle = TypeRole(NavigatorFace.semibold, size).style
   val upNextCaption: TextStyle = TypeRole(NavigatorFace.medium, 12f).style
@@ -186,6 +204,7 @@ enum class PlayerIcon(internal val lucide: Lucide?, internal val paths: List<Str
   captions(Lucide.captions),
   captionsOff(Lucide.captionsOff),
   listVideo(Lucide.listVideo),
+  layers(Lucide.layers),
   check(Lucide.check),
   chevronDown(Lucide.chevronDown),
   circleHelp(Lucide.circleHelp),

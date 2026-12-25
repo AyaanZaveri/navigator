@@ -39,6 +39,7 @@
     <string name="settings_glass_tab_bar">Liquid glass</string>
     <string name="settings_glass_tab_bar_footer">The tab bar, menus and the buttons at the top of each page bend and blur the page behind them, like glass. Other buttons get a glass edge. When it is off, the tab bar, menus and top buttons are frosted.</string>
     <string name="settings_about_header">About</string>
+    <string name="settings_privacy_policy">Privacy policy</string>
     <string name="settings_version">Version</string>
     <string name="settings_attribution">Movie and TV data by TMDB. Streaming availability by JustWatch (US). This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="settings_sign_out">Sign out</string>
@@ -78,7 +79,7 @@
     <string name="settings_prefer_trickplay">Prefer trickplay</string>
     <string name="settings_prefer_trickplay_footer">Use the server\'s preview images when it has them. Otherwise previews come from the video.</string>
     <string name="settings_streaming_quality">Streaming quality</string>
-    <string name="settings_streaming_quality_footer">Lower quality makes your Jellyfin server convert the video when needed.</string>
+    <string name="settings_streaming_quality_footer">Lower quality makes your Jellyfin server convert the video when needed. Servers that cannot convert play the original.</string>
     <string name="settings_streaming_quality_original">Original</string>
     <string name="settings_streaming_quality_mbps">%1$s Mbps</string>
 
@@ -105,9 +106,10 @@
     <string name="settings_subtitle_size">Text size</string>
     <string name="settings_subtitle_color">Text color</string>
     <string name="settings_subtitle_outline">Outline</string>
+    <string name="settings_subtitle_background">Background</string>
     <string name="settings_subtitle_reset">Reset to defaults</string>
     <string name="settings_second_subtitles_header">Second subtitles</string>
-    <string name="settings_second_subtitles_footer">A second text track shown with the main one, chosen in the player\'s Audio &amp; subtitles. Color, weight and outline follow the main subtitles.</string>
+    <string name="settings_second_subtitles_footer">A second text track shown with the main one, chosen in the player\'s Audio &amp; subtitles. Color, outline and background follow the main subtitles.</string>
     <string name="settings_second_subtitles_placement">Placement</string>
     <string name="settings_second_subtitles_placement_top">Top</string>
     <string name="settings_second_subtitles_placement_above">Above main</string>
@@ -115,7 +117,7 @@
     <string name="settings_second_subtitles_opacity">Opacity</string>
     <string name="settings_second_subtitles_opacity_value">%1$d%%</string>
     <string name="settings_subtitle_preview_text">Every story\nstarts somewhere.</string>
-    <string name="settings_subtitle_preview_description">Subtitle preview: %1$s, %2$s, %3$s outline</string>
+    <string name="settings_subtitle_preview_description">Subtitle preview: %1$s, %2$s, %3$s outline, %4$s background</string>
     <string name="settings_subtitle_size_small">Small</string>
     <string name="settings_subtitle_size_standard">Standard</string>
     <string name="settings_subtitle_size_large">Large</string>
@@ -127,6 +129,9 @@
     <string name="settings_subtitle_outline_thin">Thin</string>
     <string name="settings_subtitle_outline_strong">Strong</string>
     <string name="settings_subtitle_outline_none">None</string>
+    <string name="settings_subtitle_background_none">None</string>
+    <string name="settings_subtitle_background_translucent">Translucent</string>
+    <string name="settings_subtitle_background_solid">Solid</string>
 
     <!-- metadata, from MetadataSettingsSection.swift -->
     <string name="settings_metadata_header">Metadata source</string>
@@ -135,6 +140,7 @@
     <string name="settings_metadata_needs_tmdb">Needs a TMDB token</string>
     <string name="settings_metadata_open_tmdb">open the TMDB token page</string>
     <string name="settings_metadata_jellyfin_selected">Library titles use Jellyfin. Other titles use Cinemeta.</string>
+    <string name="settings_metadata_jellyfin_seerr_selected">Library titles use Jellyfin. Other titles use Seerr.</string>
     <string name="settings_metadata_provider_selected">Title details and discovery use %1$s.</string>
     <string name="settings_metadata_keys_header">API keys</string>
     <string name="settings_metadata_keys_footer">TMDB adds catalogs, title details and artwork. MDBList adds Rotten Tomatoes scores. Keys stay on this device.</string>
@@ -194,7 +200,7 @@
     <string name="licenses_use_ratings">Ratings</string>
     <string name="licenses_use_skip_timings">Skip timings</string>
     <string name="licenses_note_jellyfin">Navigator plays your library from the Jellyfin server you sign in to. The Jellyfin logo is licensed under CC BY-SA 4.0 by the Jellyfin contributors.</string>
-    <string name="licenses_note_tmdb">Navigator gets title details, artwork and logos from TMDB when you add a TMDB read access token. This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
+    <string name="licenses_note_tmdb">Navigator gets title details, artwork and logos from TMDB when you add a TMDB read access token or connect Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="licenses_note_cinemeta">Cinemeta is the catalog service from Stremio. Depending on your metadata source, Navigator gets title details and artwork from it.</string>
     <string name="licenses_note_mdblist">Navigator gets Rotten Tomatoes scores from MDBList when you add an MDBList API key.</string>
     <string name="licenses_note_imdb">Navigator shows IMDb ratings from your Jellyfin server or Cinemeta. IMDb, IMDbPro, STARmeter and all related logos are trademarks of IMDb.com, Inc. or its affiliates.</string>

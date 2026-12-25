@@ -9,17 +9,27 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.SurfaceView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -32,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
@@ -43,8 +54,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
+import app.navigator.player.ExoPlayerEngine
+import app.navigator.player.PlayerEngine
 import java.nio.ShortBuffer
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 
 /**
@@ -59,23 +74,26 @@ import kotlin.math.max
  * the copy thread, in floats, into a half-float bitmap. [videoGlass] draws
  * its slice of that under each control.
  *
- * Two glass bitmaps take turns: a blur always writes the one that is not
- * drawn, then the two swap. A new frame bumps a counter that only the draw
- * phase reads, so consumers redraw without recomposing.
+ * The player hands a frame to the surface up to 50ms before it shows, and
+ * `PixelCopy` reads that newest frame. So a copy starts when the player
+ * releases a frame ([frameReleased]) and is drawn when that frame shows.
+ *
+ * Three glass bitmaps take turns: one is drawn, and up to two wait for
+ * their frame's time. A new frame bumps a counter that only the draw phase
+ * reads, so consumers redraw without recomposing.
  */
 @Stable
 class PlayerBackdrop {
   /**
    * One published copy: the image, its blurred pixels (for [VideoVeil] to
-   * read the brightness under a control) and the surface's rect on screen
-   * when it was taken, in px.
+   * read the brightness under a control) and the rect the image covers on
+   * screen, in px: the surface when it was taken, and [PAD] around it.
    */
   class Frame(val image: ImageBitmap, val pixels: IntArray, val surface: Rect) {
     /**
-     * The image as a brush whose edge pixels stretch past it. Glass that
-     * reaches into the letterbox bars (the drawer runs the full height)
-     * carries the picture's edge on, as a blur would, instead of a flat
-     * black band with a hard line at the bar.
+     * The image as a brush whose edge pixels stretch past it. The image
+     * already holds the start of any black bar, blurred into the picture,
+     * so glass over a bar is dark, as the screen is there.
      */
     val brush: ShaderBrush = ShaderBrush(ImageShader(image, TileMode.Clamp, TileMode.Clamp))
 
@@ -83,7 +101,7 @@ class PlayerBackdrop {
      * How bright the blurred video is under [screen] (screen px), 0 to 1 in
      * gamma-encoded luma: half the mean and half the brightest of a 5 by 5
      * grid of samples, so one bright patch behind the glyph still counts.
-     * Outside the picture (letterbox bars) it reads the nearest edge, as [brush] draws it.
+     * Outside the image it reads the nearest edge, as [brush] draws it.
      */
     fun brightness(screen: Rect): Float {
       val width = image.width
@@ -110,6 +128,14 @@ class PlayerBackdrop {
     }
   }
 
+  /**
+   * The dark gradient between the video and the controls, as [PlayerScrim]
+   * draws it. The copy is of the video alone, so without this the glass
+   * was brighter than what is behind it, most of all at the bottom.
+   */
+  internal var scrimAlpha: () -> Float = { 0f }
+  internal var scrimBounds by mutableStateOf<Rect?>(null)
+
   private val mainHandler = Handler(Looper.getMainLooper())
   private var copyThread: HandlerThread? = null
   private var copyHandlerOrNull: Handler? = null
@@ -117,9 +143,13 @@ class PlayerBackdrop {
   private var source: Bitmap? = null
   // f16 copies keep an HDR surface's dark tones; some gpus cannot read back into f16.
   private var halfCopyFailures = 0
-  private val bitmaps = arrayOfNulls<Bitmap>(2)
-  private val pixelBuffers = arrayOfNulls<IntArray>(2)
-  private val images = arrayOfNulls<ImageBitmap>(2)
+  private val bitmaps = arrayOfNulls<Bitmap>(BUFFERS)
+  private val pixelBuffers = arrayOfNulls<IntArray>(BUFFERS)
+  private val images = arrayOfNulls<ImageBitmap>(BUFFERS)
+  // the glass bitmaps being written, or waiting for their frame's time.
+  private val busy = BooleanArray(BUFFERS)
+  // the newest frame the player released, by the time it shows. conflated: only the newest is worth a copy.
+  private val released = Channel<Long>(Channel.CONFLATED)
   private var frontIndex = -1
   private var front: Frame? = null
   private val version = mutableIntStateOf(0)
@@ -139,13 +169,25 @@ class PlayerBackdrop {
   // a digest of the last published copy, so a still picture does not redraw every control.
   private var publishedDigest = 0L
 
-  /**
-   * Copies in a row that matched the one before, so the copier can slow
-   * down over a still picture (paused, or a static shot). Main thread.
-   */
-  var unchangedCopies = 0
-    private set
+  /** True while a copy runs. Main thread. */
+  internal val copying: Boolean get() = inFlight
   private val location = IntArray(2)
+  private val rootLocation = IntArray(2)
+  // counts what makes a running copy useless: a new cover hides the picture it is of.
+  private var epoch = 0
+
+  /**
+   * True while something opaque lies over the video: the loading screen or
+   * an error. The glass then draws its plain fill. It kept the last copy
+   * before, so a control showed the old channel's colors on a black screen.
+   */
+  var covered: Boolean = false
+    set(value) {
+      if (field == value) return
+      field = value
+      epoch++
+      drop()
+    }
   // used only on the copy thread.
   private val blur = PlayerGlassBlur()
   private var sourceArgb = IntArray(0)
@@ -166,35 +208,52 @@ class PlayerBackdrop {
   fun attach(view: SurfaceView?) {
     if (view === surfaceView) return
     surfaceView = view
-    front = null
-    frontIndex = -1
-    publishedDigest = 0L
-    unchangedCopies = 0
     source = null
     bitmaps.fill(null)
     pixelBuffers.fill(null)
     images.fill(null)
+    drop()
+  }
+
+  /** Forgets the published copy, so the glass draws its plain fill until the next one. */
+  private fun drop() {
+    front = null
+    frontIndex = -1
+    publishedDigest = 0L
     version.intValue++
   }
 
+  /** The player gave the surface a frame that shows at [showsAtNanos] (`System.nanoTime`). Any thread. */
+  fun frameReleased(showsAtNanos: Long) {
+    released.trySend(showsAtNanos)
+  }
+
+  /** Waits up to [millis] for the player's next frame, and returns when it shows in uptime millis, or 0. */
+  internal suspend fun nextFrame(millis: Long): Long =
+    // uptimeMillis and nanoTime read the same clock.
+    withTimeoutOrNull(millis) { released.receive() }?.let { it / 1_000_000 } ?: 0L
+
   /**
-   * Starts one copy of the current video frame, unless one is still
-   * running or a recent copy failed. Call it on the main thread.
+   * Starts one copy of the newest video frame, unless one is still running
+   * or a recent copy failed. The glass draws it at [showsAt] (uptime
+   * millis), or at once when that has passed. Call it on the main thread.
    */
-  fun requestCopy() {
+  fun requestCopy(showsAt: Long = 0L) {
     val view = surfaceView ?: return
+    if (covered) return
     if (inFlight || SystemClock.uptimeMillis() < retryAt) return
     val width = view.width
     val height = view.height
     val surface = view.holder.surface
     if (width <= 0 || height <= 0 || !surface.isValid) return
-    val backIndex = if (frontIndex == 0) 1 else 0
-    val glassSize = copySize(width, height)
+    val backIndex = (0 until BUFFERS).firstOrNull { it != frontIndex && !busy[it] } ?: return
+    val pictureSize = copySize(width, height)
+    val glassSize = IntSize(pictureSize.width + 2 * PAD, pictureSize.height + 2 * PAD)
     val lift = hdr
     // an hdr copy into 8-bit loses its dark tones to rounding, so it reads back into half floats.
     val sourceConfig = if (lift && halfCopyFailures < HALF_COPY_TRIES) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
-    val sourceWidth = glassSize.width * 2
-    val sourceHeight = glassSize.height * 2
+    val sourceWidth = pictureSize.width * 2
+    val sourceHeight = pictureSize.height * 2
     val copyTarget = source?.takeIf { it.width == sourceWidth && it.height == sourceHeight && it.config == sourceConfig }
       ?: createBitmap(sourceWidth, sourceHeight, sourceConfig).also { source = it }
     val reused = bitmaps[backIndex]?.takeIf { it.width == glassSize.width && it.height == glassSize.height }
@@ -207,23 +266,35 @@ class PlayerBackdrop {
     val pixels = pixelBuffers[backIndex] ?: return
     // the rect travels with the request, so a frame always maps with the layout it was taken in.
     view.getLocationOnScreen(location)
-    val rect = Rect(location[0].toFloat(), location[1].toFloat(), (location[0] + width).toFloat(), (location[1] + height).toFloat())
+    val left = location[0]
+    val top = location[1]
+    val root = view.rootView
+    root.getLocationOnScreen(rootLocation)
+    // a picture that reaches the screen's edge has no bar there, and its own edge goes on.
+    val bars = PlayerGlassBlur.Bars(
+      left = left > rootLocation[0] + 1,
+      top = top > rootLocation[1] + 1,
+      right = left + width < rootLocation[0] + root.width - 1,
+      bottom = top + height < rootLocation[1] + root.height - 1,
+    )
+    val padX = PAD * width / pictureSize.width.toFloat()
+    val padY = PAD * height / pictureSize.height.toFloat()
+    val rect = Rect(left - padX, top - padY, left + width + padX, top + height + padY)
+    val requested = epoch
     inFlight = true
+    busy[backIndex] = true
     val publish = { result: Int, digest: Long ->
-      inFlight = false
-      if (view === surfaceView) {
+      busy[backIndex] = false
+      if (view === surfaceView && requested == epoch) {
         if (result == PixelCopy.SUCCESS) {
           if (sourceConfig == Bitmap.Config.RGBA_F16) halfCopyFailures = 0
           // a paused picture copies the same pixels again and again; only a change
           // (or a moved surface) swaps the bitmaps and redraws the glass.
           if (digest != publishedDigest || front?.surface != rect || frontIndex == -1) {
-            unchangedCopies = 0
             publishedDigest = digest
             frontIndex = backIndex
             front = Frame(image, pixels, rect)
             version.intValue++
-          } else {
-            unchangedCopies++
           }
         } else {
           if (sourceConfig == Bitmap.Config.RGBA_F16) halfCopyFailures++
@@ -233,12 +304,17 @@ class PlayerBackdrop {
         }
       }
     }
+    // the next copy can start right away; only the drawing waits for the frame.
+    val finish = { result: Int, digest: Long ->
+      mainHandler.post { inFlight = false }
+      mainHandler.postAtTime({ publish(result, digest) }, max(showsAt - DRAW_MILLIS, SystemClock.uptimeMillis()))
+    }
     val handler = copyHandler()
     val finished = PixelCopy.OnPixelCopyFinishedListener { result ->
       // one blur of the small copy here replaces a render effect per control per frame,
       // which kept the render thread past its 120hz deadline on a pixel 10.
-      val digest = if (result == PixelCopy.SUCCESS) process(copyTarget, target, pixels, lift) else 0L
-      mainHandler.post { publish(result, digest) }
+      val digest = if (result == PixelCopy.SUCCESS) process(copyTarget, target, pixels, lift, bars) else 0L
+      finish(result, digest)
     }
     // up to android 13 the request waits for the readback on the calling thread,
     // so it runs off the main thread, and so does the blur.
@@ -247,22 +323,22 @@ class PlayerBackdrop {
         PixelCopy.request(surface, copyTarget, finished, handler)
       } catch (_: IllegalArgumentException) {
         // the surface went away after the check.
-        mainHandler.post { publish(PixelCopy.ERROR_SOURCE_INVALID, 0L) }
+        finish(PixelCopy.ERROR_SOURCE_INVALID, 0L)
       }
     }
   }
 
   /** Averages, blurs and writes one copy into [target] and [pixels]. Copy thread only. */
-  private fun process(copy: Bitmap, target: Bitmap, pixels: IntArray, lift: Boolean): Long {
+  private fun process(copy: Bitmap, target: Bitmap, pixels: IntArray, lift: Boolean, bars: PlayerGlassBlur.Bars): Long {
     val count = copy.width * copy.height
     if (copy.config == Bitmap.Config.RGBA_F16) {
       if (sourceHalf.size != count * 4) sourceHalf = ShortArray(count * 4)
       copy.copyPixelsToBuffer(ShortBuffer.wrap(sourceHalf))
-      blur.readHalf(sourceHalf, copy.width, copy.height, lift)
+      blur.readHalf(sourceHalf, copy.width, copy.height, lift, PAD, bars)
     } else {
       if (sourceArgb.size != count) sourceArgb = IntArray(count)
       copy.getPixels(sourceArgb, 0, copy.width, 0, 0, copy.width, copy.height)
-      blur.readArgb(sourceArgb, copy.width, copy.height, lift)
+      blur.readArgb(sourceArgb, copy.width, copy.height, lift, PAD, bars)
     }
     blur.blur(BLUR_PASS_RADIUS)
     val glassCount = target.width * target.height
@@ -291,6 +367,9 @@ class PlayerBackdrop {
     // the glass is 1/8 of the surface, near 374x168 on a 2992x1344 screen: cheap to blur
     // and upload, and the blur hides the upscale. the copy is twice that on each side.
     private const val DOWNSCALE = 8
+    private const val BUFFERS = 3
+    // about two display frames: what a redraw takes to reach the screen.
+    private const val DRAW_MILLIS = 24L
     private const val RETRY_MILLIS = 100L
     private const val HALF_COPY_TRIES = 3
 
@@ -307,6 +386,9 @@ class PlayerBackdrop {
     // three box passes of radius 4 at 1/8 scale come to about a 20dp gaussian on screen,
     // the radius the app's other glass uses, so the slice reads as frost, not as picture.
     private const val BLUR_PASS_RADIUS = 4
+
+    // the three passes reach this far together, and one more pixel is the bar's own black.
+    private const val PAD = 3 * BLUR_PASS_RADIUS + 1
 
     /** The glass's size for a surface of [width] by [height] px: 1/8 on each side, at least 1. */
     fun copySize(width: Int, height: Int): IntSize = IntSize(max(1, width / DOWNSCALE), max(1, height / DOWNSCALE))
@@ -339,24 +421,35 @@ fun rememberPlayerBackdrop(): PlayerBackdrop {
 val LocalPlayerBackdrop = staticCompositionLocalOf<PlayerBackdrop?> { null }
 
 /**
- * Drives [backdrop]'s copies. While [active] it copies about 30 times a
- * second, playing or paused, so a seek, a scrub or a buffering frame shows
- * in the glass right away, as live glass does. A copy that matches the last
- * one publishes nothing, so a still picture costs a small copy and no
- * redraw. It keeps copying briefly after [active] turns off, so the chrome
- * fades out over a moving picture, then stops entirely.
+ * Drives [backdrop]'s copies. While [active] it copies as the player
+ * releases frames, up to about 30 a second, so the glass keeps time with
+ * the picture. A seek while paused releases a frame too. With no new frame
+ * it still copies 5 times a second, since the surface can move or change
+ * size. A copy that matches the last one publishes nothing, so a still
+ * picture costs a small copy and no redraw. It keeps copying briefly after
+ * [active] turns off, so the chrome fades out over a moving picture, then
+ * stops entirely. [covered] is true while the loading screen or an error
+ * hides the video.
  */
 @Composable
-fun PlayerBackdropCopier(backdrop: PlayerBackdrop, active: Boolean) {
+fun PlayerBackdropCopier(backdrop: PlayerBackdrop, engine: PlayerEngine?, active: Boolean, covered: Boolean) {
+  SideEffect { backdrop.covered = covered }
+  DisposableEffect(backdrop, engine) {
+    val player = engine as? ExoPlayerEngine
+    player?.onFrameReleased = backdrop::frameReleased
+    onDispose { player?.onFrameReleased = null }
+  }
   LaunchedEffect(backdrop, active) {
     val stopAt = if (active) Long.MAX_VALUE else SystemClock.uptimeMillis() + LINGER_MILLIS
-    // video runs at 24 to 60 fps; copying on every 120hz frame redrew every control four
-    // times per picture, and waiting on each frame woke the main thread at 120hz. a timed
-    // wait copies about 30 times a second. this used to key on playing, and a seek
-    // (playing -> buffering -> playing) left the glass on the old picture for up to a second.
+    // a timer here ran out of step with the video, and slowed down over a still shot,
+    // so the glass kept the old scene for up to a quarter second after a cut.
+    var showsAt = 0L
     while (SystemClock.uptimeMillis() < stopAt) {
-      backdrop.requestCopy()
-      delay(copyInterval(backdrop.unchangedCopies))
+      val started = SystemClock.uptimeMillis()
+      backdrop.requestCopy(showsAt)
+      // a copy slower than the video skips frames instead of queueing them.
+      do delay(COPY_STEP_MILLIS) while (backdrop.copying || SystemClock.uptimeMillis() - started < COPY_INTERVAL_MILLIS)
+      showsAt = backdrop.nextFrame(IDLE_COPY_INTERVAL_MILLIS)
     }
   }
 }
@@ -364,22 +457,12 @@ fun PlayerBackdropCopier(backdrop: PlayerBackdrop, active: Boolean) {
 // a little over the 160ms chrome fade-out.
 private const val LINGER_MILLIS = 240L
 
-// about 30 copies a second.
-private const val COPY_INTERVAL_MILLIS = 32L
+// a little under two frames of 60 fps video, so it copies every second one, and every frame of a film.
+private const val COPY_INTERVAL_MILLIS = 28L
+private const val COPY_STEP_MILLIS = 4L
 
-// about 5 a second over a still picture: a seek while paused still reaches the glass within a beat.
+// about 5 a second with no new frame.
 private const val IDLE_COPY_INTERVAL_MILLIS = 200L
-
-// a few repeats first, so a slow scene or a brief freeze does not drop to the idle rate.
-private const val IDLE_AFTER_COPIES = 4
-
-/**
- * The wait before the next copy: the full rate while the picture moves,
- * the idle rate once [unchanged] copies in a row matched. A paused player
- * with its controls up copied and blurred the same frame 30 times a second.
- */
-internal fun copyInterval(unchanged: Int): Long =
-  if (unchanged >= IDLE_AFTER_COPIES) IDLE_COPY_INTERVAL_MILLIS else COPY_INTERVAL_MILLIS
 
 /**
  * True where [videoGlass] draws the video. The blur itself runs on the CPU,
@@ -436,6 +519,32 @@ class VideoVeil(
 internal fun luma(argb: Int): Float =
   (0.2126f * ((argb shr 16) and 0xFF) + 0.7152f * ((argb shr 8) and 0xFF) + 0.0722f * (argb and 0xFF)) / 255f
 
+/** The legibility gradient over the video at [alpha], which the glass above it also shows. */
+@Composable
+fun PlayerScrim(alpha: () -> Float) {
+  val backdrop = LocalPlayerBackdrop.current
+  val current by rememberUpdatedState(alpha)
+  if (backdrop != null) {
+    DisposableEffect(backdrop) {
+      backdrop.scrimAlpha = { current() }
+      onDispose { backdrop.scrimBounds = null }
+    }
+  }
+  Box(
+    Modifier
+      .fillMaxSize()
+      .onGloballyPositioned { coordinates ->
+        val size = coordinates.size
+        backdrop?.scrimBounds = Rect(
+          coordinates.localToScreen(Offset.Zero),
+          coordinates.localToScreen(Offset(size.width.toFloat(), size.height.toFloat())),
+        )
+      }
+      .graphicsLayer { this.alpha = alpha() }
+      .background(PlayerColors.scrim),
+  )
+}
+
 /**
  * Glass over the video: the blurred slice of the [LocalPlayerBackdrop]
  * frame that lies under this element, with [veil] over it, then the
@@ -473,6 +582,17 @@ private class VideoGlassNode(var veil: VideoVeil, var fallback: Color) :
   CompositionLocalConsumerModifierNode {
 
   private var bounds: Rect? = null
+
+  private var scrimBrush: Brush? = null
+  private var scrimTop = 0f
+  private var scrimBottom = 0f
+
+  private fun scrimBrush(top: Float, bottom: Float): Brush {
+    scrimBrush?.takeIf { top == scrimTop && bottom == scrimBottom }?.let { return it }
+    scrimTop = top
+    scrimBottom = bottom
+    return PlayerColors.scrim(top, bottom).also { scrimBrush = it }
+  }
 
   override fun onDetach() {
     bounds = null
@@ -516,12 +636,21 @@ private class VideoGlassNode(var veil: VideoVeil, var fallback: Color) :
           drawRect(
             brush = frame.brush,
             topLeft = Offset(left, top),
-            size = androidx.compose.ui.geometry.Size(size.width / sx, size.height / sy),
+            size = Size(size.width / sx, size.height / sy),
           )
         }
       }
     }
-    val brightness = frame.brightness(screen)
+    val scrim = backdrop.scrimBounds?.takeIf { it.height > 0f }
+    val scrimAlpha = if (scrim == null) 0f else backdrop.scrimAlpha()
+    var brightness = frame.brightness(screen)
+    if (scrim != null && scrimAlpha > 0f) {
+      // in this element's own coordinates, so only the part behind it is drawn.
+      val top = (scrim.top - screen.top) * ky
+      val bottom = (scrim.bottom - screen.top) * ky
+      drawRect(scrimBrush(top, bottom), alpha = scrimAlpha)
+      brightness *= 1f - scrimAlpha * PlayerColors.scrimAlpha((screen.center.y - scrim.top) / scrim.height)
+    }
     drawRect(veil.color, alpha = veil.alpha(brightness))
     val lift = veil.liftAlpha(brightness)
     if (lift > 0f) drawRect(Color.White, alpha = lift)

@@ -1,0 +1,388 @@
+import Foundation
+import Observation
+
+/// Live TV for one signed-in user: whether the server has it, its channel
+/// groups, the favorites, and the guide of the chosen group.
+@MainActor
+@Observable
+public final class LiveTVModel {
+    /// The server has live TV, so the app shows its tab.
+    public private(set) var isAvailable: Bool
+    /// The provider's groups or the kinds of program. Nil while they load.
+    public private(set) var groups: [LiveChannelGroup]?
+    public private(set) var selected: LiveChannelGroup
+    /// The names of the provider's groups the viewer does not want to see.
+    /// Their channels leave the guide and Search. Favorites always stay.
+    public private(set) var hiddenGroups: Set<String>
+    public private(set) var guide: LiveGuideStore
+    /// The favorite channels, each with what is on now.
+    public private(set) var favorites: [LiveChannel] = []
+
+    public let source: any LiveTVSource
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let accountKey: String
+    @ObservationIgnored private var origins: [String: LiveOrigin] = [:]
+    private var pictures: [String: PlayerVideoFacts]
+    /// The version whose picture is being read now.
+    public private(set) var measuringID: String?
+    /// A check the viewer asked for is running.
+    public private(set) var isChecking = false
+    /// When a version last gave no stream.
+    private var misses: [String: Date] = [:]
+    /// The versions that gave no picture, so they are not asked again and again.
+    @ObservationIgnored private var unmeasured: Set<String> = []
+    @ObservationIgnored private var measuring: Task<Void, Never>?
+    @ObservationIgnored private var measurements = 0
+    @ObservationIgnored private let closingTime: Duration
+    /// What the guide on screen leaves out.
+    @ObservationIgnored private var guideHides: Set<String>
+
+    /// Enough for a Home rail and for channel up and down.
+    static let favoriteLimit = 100
+
+    /// The waits before the groups are asked for again after a failure.
+    @ObservationIgnored private let groupRetries: [Duration]
+
+    public init(source: any LiveTVSource, accountKey: String, defaults: UserDefaults = .standard,
+                groupRetries: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], closingTime: Duration = .seconds(2)) {
+        self.source = source
+        self.closingTime = closingTime
+        pictures = defaults.data(forKey: "livetv.pictures.\(accountKey)").flatMap { try? JSONDecoder().decode([String: PlayerVideoFacts].self, from: $0) } ?? [:]
+        self.groupRetries = groupRetries
+        self.defaults = defaults
+        self.accountKey = accountKey
+        // the last answer, so the tab does not pop into the bar on every launch.
+        isAvailable = defaults.bool(forKey: "livetv.available.\(accountKey)")
+        let group = Self.savedGroup(defaults.string(forKey: "livetv.group.\(accountKey)"))
+        selected = group
+        let hidden = Set(defaults.stringArray(forKey: "livetv.hidden.\(accountKey)") ?? [])
+        hiddenGroups = hidden
+        guideHides = hidden
+        guide = LiveGuideStore(group: group, source: source, hidden: group == .all ? hidden : [])
+    }
+
+    /// Every group the guide offers, in order.
+    public var choices: [LiveChannelGroup] { [.all, .favorites] + (groups ?? []).filter { !isHidden($0) } }
+
+    /// The groups the viewer can hide.
+    public var providerGroups: [LiveChannelGroup] {
+        (groups ?? []).filter { if case .named = $0 { true } else { false } }
+    }
+
+    public func isHidden(_ group: LiveChannelGroup) -> Bool {
+        if case let .named(name) = group { hiddenGroups.contains(name) } else { false }
+    }
+
+    /// Hides or shows groups. The guide follows with `applyHidden()`, so
+    /// that a viewer who hides ten groups loads the list once.
+    public func setHidden(_ hidden: Bool, _ groups: [LiveChannelGroup]) {
+        let names = groups.compactMap { if case let .named(name) = $0 { name } else { nil } }
+        if hidden { hiddenGroups.formUnion(names) } else { hiddenGroups.subtract(names) }
+        defaults.set(hiddenGroups.sorted(), forKey: "livetv.hidden.\(accountKey)")
+    }
+
+    /// Loads the guide again without the groups hidden since the last time.
+    public func applyHidden() {
+        if isHidden(selected) { return select(.all) }
+        guard selected == .all, guideHides != hiddenGroups else { return }
+        openGuide(.all)
+    }
+
+    /// Asks whether the server has live TV. A failure keeps the last answer.
+    public func checkAvailability() async {
+        guard let available = try? await source.hasLiveTV() else { return }
+        isAvailable = available
+        defaults.set(available, forKey: "livetv.available.\(accountKey)")
+        if available { await refreshFavorites() }
+    }
+
+    /// Loads the groups once, and the first channels.
+    public func start() async {
+        async let channels: Void = guide.start()
+        await loadGroups()
+        await channels
+    }
+
+    /// An empty answer is asked for again the next time the tab opens: a
+    /// server that has just started can have its channels before its groups.
+    private func loadGroups() async {
+        guard groups?.isEmpty ?? true else { return }
+        // one failed request must not hide the groups until the app starts again.
+        for wait in [.zero] + groupRetries {
+            if wait > .zero { try? await Task.sleep(for: wait) }
+            guard !Task.isCancelled else { return }
+            guard let found = try? await source.liveGroups() else { continue }
+            groups = found
+            // a saved group the provider no longer has.
+            if !choices.contains(selected) { select(.all) }
+            return
+        }
+    }
+
+    public func select(_ group: LiveChannelGroup) {
+        guard group != selected else { return }
+        selected = group
+        openGuide(group)
+        defaults.set(group.id, forKey: "livetv.group.\(accountKey)")
+    }
+
+    private func openGuide(_ group: LiveChannelGroup) {
+        guideHides = hiddenGroups
+        // a group on its own has nothing to leave out, and favorites always show.
+        guide = LiveGuideStore(group: group, source: source, hidden: group == .all ? hiddenGroups : [])
+        let guide = guide
+        Task { await guide.start() }
+    }
+
+    public func refresh() async {
+        async let favorites: Void = refreshFavorites()
+        if groups?.isEmpty ?? true, let found = try? await source.liveGroups() { groups = found }
+        await guide.reload()
+        await favorites
+    }
+
+    /// Reads the favorites and what is on them now.
+    public func refreshFavorites(now: Date = .now) async {
+        guard let page = try? await source.liveChannels(in: .favorites, startIndex: 0, limit: Self.favoriteLimit) else { return }
+        // a server that ignores the filter returns every channel.
+        let named = await source.named(page.channels.filter(\.isFavorite))
+        let found = await withCurrentPrograms(LiveChannelMerger(named).rows, now: now)
+        guard !Task.isCancelled else { return }
+        favorites = found
+    }
+
+    /// The channels with what is on now. Without a schedule they come back as they are.
+    public func withCurrentPrograms(_ channels: [LiveChannel], now: Date = .now) async -> [LiveChannel] {
+        guard !channels.isEmpty,
+              let programs = try? await source.livePrograms(for: channels, from: now, to: now) else { return channels }
+        let airing = Dictionary(programs.filter { $0.isAiring(at: now) }.map { ($0.channelID, $0) }, uniquingKeysWith: { first, _ in first })
+        return channels.map { channel in
+            var channel = channel
+            channel.current = airing[channel.id]
+            return channel
+        }
+    }
+
+    // MARK: Search and versions
+
+    /// Channels whose name matches, one for all the copies of each.
+    public func search(_ term: String, limit: Int = 20) async throws -> [LiveChannel] {
+        let found = await source.named(try await find(Self.spellings(of: term)).filter { !$0.isIn(hiddenGroups) })
+        return Array(LiveChannelMerger(found).rows.bestMatches(for: term).prefix(limit))
+    }
+
+    /// Every one of the server's channels that shows the same as this one,
+    /// the ones to try first at the start.
+    // a rail or a group can have one copy of a channel while the server has more.
+    public func versions(of channel: LiveChannel) async -> [LiveChannel] {
+        var merged = LiveChannelMerger([channel])
+        if let row = guide.row(like: channel.identity) { merged.add(row) }
+        if let found = try? await find(Self.clues(to: merged.rows[0].versions)) {
+            for copy in found where copy.identity == channel.identity && !copy.isIn(hiddenGroups) { merged.add(copy) }
+        }
+        return merged.rows[0].bestFirst
+    }
+
+    /// The answers to some searches, in order.
+    private func find(_ terms: [String]) async throws -> [LiveChannel] {
+        let source = source
+        return try await withThrowingTaskGroup(of: (Int, [LiveChannel]).self) { group in
+            for (index, term) in terms.enumerated() { group.addTask { (index, try await source.searchLiveChannels(term)) } }
+            var answers: [Int: [LiveChannel]] = [:]
+            for try await (index, found) in group { answers[index] = found }
+            return answers.sorted { $0.key < $1.key }.flatMap(\.value)
+        }
+    }
+
+    /// What to search for to find every copy of a channel.
+    // the server compares letters: "CBS (EAST)" does not find "CBS EAST", and "LA OTRA" does not find "LAOTRA".
+    static func clues(to versions: [LiveChannel]) -> [String] {
+        var clues: [String] = []
+        for version in versions {
+            // every copy of a local station has its call sign.
+            if let sign = version.identity.firstMatch(of: #/^us/=([a-z]+)/#)?.1 { return [String(sign)] }
+            let words = version.plainName.split { !$0.isLetter && !$0.isNumber && $0 != "&" && $0 != "+" }.map(String.init)
+            let bare = words.joined(separator: " ")
+            clues += spellings(of: version.plainName) + [bare, words.joined()]
+            if version.identity.hasPrefix("us/") {
+                // "CBS" alone finds a thousand local stations, more than one answer holds.
+                let coast = version.identity.hasSuffix("-west") ? "West" : "East"
+                clues += ["\(bare) \(coast)", "\(bare) (\(coast))"]
+            }
+            // the guide's name for it can be the one another provider uses.
+            if version.name != version.serverName { clues += spellings(of: version.name) }
+            if let long = words.max(by: { $0.count < $1.count }), long.count > 4 { clues.append(long) }
+        }
+        var seen = Set<String>()
+        return Array(clues.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.prefix(8))
+    }
+
+    /// A name with and without a space before each number.
+    static func spellings(of name: String) -> [String] {
+        let apart = name.replacing(/(\p{L})(\d)/) { "\($0.1) \($0.2)" }, joined = name.replacing(/(\p{L})\s+(\d)/) { "\($0.1)\($0.2)" }
+        return [name, apart, joined].reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    /// The version the viewer chose for a channel the last time.
+    public func chosenVersion(of channel: LiveChannel) -> String? { choices(of: "livetv.versions")[channel.identity] }
+
+    public func choose(_ versionID: String, of channel: LiveChannel) {
+        var all = choices(of: "livetv.versions")
+        all[channel.identity] = versionID
+        defaults.set(all, forKey: "livetv.versions.\(accountKey)")
+    }
+
+    /// The picture of a version, when this device has seen it.
+    // the server does not know it before something opens the stream.
+    public func picture(of versionID: String) -> PlayerVideoFacts? { pictures[versionID] }
+
+    public func remember(picture: PlayerVideoFacts, of versionID: String) {
+        let facts = pictures[versionID]?.updated(with: picture) ?? picture
+        guard pictures[versionID] != facts else { return }
+        pictures[versionID] = facts
+        defaults.set(try? JSONEncoder().encode(pictures), forKey: "livetv.pictures.\(accountKey)")
+    }
+
+    /// Whether no stream came the last time this device tried the version.
+    // a provider's bad moment passes, so the note does too.
+    public func didNotOpen(_ versionID: String) -> Bool {
+        misses[versionID].map { Date.now.timeIntervalSince($0) < 3600 } ?? false
+    }
+
+    public func note(opened: Bool, _ versionID: String) {
+        if !opened { misses[versionID] = .now } else if misses[versionID] != nil { misses[versionID] = nil }
+    }
+
+    /// Learns the pictures of a channel's versions, one at a time, while
+    /// `own` plays or after it closed. Nil means that nothing plays, so
+    /// every provider is free. `again` names versions to look at even when
+    /// their picture is known. `measure` throws when no stream comes.
+    // most providers allow one stream at a time and cut off the older one. so
+    // while a version plays only other providers get asked, and after it only its own.
+    public func measurePictures(of versions: [LiveChannel], besides own: LiveChannel?, playing: Bool, again: Set<String> = [],
+                                with measure: @escaping @Sendable (LiveChannel) async throws -> PlayerVideoFacts?) {
+        let before = measuring
+        before?.cancel()
+        measurements += 1
+        let mine = measurements
+        isChecking = !again.isEmpty
+        measuring = Task { [weak self] in
+            await before?.value
+            await self?.look(at: versions, besides: own, playing: playing, again: again, with: measure)
+            guard let self, measurements == mine else { return }
+            isChecking = false
+        }
+    }
+
+    private func look(at versions: [LiveChannel], besides own: LiveChannel?, playing: Bool, again: Set<String>,
+                      with measure: @Sendable (LiveChannel) async throws -> PlayerVideoFacts?) async {
+        var provider: String?
+        if let own {
+            // the provider needs a moment to see that its stream closed.
+            if !playing { try? await Task.sleep(for: closingTime) }
+            guard let name = try? await self.provider(of: own) else { return }
+            provider = name
+        }
+        for version in versions {
+            guard !Task.isCancelled else { return }
+            guard again.contains(version.id) || (pictures[version.id]?.isCounted != true && !unmeasured.contains(version.id)) else { continue }
+            if let provider {
+                guard let other = try? await self.provider(of: version),
+                      playing ? !provider.isEmpty && !other.isEmpty && other != provider : other == provider else { continue }
+            }
+            guard !Task.isCancelled else { return }
+            measuringID = version.id
+            defer { measuringID = nil }
+            do {
+                let facts = try await measure(version)
+                note(opened: true, version.id)
+                if let facts { remember(picture: facts, of: version.id) } else { unmeasured.insert(version.id) }
+            } catch {
+                // a look that was called off says nothing about the version.
+                guard !Task.isCancelled else { return }
+                note(opened: false, version.id)
+                unmeasured.insert(version.id)
+            }
+        }
+    }
+
+    /// Ends the look at other streams, so a provider is free for the one that opens now.
+    public func stopMeasuring() async {
+        measuring?.cancel()
+        await measuring?.value
+    }
+
+    /// For the tests.
+    func waitForPictures() async { await measuring?.value }
+
+    /// Empty when the server does not name it.
+    private func provider(of version: LiveChannel) async throws -> String {
+        try await origin(of: version).flatMap { $0.isProvider ? $0.name : nil } ?? ""
+    }
+
+    private func choices(of key: String) -> [String: String] {
+        defaults.dictionary(forKey: "\(key).\(accountKey)") as? [String: String] ?? [:]
+    }
+
+    /// Where a version comes from, asked for once.
+    public func origin(of version: LiveChannel) async throws -> LiveOrigin? {
+        if let known = origins[version.id] { return known }
+        let found = try await source.liveOrigin(channelID: version.id)
+        origins[version.id] = found
+        return found
+    }
+
+    /// The names or the guide data of the channels changed.
+    public func relist() async {
+        async let favorites: Void = refreshFavorites()
+        await guide.relist()
+        await favorites
+    }
+
+    // MARK: Favorites
+
+    public func isFavorite(_ channel: LiveChannel) -> Bool {
+        favorites.contains { $0.identity == channel.identity }
+    }
+
+    /// Adds or removes a favorite at once, and undoes it if the server refuses.
+    public func setFavorite(_ favorite: Bool, _ channel: LiveChannel) async throws {
+        let before = favorites
+        // a new favorite is one of the copies. to remove it, no copy may stay one.
+        let copies = (before.first { $0.identity == channel.identity }?.versions ?? []) + channel.versions
+        let ids = favorite ? [channel.id] : Set(copies.filter(\.isFavorite).map(\.id) + [channel.id]).sorted()
+        apply(favorite, channel, ids)
+        do {
+            for id in ids { try await source.setLiveFavorite(favorite, channelID: id) }
+        } catch {
+            favorites = before
+            for id in ids { guide.setFavorite(!favorite, channelID: id) }
+            throw error
+        }
+        // the favorites guide lists by the server's order, so it loads again.
+        if selected == .favorites { await guide.reload() }
+        if favorite { await refreshFavorites() }
+    }
+
+    private func apply(_ favorite: Bool, _ channel: LiveChannel, _ ids: [String]) {
+        for id in ids { guide.setFavorite(favorite, channelID: id) }
+        if favorite {
+            guard !isFavorite(channel) else { return }
+            var added = channel
+            added.isFavorite = true
+            favorites.append(added)
+        } else {
+            favorites.removeAll { $0.identity == channel.identity }
+        }
+    }
+
+    static func savedGroup(_ id: String?) -> LiveChannelGroup {
+        guard let id else { return .all }
+        if id == LiveChannelGroup.favorites.id { return .favorites }
+        if id.hasPrefix("group:") { return .named(String(id.dropFirst("group:".count))) }
+        if id.hasPrefix("category:"), let category = LiveChannelGroup.Category(rawValue: String(id.dropFirst("category:".count))) {
+            return .category(category)
+        }
+        return .all
+    }
+}

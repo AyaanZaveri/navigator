@@ -5,94 +5,58 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
-import android.util.TypedValue
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.BoxWithConstraintsScope
-import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import app.navigator.core.player.PlayerChapter
-import app.navigator.core.player.PlayerLayoutMetrics
-import app.navigator.core.player.PlayerTimelineMath
-import app.navigator.player.MediaMetadataOriginSession
-import app.navigator.player.PlayerDrawer
-import app.navigator.player.PlayerUiState
-import app.navigator.ui.player.components.LocalPlayerBackdrop
-import app.navigator.ui.player.components.PlayerBackdrop
-import app.navigator.ui.player.components.PlayerBackdropCopier
-import app.navigator.ui.player.components.isHdrVideo
-import app.navigator.ui.player.components.PlayerChaptersPanel
-import app.navigator.ui.player.components.PlayerAdjustKind
-import app.navigator.ui.player.components.PlayerChrome
-import app.navigator.ui.player.components.PlayerChromeActions
-import app.navigator.ui.player.components.PlayerChromeButton
-import app.navigator.ui.player.components.PlayerDrawer
-import app.navigator.ui.player.components.PlayerErrorView
-import app.navigator.ui.player.components.PlayerFlag
-import app.navigator.ui.player.components.PlayerGestureLayer
-import app.navigator.ui.player.components.PlayerIcon
-import app.navigator.ui.player.components.PlayerIconView
-import app.navigator.ui.player.components.PlayerLoadingView
-import app.navigator.ui.player.components.PlayerMotion
-import app.navigator.ui.player.components.PlayerQualityPicker
-import app.navigator.ui.player.components.PlayerScrubPreviewFrame
-import app.navigator.ui.player.components.PlayerSeekFeedback
-import app.navigator.ui.player.components.PlayerSkipPill
-import app.navigator.ui.player.components.PlayerSyncKind
-import app.navigator.ui.player.components.PlayerTracksPanel
-import app.navigator.ui.player.components.PlayerUpNextCard
-import app.navigator.ui.player.components.PlayerUpNextState
-import app.navigator.ui.player.components.playerAnchored
-import app.navigator.ui.player.components.rememberPlayerBackdrop
-import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
-import app.navigator.ui.player.components.skipLabel
-import app.navigator.ui.settings.label
-import java.time.Instant
-import androidx.annotation.OptIn
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -115,25 +79,59 @@ import androidx.media3.ui.PlayerView
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
-import app.navigator.core.SkipSegment
 import app.navigator.core.SecondarySubtitlePlacement
-import app.navigator.core.SubtitleColor
-import app.navigator.core.SubtitleOutline
-import app.navigator.core.player.PlayerSubtitleStyle
+import app.navigator.core.SkipSegment
+import app.navigator.core.player.PlayerChapter
+import app.navigator.core.player.PlayerLayoutMetrics
+import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.core.player.PlayerVideoFit
 import app.navigator.platform.LocalHaptics
 import app.navigator.player.AppPlayerEnvironment
 import app.navigator.player.ExoPlayerEngine
+import app.navigator.player.MediaMetadataOriginSession
+import app.navigator.player.PlayerDrawer
 import app.navigator.player.PlayerEnvironment
 import app.navigator.player.PlayerEvent
 import app.navigator.player.PlayerModel
 import app.navigator.player.PlayerRun
 import app.navigator.player.PlayerSessionBridge
 import app.navigator.player.PlayerThumbnail
+import app.navigator.player.PlayerUiState
 import app.navigator.player.PreparedEpisode
 import app.navigator.player.upNextLine
 import app.navigator.ui.navigation.PlaybackRequest
+import app.navigator.ui.player.components.LocalPlayerBackdrop
+import app.navigator.ui.player.components.PlayerAdjustKind
+import app.navigator.ui.player.components.PlayerBackdrop
+import app.navigator.ui.player.components.PlayerBackdropCopier
+import app.navigator.ui.player.components.PlayerChaptersPanel
+import app.navigator.ui.player.components.PlayerChrome
+import app.navigator.ui.player.components.PlayerChromeActions
+import app.navigator.ui.player.components.PlayerChromeButton
+import app.navigator.ui.player.components.PlayerDrawer
+import app.navigator.ui.player.components.PlayerErrorView
+import app.navigator.ui.player.components.PlayerFlag
+import app.navigator.ui.player.components.PlayerGestureLayer
+import app.navigator.ui.player.components.PlayerIcon
+import app.navigator.ui.player.components.PlayerIconView
+import app.navigator.ui.player.components.PlayerLoadingView
+import app.navigator.ui.player.components.PlayerMotion
+import app.navigator.ui.player.components.PlayerQualityPicker
+import app.navigator.ui.player.components.PlayerScrubPreviewFrame
+import app.navigator.ui.player.components.PlayerSeekFeedback
+import app.navigator.ui.player.components.PlayerSkipPill
+import app.navigator.ui.player.components.PlayerSyncKind
+import app.navigator.ui.player.components.PlayerTracksPanel
+import app.navigator.ui.player.components.PlayerUpNextCard
+import app.navigator.ui.player.components.PlayerUpNextState
+import app.navigator.ui.player.components.isHdrVideo
+import app.navigator.ui.player.components.playerAnchored
+import app.navigator.ui.player.components.rememberPlayerBackdrop
+import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
+import app.navigator.ui.player.components.skipLabel
+import app.navigator.ui.settings.label
 import app.navigator.ui.theme.NavigatorTheme
+import java.time.Instant
 import kotlinx.coroutines.delay
 
 /**
@@ -196,12 +194,12 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   }
 
   PlayerWindowEffects(activity)
-  // brightness and volume swipes; the brightness override goes back when the player leaves.
-  val adjustments = rememberPlayerAdjustments(activity)
 
   val state by model.state.collectAsStateWithLifecycle()
   val engine by model.engine.collectAsStateWithLifecycle()
   val player = (engine as? ExoPlayerEngine)?.player
+  // brightness and volume swipes; the brightness override goes back when the player leaves.
+  val adjustments = rememberPlayerAdjustments(activity, player)
 
   // the system media controls follow the player on screen, across episodes.
   DisposableEffect(player) {
@@ -282,7 +280,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
       state.upNextVisible || state.skipPillVisible || state.seekFeedback != null ||
       state.speedBoost || state.isBuffering || adjustments.kind != null
     )
-  PlayerBackdropCopier(backdrop, active = glassVisible)
+  PlayerBackdropCopier(backdrop, engine, active = glassVisible, covered = state.loading || state.failed)
 
   CompositionLocalProvider(LocalPlayerBackdrop provides backdrop) {
     BoxWithConstraints(
@@ -300,9 +298,13 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
         fit = state.videoFit,
         layout = layout,
         raiseSubtitles = state.controlsVisible && live && !pictureInPicture.active,
-        secondaryText = state.secondarySubtitleText,
       )
-      if (!pictureInPicture.active) {
+      val subtitles: @Composable () -> Unit = {
+        PlayerSubtitleLayer(player, layout, raised = state.controlsVisible && live && !pictureInPicture.active, secondaryText = state.secondarySubtitleText)
+      }
+      if (pictureInPicture.active) {
+        subtitles()
+      } else {
         val videoAspect = if (videoSize.width > 0 && videoSize.height > 0) {
           (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height
         } else {
@@ -317,6 +319,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
           videoAspect = videoAspect,
           pictureInPicture = pictureInPicture,
           adjustments = adjustments,
+          subtitles = subtitles,
           onClose = ::close,
         )
       }
@@ -347,6 +350,7 @@ private fun BoxScope.PlayerOverlay(
   videoAspect: Float,
   pictureInPicture: PlayerPictureInPictureState,
   adjustments: PlayerAdjustments,
+  subtitles: @Composable () -> Unit,
   onClose: () -> Unit,
 ) {
   val live = state.firstFrame && !state.failed
@@ -442,6 +446,7 @@ private fun BoxScope.PlayerOverlay(
       )
     },
     adjustLevel = adjustLevel,
+    subtitles = subtitles,
     topTrailing = if (live && pictureInPicture.available) {
       {
         PlayerChromeButton(
@@ -609,7 +614,7 @@ private class PlayerModelOwner(
  * orientation, as the Swift `PlayerOrientation` does.
  */
 @Composable
-private fun PlayerWindowEffects(activity: Activity?) {
+internal fun PlayerWindowEffects(activity: Activity?) {
   val view = LocalView.current
   DisposableEffect(activity) {
     val window = activity?.window
@@ -632,7 +637,7 @@ private const val TABLET_SMALLEST_WIDTH_DP = 600
 
 /** The picture's coded size, for the picture in picture window's shape. */
 @Composable
-private fun rememberVideoSize(player: Player?): VideoSize {
+internal fun rememberVideoSize(player: Player?): VideoSize {
   var size by remember(player) { mutableStateOf(player?.videoSize ?: VideoSize.UNKNOWN) }
   DisposableEffect(player) {
     val listener = object : Player.Listener {
@@ -650,24 +655,17 @@ private fun rememberVideoSize(player: Player?): VideoSize {
 /** The video surface keeps Media3's picture subtitles aligned with the video. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun BoxWithConstraintsScope.PlayerVideoSurface(
+internal fun BoxWithConstraintsScope.PlayerVideoSurface(
   player: Player?,
   backdrop: PlayerBackdrop,
   fit: PlayerVideoFit,
   layout: PlayerLayoutMetrics,
   raiseSubtitles: Boolean,
-  secondaryText: String,
+  /** Holds the last picture while the player opens a stream again, in place of black. */
+  keepsPicture: Boolean = false,
+  /** Off while the engine only listens for captions the viewer did not ask for. */
+  showsSubtitles: Boolean = true,
 ) {
-  val settings = LocalAppContainer.current.appSettings
-  val size by settings.subtitleSize.collectAsStateWithLifecycle()
-  val placement by settings.secondarySubtitlePlacement.collectAsStateWithLifecycle()
-  val secondarySize by settings.secondarySubtitleSize.collectAsStateWithLifecycle()
-  val secondaryOpacity by settings.secondarySubtitleOpacity.collectAsStateWithLifecycle()
-  val color by settings.subtitleColor.collectAsStateWithLifecycle()
-  val outline by settings.subtitleOutline.collectAsStateWithLifecycle()
-  val captions = rememberSystemCaptions()
-  val systemStyle = captions.style.takeIf { color == SubtitleColor.white && outline == SubtitleOutline.thin }
-  val fontSize = layout.subtitleFontSize.dp * (size.scale.toFloat() * captions.fontScale)
   val bottomFraction = subtitleBottomFraction(layout, maxHeight.value.toDouble(), raiseSubtitles)
   DisposableEffect(player, backdrop) {
     // hdr frames copy dim; the backdrop lifts them (see PlayerBackdrop.hdr).
@@ -685,7 +683,7 @@ private fun BoxWithConstraintsScope.PlayerVideoSurface(
       PlayerView(context).apply {
         useController = false
         setShutterBackgroundColor(AndroidColor.BLACK)
-        setKeepContentOnPlayerReset(false)
+        setKeepContentOnPlayerReset(keepsPicture)
         subtitleView?.setApplyEmbeddedStyles(false)
         // the chrome owns every touch; the view only draws.
         isClickable = false
@@ -703,9 +701,9 @@ private fun BoxWithConstraintsScope.PlayerVideoSurface(
         PlayerVideoFit.stretch -> AspectRatioFrameLayout.RESIZE_MODE_FILL
       }
       view.subtitleView?.apply {
-        setStyle(systemStyle ?: HiddenNativeText)
-        if (systemStyle != null) setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, fontSize.value)
+        setStyle(HiddenNativeText)
         setBottomPaddingFraction(bottomFraction)
+        visibility = if (showsSubtitles) android.view.View.VISIBLE else android.view.View.GONE
       }
     },
     onRelease = {
@@ -714,9 +712,41 @@ private fun BoxWithConstraintsScope.PlayerVideoSurface(
     },
     modifier = Modifier.fillMaxSize(),
   )
+}
+
+/**
+ * The text subtitles, a layer of their own so they sit over the scrim and
+ * under the controls. The scrim darkens the picture, not the words.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun PlayerSubtitleLayer(
+  player: Player?,
+  layout: PlayerLayoutMetrics,
+  raised: Boolean,
+  secondaryText: String = "",
+  showsSubtitles: Boolean = true,
+  /** A channel's text goes where Navigator puts subtitles, not where the broadcaster did. */
+  isLive: Boolean = false,
+) = BoxWithConstraints(Modifier.fillMaxSize()) {
+  val settings = LocalAppContainer.current.appSettings
+  val size by settings.subtitleSize.collectAsStateWithLifecycle()
+  val placement by settings.secondarySubtitlePlacement.collectAsStateWithLifecycle()
+  val secondarySize by settings.secondarySubtitleSize.collectAsStateWithLifecycle()
+  val secondaryOpacity by settings.secondarySubtitleOpacity.collectAsStateWithLifecycle()
+  val color by settings.subtitleColor.collectAsStateWithLifecycle()
+  val outline by settings.subtitleOutline.collectAsStateWithLifecycle()
+  val background by settings.subtitleBackground.collectAsStateWithLifecycle()
+  val fontSize = layout.subtitleFontSize.dp * size.scale.toFloat()
+  // the words glide clear of the controls, as in swift.
+  val bottom by animateDpAsState(
+    maxHeight * subtitleBottomFraction(layout, maxHeight.value.toDouble(), raised),
+    if (NavigatorTheme.reduceMotion) snap() else PlayerMotion.ease(PlayerMotion.chromeIn),
+    label = "subtitle lift",
+  )
   val safeTextWidth = (maxWidth - layout.horizontalInset.dp * 2).coerceAtLeast(0.dp)
   val textWidth = minOf(maxWidth * 0.9f, safeTextWidth)
-  val secondaryFontSize = layout.subtitleFontSize.dp * (secondarySize.scale.toFloat() * captions.fontScale)
+  val secondaryFontSize = layout.subtitleFontSize.dp * secondarySize.scale.toFloat()
   val secondaryLine: @Composable (Modifier) -> Unit = { lineModifier ->
     PlayerSecondarySubtitle(
       text = secondaryText,
@@ -724,32 +754,27 @@ private fun BoxWithConstraintsScope.PlayerVideoSurface(
       opacityPercent = secondaryOpacity,
       color = color,
       outline = outline,
+      background = background,
       maxTextWidth = textWidth,
       modifier = lineModifier,
     )
   }
   val above = placement == SecondarySubtitlePlacement.above
-  if (systemStyle == null) {
+  if (showsSubtitles) {
     PlayerTextSubtitles(
       player = player,
       fontSize = fontSize,
       color = color,
       outline = outline,
+      background = background,
       maxTextWidth = textWidth,
-      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * bottomFraction),
+      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom),
       above = if (above && secondaryText.isNotEmpty()) {
         { secondaryLine(Modifier.padding(bottom = SecondarySubtitleGap)) }
       } else {
         null
       },
-    )
-  } else if (above) {
-    // system captions are drawn by media3, which cannot be measured; stand two main lines above its baseline.
-    val mainBlock = fontSize * (PlayerSubtitleStyle.lineHeight.toFloat() * 2)
-    secondaryLine(
-      Modifier
-        .align(Alignment.BottomCenter)
-        .padding(bottom = maxHeight * bottomFraction + mainBlock + SecondarySubtitleGap),
+      isLive = isLive,
     )
   }
   if (!above) {
@@ -794,7 +819,7 @@ private fun skippedLabels(): Map<SkipSegment.Kind, String> = mapOf(
   SkipSegment.Kind.commercial to stringResource(R.string.player_skipped_ad),
 )
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
   is Activity -> this
   is ContextWrapper -> baseContext.findActivity()
   else -> null

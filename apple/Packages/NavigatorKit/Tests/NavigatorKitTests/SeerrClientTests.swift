@@ -12,7 +12,7 @@ struct SeerrClientTests {
             switch request.url?.path {
             case "/api/v1/status": (200, [:], Self.version)
             case "/api/v1/auth/jellyfin": (200, ["Set-Cookie": Self.cookie], Self.user)
-            default: (200, [:], "{}")
+            default: (200, [:], #"{"id":1}"#)
             }
         }
         let client = SeerrClient(session: stub.session)
@@ -93,6 +93,27 @@ struct SeerrClientTests {
         }
     }
 
+    @Test func aRequestThatCreatesNothingIsAnError() async throws {
+        let stub = SeerrStub { _ in (202, [:], #"{"message":"No seasons available to request"}"#) }
+        let session = SeerrSession(server: "http://\(stub.host)", method: .key, secret: "key", userId: 1, userName: "admin", permissions: 2)
+        await #expect(throws: SeerrError("Seerr has nothing left to request here.", status: 202)) {
+            try await SeerrClient(session: stub.session).request(session, type: .tv, tmdbID: 95480, seasons: [1])
+        }
+    }
+
+    @Test func seerrFindsTheTmdbIdForAnImdbId() async throws {
+        let stub = SeerrStub { _ in
+            (200, [:], #"{"results":[{"id":344851,"mediaType":"tv"},{"id":550,"mediaType":"movie"}]}"#)
+        }
+        let session = SeerrSession(server: "http://\(stub.host)", method: .key, secret: "key", userId: 1, userName: "admin", permissions: 2)
+        let client = SeerrClient(session: stub.session)
+        #expect(try await client.tmdbID(session, imdbID: "tt0137523", type: .movie) == 550)
+        // seerr rejects a bare colon
+        #expect(stub.requests.last?.url?.absoluteString.hasSuffix("/api/v1/search?query=imdb%3Att0137523") == true)
+        #expect(try await client.tmdbID(session, imdbID: "tmdb:550", type: .movie) == nil)
+        #expect(stub.requests.count == 1)
+    }
+
     @Test func aServerWithoutAVersionIsRejected() async throws {
         let stub = SeerrStub { _ in (200, [:], "{}") }
         let client = SeerrClient(session: stub.session)
@@ -108,9 +129,10 @@ struct SeerrClientTests {
 
     @Test func titleStatusSkipsSpecials() async throws {
         let details = """
-        {"seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":5},
-                    {"seasonNumber":1,"name":"Season 1","episodeCount":10},
-                    {"seasonNumber":2,"name":"Season 2","episodeCount":10}],
+        {"posterPath":"/show.jpg",
+         "seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":5},
+                    {"seasonNumber":1,"name":"Season 1","episodeCount":10,"posterPath":"/one.jpg"},
+                    {"seasonNumber":2,"name":"Season 2","episodeCount":10,"posterPath":"//evil.test/a.jpg"}],
          "mediaInfo":{"status":4,
                       "requests":[{"id":3,"status":1,"is4k":false,"seasons":[{"seasonNumber":2}]}],
                       "seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":2}]}}
@@ -121,29 +143,48 @@ struct SeerrClientTests {
         let status = try await client.titleStatus(session, type: .tv, tmdbID: 1399)
         #expect(status.seasons?.map(\.seasonNumber) == [1, 2])
         #expect(status.seasons?.map(\.state) == [.available, .pending])
+        // a season without a usable poster shows the show's
+        #expect(status.seasons?.map(\.poster?.absoluteString) == ["https://image.tmdb.org/t/p/w342/one.jpg", "https://image.tmdb.org/t/p/w342/show.jpg"])
         #expect(status.state == .partial)
         // a movie-only requester cannot request a show
         #expect(!status.canRequest)
         #expect(status.url == "http://\(stub.host)/tv/1399")
         // every open season is already requested, so the title reads as requested
         #expect(status.displayState(for: .tv) == .pending)
+        #expect(status.poster?.absoluteString == "https://image.tmdb.org/t/p/w342/show.jpg")
         #expect(stub.requests.last?.url?.path == "/api/v1/tv/1399")
+    }
+
+    @Test func titleStatusReadsTheDownloadProgress() async throws {
+        let details = """
+        {"seasons":[{"seasonNumber":1,"name":"Season 1","episodeCount":7},{"seasonNumber":2,"name":"Season 2","episodeCount":7}],
+         "mediaInfo":{"status":3,"requests":[{"id":3,"status":2,"is4k":false,"seasons":[{"seasonNumber":1},{"seasonNumber":2}]}],
+                      "seasons":[{"seasonNumber":1,"status":3},{"seasonNumber":2,"status":3}],
+                      "downloadStatus":[{"status":"downloading","size":2516582400,"sizeLeft":1509949440,"timeLeft":"00:12:00",
+                                         "estimatedCompletionTime":"2999-01-01T00:00:00.000Z","episode":{"seasonNumber":1}}]}}
+        """
+        let stub = SeerrStub { _ in (200, [:], details) }
+        let session = SeerrSession(server: "http://\(stub.host)", method: .key, secret: "key", userId: 1, userName: "demo", permissions: 2)
+        let status = try await SeerrClient(session: stub.session).titleStatus(session, type: .tv, tmdbID: 87739)
+        #expect(status.progress?.percent == 40)
+        #expect(status.seasons?.map(\.progress?.percent) == [40, nil])
     }
 }
 
 /// Answers Seerr requests for one test. Each stub has its own host name, so tests
 /// that run together never see each other's requests.
-private final class SeerrStub: @unchecked Sendable {
+final class SeerrStub: @unchecked Sendable {
     typealias Handler = @Sendable (URLRequest) -> (Int, [String: String], String)
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var stubs: [String: SeerrStub] = [:]
 
-    let host = "seerr-\(UUID().uuidString.prefix(8).lowercased()).test"
+    let host: String
     private let handler: Handler
     private var log: [URLRequest] = []
 
-    init(_ handler: @escaping Handler) {
+    init(host: String = "seerr-\(UUID().uuidString.prefix(8).lowercased()).test", _ handler: @escaping Handler) {
+        self.host = host
         self.handler = handler
         Self.lock.withLock { Self.stubs[host] = self }
     }

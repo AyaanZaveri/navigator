@@ -1,9 +1,16 @@
 package app.navigator.ui.home
 
+import androidx.lifecycle.compose.LifecycleStartEffect
+import app.navigator.core.LiveChannel
+import app.navigator.ui.live.LiveChannelActionsHost
+import app.navigator.ui.live.LiveChannelCard
+import app.navigator.ui.live.liveChannelCardWidth
+import app.navigator.ui.live.rememberLiveChannelActions
 import app.navigator.ui.theme.ControlMetrics
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
 import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.rememberGlassBackdrop
 import app.navigator.ui.components.rememberUsesLiquidGlass
 import androidx.compose.animation.AnimatedVisibility
@@ -313,10 +320,26 @@ private fun HomeStoreFeed(
     CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density, findsCardArtwork)
   }
 
+  // parity: browse.live-tv
+  val live by container.appModel.liveTV.collectAsStateWithLifecycle()
+  val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true && signedIn
+  val favorites = live?.let { it.favorites.collectAsStateWithLifecycle().value }.orEmpty()
+  val channelActions = rememberLiveChannelActions()
+  val router = LocalAppRouter.current
+  // what is on changes while the app is away, on another tab or in the player.
+  val watching by router.playback.live.collectAsStateWithLifecycle()
+  LifecycleStartEffect(live, hasLiveTV, watching == null) {
+    val refresh = live?.takeIf { hasLiveTV && watching == null }?.let { scope.launch { it.refreshFavorites() } }
+    onStopOrDispose { refresh?.cancel() }
+  }
+
   HomeFeed(
     content = content,
     error = error,
     signedIn = signedIn,
+    channels = if (hasLiveTV) favorites else emptyList(),
+    channelCard = { channel -> LiveChannelCard(channel, liveChannelCardWidth(metrics), lineup = favorites, actions = channelActions) },
+    openLiveTV = if (hasLiveTV) ({ router.select(AppTab.liveTV) }) else null,
     metrics = metrics,
     leaving = leaving,
     usesLibraryMetadata = preferences.usesLibraryMetadata,
@@ -352,6 +375,8 @@ private fun HomeStoreFeed(
     holdSkeleton = holdContent,
   )
 
+  LiveChannelActionsHost(channelActions)
+
   removalError?.let { message ->
     AlertDialog(
       onDismissRequest = { removalError = null },
@@ -382,6 +407,11 @@ internal fun HomeFeed(
   elasticEnabled: Boolean = true,
   loadingResume: Boolean = signedIn,
   holdSkeleton: Boolean = false,
+  /** The channels the viewer picked. A viewer who picked none gets no row. */
+  channels: List<LiveChannel> = emptyList(),
+  channelCard: @Composable (LiveChannel) -> Unit = {},
+  /** Null where the server has no live TV. */
+  openLiveTV: (() -> Unit)? = null,
 ) {
   val router = if (LocalInspectionMode.current) null else LocalAppRouter.current
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -404,8 +434,9 @@ internal fun HomeFeed(
     router?.reselections?.collect { tab -> if (tab == AppTab.home) listState.animateScrollToItem(0) }
   }
 
-  // the hero and rails, recorded for the account pill's liquid glass. the pill is outside this recording, so it
-  // never samples itself.
+  // Share the hero controls' artwork source for frosted glass. The pill stays outside
+  // both recordings so the Navigator mark and avatar never blur themselves.
+  val heroBlur = rememberBlurTarget()
   val pillGlass = if (rememberUsesLiquidGlass()) rememberGlassBackdrop(NavigatorTheme.palette.background) else null
   Box(modifier.fillMaxSize()) {
   LazyColumn(
@@ -425,6 +456,7 @@ internal fun HomeFeed(
     item(key = "hero", contentType = "hero") {
       when (heroState) {
         HomeHeroState.carousel -> HeroCarousel(
+          heroBlur = heroBlur,
           items = content?.featured.orEmpty(),
           metrics = metrics,
           signIn = signIn,
@@ -446,6 +478,14 @@ internal fun HomeFeed(
           title = stringResource(if (signedIn) R.string.home_empty_library else R.string.home_empty_public),
           message = if (signedIn) stringResource(R.string.home_empty_library_message) else null,
           modifier = Modifier.elasticContent(overscroll),
+          // a server with only channels is not empty.
+          action = openLiveTV?.let { open ->
+            {
+              NavigatorButton(onClick = open, modifier = Modifier.testTag("home-open-live-tv")) {
+                Text(stringResource(R.string.live_open))
+              }
+            }
+          },
         )
       }
     }
@@ -478,6 +518,22 @@ internal fun HomeFeed(
               remove = { onRemove(entry) },
             )
           }
+        }
+      }
+      if (channels.isNotEmpty()) {
+        item(key = "live", contentType = "live") {
+          MediaSection(
+            title = stringResource(R.string.live_favorite_channels),
+            id = "live",
+            metrics = metrics,
+            items = channels,
+            key = { it.id },
+            contentType = { "channel" },
+            gutter = metrics.homeRailGutter,
+            modifier = Modifier
+              .elasticContent(overscroll)
+              .padding(top = firstRailGap, bottom = 16.dp),
+          ) { channel -> channelCard(channel) }
         }
       }
       itemsIndexed(sections, key = { _, section -> "section-${section.id}" }, contentType = { _, _ -> "rail" }) { index, section ->
@@ -536,8 +592,10 @@ internal fun HomeFeed(
     derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < pillBottom }
   }
   if (onScreen) {
+    // parity: account.avatar-button
     AccountPill(
       overArtwork = true,
+      blur = heroBlur.takeIf { heroState == HomeHeroState.carousel },
       glass = pillGlass,
       modifier = Modifier
         .align(Alignment.TopEnd)

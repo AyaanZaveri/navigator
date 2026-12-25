@@ -30,6 +30,8 @@ async function main() {
     const requests = [];
     let status = 200;
     let block = false;
+    let seerr = null, seerrStatus = 200;
+    const seerrReads = [];
     let getUser = async () => ({ _id: 'test' });
     const movie = { id: 123, media_type: 'movie', title: 'Example Film', release_date: '2020-01-02', overview: 'Movie overview', vote_average: 8, vote_count: 10, popularity: 100, poster_path: '/poster.jpg' };
     const show = { id: 20, media_type: 'tv', name: 'Example Show', first_air_date: '2021-01-01', overview: 'TV overview', vote_average: 7.65, vote_count: 1234, poster_path: null };
@@ -97,6 +99,12 @@ async function main() {
         },
         '@/app/actions/search': { searchItems: async () => { throw new Error('Add-on search is forbidden'); } },
         '@/lib/tmdb-credentials': { getTMDBToken: async () => token },
+        '@/lib/server/tmdb-source': { seerrInPlaceOfTMDB: async () => seerr, hasTMDBSource: async () => Boolean(token || seerr) },
+        '@/lib/server/seerr/metadata': { readSeerrMetadata: async (session, path, params) => {
+            seerrReads.push({ session, path, params });
+            if (seerrStatus !== 200) throw Object.assign(new Error('seerr'), { status: seerrStatus });
+            return { page: 1, total_pages: 1, total_results: 1, results: [movie] };
+        } },
         '@/lib/server/metadata-provider': { getMetadataProvider: async () => 'auto', getPreferAddonMetadata: async () => false },
         '@/lib/server/metadata-identity': { metadataIdentity: async () => ({ scope: 'fixture', revision: 'tmdb' }) },
         '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture' }) },
@@ -294,6 +302,17 @@ async function main() {
     const beforeMissing = requests.length;
     await assert.rejects(tmdb.searchTMDBMedia('Example'), /TMDB read access token/);
     assert.equal(requests.length, beforeMissing, 'Missing credentials must not fall back to add-ons');
+    seerr = { server: 'https://seerr.example' };
+    assert.equal((await tmdb.searchTMDBMedia('Example', undefined, 'movie')).results[0].name, 'Example Film', 'Seerr answers without a token');
+    assert.equal(seerrReads[0].path, 'search/movie');
+    seerrStatus = 403;
+    await assert.rejects(tmdb.searchTMDBMedia('Example'), /Connect it again in Settings/);
+    seerrStatus = 404;
+    await assert.rejects(tmdb.searchTMDBMedia('Example'), /not found on TMDB/);
+    seerrStatus = 0;
+    await assert.rejects(tmdb.searchTMDBMedia('Example'), /Could not reach Seerr/);
+    assert.equal(requests.length, beforeMissing, 'Nothing goes to TMDB without a token');
+    seerr = null;
     token = 'private-test-token'; status = 429;
     await assert.rejects(tmdb.searchTMDBMedia('Example'), /request limit/);
     status = 401;

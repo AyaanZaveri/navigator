@@ -90,7 +90,7 @@ class PlayerModel(
   /** The engine playing now. The screen attaches its video surface and media session to it. */
   val engine: StateFlow<PlayerEngine?> = _engine.asStateFlow()
 
-  private val _state = MutableStateFlow(PlayerUiState(title = title, canChangeStreamingQuality = downloadID == null))
+  private val _state = MutableStateFlow(PlayerUiState(title = title))
 
   /** What the chrome draws. */
   val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -114,6 +114,8 @@ class PlayerModel(
    */
   private var unplayableVideoSource: String? = null
   private var streamingQuality: StreamingQuality = StreamingQuality.original
+  // kept while a quality change reopens the stream, so its button stays put.
+  private var canChangeStreamingQuality = false
 
   private data class QualityResume(
     val position: Double,
@@ -143,6 +145,8 @@ class PlayerModel(
   // the second subtitle lasts for this playback only, and the host draws it from a webvtt fetch.
   private var secondaryID: Int? = null
   private var secondaryCues: List<PlayerTextCue> = emptyList()
+  /** The file could not be fetched or held no cues. */
+  private var secondaryFailed = false
   private var secondaryLoad: Job? = null
   private var secondaryChoices: Triple<PlaybackSession, Int?, List<PlayerTrackRow>>? = null
 
@@ -257,8 +261,9 @@ class PlayerModel(
     val list = server.ifEmpty { embeddedChapters }
     if (generated.isNotEmpty() && AutoChapters.markers(list.map { AutoChapters.Mark(it.startSeconds, it.name.orEmpty()) },
         session?.durationSeconds ?: Double.MAX_VALUE) != null) return generated.mapIndexed { index, mark -> PlayerChapterItem(index, mark.title, mark.time) }
+    val unnamed = if (generated.isEmpty()) emptyList() else AutoChapters.placeholders(list.map { it.name.orEmpty() })
     return list.mapIndexed { index, chapter ->
-      val title = if (generated.isNotEmpty() && AutoChapters.generic(chapter.name.orEmpty())) {
+      val title = if (unnamed.getOrNull(index) == true) {
         generated.firstOrNull { it.time == chapter.startSeconds }?.title ?: chapter.name
       } else chapter.name
       PlayerChapterItem(index, title, chapter.startSeconds, chapter.imageURL)
@@ -295,6 +300,7 @@ class PlayerModel(
     secondaryLoad = null
     secondaryID = null
     secondaryCues = emptyList()
+    secondaryFailed = false
   }
 
   /** Rebuilds [state] from the engine and the model's own values. */
@@ -307,8 +313,8 @@ class PlayerModel(
     val pill = prompt != null && skipPromptActive && s.hasFirstFrame && !failed && drawer == null && !scrubbing && !upNextShown &&
       (prompt.undo || controls || skipPromptHolding)
     val now = environment.now()
-    val audioRows = PlayerTrackLanguage.sorted(s.audioTracks.mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
-    val subtitleRows = PlayerTrackLanguage.sorted(s.subtitleTracks.mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
+    val audioRows = s.audioTracks.rows()
+    val subtitleRows = s.subtitleTracks.rows()
     val secondaryRows = secondaryRows(s)
     _state.value = _state.value.copy(
       firstFrame = s.hasFirstFrame,
@@ -341,6 +347,7 @@ class PlayerModel(
       subtitleTracks = subtitleRows,
       secondarySubtitleTracks = secondaryRows,
       selectedSecondarySubtitleID = secondaryID,
+      secondarySubtitleFailed = secondaryFailed,
       // the main delay moves this line too; cues are on the file clock, so the clock runs that far behind.
       secondarySubtitleText = if (secondaryID == null) "" else SecondarySubtitle.activeText(secondaryCues, s.position, s.subtitleDelay),
       selectedAudioTrackID = s.selectedAudioTrackID,
@@ -362,6 +369,7 @@ class PlayerModel(
       autoplay = autoplay,
       upNextInCredits = upNext == UpNextPhase.offered && SkipSegmentPlan.endCredits(segments, s.totalDuration) != null,
       streamingQuality = streamingQuality,
+      canChangeStreamingQuality = canChangeStreamingQuality,
       keepScreenOn = s.isPlaying,
     )
   }
@@ -418,7 +426,7 @@ class PlayerModel(
   fun selectStreamingQuality(quality: StreamingQuality) {
     val engine = _engine.value ?: return
     val session = session ?: return
-    if (downloadID != null || quality == streamingQuality || closed) return
+    if (!canChangeStreamingQuality || quality == streamingQuality || closed) return
     recordInput()
     startTask?.cancel()
     startTask = null
@@ -542,6 +550,7 @@ class PlayerModel(
       }
       trackSelection.reset(environment.trackStore(), seriesID = item.seriesID, fresh = freshTracks, carry = qualityResume?.tracks)
       session = ready
+      canChangeStreamingQuality = ready.canConvert
       schedule = PlaybackReportSchedule(resumePosition = ready.startSeconds)
       loadSegments(ready)
       _engine.value = engine
@@ -1020,10 +1029,11 @@ class PlayerModel(
     if (id != null && url != null) {
       secondaryID = id
       secondaryLoad = viewModelScope.launch {
-        // a failed fetch leaves the pick on with nothing to show, so the row still reads as chosen.
+        // a failed fetch keeps the pick, and its row says so: some servers cannot send a track built into the video.
         val cues = runCatchingCancellable { environment.subtitleCues(url) }.getOrDefault(emptyList())
         if (secondaryID == id) {
           secondaryCues = cues
+          secondaryFailed = cues.isEmpty()
           publish()
         }
       }

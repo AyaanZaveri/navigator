@@ -19,7 +19,8 @@ import okhttp3.OkHttpClient
 public enum class MetadataProvider(public val rawValue: String) {
   /**
    * The signed-in library's own details and artwork. Titles outside the
-   * library, and every title while signed out, use Cinemeta.
+   * library use a connected Seerr, then Cinemeta, and every title while
+   * signed out uses Cinemeta.
    */
   @SerialName("jellyfin")
   jellyfin("jellyfin"),
@@ -101,6 +102,17 @@ public class MetadataSettings(
    */
   public var onTitleRevisionChange: (() -> Unit)? = null
 
+  private val _seerr = MutableStateFlow<SeerrSession?>(null)
+
+  /**
+   * The connected Seerr server, which supplies titles outside the library
+   * while the source is Jellyfin.
+   */
+  public val seerr: StateFlow<SeerrSession?> = _seerr.asStateFlow()
+
+  /** The server the saved titles came from, or null for Cinemeta. */
+  private var seerrServer: String? = null
+
   private val session: OkHttpClient = session
 
   public val client: MetadataClient
@@ -109,7 +121,36 @@ public class MetadataSettings(
       session = session,
       cache = cache ?: StartupCache.shared,
       titleRevision = _titleRevision.value,
+      seerr = _seerr.value,
     )
+
+  /**
+   * Follows the Seerr connection. A different server, or none, starts new
+   * title caches, so a page does not keep the old source's text and artwork.
+   */
+  public fun useSeerr(connected: SeerrSession?) {
+    _seerr.value = connected
+    if (_status.value == Status.ready && matchSeerrServer()) onTitleRevisionChange?.invoke()
+  }
+
+  /** True when the change replaces titles that are on screen. */
+  private fun matchSeerrServer(): Boolean {
+    val server = _seerr.value?.server
+    if (seerrServer == server) return false
+    val replaces = _preferences.value.usesLibraryMetadata
+    val saved = Record(
+      version = Record.currentVersion,
+      preferences = _preferences.value,
+      titleRevision = _titleRevision.value + if (replaces) 1 else 0,
+      tmdbRevision = _tmdbRevision.value,
+      ratingsRevision = _ratingsRevision.value,
+      seerrServer = server,
+    )
+    // when secure storage fails, this launch still uses the new source and the next one tries again
+    runCatching { write(saved) }
+    apply(saved)
+    return replaces
+  }
 
   public fun restore() {
     if (_isSaving.value) return
@@ -121,10 +162,17 @@ public class MetadataSettings(
     }
     if (text == null) {
       apply(Record(version = Record.currentVersion, preferences = MetadataPreferences(), titleRevision = 0, tmdbRevision = 0, ratingsRevision = 0))
+      matchSeerrServer()
       return
     }
     val saved = runCatching { recordJson.decodeFromString(Record.serializer(), text) }.getOrNull()
-    if (saved != null) apply(saved) else _status.value = Status.unavailable
+    if (saved == null) {
+      _status.value = Status.unavailable
+      return
+    }
+    apply(saved)
+    // seerr connects before this storage opens, and the app has not drawn a title yet
+    matchSeerrServer()
   }
 
   public suspend fun save(updated: MetadataPreferences) {
@@ -163,6 +211,7 @@ public class MetadataSettings(
           if (next.provider != current.provider || (next.provider == MetadataProvider.tmdb && next.tmdbToken != current.tmdbToken)) 1 else 0,
         tmdbRevision = _tmdbRevision.value + if (next.tmdbToken != current.tmdbToken) 1 else 0,
         ratingsRevision = _ratingsRevision.value + if (next.mdbListKey != current.mdbListKey) 1 else 0,
+        seerrServer = seerrServer,
       )
       val titlesChanged = saved.titleRevision != titleRevision
       write(saved)
@@ -230,6 +279,8 @@ public class MetadataSettings(
     val titleRevision: Int,
     val tmdbRevision: Int,
     val ratingsRevision: Int,
+    /** Absent in records from before Seerr supplied titles. */
+    val seerrServer: String? = null,
   ) {
     companion object {
       /**
@@ -255,6 +306,7 @@ public class MetadataSettings(
     _titleRevision.value = maxOf(0, record.titleRevision) + if (migrates) 1 else 0
     _tmdbRevision.value = maxOf(0, record.tmdbRevision)
     _ratingsRevision.value = maxOf(0, record.ratingsRevision)
+    seerrServer = record.seerrServer
     _status.value = Status.ready
   }
 

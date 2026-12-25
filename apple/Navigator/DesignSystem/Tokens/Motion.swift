@@ -10,6 +10,9 @@ enum Motion {
 
     /// Cold artwork, wordmarks and backdrop composites fade in over 300 ms.
     static let reveal = easeOut(0.3)
+    /// Channel logos, which bring a whole tile of color with them. `reveal`
+    /// does half its change in two frames, and on a flat bright tile that is a blink.
+    static let revealTile = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.3)
     /// Episode composites and late detail backdrops use a gentler 500 ms.
     static let revealGentle = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.5)
     /// Late blur planes and glass dissolve over 180 ms.

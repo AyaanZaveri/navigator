@@ -1,0 +1,6 @@
+.late { animation: arrive var(--duration-standard) var(--ease-out) both; }
+@keyframes arrive { from { opacity: 0; } }
+
+/* on a phone the button has a row to itself, so the time goes to the far end, under Play's row */
+.timed { padding-inline: 1.25rem; justify-content: flex-start; }
+@media (width < 54rem) { .timed { width: 100%; } }

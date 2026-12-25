@@ -6,7 +6,7 @@ import type { MediaItem } from "@/types/stremio";
 import type { SubtitleQueries } from "@/lib/media/subtitle-queries";
 import type { SkipSegment } from "@/lib/media/skip-segments";
 import type { Chapter } from "@/lib/media/chapters";
-import { chapterNameBatchSize, genericChapterTitle } from "@/lib/media/generated-chapters";
+import { chapterNameBatchSize, placeholderChapters } from "@/lib/media/generated-chapters";
 import { getPlaybackTitles } from "@/lib/media/playback-titles";
 import { cachedChapters, readCachedChapters } from "@/lib/media/chapter-cache";
 import { useSettings } from "@/contexts/settings-context";
@@ -34,15 +34,17 @@ export type ChapterContext = {
 
 function embeddedMenu(chapters: Chapter[], segments?: SkipSegment[]) {
     const labels = { intro: "Intro", credits: "Credits", recap: "Recap" };
-    const menu = chapters.map(chapter => {
-        if (!genericChapterTitle(chapter.text)) return chapter;
+    const unnamed = placeholderChapters(chapters.map(c => c.text));
+    const ranges: { start: number; end: number }[] = [];
+    const menu = chapters.map((chapter, i) => {
+        if (!unnamed[i]) return chapter;
         // A short intro inside a long story chapter doesn't name that chapter.
         const skip = segments?.find(s => Math.abs(s.start - chapter.startTime) <= 3
             && Math.abs(s.end - chapter.endTime) <= 8 && s.start < chapter.endTime && s.end > chapter.startTime);
-        return skip ? { ...chapter, text: labels[skip.kind] } : chapter;
+        if (skip) return { ...chapter, text: labels[skip.kind] };
+        ranges.push({ start: chapter.startTime, end: chapter.endTime });
+        return chapter;
     });
-    const ranges = menu.filter(c => genericChapterTitle(c.text))
-        .map(({ startTime: start, endTime: end }) => ({ start, end }));
     return { menu, ranges };
 }
 
@@ -119,9 +121,10 @@ export function useGeneratedChapters(source: string | null, duration: number, co
         if (!generated?.length) return plan.menu;
         const names = new Map(generated.map(c => [c.startTime, c.text]));
         const used = new Set(plan.menu.map(c => c.text.toLowerCase()));
+        // The cache only accepts names for the plan's own unnamed ranges.
         return plan.menu.map(chapter => {
             const text = names.get(chapter.startTime);
-            if (!text || !genericChapterTitle(chapter.text) || used.has(text.toLowerCase())) return chapter;
+            if (!text || used.has(text.toLowerCase())) return chapter;
             used.add(text.toLowerCase());
             return { ...chapter, text };
         });

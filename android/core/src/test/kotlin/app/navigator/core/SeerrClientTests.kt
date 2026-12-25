@@ -98,6 +98,24 @@ class SeerrClientTests {
   }
 
   @Test
+  fun `a request that creates nothing is an error`() = runTest {
+    val http = StubHttp { request -> if (request.path == "/api/v1/request") StubResponse(202, """{"message":"No seasons available to request"}""") else null }
+    val error = assertFailsWith<SeerrError.Refused> { SeerrClient(http.client).request(session(), SeerrMediaType.tv, 95480, listOf(1)) }
+    assertEquals("Seerr has nothing left to request here.", error.message)
+  }
+
+  @Test
+  fun `seerr finds the tmdb id for an imdb id`() = runTest {
+    val http = StubHttp { StubResponse(200, """{"results":[{"id":344851,"mediaType":"tv"},{"id":550,"mediaType":"movie"}]}""") }
+    val client = SeerrClient(http.client)
+    assertEquals(550, client.tmdbID(session(), "tt0137523", SeerrMediaType.movie))
+    // seerr rejects a bare colon
+    assertTrue(http.requests.single().url.toString().endsWith("/api/v1/search?query=imdb%3Att0137523"), http.requests.single().url.toString())
+    assertNull(client.tmdbID(session(), "tmdb:550", SeerrMediaType.movie))
+    assertEquals(1, http.requests.size)
+  }
+
+  @Test
   fun `a server without a version is rejected`() = runTest {
     val http = StubHttp { request -> if (request.path == "/api/v1/status") StubResponse(200, """{"hello":"world"}""") else null }
     assertFailsWith<SeerrError.NotSeerr> { SeerrClient(http.client).confirmServer(server) }
@@ -114,8 +132,8 @@ class SeerrClientTests {
     val details = """
       {"mediaInfo":{"status":4,"requests":[{"id":4,"status":1,"is4k":false,"seasons":[{"seasonNumber":3}]}],
         "seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5},{"seasonNumber":3,"status":2}]},
-       "seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":3},
-         {"seasonNumber":1,"name":"Season 1","episodeCount":10},{"seasonNumber":2,"name":"Season 2","episodeCount":10},
+       "posterPath":"/show.jpg","seasons":[{"seasonNumber":0,"name":"Specials","episodeCount":3},
+         {"seasonNumber":1,"name":"Season 1","episodeCount":10,"posterPath":"/one.jpg"},{"seasonNumber":2,"name":"Season 2","episodeCount":10,"posterPath":"//evil.test/a.jpg"},
          {"seasonNumber":3,"name":"Season 3","episodeCount":10},{"seasonNumber":4,"name":"","episodeCount":8}]}
     """.trimIndent()
     val http = StubHttp { request -> if (request.path == "/api/v1/tv/1399") StubResponse(200, details) else null }
@@ -132,5 +150,41 @@ class SeerrClientTests {
     )
     assertEquals("Season 4", seasons.last().name)
     assertEquals(10, seasons.first().episodeCount)
+    // a season without a usable poster shows the show's
+    assertEquals(listOf("one", "show"), seasons.take(2).map { it.poster?.removePrefix("https://image.tmdb.org/t/p/w342/")?.removeSuffix(".jpg") })
+    assertEquals("https://image.tmdb.org/t/p/w342/show.jpg", ready.poster)
+  }
+
+  private val downloadingShow = """
+    {"seasons":[{"seasonNumber":1,"name":"Season 1","episodeCount":7},{"seasonNumber":2,"name":"Season 2","episodeCount":7}],
+     "mediaInfo":{"status":3,"requests":[{"id":3,"status":2,"is4k":false,"seasons":[{"seasonNumber":1},{"seasonNumber":2}]}],
+                  "seasons":[{"seasonNumber":1,"status":3},{"seasonNumber":2,"status":3}],
+                  "downloadStatus":[{"status":"downloading","size":2516582400,"sizeLeft":1509949440,"timeLeft":"00:12:00",
+                                     "estimatedCompletionTime":"2999-01-01T00:00:00.000Z","episode":{"seasonNumber":1}}]}}
+  """
+
+  @Test
+  fun `title status reads the download progress`() = runTest {
+    val http = StubHttp { StubResponse(200, downloadingShow) }
+    val ready = assertNotNull(SeerrClient(http.client).titleStatus(session(), SeerrMediaType.tv, 87739) as? SeerrTitleStatus.Ready)
+    assertEquals(40, ready.progress?.percent)
+    assertEquals(listOf(40, null), ready.seasons?.map { it.progress?.percent })
+  }
+
+  @Test
+  fun `the account keeps an answer until the connection goes away`() = runTest {
+    val http = StubHttp { StubResponse(200, downloadingShow) }
+    val store = SeerrSessionStore(InMemorySecureStore()).apply { save(session()) }
+    val account = SeerrAccount(store, SeerrClient(http.client))
+    val title = SeerrTitle(SeerrMediaType.tv, "tt1", tmdbID = 87739)
+    assertNull(account.known(title))
+    account.warm(title, MetadataClient())
+    assertEquals(40, account.known(title)?.status?.progress?.percent)
+    // a card that comes back within a minute does not ask again
+    account.warm(title, MetadataClient())
+    assertEquals(1, http.requests.size)
+    account.disconnect()
+    assertNull(account.known(title))
+    assertEquals(SeerrTitleStatus.NotConnected, account.titleStatus(title, MetadataClient()))
   }
 }

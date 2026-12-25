@@ -278,8 +278,8 @@ internal fun AskResultRow(entry: CatalogEntry, onClick: () -> Unit, loadTitle: A
         Text(title.name, style = TypeRole.bodyMedium.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
         MetadataLine(
           facts = identity.map { MetadataFact(it) },
-          color = palette.mutedForeground,
-          separatorColor = palette.mutedForeground,
+          color = palette.glassMutedForeground,
+          separatorColor = palette.glassMutedForeground,
           textAlign = androidx.compose.ui.text.style.TextAlign.Start,
         )
       }

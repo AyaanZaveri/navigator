@@ -125,6 +125,24 @@ public enum class AppearancePreference(public val rawValue: String) {
   }
 }
 
+/** Where channel logos come from. */
+// swift keeps this in EPGLogoDirectory.swift. it is here because the setting needs it.
+public enum class ChannelLogoSource(public val rawValue: String) {
+  /** The server's logos, with sharper ones for those that are small or missing. */
+  automatic("automatic"),
+
+  /** iptv-epg.org first, then as `automatic`. */
+  iptvEPG("iptv-epg"),
+
+  /** Only what the server has. */
+  server("server"),
+  ;
+
+  public companion object {
+    public fun fromRawValue(raw: String): ChannelLogoSource? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
 /**
  * Person-facing preferences, saved in a `SettingsStore`. The app reads one
  * shared instance and applies it app-wide.
@@ -135,9 +153,13 @@ public class AppSettings(private val defaults: SettingsStore) {
     public const val hapticsEnabled: String = "navigator.haptics.enabled"
     public const val liquidGlassEnabled: String = "navigator.liquidGlass.enabled"
     public const val askNavigatorEnabled: String = "navigator.askNavigator.enabled"
+    public const val channelLogoSource: String = "navigator.liveTV.channelLogos"
+    public const val checksLiveVersions: String = "navigator.liveTV.checkVersions"
+    public const val liveSubtitlesEnabled: String = "navigator.liveTV.subtitles"
     public const val subtitleSize: String = "navigator.subtitles.size"
     public const val subtitleColor: String = "navigator.subtitles.color"
     public const val subtitleOutline: String = "navigator.subtitles.outline"
+    public const val subtitleBackground: String = "navigator.subtitles.background"
     public const val secondarySubtitlePlacement: String = "navigator.subtitles.secondaryPlacement"
     public const val secondarySubtitleSize: String = "navigator.subtitles.secondarySize"
     public const val secondarySubtitleOpacity: String = "navigator.subtitles.secondaryOpacity"
@@ -189,6 +211,39 @@ public class AppSettings(private val defaults: SettingsStore) {
     defaults.setBoolean(Key.askNavigatorEnabled, value)
   }
 
+  private val _channelLogoSource = MutableStateFlow(
+    defaults.getString(Key.channelLogoSource)?.let { ChannelLogoSource.fromRawValue(it) } ?: ChannelLogoSource.automatic,
+  )
+
+  /** Where channel logos come from. Automatic by default: it needs no download. */
+  public val channelLogoSource: StateFlow<ChannelLogoSource> = _channelLogoSource.asStateFlow()
+
+  public fun setChannelLogoSource(value: ChannelLogoSource) {
+    _channelLogoSource.value = value
+    defaults.setString(Key.channelLogoSource, value.rawValue)
+  }
+
+  // parity: settings.version-checks
+  private val _checksLiveVersions = MutableStateFlow(defaults.getBoolean(Key.checksLiveVersions) ?: true)
+
+  /** Whether Live TV opens a channel's other versions by itself to learn their pictures. On by default. */
+  public val checksLiveVersions: StateFlow<Boolean> = _checksLiveVersions.asStateFlow()
+
+  public fun setChecksLiveVersions(value: Boolean) {
+    _checksLiveVersions.value = value
+    defaults.setBoolean(Key.checksLiveVersions, value)
+  }
+
+  private val _liveSubtitlesEnabled = MutableStateFlow(defaults.getBoolean(Key.liveSubtitlesEnabled) ?: false)
+
+  /** Subtitles on TV channels. The last choice in the player holds for every channel. */
+  public val liveSubtitlesEnabled: StateFlow<Boolean> = _liveSubtitlesEnabled.asStateFlow()
+
+  public fun setLiveSubtitlesEnabled(value: Boolean) {
+    _liveSubtitlesEnabled.value = value
+    defaults.setBoolean(Key.liveSubtitlesEnabled, value)
+  }
+
   private val _subtitleSize = MutableStateFlow(
     defaults.getString(Key.subtitleSize)?.let { SubtitleSize.fromRawValue(it) } ?: SubtitleSize.standard,
   )
@@ -223,6 +278,18 @@ public class AppSettings(private val defaults: SettingsStore) {
   public fun setSubtitleOutline(value: SubtitleOutline) {
     _subtitleOutline.value = value
     defaults.setString(Key.subtitleOutline, value.rawValue)
+  }
+
+  private val _subtitleBackground = MutableStateFlow(
+    defaults.getString(Key.subtitleBackground)?.let { SubtitleBackground.fromRawValue(it) } ?: SubtitleBackground.none,
+  )
+
+  /** The box behind text subtitles. None by default. */
+  public val subtitleBackground: StateFlow<SubtitleBackground> = _subtitleBackground.asStateFlow()
+
+  public fun setSubtitleBackground(value: SubtitleBackground) {
+    _subtitleBackground.value = value
+    defaults.setString(Key.subtitleBackground, value.rawValue)
   }
 
   private val _secondarySubtitlePlacement = MutableStateFlow(
@@ -271,6 +338,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     get() = _subtitleSize.value == SubtitleSize.standard &&
       _subtitleColor.value == SubtitleColor.white &&
       _subtitleOutline.value == SubtitleOutline.thin &&
+      _subtitleBackground.value == SubtitleBackground.none &&
       _secondarySubtitlePlacement.value == SecondarySubtitlePlacement.top &&
       _secondarySubtitleSize.value == SubtitleSize.small &&
       _secondarySubtitleOpacity.value == SecondarySubtitleOpacity.default
@@ -279,6 +347,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     setSubtitleSize(SubtitleSize.standard)
     setSubtitleColor(SubtitleColor.white)
     setSubtitleOutline(SubtitleOutline.thin)
+    setSubtitleBackground(SubtitleBackground.none)
     setSecondarySubtitlePlacement(SecondarySubtitlePlacement.top)
     setSecondarySubtitleSize(SubtitleSize.small)
     setSecondarySubtitleOpacity(SecondarySubtitleOpacity.default)

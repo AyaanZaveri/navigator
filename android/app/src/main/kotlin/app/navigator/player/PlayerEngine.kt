@@ -3,6 +3,7 @@ package app.navigator.player
 import app.navigator.core.ExternalSubtitle
 import app.navigator.core.PlaybackClient
 import app.navigator.core.PlaybackSession
+import app.navigator.core.PlayerVideoFacts
 import app.navigator.core.TrackOption
 import app.navigator.core.player.PlayerTrackDisplay
 import app.navigator.core.player.PlayerTrackLanguage
@@ -42,9 +43,17 @@ data class PlayerTrack(
       isDefault = isDefault, isForced = isForced, isExternal = isExternal, serverIndex = serverStreamIndex,
     )
 
+  /** Captions a broadcaster hides in the picture (CEA-608 and CEA-708). */
+  val isCaptions: Boolean get() = codec == CEA_608 || codec == CEA_708
+
   /** The label, detail and flag the drawer shows. */
   fun display(index: Int): PlayerTrackDisplay =
     PlayerTrackLanguage.display(name = name, language = language, codec = codec, index = index)
+
+  companion object {
+    const val CEA_608 = "eia_608"
+    const val CEA_708 = "eia_708"
+  }
 }
 
 /** What the system shows in its media controls and on the lock screen. */
@@ -64,6 +73,11 @@ data class PlayerLoadRequest(
   val autoplay: Boolean = true,
   /** A direct play url, so the engine reads warmed opening bytes from the prefetch cache. */
   val readsWarmBytes: Boolean = false,
+  /**
+   * A TV channel: it has no length, and the player can go back only as far
+   * as it has watched.
+   */
+  val isLive: Boolean = false,
 ) {
   constructor(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Boolean = true, headers: Map<String, String> = session.httpHeaders) : this(
     url = session.url,
@@ -104,6 +118,14 @@ data class PlayerEngineSnapshot(
   val supportsSubtitleDelay: Boolean = false,
   val audioDelay: Double = 0.0,
   val supportsAudioDelay: Boolean = false,
+  /** The picture's size and rate, once the stream has said. */
+  val videoFacts: PlayerVideoFacts? = null,
+  /** The times a live stream can seek to, or null when it cannot go back. */
+  val liveRange: ClosedFloatingPointRange<Double>? = null,
+  /** How far behind the broadcast playback is, in seconds. */
+  val secondsBehindLive: Double = 0.0,
+  /** The live stream broke, and only a new load can bring it back. */
+  val liveBroken: Boolean = false,
 ) {
   val isPlaying: Boolean get() = status == PlayerStatus.Playing
   val ended: Boolean get() = status == PlayerStatus.Ended
@@ -155,6 +177,12 @@ interface PlayerEngine {
 
   /** Opens what the engine's first thumbnail reads from. */
   fun prewarmThumbnails() = Unit
+
+  /** Back to what is on air now. */
+  fun seekToLive() = Unit
+
+  /** Stops the stream and drops its picture, but keeps the engine for another [load]. */
+  fun unload() = Unit
 
   /** Stops playback and releases the decoder. The engine cannot load again. */
   fun stop()

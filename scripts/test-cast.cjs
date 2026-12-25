@@ -27,10 +27,17 @@ async function run() {
   const calls = [];
   let fail = false;
   let provider = 'auto';
+  let seerr = null;
   const globals = {
     require: name => name === '@/lib/cast' ? cast : name === '@/lib/tmdb' ? tmdb
       : name === '@/lib/tmdb-credentials' ? credentials
       : name === '@/lib/server/metadata-provider' ? { getMetadataProvider: async () => provider }
+      : name === '@/lib/server/tmdb-source' ? { seerrInPlaceOfTMDB: async () => seerr }
+      : name === '@/lib/tmdb-discovery' ? { tmdbIdForTitle: async () => 157336, tmdbRequest: async path => {
+        calls.push({ path });
+        if (fail) throw new Error('Unavailable');
+        return { cast: [credit] };
+      } }
       : name === 'next/headers' ? { cookies: async () => ({ get: () => undefined }) } : {},
     process: { env }, AbortSignal,
     fetch: async (url, options) => {
@@ -47,6 +54,13 @@ async function run() {
   let result = await getMediaCast('tt0816692', 'movie', ['Known Actor']);
   assert.equal(result.members[0].name, 'Known Actor');
   assert.equal(calls.length, 0, 'No token means no external requests');
+  seerr = { server: 'https://seerr.example' };
+  result = await getMediaCast('tt0816692', 'movie', ['Known Actor']);
+  assert.deepEqual(calls.map(call => call.path), ['movie/157336/credits'], 'Without a token, Seerr supplies the cast');
+  assert.equal(result.members[0].role, 'Cooper');
+  fail = true;
+  assert.equal((await getMediaCast('tt0816692', 'movie', ['Known Actor'])).members[0].name, 'Known Actor');
+  fail = false; seerr = null; calls.length = 0;
   env.TMDB_API_READ_ACCESS_TOKEN = 'test-token';
   provider = 'cinemeta';
   result = await getMediaCast('tt0816692', 'movie', ['Known Actor']);

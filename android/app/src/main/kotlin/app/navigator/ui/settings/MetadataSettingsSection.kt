@@ -31,6 +31,8 @@ internal data class MetadataSectionState(
   /** The provider being saved, which shows a spinner in place of the check. */
   val pending: MetadataProvider? = null,
   val error: String? = null,
+  /** A connected Seerr supplies the titles outside the library. */
+  val seerrConnected: Boolean = false,
 )
 
 /**
@@ -65,7 +67,7 @@ internal fun LazyListScope.metadataSettingsSection(
       groupedSection(
         key = "metadata-sources",
         header = header,
-        footer = state.error ?: state.preferences.provider.selectionMessage(resources),
+        footer = state.error ?: state.preferences.provider.selectionMessage(resources, state.seerrConnected),
         footerIsError = state.error != null,
       ) {
         for (provider in MetadataProvider.entries) {
@@ -115,9 +117,9 @@ internal fun LazyListScope.metadataSettingsSection(
   }
 }
 
-private fun MetadataProvider.selectionMessage(resources: Resources): String =
+private fun MetadataProvider.selectionMessage(resources: Resources, seerrConnected: Boolean): String =
   if (this == MetadataProvider.jellyfin) {
-    resources.getString(R.string.settings_metadata_jellyfin_selected)
+    resources.getString(if (seerrConnected) R.string.settings_metadata_jellyfin_seerr_selected else R.string.settings_metadata_jellyfin_selected)
   } else {
     resources.getString(R.string.settings_metadata_provider_selected, displayName)
   }

@@ -252,18 +252,6 @@ struct DownloadRing: View {
     }
 }
 
-/// The hidden side of the glyph swap.
-private struct GlyphSwap: ViewModifier {
-    let hidden: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(hidden ? 0.25 : 1)
-            .opacity(hidden ? 0 : 1)
-            .blur(radius: hidden ? 4 : 0)
-    }
-}
-
 /// A quarter arc that turns once a second while the wait has no length.
 /// It is a loading indicator, so it keeps turning under Reduce Motion, as
 /// the system spinner does.

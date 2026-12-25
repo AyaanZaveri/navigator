@@ -98,6 +98,12 @@ jobs:
           for library in avcodec avformat avutil swresample swscale avfilter dav1d zimg zvbi; do
             test -f "$app/Frameworks/AetherLib${library}.framework/AetherLib${library}"
           done
+          # the downloads Live Activity. iOS refuses an app whose extension has another version.
+          extension="$app/PlugIns/DownloadActivity.appex"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$extension/Info.plist")" = app.navigator.apple.prototype.downloadactivity
+          for key in CFBundleShortVersionString CFBundleVersion; do
+            test "$(/usr/libexec/PlistBuddy -c "Print :$key" "$extension/Info.plist")" = "$(/usr/libexec/PlistBuddy -c "Print :$key" "$info")"
+          done
           test ! -e "$app/embedded.mobileprovision"
           output="$RUNNER_TEMP/ipa"
           mkdir -p "$output/Payload"

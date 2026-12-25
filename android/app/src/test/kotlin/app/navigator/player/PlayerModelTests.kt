@@ -191,6 +191,7 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
       method = if (client == PlaybackClient.aether || !serverConverts) method else PlaybackMethod.transcode,
       durationSeconds = 1_200.0,
       streamingQuality = streamingQuality,
+      canConvert = serverConverts,
       trickplay = trickplay,
       streams = streams,
       textSubtitleURLs = textSubtitleURLs,
@@ -385,6 +386,24 @@ class PlayerModelTests {
   }
 
   @Test
+  fun theQualityPickerNeedsAServerThatConverts() = runTest(dispatcher) {
+    for (converts in listOf(true, false)) {
+      val environment = FakeEnvironment(this).apply { serverConverts = converts }
+      val model = model(environment)
+      model.start()
+      play(2.0) { environment.engines.lastOrNull() }
+
+      assertEquals(converts, model.state.value.canChangeStreamingQuality)
+      model.selectStreamingQuality(StreamingQuality.mbps2)
+      runCurrent()
+      assertEquals(if (converts) StreamingQuality.mbps2 else StreamingQuality.original, model.state.value.streamingQuality)
+      assertEquals(converts, model.state.value.canChangeStreamingQuality)
+      model.close()
+      runCurrent()
+    }
+  }
+
+  @Test
   fun theChromeHidesAfterFiveSecondsUnlessTalkBackIsOn() = runTest(dispatcher) {
     val environment = FakeEnvironment(this)
     val model = model(environment)
@@ -512,6 +531,26 @@ class PlayerModelTests {
       assertEquals("Hola", model.state.value.secondarySubtitleText)
       // with the main off, its track is a choice again.
       assertEquals(listOf(2, 3, 4), model.state.value.secondarySubtitleTracks.map { it.id }.sorted())
+    } finally {
+      model.close()
+    }
+  }
+
+  @Test
+  fun secondSubtitleSaysWhenItCouldNotLoad() = runTest(dispatcher) {
+    val environment = FakeEnvironment(this)
+    val (model, engine) = secondaryModel(environment)
+    // a failed check must still stop the clock loop, or the test never ends.
+    try {
+      // this server cannot send the french track.
+      environment.cueFiles -= "u4"
+      model.selectSecondarySubtitle(4)
+      play(0.5) { engine }
+      assertEquals(4, model.state.value.selectedSecondarySubtitleID)
+      assertTrue(model.state.value.secondarySubtitleFailed)
+      model.selectSecondarySubtitle(3)
+      play(0.5) { engine }
+      assertFalse(model.state.value.secondarySubtitleFailed)
     } finally {
       model.close()
     }

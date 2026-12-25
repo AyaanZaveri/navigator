@@ -1,0 +1,106 @@
+name: iOS native app
+
+# Checks the Swift app (apple/) on every pull request that changes it.
+# native-ios-ipa.yml makes the IPA people install.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apple/**'
+      - '.github/workflows/ios-native.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Swift package tests
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Test NavigatorKit
+        run: swift test --package-path apple/Packages/NavigatorKit --only-use-versions-from-resolved-file
+
+      # one failing package must not hide the result of the other.
+      - name: Test NavigatorPlayer
+        if: ${{ !cancelled() }}
+        run: swift test --package-path apple/Packages/NavigatorPlayer --only-use-versions-from-resolved-file
+
+  build:
+    name: Unsigned Release build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      # the same paths as native-ios-ipa.yml, or its caches do not restore.
+      DERIVED_DATA: ${{ github.workspace }}/.ci/derived-data
+      SPM_CHECKOUTS: ${{ github.workspace }}/.ci/spm
+      CAS_PATH: ${{ github.workspace }}/.ci/compilation-cache
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 27.2
+        id: toolchain
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          echo "id=$(xcodebuild -version | tr '\n' '-' | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      # restore only. a cache saved by a pull request helps no other branch and
+      # pushes the shared ones out of the repository's 10 GB.
+      - name: Restore SwiftPM checkouts and binary artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.SPM_CHECKOUTS }}
+          key: spm-${{ steps.toolchain.outputs.id }}-${{ hashFiles('apple/**/Package.resolved') }}
+          restore-keys: |
+            spm-${{ steps.toolchain.outputs.id }}-
+
+      - name: Restore the compilation cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CAS_PATH }}
+          key: cas-release-iphoneos-${{ steps.toolchain.outputs.id }}-${{ github.sha }}
+          restore-keys: |
+            cas-release-iphoneos-${{ steps.toolchain.outputs.id }}-
+
+      - name: Resolve packages from Package.resolved
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project apple/Navigator.xcodeproj -scheme Navigator \
+            -clonedSourcePackagesDirPath "$SPM_CHECKOUTS" \
+            -onlyUsePackageVersionsFromResolvedFile
+
+      - name: Build the app
+        # Xcode can print a spurious `error:` line and still succeed, so only
+        # its exit code decides the result.
+        run: |
+          status=0
+          xcodebuild build \
+            -project apple/Navigator.xcodeproj -scheme Navigator \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            -clonedSourcePackagesDirPath "$SPM_CHECKOUTS" \
+            -disableAutomaticPackageResolution \
+            -skipPackagePluginValidation -skipMacroValidation \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$CAS_PATH" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' \
+            > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          grep -E '^\*\*|error:|warning: .*Navigator/' "$RUNNER_TEMP/build.log" | sort -u || true
+          if [ "$status" -ne 0 ]; then tail -n 80 "$RUNNER_TEMP/build.log"; fi
+          exit "$status"

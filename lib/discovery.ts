@@ -4,13 +4,19 @@ import { cinemetaCatalog, cinemetaSearch } from "@/lib/cinemeta";
 import { getTMDBHomeRows, searchTMDBCatalog, searchTMDBMedia } from "@/lib/tmdb-discovery";
 import { getTMDBToken } from "@/lib/tmdb-credentials";
 import { getMetadataProvider } from "@/lib/server/metadata-provider";
+import { hasTMDBSource } from "@/lib/server/tmdb-source";
 import type { HomeCatalogResult, InitialHomeCatalog } from "@/lib/home-catalogs";
 import type { SearchResultPage } from "@/lib/search-presentation";
 
 type DiscoveryPartial = (_result: SearchResultPage & { provider: "Cinemeta" }) => void;
 
+/** Home's rows and featured titles, which are TMDB charts and need a token. */
 export const hasTMDBDiscovery = cache(async () =>
     await getMetadataProvider() !== "cinemeta" && Boolean(await getTMDBToken()));
+
+/** Search, title pages and episodes, which a connected Seerr can answer without a token. */
+export const hasTMDBTitles = cache(async () =>
+    await getMetadataProvider() !== "cinemeta" && await hasTMDBSource());
 
 export function cinemetaHomeRows(only?: ReadonlySet<string>, signal?: AbortSignal): InitialHomeCatalog[] {
     return (["movie", "series"] as const).flatMap(type => {
@@ -30,18 +36,26 @@ export async function discoveryHomeFeed(feed: string, signal: AbortSignal) {
     if (await hasTMDBDiscovery()) return getTMDBHomeRows(selected, signal).rows[0];
 }
 
+/** Null when Cinemeta should search. With a token, TMDB's answer stands even when it fails. Seerr can be
+ * off or signed out, and search must still answer then. */
+async function searchTMDBSource<T extends { results: unknown[] }>(search: () => Promise<T>, signal?: AbortSignal): Promise<T | null> {
+    if (!await hasTMDBTitles()) return null;
+    if (await hasTMDBDiscovery()) return search();
+    const found = await search().catch(() => null);
+    signal?.throwIfAborted();
+    return found?.results.length ? found : null;
+}
+
 export async function searchDiscovery(query: string, signal?: AbortSignal, type?: "movie" | "series" | "person", page = 1, onPartial?: DiscoveryPartial) {
-    if (await hasTMDBDiscovery()) {
-        return { ...await searchTMDBCatalog(query, signal, type, page), provider: "TMDB" as const };
-    }
+    const found = await searchTMDBSource(() => searchTMDBCatalog(query, signal, type, page), signal);
+    if (found) return { ...found, provider: "TMDB" as const };
     if (type === "person") return { results: [], page, totalPages: 0, totalResults: 0, provider: "Cinemeta" as const };
     return searchCinemetaTitles(query, signal, type, page, onPartial);
 }
 
 export async function searchDiscoveryTitles(query: string, signal?: AbortSignal, type?: "movie" | "series", page = 1) {
-    if (await hasTMDBDiscovery()) {
-        return { ...await searchTMDBMedia(query, signal, type, page), provider: "TMDB" as const };
-    }
+    const found = await searchTMDBSource(() => searchTMDBMedia(query, signal, type, page), signal);
+    if (found) return { ...found, provider: "TMDB" as const };
     return searchCinemetaTitles(query, signal, type, page);
 }
 

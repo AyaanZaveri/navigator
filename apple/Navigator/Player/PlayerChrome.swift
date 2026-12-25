@@ -137,6 +137,58 @@ struct PlayerGlassGroup<Content: View>: View {
     }
 }
 
+/// Takes glass controls out of the tree once they have faded out, and puts
+/// them back hidden for one frame before they fade in.
+///
+/// Glass that switches to `.identity` should vanish, but on iPadOS the
+/// tinted play button often leaves a faint pill in the middle of the
+/// picture. A removed view cannot leave one. Controls go back in with
+/// identity glass, so they still materialize instead of popping in.
+struct PlayerGlassMount<Content: View>: View {
+    let visible: Bool
+    @ViewBuilder let content: (_ visible: Bool) -> Content
+
+    @State private var mounted: Bool
+    @State private var shown: Bool
+
+    /// Longer than the glass takes to dissolve.
+    private static var linger: Duration { .milliseconds(500) }
+
+    init(visible: Bool, @ViewBuilder content: @escaping (_ visible: Bool) -> Content) {
+        self.visible = visible
+        self.content = content
+        _mounted = State(initialValue: visible)
+        _shown = State(initialValue: visible)
+    }
+
+    var body: some View {
+        #if os(iOS)
+        ZStack {
+            if mounted { content(shown) }
+        }
+        .task(id: visible) {
+            if visible {
+                mounted = true
+                // one frame with identity glass, so the glass animates in.
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled else { return }
+                shown = true
+            } else {
+                shown = false
+                // wait for the fade, so the glass dissolves instead of vanishing.
+                try? await Task.sleep(for: Self.linger)
+                guard !Task.isCancelled else { return }
+                mounted = false
+            }
+        }
+        #else
+        // a siri remote press on a faded control brings the chrome back, so
+        // tvOS keeps hidden controls in the tree. it draws no glass there.
+        content(visible)
+        #endif
+    }
+}
+
 /// A small status capsule, such as "2× speed" or "Buffering…".
 struct PlayerStatusPill<Content: View>: View {
     var visible = true

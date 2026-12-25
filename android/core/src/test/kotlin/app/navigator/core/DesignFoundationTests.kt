@@ -27,6 +27,7 @@ class AppSettingsTests {
     assertTrue(settings.hapticsEnabled.value)
     assertTrue(settings.liquidGlassEnabled.value)
     assertTrue(settings.askNavigatorEnabled.value)
+    assertTrue(settings.checksLiveVersions.value)
   }
 
   @Test fun `changes persist across instances`() {
@@ -35,12 +36,14 @@ class AppSettingsTests {
     settings.setHapticsEnabled(false)
     settings.setLiquidGlassEnabled(false)
     settings.setAskNavigatorEnabled(false)
+    settings.setChecksLiveVersions(false)
 
     val reloaded = AppSettings(defaults = defaults)
     assertEquals(AppearancePreference.dark, reloaded.appearance.value)
     assertFalse(reloaded.hapticsEnabled.value)
     assertFalse(reloaded.liquidGlassEnabled.value)
     assertFalse(reloaded.askNavigatorEnabled.value)
+    assertFalse(reloaded.checksLiveVersions.value)
   }
 
   @Test fun `unknown stored appearance falls back to system`() {
@@ -53,6 +56,7 @@ class AppSettingsTests {
     assertEquals(SubtitleSize.standard, settings.subtitleSize.value)
     assertEquals(SubtitleColor.white, settings.subtitleColor.value)
     assertEquals(SubtitleOutline.thin, settings.subtitleOutline.value)
+    assertEquals(SubtitleBackground.none, settings.subtitleBackground.value)
     assertTrue(settings.subtitleAppearanceIsDefault)
 
     settings.setSubtitleSize(SubtitleSize.extraLarge)
@@ -66,6 +70,13 @@ class AppSettingsTests {
 
     reloaded.resetSubtitleAppearance()
     assertTrue(AppSettings(defaults = defaults).subtitleAppearanceIsDefault)
+
+    settings.setSubtitleBackground(SubtitleBackground.translucent)
+    val boxed = AppSettings(defaults = defaults)
+    assertEquals(SubtitleBackground.translucent, boxed.subtitleBackground.value)
+    assertFalse(boxed.subtitleAppearanceIsDefault)
+    boxed.resetSubtitleAppearance()
+    assertEquals(SubtitleBackground.none, AppSettings(defaults = defaults).subtitleBackground.value)
   }
 
   @Test fun `subtitle appearance matches the web values`() {
@@ -74,6 +85,8 @@ class AppSettingsTests {
     assertEquals(listOf(0.8, 1.0, 1.2, 1.5), SubtitleSize.entries.map { it.scale })
     assertEquals(listOf(0xFFFFFF, 0xFFF4DC, 0xFFE45C, 0xBDE7FF), SubtitleColor.entries.map { it.rgb })
     assertEquals(listOf(1.5, 3.0, 0.0), SubtitleOutline.entries.map { it.strokeWidth })
+    assertEquals(listOf("none", "translucent", "solid"), SubtitleBackground.entries.map { it.rawValue })
+    assertEquals(listOf(0.0, 0.6, 1.0), SubtitleBackground.entries.map { it.opacity })
     defaults.setString(AppSettings.Key.subtitleSize, "huge")
     assertEquals(SubtitleSize.standard, AppSettings(defaults = defaults).subtitleSize.value)
   }
@@ -114,6 +127,7 @@ class HapticFeedbackTests {
       HapticFeedback.carousel,
       HapticFeedback.railPress,
       HapticFeedback.railDot,
+      HapticFeedback.guideTime,
       HapticFeedback.success,
       HapticFeedback.endStop,
       HapticFeedback.reveal,
@@ -135,6 +149,7 @@ class HapticFeedbackTests {
       Stream.of(
         Arguments.of(HapticFeedback.selection, HapticEffect.selection),
         Arguments.of(HapticFeedback.reveal, HapticEffect.tick),
+        Arguments.of(HapticFeedback.guideTime, HapticEffect.tick),
         Arguments.of(HapticFeedback.carousel, HapticEffect.selection),
         Arguments.of(HapticFeedback.railDot, HapticEffect.selection),
         Arguments.of(HapticFeedback.railPress, HapticEffect.softImpact),
@@ -169,6 +184,32 @@ class HapticThrottleTests {
     val throttle = HapticThrottle()
     assertEquals(70.milliseconds, throttle.gap)
     assertTrue(throttle.allows(TimeSource.Monotonic.markNow()))
+  }
+}
+
+class HapticDetentTests {
+  private fun ticks(vararg values: Double): Int {
+    val detent = HapticDetent()
+    return values.count { detent.passed(it) }
+  }
+
+  @Test fun `plays for each line it passes both ways`() {
+    assertEquals(2, ticks(0.0, 0.4, 0.9, 1.1, 1.6, 2.2))
+    assertEquals(3, ticks(2.2, 1.6, 1.1, 0.9, 0.4, 0.0))
+  }
+
+  @Test fun `a drag that starts on a line is quiet until the next`() {
+    assertEquals(0, ticks(1.0, 0.8, 0.5))
+    assertEquals(0, ticks(1.0, 1.3, 1.9))
+  }
+
+  @Test fun `a finger that rests on a line plays once`() {
+    assertEquals(1, ticks(0.9, 1.02, 0.98, 1.01, 0.99, 1.0))
+    assertEquals(2, ticks(0.9, 1.02, 1.3, 0.8))
+  }
+
+  @Test fun `a fast drag over many lines plays once`() {
+    assertEquals(1, ticks(0.2, 4.6))
   }
 }
 

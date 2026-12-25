@@ -52,7 +52,9 @@ struct CatalogTitleView: View {
         switch availability {
         case .missing?: return .missing
         case .unknown?: return .unknown
-        case .available?, nil: return .checking
+        case .available?: return .checking
+        // the card already found out, so the page does not start with a play button it then takes away
+        case nil: return TitlePrefetch.shared.isMissing(entry.title, service: model.service) ? .missing : .checking
         }
     }
 

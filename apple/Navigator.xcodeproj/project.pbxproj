@@ -10,6 +10,7 @@
 		A1B2C3D40000000000000103 /* Navigator.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000203 /* Navigator.icon */; platformFilter = ios; };
 		A1B2C3D40000000000000101 /* NavigatorKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40000000000000501 /* NavigatorKit */; };
 		A1B2C3D40000000000000102 /* NavigatorPlayer in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40000000000000503 /* NavigatorPlayer */; };
+		A1B2C3D40000000000000104 /* DownloadActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000204 /* DownloadActivity.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -20,12 +21,34 @@
 			remoteGlobalIDString = A1B2C3D40000000000000601;
 			remoteInfo = Navigator;
 		};
+		A1B2C3D40000000000000B02 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1B2C3D40000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1B2C3D40000000000000621;
+			remoteInfo = DownloadActivity;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1B2C3D40000000000000704 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A1B2C3D40000000000000104 /* DownloadActivity.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A1B2C3D40000000000000203 /* Navigator.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = Navigator.icon; path = ../assets/icons/apple/Navigator.icon; sourceTree = SOURCE_ROOT; };
 		A1B2C3D40000000000000201 /* Navigator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Navigator.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D40000000000000202 /* NavigatorUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NavigatorUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D40000000000000204 /* DownloadActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DownloadActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -36,6 +59,21 @@
 			);
 			target = A1B2C3D40000000000000601 /* Navigator */;
 		};
+		A1B2C3D40000000000000304 /* Exceptions for "Navigator" folder in "DownloadActivity" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"DesignSystem/Fonts/SunghyunSans-Medium.otf",
+				"DesignSystem/Fonts/SunghyunSans-SemiBold.otf",
+			);
+			target = A1B2C3D40000000000000621 /* DownloadActivity */;
+		};
+		A1B2C3D40000000000000306 /* Exceptions for "DownloadActivity" folder in "DownloadActivity" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A1B2C3D40000000000000621 /* DownloadActivity */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,6 +81,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				A1B2C3D40000000000000302 /* Exceptions for "Navigator" folder in "Navigator" target */,
+				A1B2C3D40000000000000304 /* Exceptions for "Navigator" folder in "DownloadActivity" target */,
 			);
 			path = Navigator;
 			sourceTree = "<group>";
@@ -50,6 +89,19 @@
 		A1B2C3D40000000000000303 /* NavigatorUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = NavigatorUITests;
+			sourceTree = "<group>";
+		};
+		A1B2C3D40000000000000305 /* DownloadActivity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A1B2C3D40000000000000306 /* Exceptions for "DownloadActivity" folder in "DownloadActivity" target */,
+			);
+			path = DownloadActivity;
+			sourceTree = "<group>";
+		};
+		A1B2C3D40000000000000307 /* DownloadActivityShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DownloadActivityShared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -71,6 +123,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D40000000000000722 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -79,6 +138,8 @@
 			children = (
 				A1B2C3D40000000000000301 /* Navigator */,
 				A1B2C3D40000000000000203 /* Navigator.icon */,
+				A1B2C3D40000000000000305 /* DownloadActivity */,
+				A1B2C3D40000000000000307 /* DownloadActivityShared */,
 				A1B2C3D40000000000000303 /* NavigatorUITests */,
 				A1B2C3D40000000000000402 /* Products */,
 			);
@@ -89,6 +150,7 @@
 			children = (
 				A1B2C3D40000000000000201 /* Navigator.app */,
 				A1B2C3D40000000000000202 /* NavigatorUITests.xctest */,
+				A1B2C3D40000000000000204 /* DownloadActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -103,13 +165,16 @@
 				A1B2C3D40000000000000701 /* Sources */,
 				A1B2C3D40000000000000702 /* Frameworks */,
 				A1B2C3D40000000000000703 /* Resources */,
+				A1B2C3D40000000000000704 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A1B2C3D40000000000000A02 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A1B2C3D40000000000000301 /* Navigator */,
+				A1B2C3D40000000000000307 /* DownloadActivityShared */,
 			);
 			name = Navigator;
 			packageProductDependencies = (
@@ -141,6 +206,27 @@
 			productReference = A1B2C3D40000000000000202 /* NavigatorUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A1B2C3D40000000000000621 /* DownloadActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D40000000000000904 /* Build configuration list for PBXNativeTarget "DownloadActivity" */;
+			buildPhases = (
+				A1B2C3D40000000000000721 /* Sources */,
+				A1B2C3D40000000000000722 /* Frameworks */,
+				A1B2C3D40000000000000723 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1B2C3D40000000000000305 /* DownloadActivity */,
+				A1B2C3D40000000000000307 /* DownloadActivityShared */,
+			);
+			name = DownloadActivity;
+			productName = DownloadActivity;
+			productReference = A1B2C3D40000000000000204 /* DownloadActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -157,6 +243,9 @@
 					A1B2C3D40000000000000611 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = A1B2C3D40000000000000601;
+					};
+					A1B2C3D40000000000000621 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -180,6 +269,7 @@
 			targets = (
 				A1B2C3D40000000000000601 /* Navigator */,
 				A1B2C3D40000000000000611 /* NavigatorUITests */,
+				A1B2C3D40000000000000621 /* DownloadActivity */,
 			);
 		};
 /* End PBXProject section */
@@ -194,6 +284,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A1B2C3D40000000000000713 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D40000000000000723 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -217,6 +314,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D40000000000000721 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -224,6 +328,12 @@
 			isa = PBXTargetDependency;
 			target = A1B2C3D40000000000000601 /* Navigator */;
 			targetProxy = A1B2C3D40000000000000B01 /* PBXContainerItemProxy */;
+		};
+		A1B2C3D40000000000000A02 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = A1B2C3D40000000000000621 /* DownloadActivity */;
+			targetProxy = A1B2C3D40000000000000B02 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -242,6 +352,7 @@
 				GCC_OPTIMIZATION_LEVEL = 0;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				NAVIGATOR_BUNDLE_ID = app.navigator.apple.prototype;
 				ONLY_ACTIVE_ARCH = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -262,6 +373,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
+				NAVIGATOR_BUNDLE_ID = app.navigator.apple.prototype;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				TVOS_DEPLOYMENT_TARGET = 18.0;
 				VALIDATE_PRODUCT = YES;
@@ -275,7 +387,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphonesimulator*]" = Navigator;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_PREVIEWS = YES;
 				"EXCLUDED_ARCHS[sdk=appletvsimulator*]" = x86_64;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
@@ -292,8 +404,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.navigator.apple.prototype;
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NAVIGATOR_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator iphoneos iphonesimulator";
@@ -314,7 +426,7 @@
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphonesimulator*]" = Navigator;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_PREVIEWS = YES;
 				"EXCLUDED_ARCHS[sdk=appletvsimulator*]" = x86_64;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
@@ -331,8 +443,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.navigator.apple.prototype;
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NAVIGATOR_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator iphoneos iphonesimulator";
@@ -350,10 +462,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.3.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.navigator.apple.prototype.uitests;
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NAVIGATOR_BUNDLE_ID).uitests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator iphoneos iphonesimulator";
@@ -367,16 +479,78 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.3.1;
-				PRODUCT_BUNDLE_IDENTIFIER = app.navigator.apple.prototype.uitests;
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NAVIGATOR_BUNDLE_ID).uitests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator iphoneos iphonesimulator";
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2,3";
 				TEST_TARGET_NAME = Navigator;
+			};
+			name = Release;
+		};
+		A1B2C3D40000000000000807 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DownloadActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Navigator;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NAVIGATOR_BUNDLE_ID).downloadactivity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A1B2C3D40000000000000808 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DownloadActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Navigator;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NAVIGATOR_BUNDLE_ID).downloadactivity";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -406,6 +580,15 @@
 			buildConfigurations = (
 				A1B2C3D40000000000000805 /* Debug */,
 				A1B2C3D40000000000000806 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1B2C3D40000000000000904 /* Build configuration list for PBXNativeTarget "DownloadActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B2C3D40000000000000807 /* Debug */,
+				A1B2C3D40000000000000808 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

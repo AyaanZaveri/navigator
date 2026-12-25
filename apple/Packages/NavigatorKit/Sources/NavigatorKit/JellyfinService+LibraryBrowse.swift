@@ -69,16 +69,19 @@ extension JellyfinService: LibraryBrowseSource {
     /// out of order. Either way a jump would land in the wrong place, so
     /// this throws `LibraryLettersUnavailable`.
     public func libraryLetterIndex(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex {
-        // the top of the title sort, read beside the counts so the check adds no wait.
+        // the top of the title sort, read beside the counts so the check adds no wait. a page out of order settles it
+        // alone and drops the counts: they can take several seconds, and until then the screen shows a rail that cannot jump.
         var ascending = query
         ascending.sort = .title
         ascending.order = .ascending
         async let sample = libraryPage(ascending, startIndex: 0, limit: LibraryLetterIndex.sortSampleMinimum * 3)
-        let index = try await letterCounts(query, first: first)
-        guard index.honorsNameBounds else { throw LibraryLettersUnavailable("The server ignores name bounds.", total: index.total) }
-        guard LibraryLetterIndex.sortsByName(try await sample.items.map(\.sortName)) else {
-            throw LibraryLettersUnavailable("The server ignores the title sort.", total: index.total)
+        async let counts = letterCounts(query, first: first)
+        let page = try await sample
+        guard LibraryLetterIndex.sortsByName(page.items.map(\.sortName)) else {
+            throw LibraryLettersUnavailable("The server ignores the title sort.", total: page.total)
         }
+        let index = try await counts
+        guard index.honorsNameBounds else { throw LibraryLettersUnavailable("The server ignores name bounds.", total: index.total) }
         return index
     }
 

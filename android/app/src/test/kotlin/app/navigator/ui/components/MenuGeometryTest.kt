@@ -131,6 +131,51 @@ class MenuGeometryTest {
   }
 
   @Test
+  fun `a view of its own lifts from the part of the card that shows, at full size`() {
+    // a day without a schedule: it reaches 20dp under a 90dp logo and is scrolled 1000dp in.
+    val day = MenuRect(-930f, 300f, 7200f, 64f)
+    val lifted = CardMenuGeometry.lifted(day, frame.width, width = 298f, lead = 90f, from = 1020f)
+    assertEquals(MenuRect(0f, 300f, 298f, 64f), lifted)
+    assertEquals(1f, CardMenuGeometry.layout(frame, MenuInsets(), lifted, 256f, 200f).scale)
+    // a later program has its logo added before it.
+    assertEquals(10f, CardMenuGeometry.lifted(MenuRect(100f, 300f, 150f, 64f), frame.width, 298f, 90f, from = 0f).x)
+    // it starts at the right edge in a right to left layout.
+    val mirrored = CardMenuGeometry.lifted(MenuRect(100f, 300f, 150f, 64f), frame.width, 298f, 90f, from = 20f, rtl = true)
+    assertEquals(250f + 70f, mirrored.x + mirrored.width)
+    assertEquals(frame.width - 48f, CardMenuGeometry.lifted(day, frame.width, width = 900f, lead = 90f, from = 1020f).width)
+  }
+
+  @Test
+  fun `a view wider than its card starts exactly over the held card`() {
+    val held = 0.96f
+    // the second card is at the trailing edge, so its view also moves into the window.
+    for (card in listOf(MenuRect(120f, 300f, 170f, 64f), MenuRect(300f, 300f, 96f, 64f))) {
+      val lifted = CardMenuGeometry.lifted(card, frame.width, width = 298f, lead = 90f, from = 0f)
+      val layout = CardMenuGeometry.layout(frame, MenuInsets(), lifted, 256f, 200f, heldCenterX = card.x + card.width / 2)
+      // where the start of the card's words is drawn, on the page and in the view.
+      fun inView(pose: CardMenuPose) = layout.plate.x + layout.plate.width / 2 + pose.x + (90f - 298f / 2) * pose.scale
+      val center = card.x + card.width / 2
+      near(center + (card.x - center) * held, inView(CardMenuGeometry.pose(layout, held, 0f, 0f)))
+      near(card.x, inView(CardMenuGeometry.pose(layout, held, 1f, 1f)))
+    }
+  }
+
+  @Test
+  fun `a view opens from its card and never cuts the picture before it`() {
+    assertEquals(CardMenuSpan(90f, 260f), CardMenuGeometry.span(298f, lead = 90f, shown = 260f, open = 0f))
+    assertEquals(CardMenuSpan(0f, 298f), CardMenuGeometry.span(298f, lead = 90f, shown = 260f, open = 1f))
+    // a card longer than the view shows all of it from the start.
+    assertEquals(298f, CardMenuGeometry.span(298f, lead = 0f, shown = 7000f, open = 0f).end)
+    for (step in 0..100) {
+      val open = step / 100f
+      if (CardMenuGeometry.leadInkAlpha(open) > 0f) assertTrue(0.72f * CardMenuGeometry.leadInkScale(open) <= open + 0.001f)
+    }
+    assertEquals(0f, CardMenuGeometry.leadAlpha(0.1f))
+    assertEquals(1f, CardMenuGeometry.leadInkAlpha(1f))
+    assertEquals(1f, CardMenuGeometry.leadInkScale(1f))
+  }
+
+  @Test
   fun `a measured multiline menu keeps a 16dp gap from the plate throughout the lift`() {
     for (anchor in listOf(MenuRect(24f, 100f, 264f, 149f), MenuRect(24f, 570f, 264f, 149f), MenuRect(0f, 540f, 400f, 225f))) {
       val layout = CardMenuGeometry.layout(frame, insets, anchor, 256f, 223f)
@@ -231,8 +276,10 @@ class MenuGeometryTest {
   }
 
   @Test
-  fun `the menu fades in over the last 90 percent of the lift`() {
+  fun `the menu is solid by the middle of the lift and until the middle of the return`() {
     assertEquals(0f, CardMenuGeometry.menuAlpha(0.1f, 0f))
+    assertEquals(1f, CardMenuGeometry.menuAlpha(0.61f, 0f))
+    assertEquals(1f, CardMenuGeometry.menuAlpha(1f, 0.39f))
     assertEquals(1f, CardMenuGeometry.menuAlpha(1f, 0f))
     assertEquals(0f, CardMenuGeometry.menuAlpha(1f, 1f))
   }

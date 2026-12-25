@@ -158,6 +158,7 @@ private fun FiltersHeader(
       PillButton(
         onClick = { onChange(LibraryFilters.none) },
         kind = PillKind.secondary,
+        compact = true,
         haptic = HapticFeedback.selection,
         modifier = Modifier.testTag("library-filters-clear"),
       ) {

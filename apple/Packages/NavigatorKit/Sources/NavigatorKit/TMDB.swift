@@ -34,10 +34,20 @@ public struct CardArtwork: Hashable, Codable, Sendable {
 public struct TMDBClient: Sendable {
     private let token: String
     private let http: CatalogHTTP
+    /// Answers in TMDB's place when there is no token.
+    private let seerr: SeerrMetadata?
 
     public init(token: String, session: URLSession? = nil) {
         self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         http = CatalogHTTP(session: session ?? CatalogHTTP.providerSession)
+        seerr = nil
+    }
+
+    /// TMDB's data through a connected Seerr server.
+    init(seerr: SeerrMetadata) {
+        token = ""
+        http = CatalogHTTP(session: CatalogHTTP.providerSession)
+        self.seerr = seerr
     }
 
     public func validateToken() async throws {
@@ -345,6 +355,8 @@ public struct TMDBClient: Sendable {
     }
 
     private func request(_ path: String, _ query: [String: String] = [:], timeout: TimeInterval = 4) async throws -> ProviderJSON {
+        // seerr often runs at home and asks tmdb itself, so it gets a little longer
+        if let seerr { return try await seerr.json(path, query, timeout: timeout + 2) }
         let url = providerURL(base: "https://api.themoviedb.org/3", path: path, query: query)
         return try await http.json(url, timeout: timeout, token: token)
     }
@@ -427,13 +439,16 @@ public struct TMDBClient: Sendable {
 
 func providerURL(base: String, path: String, query: [String: String]) -> URL {
     var components = URLComponents(url: URL(string: base)!.appending(path: path), resolvingAgainstBaseURL: false)!
-    if !query.isEmpty {
-        components.percentEncodedQueryItems = query.sorted { $0.key < $1.key }.map { key, value in
-            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-            return URLQueryItem(name: key, value: value.addingPercentEncoding(withAllowedCharacters: allowed))
-        }
-    }
+    if !query.isEmpty { components.percentEncodedQuery = encodedQuery(query) }
     return components.url!
+}
+
+/// Encodes every reserved character, in key order.
+func encodedQuery(_ query: [String: String]) -> String {
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    return query.sorted { $0.key < $1.key }.map { key, value in
+        "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")"
+    }.joined(separator: "&")
 }
 
 func validateCredential(_ value: String) throws {

@@ -1,13 +1,14 @@
 import NavigatorKit
 import SwiftUI
 
-/// The top-level tabs. On iOS: Home, Library, Downloads and Search, with
-/// Settings behind the account button. Apple TV has no account button, so
+/// The top-level tabs. On iOS: Home, Library, Live TV when the server
+/// has it, Downloads and Search, with Settings behind the account button. Apple TV has no account button, so
 /// Settings stays a tab there, and the library and downloads are iOS only.
 enum AppTab: String, Hashable, CaseIterable {
     case home
     #if os(iOS)
     case library
+    case liveTV = "live-tv"
     case downloads
     #endif
     case search
@@ -19,6 +20,7 @@ enum AppTab: String, Hashable, CaseIterable {
         switch self {
         case .home: "Home"
         #if os(iOS)
+        case .liveTV: "Live TV"
         case .library: "Library"
         case .downloads: "Downloads"
         #endif
@@ -37,6 +39,7 @@ enum AppTab: String, Hashable, CaseIterable {
         case .home: selected ? "house.fill" : "house"
         #if os(iOS)
         // one rule for every tab, so the selected state reads the same on each.
+        case .liveTV: selected ? "play.tv.fill" : "play.tv"
         case .library: selected ? "rectangle.stack.fill" : "rectangle.stack"
         case .downloads: selected ? "arrow.down.circle.fill" : "arrow.down.circle"
         #endif
@@ -131,6 +134,17 @@ final class AppRouter {
 @Observable
 final class PlaybackController {
     var request: PlaybackRequest?
+    #if os(iOS)
+    /// The channel the live player shows.
+    var live: LiveRequest?
+
+    /// Opens a channel. `lineup` is the list it came from, for channel up and down.
+    func watch(_ channel: LiveChannel, lineup: [LiveChannel]) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { live = LiveRequest(channel: channel, lineup: lineup) }
+    }
+    #endif
 
     /// Plays an item. `mediaSourceID` picks one of its versions from
     /// `JellyfinService.mediaVersions(for:)`; nil plays the server's default.

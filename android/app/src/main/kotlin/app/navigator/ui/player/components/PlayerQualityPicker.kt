@@ -61,6 +61,7 @@ fun ColumnScope.PlayerQualityPicker(
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val haptics = LocalHaptics.current
+  val sizes = LocalPlayerDrawerSizes.current
   var expanded by rememberSaveable { mutableStateOf(false) }
   val title = stringResource(R.string.settings_streaming_quality)
   val current = label(quality)
@@ -74,7 +75,7 @@ fun ColumnScope.PlayerQualityPicker(
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = 48.dp)
+      .heightIn(min = sizes.rowHeight.dp)
       .clip(shape)
       .clickable(interactionSource = null, indication = ripple(bounded = true, color = Color.White), role = Role.Button) {
         haptics.play(HapticFeedback.selection)
@@ -84,14 +85,14 @@ fun ColumnScope.PlayerQualityPicker(
         contentDescription = "$title, $current"
         stateDescription = stateLabel
       }
-      .padding(horizontal = 10.dp, vertical = 6.dp),
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
+      .padding(horizontal = sizes.rowPadding.dp, vertical = sizes.rowPaddingVertical.dp),
+    horizontalArrangement = Arrangement.spacedBy(sizes.rowSpacing.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(title, Modifier.weight(1f), style = PlayerType.drawerRow, color = PlayerColors.drawerRow, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Text(current, style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1)
-    Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
-      PlayerIconView(PlayerIcon.chevronDown, Modifier.graphicsLayer { rotationZ = chevron }, size = 17.dp, color = PlayerColors.drawerIcon)
+    Text(title, Modifier.weight(1f), style = PlayerType.drawerRow(sizes), color = PlayerColors.drawerRow, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(current, style = PlayerType.drawerDetail(sizes), color = PlayerColors.drawerDetail, maxLines = 1)
+    Box(Modifier.width(sizes.leadingWidth.dp), contentAlignment = Alignment.Center) {
+      PlayerIconView(PlayerIcon.chevronDown, Modifier.graphicsLayer { rotationZ = chevron }, size = sizes.checkSize.dp, color = PlayerColors.drawerIcon)
     }
   }
   AnimatedVisibility(

@@ -38,6 +38,7 @@ import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.SecondarySubtitleOpacity
 import app.navigator.core.SecondarySubtitlePlacement
+import app.navigator.core.SubtitleBackground
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleOutline
 import app.navigator.core.SubtitleSize
@@ -56,12 +57,14 @@ internal data class SubtitleAppearanceValues(
   val size: SubtitleSize,
   val color: SubtitleColor,
   val outline: SubtitleOutline,
+  val background: SubtitleBackground = SubtitleBackground.none,
   val secondaryPlacement: SecondarySubtitlePlacement = SecondarySubtitlePlacement.top,
   val secondarySize: SubtitleSize = SubtitleSize.small,
   val secondaryOpacity: Int = SecondarySubtitleOpacity.default,
 ) {
   val isDefault: Boolean
     get() = size == SubtitleSize.standard && color == SubtitleColor.white && outline == SubtitleOutline.thin &&
+      background == SubtitleBackground.none &&
       secondaryPlacement == SecondarySubtitlePlacement.top && secondarySize == SubtitleSize.small &&
       secondaryOpacity == SecondarySubtitleOpacity.default
 }
@@ -71,6 +74,7 @@ internal data class SubtitleAppearanceActions(
   val setSize: (SubtitleSize) -> Unit,
   val setColor: (SubtitleColor) -> Unit,
   val setOutline: (SubtitleOutline) -> Unit,
+  val setBackground: (SubtitleBackground) -> Unit,
   val setSecondaryPlacement: (SecondarySubtitlePlacement) -> Unit,
   val setSecondarySize: (SubtitleSize) -> Unit,
   val setSecondaryOpacity: (Int) -> Unit,
@@ -78,7 +82,7 @@ internal data class SubtitleAppearanceActions(
 )
 
 /**
- * Text size, color and outline for text subtitles, with a live preview,
+ * Text size, color, outline and background for text subtitles, with a live preview,
  * ported from `SubtitleAppearanceSection.swift`. Saved on this device.
  */
 internal fun LazyListScope.subtitleAppearanceSection(
@@ -130,6 +134,18 @@ internal fun LazyListScope.subtitleAppearanceSection(
         actions.setOutline(it)
       },
     )
+    pickerRow(
+      key = "subtitle-background",
+      label = resources.getString(R.string.settings_subtitle_background),
+      options = SubtitleBackground.entries,
+      selected = values.background,
+      optionLabel = { resources.getString(it.labelRes()) },
+      menu = menu,
+      onSelect = {
+        haptics.play(HapticFeedback.selection)
+        actions.setBackground(it)
+      },
+    )
     buttonRow(
       key = "subtitle-reset",
       label = resources.getString(R.string.settings_subtitle_reset),
@@ -146,8 +162,8 @@ internal fun LazyListScope.subtitleAppearanceSection(
 
 /**
  * The second subtitle track's placement, size and opacity. The player's
- * Audio & subtitles drawer picks the track; color, weight and outline
- * follow the main subtitles.
+ * Audio & subtitles drawer picks the track; color, outline and
+ * background follow the main subtitles.
  */
 private fun LazyListScope.secondarySubtitlesSection(
   resources: Resources,
@@ -238,6 +254,7 @@ private fun SubtitlePreview(values: SubtitleAppearanceValues, modifier: Modifier
     stringResource(values.size.labelRes()),
     stringResource(values.color.labelRes()),
     stringResource(values.outline.labelRes()).lowercase(),
+    stringResource(values.background.labelRes()).lowercase(),
   )
   // 16:9 like a video frame.
   BoxWithConstraints(
@@ -267,6 +284,7 @@ private fun SubtitlePreview(values: SubtitleAppearanceValues, modifier: Modifier
         fontSize = 20.dp * scale,
         color = values.color,
         outline = values.outline,
+        background = values.background,
       )
     }
   }

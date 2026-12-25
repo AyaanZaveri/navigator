@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -30,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -142,6 +146,8 @@ private fun SettingsContent(
   var showsSignIn by rememberSaveable { mutableStateOf(false) }
   var showsSeerrConnect by rememberSaveable { mutableStateOf(false) }
   val seerrSession by seerr.session.collectAsStateWithLifecycle()
+  val uriHandler = LocalUriHandler.current
+  var linkFailed by remember { mutableStateOf(false) }
 
   val service by appModel.service.collectAsStateWithLifecycle()
   val homeLibraryOnly by appModel.homeLibraryOnly.collectAsStateWithLifecycle()
@@ -153,9 +159,15 @@ private fun SettingsContent(
   val subtitleSize by appSettings.subtitleSize.collectAsStateWithLifecycle()
   val subtitleColor by appSettings.subtitleColor.collectAsStateWithLifecycle()
   val subtitleOutline by appSettings.subtitleOutline.collectAsStateWithLifecycle()
+  val subtitleBackground by appSettings.subtitleBackground.collectAsStateWithLifecycle()
   val secondaryPlacement by appSettings.secondarySubtitlePlacement.collectAsStateWithLifecycle()
   val secondarySize by appSettings.secondarySubtitleSize.collectAsStateWithLifecycle()
   val secondaryOpacity by appSettings.secondarySubtitleOpacity.collectAsStateWithLifecycle()
+  // the logo choice shows only where there are channels.
+  val live by appModel.liveTV.collectAsStateWithLifecycle()
+  val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
+  val checksLiveVersions by appSettings.checksLiveVersions.collectAsStateWithLifecycle()
+  val channelLogoSource by appSettings.channelLogoSource.collectAsStateWithLifecycle()
   val playback = collectPlaybackValues(playbackPreferences)
   val providerReorder = remember { ProviderReorder() }
   val metadataStatus by metadataSettings.status.collectAsStateWithLifecycle()
@@ -306,11 +318,12 @@ private fun SettingsContent(
         autoplay = autoplay,
         tracks = tracks,
         server = server,
-        subtitles = SubtitleAppearanceValues(subtitleSize, subtitleColor, subtitleOutline, secondaryPlacement, secondarySize, secondaryOpacity),
+        subtitles = SubtitleAppearanceValues(subtitleSize, subtitleColor, subtitleOutline, subtitleBackground, secondaryPlacement, secondarySize, secondaryOpacity),
         onSubtitleAppearance = SubtitleAppearanceActions(
           setSize = appSettings::setSubtitleSize,
           setColor = appSettings::setSubtitleColor,
           setOutline = appSettings::setSubtitleOutline,
+          setBackground = appSettings::setSubtitleBackground,
           setSecondaryPlacement = appSettings::setSecondarySubtitlePlacement,
           setSecondarySize = appSettings::setSecondarySubtitleSize,
           setSecondaryOpacity = appSettings::setSecondarySubtitleOpacity,
@@ -321,9 +334,27 @@ private fun SettingsContent(
       // downloads: storage used and space left, where swift shows it (ui/downloads).
       downloadsSettingsSection(resources, downloadsStorage)
 
+      if (hasLiveTV) {
+        channelLogoSettingsSection(resources, channelLogoSource) { source ->
+          haptics.play(HapticFeedback.selection)
+          appSettings.setChannelLogoSource(source)
+          // names and guide data follow the choice too.
+          appModel.channelSource = source
+        }
+        // parity: settings.version-checks
+        groupedSection(key = "version-checks", footer = resources.getString(R.string.settings_version_checks_footer)) {
+          toggleRow(
+            key = "version-checks",
+            label = resources.getString(R.string.settings_version_checks),
+            checked = checksLiveVersions,
+            onChange = appSettings::setChecksLiveVersions,
+          )
+        }
+      }
+
       metadataSettingsSection(
         resources = resources,
-        state = MetadataSectionState(metadataStatus, metadataPreferences, metadataSaving, pendingProvider, metadataError),
+        state = MetadataSectionState(metadataStatus, metadataPreferences, metadataSaving, pendingProvider, metadataError, seerrConnected = seerrSession != null),
         onRetry = metadataSettings::restore,
         onSelect = selectProvider,
         onOpenCredential = { router.open(Route.MetadataCredential(it.rawValue)) },
@@ -343,7 +374,15 @@ private fun SettingsContent(
         },
       )
 
-      aboutSection(resources, onLicenses = { router.open(Route.Licenses) })
+      aboutSection(
+        resources,
+        onLicenses = { router.open(Route.Licenses) },
+        onPrivacyPolicy = {
+          haptics.play(HapticFeedback.selection)
+          // no browser can handle the link on some devices; say so instead of failing silently.
+          runCatching { uriHandler.openUri(PRIVACY_POLICY) }.onFailure { linkFailed = true }
+        },
+      )
 
       if (session != null) {
         signOutSection(resources, session, haptics, signOut, onSignOut)
@@ -363,6 +402,13 @@ private fun SettingsContent(
     )
   }
 
+  if (linkFailed) {
+    AlertDialog(
+      onDismissRequest = { linkFailed = false },
+      confirmButton = { TextButton(onClick = { linkFailed = false }) { Text(stringResource(R.string.licenses_ok)) } },
+      title = { Text(stringResource(R.string.licenses_open_failed)) },
+    )
+  }
   SignInSheet(visible = showsSignIn && session == null, onDismiss = { showsSignIn = false })
   SeerrConnectSheet(
     visible = showsSeerrConnect && seerrSession == null,
@@ -453,9 +499,12 @@ private fun JellyfinTile() {
 /** The host of a server address, for the account line ("demo.jellyfin.org"). */
 internal fun hostOf(server: String): String? = runCatching { URI(server).host }.getOrNull()?.takeIf { it.isNotEmpty() }
 
+// the page on main, so the app always shows the current policy.
+private const val PRIVACY_POLICY = "https://github.com/AyaanZaveri/navigator/blob/main/PRIVACY.md"
+
 // parity: settings.version
-/** Licenses, the app version and the TMDB attribution. */
-private fun LazyListScope.aboutSection(resources: Resources, onLicenses: () -> Unit) {
+/** Licenses, the privacy policy, the app version and the TMDB attribution. */
+private fun LazyListScope.aboutSection(resources: Resources, onLicenses: () -> Unit, onPrivacyPolicy: () -> Unit) {
   // TODO(tmdb-logo): show the TMDB logo above the attribution once it is added as a drawable.
   groupedSection(
     key = "about",
@@ -463,6 +512,8 @@ private fun LazyListScope.aboutSection(resources: Resources, onLicenses: () -> U
     footer = resources.getString(R.string.settings_attribution),
   ) {
     navigationRow(key = "licenses", label = resources.getString(R.string.licenses_page_title), onClick = onLicenses)
+    // parity: settings.privacy-policy
+    linkRow(key = "privacy-policy", label = resources.getString(R.string.settings_privacy_policy), onClick = onPrivacyPolicy)
     valueRow(
       key = "version",
       label = resources.getString(R.string.settings_version),

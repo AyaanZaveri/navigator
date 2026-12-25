@@ -132,6 +132,8 @@ fun PlayerChrome(
   scrubPreview: (@Composable BoxScope.(time: Double) -> Unit)? = null,
   topTrailing: (@Composable RowScope.() -> Unit)? = null,
   adjustLevel: () -> PlayerAdjustLevel? = { null },
+  /** Drawn over the scrim and under the controls. */
+  subtitles: @Composable () -> Unit = {},
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
   var scrubbing by remember { mutableStateOf(false) }
@@ -150,12 +152,8 @@ fun PlayerChrome(
       .then(if (state.openDrawer != null) Modifier.clearAndSetSemantics { } else Modifier),
   ) {
     if (state.live) {
-      Box(
-        Modifier
-          .fillMaxSize()
-          .graphicsLayer { alpha = if (reduceMotion) (if (controls) 1f else 0f) else scrimAlpha }
-          .background(PlayerColors.scrim),
-      )
+      PlayerScrim { if (reduceMotion) (if (controls) 1f else 0f) else scrimAlpha }
+      subtitles()
       PlayerTransport(
         isPlaying = state.isPlaying,
         ended = state.ended,
@@ -215,6 +213,7 @@ fun PlayerTopBar(
   onWake: () -> Unit = {},
   trailing: (@Composable RowScope.() -> Unit)? = null,
   adjustLevel: () -> PlayerAdjustLevel? = { null },
+  bufferingLabel: String = stringResource(R.string.player_buffering),
 ) {
   val chrome = layout.chromeButtonSize.dp
   Box(
@@ -244,7 +243,7 @@ fun PlayerTopBar(
         .align(Alignment.Center)
         .padding(horizontal = 104.dp),
     ) {
-      PlayerStatusPills(speedBoost = speedBoost, buffering = buffering, adjustLevel = adjustLevel)
+      PlayerStatusPills(speedBoost = speedBoost, buffering = buffering, adjustLevel = adjustLevel, bufferingLabel = bufferingLabel)
     }
   }
 }
@@ -262,6 +261,7 @@ fun PlayerStatusPills(
   buffering: Boolean,
   modifier: Modifier = Modifier,
   adjustLevel: () -> PlayerAdjustLevel? = { null },
+  bufferingLabel: String = stringResource(R.string.player_buffering),
 ) {
   // read the level only where it is drawn, so a swipe redraws the pill and not the chrome.
   val currentAdjust by rememberUpdatedState(adjustLevel)
@@ -274,7 +274,6 @@ fun PlayerStatusPills(
     label = "status under level",
   )
   val boostLabel = stringResource(R.string.player_speed_boost)
-  val bufferingLabel = stringResource(R.string.player_buffering)
   val label = when {
     speedBoost -> boostLabel
     buffering -> bufferingLabel
@@ -329,6 +328,8 @@ fun PlayerTransport(
   onSeekBy: (Double) -> Unit,
   modifier: Modifier = Modifier,
   onWake: () -> Unit = {},
+  /** Apart from [canSeek] for a TV channel, which has nothing ahead of live. */
+  canSeekForward: Boolean = canSeek,
 ) {
   val step = PlayerTimelineMath.seekStep.toInt()
   val seekIcon = (layout.seekButtonSize * 0.5).toInt().dp
@@ -375,7 +376,7 @@ fun PlayerTransport(
       onClick = { onSeekBy(PlayerTimelineMath.seekStep) },
       size = layout.seekButtonSize.dp,
       visible = visible,
-      enabled = canSeek,
+      enabled = canSeekForward,
       onWake = onWake,
     ) {
       PlayerIconView(PlayerIcon.seekForward, size = seekIcon)
@@ -581,7 +582,7 @@ fun PlayerUtilities(
 }
 
 @Composable
-private fun framingLabel(framing: PlayerFraming): String = stringResource(
+internal fun framingLabel(framing: PlayerFraming): String = stringResource(
   when (framing) {
     PlayerFraming.fit -> R.string.player_framing_fit
     PlayerFraming.fill -> R.string.player_framing_fill

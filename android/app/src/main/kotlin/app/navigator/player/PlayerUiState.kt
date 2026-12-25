@@ -6,6 +6,7 @@ import app.navigator.core.MediaKind
 import app.navigator.core.SkipSegment
 import app.navigator.core.StreamingQuality
 import app.navigator.core.player.PlayerTrackDisplay
+import app.navigator.core.player.PlayerTrackLanguage
 import app.navigator.core.player.PlayerVideoFit
 
 /** The two right-side panels. */
@@ -69,6 +70,10 @@ data class PlayerTrackRow(
 ) {
   val id: Int get() = track.id
 }
+
+/** The engine's tracks in the drawer's order. */
+internal fun List<PlayerTrack>.rows(): List<PlayerTrackRow> =
+  PlayerTrackLanguage.sorted(mapIndexed { index, track -> PlayerTrackRow(track, track.display(index)) }) { it.display }
 
 /**
  * A chapter on the timeline and in the Chapters drawer. Server chapters
@@ -146,6 +151,8 @@ data class PlayerUiState(
   val secondarySubtitleTracks: List<PlayerTrackRow> = emptyList(),
   /** Null when the second subtitle is off. */
   val selectedSecondarySubtitleID: Int? = null,
+  /** The chosen second subtitle could not load. */
+  val secondarySubtitleFailed: Boolean = false,
   /** The second subtitle's line at the playback clock, empty when none shows. */
   val secondarySubtitleText: String = "",
   val subtitleDelay: Double = 0.0,
@@ -177,8 +184,8 @@ data class PlayerUiState(
 
   // Quality
   val streamingQuality: StreamingQuality = StreamingQuality.original,
-  /** Downloads play their file, so they cannot change quality. */
-  val canChangeStreamingQuality: Boolean = true,
+  /** Only for a stream the server can convert. Downloads play their file. */
+  val canChangeStreamingQuality: Boolean = false,
 
   /** Keep the screen on. */
   val keepScreenOn: Boolean = false,

@@ -101,7 +101,7 @@ Choose an AI provider or turn off the assistant in **Settings → Navigator**. O
 <summary><strong>Optional artwork and web search</strong></summary>
 
 <img src="apple/Navigator/Assets.xcassets/credit-tmdb.imageset/credit-tmdb.svg" width="22" align="absmiddle" alt=""> **TMDB artwork and title details**<br>
-Cinemeta works without a key. To use TMDB, save your [API Read Access Token](https://www.themoviedb.org/settings/api) in **Settings → Connections → Metadata and artwork**. Turn on **Prefer add-on metadata** to use your add-ons’ posters and descriptions when available.
+Cinemeta works without a key. A connected Seerr server adds TMDB’s search, text and artwork without a key. To use TMDB directly, save your [API Read Access Token](https://www.themoviedb.org/settings/api) in **Settings → Connections → Metadata and artwork**. Turn on **Prefer add-on metadata** to use your add-ons’ posters and descriptions when available.
 
 <img src="docs/media/tinyfish.png" width="22" align="absmiddle" alt=""> **TinyFish web search**<br>
 Save your [TinyFish API key](https://agent.tinyfish.ai/api-keys) in **Settings → Connections → Web search**. Then turn on **Use TinyFish web search** in **Settings → Navigator**.
@@ -131,21 +131,30 @@ The native Jellyfin app for iPhone and iPad is in beta. The Android app is in de
 <p>
   <a href="https://altstore.io/source/raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json?app=app.navigator.apple.prototype"><img src="docs/media/badges/altstore.svg" height="48" alt="Add to AltStore"></a>&nbsp;
   <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><img src="docs/media/badges/sidestore.svg" height="48" alt="Add to SideStore"></a>&nbsp;
-  <a href="https://intradeus.github.io/http-protocol-redirector?r=livecontainer://install?url=https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.1/Navigator-iOS-0.3.1-unsigned.ipa"><img src="docs/media/badges/livecontainer.svg" height="48" alt="Install in LiveContainer"></a>&nbsp;
-  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.1/Navigator-iOS-0.3.1-unsigned.ipa"><img src="docs/media/badges/ipa.svg" height="48" alt="Download .ipa"></a>
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=livecontainer://install?url=https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-iOS-0.4.0-unsigned.ipa"><img src="docs/media/badges/livecontainer.svg" height="48" alt="Install in LiveContainer"></a>&nbsp;
+  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-iOS-0.4.0-unsigned.ipa"><img src="docs/media/badges/ipa.svg" height="48" alt="Download .ipa"></a>
 </p>
 
 The beta needs iOS or iPadOS 18 or later. Add the source to AltStore or SideStore to get updates. You can also install the IPA in LiveContainer or with Sideloadly, but these do not update the app. The app is not on the App Store or TestFlight yet.
 
 In the [native Apple app](apple/README.md), tap **Download episode** to save one episode or hold it to [download a whole season](apple/docs/downloads.md). Your Jellyfin server needs to allow downloads.
 
+If your Jellyfin server has live TV, the **Live TV** tab shows its channels and guide. You can pause a channel and go back up to 30 minutes.
+
 On iOS and iPadOS 26 or later, Ask Navigator runs on your device when Apple Intelligence is turned on. Apple TV support is experimental.
 
 ### Android
 
-On your phone, download [`Navigator-Android-0.3.1.apk`](https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.3.1/Navigator-Android-0.3.1.apk) and open it. The beta needs Android 10 or later. Android asks you to allow installs from your browser or file app the first time.
+<p>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.navigator.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAyaanZaveri%2Fnavigator%22%2C%22author%22%3A%22AyaanZaveri%22%2C%22name%22%3A%22Navigator%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5ENavigator-Android-%5B0-9.%5D%2B%5B.%5Dapk%24%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5B0-9%5D%2B%28%5B.%5D%5B0-9%5D%2B%29%2B%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%220%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%7D%22%7D"><img src="docs/media/badges/obtainium.svg" height="48" alt="Add to Obtainium"></a>&nbsp;
+  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-Android-0.4.0.apk"><img src="docs/media/badges/apk.svg" height="48" alt="Download .apk"></a>
+</p>
 
-The [native Android app](android/README.md) has the same features as the iPhone and iPad app. It does not update itself yet. New builds appear on the [Releases](https://github.com/AyaanZaveri/navigator/releases) page.
+[Obtainium](https://github.com/ImranR98/Obtainium) is a free app that installs Navigator from this page and tells you about new versions. Install Obtainium first, then tap the button on your phone.
+
+You can also download the `.apk` and open it. It does not update itself. Android asks you to allow installs from your browser or file app the first time.
+
+The beta needs Android 10 or later. The [native Android app](android/README.md) has the same features as the iPhone and iPad app.
 
 ## Run locally
 
@@ -181,6 +190,8 @@ For a Node.js deployment, run `npm run build` and then `npm start`.
 ## Contributing
 
 Found a bug? [Open an issue](https://github.com/AyaanZaveri/navigator/issues/new) with your device, app version and the steps to reproduce it. Please leave out tokens, private server addresses and stream URLs. Ideas and pull requests are welcome too.
+
+The mobile apps have no ads, tracking or Navigator account. The [privacy policy](PRIVACY.md) lists what they send and to whom.
 
 [Desktop development](desktop/README.md#development) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Desktop builds](docs/desktop-actions-builds.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Playback sync](docs/stremio-playback-sync.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Web playback](docs/webgpu-playback.md)
 

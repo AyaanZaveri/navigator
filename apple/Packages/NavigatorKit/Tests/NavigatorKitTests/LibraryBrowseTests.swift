@@ -556,6 +556,13 @@ struct LibraryLetterSourceTests {
         }
     }
 
+    /// The counts of this server never answer, so only the page of titles can settle it.
+    @Test(.timeLimit(.minutes(1))) func aPageOutOfTitleOrderSettlesTheLettersBeforeTheCountsAnswer() async throws {
+        await #expect(throws: LibraryLettersUnavailable.self) {
+            try await service(host: "ignores-sort-slow-counts.test").libraryLetterIndex(LibraryQuery(libraryID: "lib"), first: nil)
+        }
+    }
+
     @Test func theLetterSourcePassesAServerThatSortsAndCountsNames() async throws {
         let index = try await service(host: "honors.test").libraryLetterIndex(LibraryQuery(libraryID: "lib"), first: "C")
         #expect(index.total == Self.names.count)
@@ -585,7 +592,8 @@ private final class LetterStubProtocol: URLProtocol, @unchecked Sendable {
         }
         Self.lock.withLock { Self.counts[host, default: 0] += 1 }
         func value(_ key: String) -> String? { components.queryItems?.first { $0.name == key }?.value }
-        let names = LibraryLetterSourceTests.stubNames(shuffled: host == "ignores-sort.test")
+        let names = LibraryLetterSourceTests.stubNames(shuffled: host.hasPrefix("ignores-sort"))
+        if host == "ignores-sort-slow-counts.test", value("limit") == "0" { return }
         let bound = value("nameLessThan")
         // a server that drops nameLessThan counts the whole library for every bound.
         let count = bound == nil || host == "ignores-bounds.test" ? names.count : names.count { $0 < bound! }

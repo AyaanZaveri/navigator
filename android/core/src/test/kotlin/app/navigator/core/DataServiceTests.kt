@@ -233,6 +233,17 @@ class DataServiceTests {
   }
 
   @Test
+  fun `a title with no poster picture goes last`() = runBlocking {
+    val results = MetadataClient(session = DataFixture.http.client).searchTitles(query = "posters")
+    // only a clear "not there" counts; a server that fails keeps its poster.
+    assertEquals(listOf("Poster", "No answer", "Gone"), results.all.map { it.title.name })
+    assertEquals(listOf(true, true, false), results.all.map { it.title.poster != null })
+    // the title the viewer typed still leads.
+    val exact = SearchResults(term = "gone", movies = results.all)
+    assertEquals("Gone", exact.all.first().title.name)
+  }
+
+  @Test
   fun `search lists library matches first with the catalogs other titles`() = runBlocking {
     val metadata = MetadataClient(
       preferences = MetadataPreferences(provider = MetadataProvider.tmdb, tmdbToken = "fixture-token"),
@@ -378,9 +389,18 @@ private object DataFixture {
           "/catalog/movie/top.json" ->
             200 to """{"metas":[{"id":"tt40","type":"movie","name":"Current"},{"id":"tt41","type":"movie","name":"Next"},{"id":"tt42","type":"movie","name":"Another"},{"id":"tt43","type":"movie","name":"Fourth"}]}"""
           "/catalog/movie/top/search=a%2Bb%2Fc.json" -> 200 to """{"metas":[{"id":"tt42","type":"movie","name":"Another"}]}"""
+          "/catalog/movie/top/search=posters.json" ->
+            200 to """{"metas":[{"id":"tt1","type":"movie","name":"Gone","poster":"https://images.metahub.space/poster/small/tt1/img"},{"id":"tt2","type":"movie","name":"Poster","poster":"https://images.metahub.space/poster/small/tt2/img"},{"id":"tt3","type":"movie","name":"No answer","poster":"https://images.metahub.space/poster/small/tt3/img"}]}"""
           else -> 422 to "{}"
         }
       }
+      "images.metahub.space" ->
+        when {
+          method != "HEAD" -> 422 to "{}"
+          "tt1" in path -> 404 to ""
+          "tt2" in path -> 200 to ""
+          else -> 503 to ""
+        }
       "cinemeta-catalogs.strem.io" -> 503 to "{}"
       "api.mdblist.com" -> {
         if (value("apikey") != "fixture-key") return StubResponse(422, "{}")

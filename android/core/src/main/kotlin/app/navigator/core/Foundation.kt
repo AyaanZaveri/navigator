@@ -9,6 +9,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import okhttp3.Call
@@ -17,6 +22,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.jellyfin.sdk.model.serializer.toUUID
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 
@@ -47,6 +53,22 @@ public object NavigatorHttp {
       chain.proceed(request)
     } else {
       chain.proceed(request.newBuilder().header("User-Agent", SkipTimingProviders.userAgent).build())
+    }
+  }
+
+  /**
+   * Reads a JSON answer in full on okhttp's own thread. The Jellyfin SDK reads the body on the thread
+   * of its caller, which is android's main thread, where a network read throws. A small answer has
+   * often arrived by then, so only a slower or longer one failed, as from Jellyfin 12.
+   */
+  internal val jsonBodyInterceptor: Interceptor = Interceptor { chain ->
+    val response = chain.proceed(chain.request())
+    val type = response.body.contentType()
+    // files, images and sockets keep streaming.
+    if (type?.subtype?.endsWith("json") != true) {
+      response
+    } else {
+      response.newBuilder().body(response.body.use { it.bytes() }.toResponseBody(type)).build()
     }
   }
 
@@ -82,6 +104,31 @@ public suspend fun OkHttpClient.send(request: Request): Response =
       },
     )
   }
+
+/**
+ * Runs [block], which reads the call's answer with blocking reads, and closes
+ * the connection as soon as the coroutine is cancelled.
+ */
+// a job's completion handler comes too late for this: the job only completes
+// once the blocked read returns.
+public suspend fun <T> Call.closingOnCancel(block: suspend (Call) -> T): T = coroutineScope {
+  val watch = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+    try {
+      awaitCancellation()
+    } finally {
+      this@closingOnCancel.cancel()
+    }
+  }
+  try {
+    block(this@closingOnCancel)
+  } catch (error: IOException) {
+    // the read fails because the connection closed, which is the cancel and no error.
+    ensureActive()
+    throw error
+  } finally {
+    watch.cancel()
+  }
+}
 
 /** Sends a request and returns the status code and body text, closing the response. */
 public suspend fun OkHttpClient.sendForText(request: Request): Pair<Int, String> =
@@ -153,6 +200,11 @@ public object NavigatorResources {
     checkNotNull(NavigatorResources::class.java.classLoader.getResourceAsStream(name)) { "missing resource $name" }
       .bufferedReader()
       .use { it.readText() }
+
+  /** The same file as bytes, for a large one that is searched without decoding it. */
+  public fun bytes(name: String): ByteArray =
+    checkNotNull(NavigatorResources::class.java.classLoader.getResourceAsStream(name)) { "missing resource $name" }
+      .use { it.readBytes() }
 }
 
 // MARK: Jellyfin ids

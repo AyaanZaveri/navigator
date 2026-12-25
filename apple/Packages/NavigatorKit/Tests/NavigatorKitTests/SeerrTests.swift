@@ -1,3 +1,4 @@
+import Foundation
 @testable import NavigatorKit
 import Testing
 
@@ -44,14 +45,70 @@ struct SeerrTests {
         #expect(seerrState(SeerrMediaStatus.partial, requests: [request(1, SeerrRequestStatus.pending, seasons: [3])]) == .partial)
     }
 
-    @Test func aPartialSeasonWithNoRequestIsRequestable() {
-        #expect(seerrState(SeerrMediaStatus.partial, season: 3) == .requestable)
+    @Test func aPartlyAvailableSeasonIsNotRequestable() {
+        // seerr answers 202 and creates nothing for a season with some episodes on the server
+        #expect(seerrState(SeerrMediaStatus.partial, season: 3) == .partial)
+        #expect(!SeerrSeason(seasonNumber: 3, name: "Season 3", episodeCount: 6, state: .partial).isOpen)
         // a request for another season does not count
         let other = [request(1, SeerrRequestStatus.pending, seasons: [2])]
-        #expect(seerrState(SeerrMediaStatus.partial, requests: other, season: 3) == .requestable)
+        #expect(seerrState(SeerrMediaStatus.partial, requests: other, season: 3) == .partial)
         #expect(seerrState(SeerrMediaStatus.partial, requests: other, season: 2) == .pending)
         // a request that lists no seasons covers all of them
         #expect(seerrState(SeerrMediaStatus.partial, requests: [request(1, SeerrRequestStatus.approved)], season: 3) == .processing)
+    }
+
+    @Test func onlyARunningDownloadReadsAsDownloading() {
+        // these lists are what Seerr 3.5.2 sent
+        #expect(seerrState(SeerrMediaStatus.processing, season: 3) == .processing)
+        for status in ["downloading", "completed"] {
+            #expect(seerrState(SeerrMediaStatus.processing, season: 3, downloads: [SeerrDownload(status: status, season: 3)]) == .downloading)
+        }
+        for status in ["paused", "queued", "warning", "failed", "delay"] {
+            #expect(seerrState(SeerrMediaStatus.processing, season: 3, downloads: [SeerrDownload(status: status, season: 3)]) == .processing)
+        }
+        let third = [SeerrDownload(status: "downloading", season: 3)]
+        #expect(seerrState(SeerrMediaStatus.processing, season: 2, downloads: third) == .processing)
+        // the jellyfin scan resets a season to unknown while it downloads
+        #expect(seerrState(SeerrMediaStatus.unknown, season: 3, downloads: third) == .downloading)
+        #expect(seerrState(SeerrMediaStatus.available, downloads: third) == .available)
+        // a movie has no episode
+        #expect(seerrState(SeerrMediaStatus.processing, downloads: [SeerrDownload(status: "downloading")]) == .downloading)
+    }
+
+    /// The first case is what Seerr sent for one file at 40% with 12 minutes left.
+    @Test func progressCoversEveryQueuedFile() {
+        let gb = 1_073_741_824.0
+        let now = Date(timeIntervalSince1970: 1_798_000_000)
+        func file(_ status: String, _ size: Double, _ left: Double, season: Int = 1, minutes: Double? = nil) -> SeerrDownload {
+            SeerrDownload(status: status, season: season, size: size, sizeLeft: left,
+                          estimatedCompletion: minutes.map { now.addingTimeInterval($0 * 60) })
+        }
+        func progress(_ files: [SeerrDownload], season: Int? = nil) -> SeerrProgress? { seerrProgress(files, season: season, now: now) }
+        #expect(progress([file("downloading", 2_516_582_400, 1_509_949_440, minutes: 12)]) == SeerrProgress(percent: 40, minutesLeft: 12))
+        // never 100 before the import
+        #expect(progress([file("downloading", gb, 0)]) == SeerrProgress(percent: 99))
+        // files that wait count too
+        #expect(progress([file("downloading", gb, gb / 2, minutes: 5), file("queued", gb, gb, minutes: 20)]) == SeerrProgress(percent: 25, minutesLeft: 20))
+        #expect(progress([file("downloading", gb, gb / 2), file("downloading", gb, gb, season: 2)], season: 1) == SeerrProgress(percent: 50))
+        // a past estimate and a failed file are left out
+        #expect(progress([file("downloading", gb, gb / 2, minutes: -3), file("failed", gb, gb)]) == SeerrProgress(percent: 50))
+        #expect(progress([file("queued", gb, gb)]) == nil)
+        #expect(progress([SeerrDownload(status: "downloading")]) == nil)
+    }
+
+    @Test func thePillFollowsTheSeasons() {
+        func display(_ state: SeerrState, _ seasons: SeerrState...) -> SeerrState {
+            SeerrTitleStatus(state: state, canRequest: true, seasons: seasons.enumerated().map {
+                SeerrSeason(seasonNumber: $0.offset + 1, name: "Season", episodeCount: 15, state: $0.element)
+            }, url: "").displayState(for: .tv)
+        }
+        #expect(display(.partial, .available, .available, .processing) == .processing)
+        #expect(display(.partial, .available, .available, .downloading) == .downloading)
+        // season 2 can still be requested after season 1
+        #expect(display(.processing, .processing, .requestable) == .partial)
+        // nothing is left to request
+        #expect(display(.partial, .available, .partial) == .available)
+        #expect(display(.requestable, .requestable) == .requestable)
     }
 
     @Test func ultraHdRequestsAreIgnored() {

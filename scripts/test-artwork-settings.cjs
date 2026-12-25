@@ -21,6 +21,7 @@ async function run() {
     let signedIn = true;
     let responseStatus = 200;
     let offline = false;
+    let seerrConnected = false;
     const store = {
         get: (name) => jar.has(name) ? { value: jar.get(name) } : undefined,
         set: (name, value, options) => { jar.set(name, value); writes.push({ name, value, options }); },
@@ -36,6 +37,10 @@ async function run() {
             if (name === '@/app/actions/auth' || name === '@/lib/server/auth') return { getUser: async () => signedIn ? { _id: "fixture" } : null };
             if (name === "@/lib/tmdb-credentials") return credentials;
             if (name === "@/lib/server/metadata-provider") return provider;
+            if (name === "@/lib/server/tmdb-source") return {
+                hasTMDBSource: async () => Boolean(await credentials.getTMDBToken()) || seerrConnected,
+                seerrInPlaceOfTMDB: async () => seerrConnected && !await credentials.getTMDBToken() ? { server: "https://seerr.example" } : null,
+            };
             if (name === "@/lib/cookie-policy") return policy;
             throw new Error(`Unexpected import: ${name}`);
         },
@@ -51,6 +56,10 @@ async function run() {
     const settings = load("app/actions/artwork-settings.ts", globals);
     assert.equal(await credentials.getTMDBToken(), undefined, "Desktop artwork must not depend on .env");
     assert.equal((await settings.getArtworkSettings()).configured, false);
+    seerrConnected = true;
+    assert.equal((await settings.getArtworkSettings()).seerr, true, "Settings says that Seerr answers without a token");
+    seerrConnected = false;
+    assert.equal((await settings.getArtworkSettings()).seerr, false);
     assert.equal((await settings.getArtworkSettings()).provider, "auto");
     assert.equal((await settings.getArtworkSettings()).preferAddonMetadata, false, "Existing installs default to canonical metadata");
     assert.equal((await settings.savePreferAddonMetadata("true")).success, false);

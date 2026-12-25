@@ -67,6 +67,7 @@ extension JellyfinService {
             hasSegments: source.hasSegments,
             trackDefaults: ServerTrackDefaults(audioIndex: source.defaultAudioStreamIndex, subtitleIndex: source.defaultSubtitleStreamIndex),
             streamingQuality: streamingQuality,
+            canConvert: source.isSupportsTranscoding == true,
             trickplay: TrickplaySource(item: detail, server: session.server, itemID: item.id,
                                        mediaSourceID: sourceID, authorization: authorizationHeader)
         )
@@ -102,7 +103,13 @@ extension JellyfinService {
             source.bitrate.map { $0 > cap } ?? false
         } ?? false
         if source.isSupportsDirectPlay == true, !exceedsCap { return .directPlay }
-        guard source.transcodingURL != nil else { throw ServiceError.noPlayableSource }
+        guard source.transcodingURL != nil else {
+            // some servers never convert (aiostreams). the cap cannot be met
+            // there, so play the original instead of failing.
+            let playsOriginal = client == .aether || source.isSupportsDirectPlay == true
+            if source.isSupportsTranscoding == false, playsOriginal { return .directPlay }
+            throw ServiceError.noPlayableSource
+        }
         // a remux cannot lower the bitrate, so an over-cap file needs a transcode.
         return source.isSupportsDirectStream == true && !exceedsCap ? .directStream : .transcode
     }

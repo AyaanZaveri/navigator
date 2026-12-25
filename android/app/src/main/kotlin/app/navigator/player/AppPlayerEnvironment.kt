@@ -101,7 +101,8 @@ class AppPlayerEnvironment(
     val text = if (url.startsWith("file:")) {
       java.io.File(java.net.URI(url)).readText()
     } else {
-      container.http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { response ->
+      // the first request can make the server read the whole video to pull the track out, so wait as long as ios does.
+      container.http.newBuilder().readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build().newCall(okhttp3.Request.Builder().url(url).build()).execute().use { response ->
         if (response.isSuccessful) response.body.string() else null
       }
     }

@@ -53,6 +53,10 @@ xcrun simctl launch <udid> app.navigator.apple.prototype
 
 The `Debug-iphonesimulator` path is the default Xcode layout. The project does not override it.
 
+## TestFlight
+
+`scripts/testflight.sh` signs and uploads a build. The steps are in [docs/testflight.md](docs/testflight.md).
+
 ## Build for Apple TV
 
 ```sh

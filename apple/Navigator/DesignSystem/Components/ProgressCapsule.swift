@@ -7,20 +7,24 @@ struct ProgressCapsule: View {
     let progress: Double
     let track: Color
     let fill: Color
+    /// Larger only in a tablet's player drawer, to stay with its text.
+    var width = ProgressCapsule.defaultWidth
+    var height = ProgressCapsule.defaultHeight
 
-    static let width: CGFloat = 36
-    static let height: CGFloat = 4
+    static let defaultWidth: CGFloat = 36
+    static let defaultHeight: CGFloat = 4
     /// The space between the capsule and the text after it.
     static let gap: CGFloat = 6
 
     var body: some View {
         Capsule()
             .fill(track)
-            .frame(width: Self.width, height: Self.height)
+            .frame(width: width, height: height)
             .overlay(alignment: .leading) {
                 Capsule()
                     .fill(fill)
-                    .frame(width: Self.width * min(1, max(0, progress)), height: Self.height)
+                    // even a moment in shows as a dot. less than that is a square sliver, not a capsule.
+                    .frame(width: max(height, width * min(1, progress)), height: height)
             }
             .accessibilityHidden(true)
     }

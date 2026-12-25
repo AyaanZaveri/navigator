@@ -20,6 +20,15 @@ struct ProviderJSON: Decodable, Sendable {
         isNull = container.decodeNil()
     }
 
+    init(object: [String: ProviderJSON]?, array: [ProviderJSON]?, string: String?, number: Double?, boolean: Bool?, isNull: Bool) {
+        self.object = object
+        self.array = array
+        self.string = string
+        self.number = number
+        self.boolean = boolean
+        self.isNull = isNull
+    }
+
     subscript(_ key: String) -> ProviderJSON? { object?[key] }
     var text: String? { string?.nonBlank }
     var integer: Int? { number.flatMap(Int.init(exactly:)) }
@@ -72,6 +81,15 @@ struct CatalogHTTP: Sendable {
             throw CatalogError.invalidResponse
         }
         return try ProviderJSON.decode(data)
+    }
+
+    /// Whether the server says there is nothing at `url`. False when it does not answer.
+    func isMissing(_ url: URL, timeout: TimeInterval) async -> Bool {
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "HEAD"
+        request.httpShouldHandleCookies = false
+        guard let (_, response) = try? await session.data(for: request) else { return false }
+        return [404, 410].contains((response as? HTTPURLResponse)?.statusCode)
     }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {

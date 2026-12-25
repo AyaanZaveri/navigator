@@ -79,7 +79,8 @@ internal fun PlayerUiState.chromeState(metadata: PlayerMetadata, upNextCoversTra
     framing = videoFit.toFraming(),
     speed = if (canChangeSpeed) PlayerSpeedState(rate, supportedSpeeds) else null,
     // as swift: the drawer also holds the quality picker, so it opens without tracks.
-    hasTracks = hasTracks || canChangeStreamingQuality,
+    // shown while loading, so the row does not shift when the tracks arrive.
+    hasTracks = hasTracks || canChangeStreamingQuality || (!firstFrame && !failed),
     subtitlesOn = selectedSubtitleTrackID != null,
     openDrawer = drawer?.toPanel(),
     upNextCoversTransport = upNextCoversTransport,
@@ -105,7 +106,7 @@ internal fun PlayerUiState.timelineState(chapters: List<PlayerChapter>): PlayerT
 internal fun PlayerUiState.activeChapterIndex(chapters: List<PlayerChapter>): Int? =
   PlayerTimelineMath.activeChapterIndex(chapters, position)
 
-private fun PlayerTrackRow.toOption(selected: Boolean): PlayerTrackOption = PlayerTrackOption(
+internal fun PlayerTrackRow.toOption(selected: Boolean): PlayerTrackOption = PlayerTrackOption(
   id = id,
   label = display.label,
   detail = display.detail,
@@ -114,6 +115,7 @@ private fun PlayerTrackRow.toOption(selected: Boolean): PlayerTrackOption = Play
   selected = selected,
   format = display.format,
   formatDetail = display.formatDetail,
+  captions = track.isCaptions,
 )
 
 /** The Audio & subtitles drawer. */
@@ -123,6 +125,7 @@ internal fun PlayerUiState.tracksState(): PlayerTracksState = PlayerTracksState(
   subtitlesOff = selectedSubtitleTrackID == null,
   secondarySubtitles = secondarySubtitleTracks.map { it.toOption(it.id == selectedSecondarySubtitleID) },
   secondaryOff = selectedSecondarySubtitleID == null,
+  secondaryFailed = secondarySubtitleFailed,
   timing = timingState(),
 )
 

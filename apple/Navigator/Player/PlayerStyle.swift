@@ -26,8 +26,9 @@ enum PlayerFont {
     case errorTitle, errorDetail, retry
     /// `loadingFallback`: the title when the wordmark is missing.
     case loadingTitle
-    /// Drawer `title`, `sectionLabel`, `rowLabel`, `rowDetail` and `empty`.
-    case drawerTitle, drawerSection, drawerRow, drawerDetail, drawerEmpty
+    /// Drawer `title`, `sectionLabel`, `rowLabel`, `rowDetail` and `empty`,
+    /// sized by the drawer's `PlayerDrawerSizes`.
+    case drawerTitle(CGFloat), drawerSection(CGFloat), drawerRow(CGFloat), drawerDetail(CGFloat), drawerEmpty(CGFloat)
     /// Host-drawn subtitles, sized by the window and not by Dynamic Type.
     case subtitle(CGFloat)
     /// The skip pill: "Skip intro", "Undo". 15 points, 17 on a tablet.
@@ -53,13 +54,13 @@ enum PlayerFont {
     var size: CGFloat {
         switch self {
         case .title(let size), .subtitle(let size), .skipPill(let size): size
-        case .metadata, .errorDetail, .drawerEmpty, .upNextAction: 14
-        case .time, .status, .drawerDetail: 13
-        case .speedBadge, .drawerSection, .upNextCaption, .upNextTimer: 12
+        case .drawerTitle(let size), .drawerSection(let size), .drawerRow(let size), .drawerDetail(let size), .drawerEmpty(let size): size
+        case .metadata, .errorDetail, .upNextAction: 14
+        case .time, .status: 13
+        case .speedBadge, .upNextCaption, .upNextTimer: 12
         case .errorTitle: 18
-        case .retry, .drawerRow, .upNextTitle: 15
+        case .retry, .upNextTitle: 15
         case .loadingTitle: 24
-        case .drawerTitle: 17
         }
     }
 
@@ -88,6 +89,17 @@ enum PlayerFont {
         if case .subtitle = self { return false }
         return true
     }
+
+    /// The size on screen at the viewer's text size.
+    func scaledSize(_ dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        #if os(iOS)
+        guard scalesWithDynamicType else { return size }
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFontMetrics.default.scaledValue(for: size, compatibleWith: traits)
+        #else
+        return size
+        #endif
+    }
 }
 
 extension View {
@@ -103,19 +115,9 @@ struct PlayerFontModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             // Sunghyun Sans at the size above; Dynamic Type is applied there.
-            .font(.custom(style.face.rawValue, fixedSize: size))
+            .font(.custom(style.face.rawValue, fixedSize: style.scaledSize(dynamicTypeSize)))
             .tracking(style.tracking)
             .monospacedDigit(style.tabular)
-    }
-
-    private var size: CGFloat {
-        #if os(iOS)
-        guard style.scalesWithDynamicType else { return style.size }
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        return UIFontMetrics.default.scaledValue(for: style.size, compatibleWith: traits)
-        #else
-        return style.size
-        #endif
     }
 }
 
@@ -141,6 +143,9 @@ enum PlayerStyle {
         .init(color: .black.opacity(0.88), location: 1),
     ]
 
+    /// The timeline's empty track, and what is loaded on top of it.
+    static let trackColor = Color.white.opacity(0.26)
+    static let trackLoadedColor = Color.white.opacity(0.22)
     static let timeColor = Color.white.opacity(0.72)
     static let metadataColor = Color.white.opacity(0.78)
     static let fallbackFill = Color(red: 26 / 255, green: 26 / 255, blue: 30 / 255).opacity(0.8)

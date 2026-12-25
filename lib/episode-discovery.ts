@@ -3,7 +3,7 @@ import { dominantTitle } from "@/lib/navigator-title-selection";
 import type { LanguageModel } from "ai";
 import { generateNavigatorObject } from "@/lib/navigator-structured-output";
 import { z } from "zod";
-import { hasTMDBDiscovery, searchDiscoveryTitles } from "@/lib/discovery";
+import { hasTMDBTitles, searchDiscoveryTitles } from "@/lib/discovery";
 import { readEpisodeCatalog, readEpisodeCatalogTitle } from "@/lib/server/episode-catalog";
 import { navigatorRoutingSettings } from "@/lib/navigator-model-settings";
 import { rankEpisodeSources, type WebEvidence, type EpisodeSourceRanking, type TinySearchResult } from "@/lib/tinyfish";
@@ -170,7 +170,7 @@ export async function resolveEpisode(input: EpisodeQuery, options: Options = {})
         let initialSources: WebEvidence[] | undefined;
         let seriesId = input.seriesId;
         let seriesName: string;
-        const useTMDB = await hasTMDBDiscovery();
+        const useTMDB = await hasTMDBTitles();
         source = useTMDB ? "TMDB" : "Cinemeta";
         let series: Awaited<ReturnType<typeof readEpisodeCatalogTitle>>;
         if (seriesId) {

@@ -39,6 +39,9 @@ final class PlayerModel {
     private(set) var loadFailed = false
 
     private(set) var streamingQuality: StreamingQuality = .original
+    /// Only for a stream the server can convert. Downloads play their file.
+    // kept while a quality change reopens the stream, so its button stays put.
+    private(set) var canChangeStreamingQuality = false
 
     private struct QualityResume {
         let position: Double
@@ -196,8 +199,8 @@ final class PlayerModel {
         if AutoChapters.markers(source.map { .init($0.time, $0.title) }, duration: duration) != nil {
             return generated.map { PlayerChapter(title: $0.title, time: $0.time) }
         }
-        return source.map { chapter in
-            guard AutoChapters.generic(chapter.title),
+        return zip(source, AutoChapters.placeholders(source.map(\.title))).map { chapter, unnamed in
+            guard unnamed,
                   let name = generated.first(where: { $0.time == chapter.time }) else { return chapter }
             var named = chapter
             named.title = name.title
@@ -264,7 +267,6 @@ final class PlayerModel {
     }
 
     var hasTracks: Bool { !(engine?.audioTracks.isEmpty ?? true) || !(engine?.subtitleTracks.isEmpty ?? true) }
-    var canChangeStreamingQuality: Bool { downloadID == nil }
     var canChangeSpeed: Bool { (engine?.maxRate ?? 1) >= 2 }
 
     private var canAutoHide: Bool {
@@ -431,6 +433,7 @@ final class PlayerModel {
             trackSelection.reset(account: service.session, seriesID: item.seriesID, fresh: freshTracks,
                                  carry: qualityResume?.tracks)
             self.session = session
+            canChangeStreamingQuality = session.canConvert
             schedule = PlaybackReportSchedule(resumePosition: session.startSeconds)
             loadSegments(service: service, session: session)
             self.engine = engine

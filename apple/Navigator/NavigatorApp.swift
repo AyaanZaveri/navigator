@@ -30,6 +30,7 @@ struct NavigatorApp: App {
         #else
         _model = State(initialValue: AppModel(clientInfo: info))
         #endif
+        _model.wrappedValue.channelSource = settings.channelLogoSource
         _settings = State(initialValue: settings)
         let haptics = HapticsService(settings: settings)
         _haptics = State(initialValue: haptics)
@@ -41,6 +42,10 @@ struct NavigatorApp: App {
         #endif
         #if DEBUG && os(iOS)
         if DownloadDemo.isEnabled { DownloadManager.shared.showPreview(DownloadDemo.samples) }
+        #endif
+        #if os(iOS)
+        // here and not in a view: iOS can launch the app with no screen when downloads end.
+        DownloadActivityController.shared.start(model: _model.wrappedValue)
         #endif
     }
 
@@ -59,6 +64,8 @@ struct NavigatorApp: App {
                 .environment(DownloadManager.shared)
                 #endif
                 .preferredColorScheme(settings.appearance.colorScheme)
+                // titles outside the library come from a connected seerr
+                .onChange(of: seerr.session, initial: true) { _, session in model.metadataSettings.useSeerr(session) }
         }
     }
 }
@@ -109,6 +116,16 @@ struct PlaybackRequest: Identifiable, Hashable {
         return "\(item.id)/\(mediaSourceID ?? "")"
     }
 }
+
+#if os(iOS)
+/// What the live player opens: a channel and the list it came from.
+struct LiveRequest: Identifiable, Hashable {
+    let channel: LiveChannel
+    let lineup: [LiveChannel]
+
+    var id: String { channel.id }
+}
+#endif
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -171,6 +188,7 @@ struct RootView: View {
             }
         }
         #endif
+        .onChange(of: settings.channelLogoSource) { _, source in model.channelSource = source }
         .onChange(of: model.phase) { _, phase in
             guard phase == .signedOut else { return }
             #if os(tvOS)
@@ -181,9 +199,22 @@ struct RootView: View {
             for tab in AppTab.allCases { router.popToRoot(tab) }
             #endif
         }
+        #if os(iOS)
+        // the downloads live activity opens the list it describes.
+        .onOpenURL { url in
+            guard url == DownloadActivityAttributes.link else { return }
+            router.popToRoot(.downloads)
+            router.tab = .downloads
+        }
+        #endif
         .modifier(PlayerLaunchHook())
         .fullScreenCover(item: $playback.request) { request in
             PlayerScreen(request: request)
         }
+        #if os(iOS)
+        .fullScreenCover(item: $playback.live) { request in
+            LivePlayerScreen(request: request)
+        }
+        #endif
     }
 }

@@ -4,6 +4,7 @@ import { useMetadataWarmup } from "./stream-query-provider";
 import { useSettings } from "@/contexts/settings-context";
 import { useAccountAccess } from "@/contexts/account-context";
 import { routePrefetchAllowed } from "@/lib/route-prefetch";
+import { warmSeerrStatus } from "@/lib/seerr-client";
 import { warmSeriesSeason } from "@/lib/media/series-season";
 import type { MediaToPlay } from "@/lib/atoms";
 import type { MediaItem } from "@/types/stremio";
@@ -39,7 +40,11 @@ export function useMetadataIntent(media: MediaToPlay) {
     const start = useCallback(() => {
         cancel();
         if (!authenticated || !playbackPreferences.metadataPrefetch) return;
-        timer.current = setTimeout(() => { if (routePrefetchAllowed()) warmer?.enqueue(latest.current, true); }, 120);
+        timer.current = setTimeout(() => {
+            if (!routePrefetchAllowed()) return;
+            warmer?.enqueue(latest.current, true);
+            warmSeerrStatus(latest.current);
+        }, 120);
     }, [cancel, authenticated, playbackPreferences.metadataPrefetch, warmer]);
     return { start, cancel };
 }

@@ -18,6 +18,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -89,7 +91,7 @@ internal fun Modifier.layeredMaterial(
   if (target != null && blurAvailable) {
     return clipped.hazeBlur(
       input = HazeInput.Sources(target.state),
-      style = materialStyle(materialTint, blurRadius),
+      style = layeredStyle(materialTint, blurRadius),
     )
   }
   return when (fallback) {
@@ -104,7 +106,9 @@ internal fun Modifier.layeredMaterial(
  *
  * - On Android 12 and later, with a [target] to sample, it blurs the content
  *   behind the surface under an 80% theme tint (`#171717cc` dark,
- *   `#ffffffcc` light), clipped to [shape].
+ *   `#ffffffcc` light), clipped to [shape]. Half of the page's color comes
+ *   through that tint, as in the player's drawer, but only 20% of its
+ *   brightness, so text stays readable over bright artwork.
  * - Below Android 12, or with no target, it draws [fallback].
  * - With a [tint] (the View and Play pills) it draws the tint solid, as the
  *   Swift fallback does; Android never shows actions on translucent glass.
@@ -238,6 +242,43 @@ internal fun Modifier.controlMaterial(shape: Shape, target: BlurTarget?, fill: C
   )
 }
 
+/**
+ * The layered material's blur. A plain tint fades the page's color as much as
+ * its brightness, which left the sheets a flat gray. This keeps the brightness
+ * share the [tint] leaves ([Color.alpha]) and lets [MaterialPageColor] of the
+ * color through, so artwork glows in the glass and text keeps its contrast.
+ */
+private fun layeredStyle(tint: Color, radius: Dp): HazeBlurStyle {
+  val matrix = layeredMatrix(tint)
+  return HazeBlurStyle {
+    blurRadius(radius)
+    colorEffects(listOf(HazeColorEffect.colorFilter(ColorFilter.colorMatrix(matrix))))
+    // where the renderer cannot blur, the tint alone stands in, at full strength.
+    fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = 0.94f)))
+    noiseFactor(0f)
+  }
+}
+
+/** What the layered material does to each blurred pixel. */
+internal fun layeredMatrix(tint: Color): ColorMatrix {
+  val brightness = 1f - tint.alpha
+  val color = MaterialPageColor
+  // each channel is the tint, plus the page's luma at one share and its distance from luma at another.
+  val luma = brightness - color
+  val red = luma * 0.2126f
+  val green = luma * 0.7152f
+  val blue = luma * 0.0722f
+  val veil = 255f * tint.alpha
+  return ColorMatrix(
+    floatArrayOf(
+      color + red, green, blue, 0f, veil * tint.red,
+      red, color + green, blue, 0f, veil * tint.green,
+      red, green, color + blue, 0f, veil * tint.blue,
+      0f, 0f, 0f, 1f, 0f,
+    ),
+  )
+}
+
 private fun materialStyle(tint: Color, radius: Dp): HazeBlurStyle =
   HazeBlurStyle {
     blurRadius(radius)
@@ -247,8 +288,11 @@ private fun materialStyle(tint: Color, radius: Dp): HazeBlurStyle =
     noiseFactor(0f)
   }
 
-/** Dimezis intensity 45 is roughly a 24dp gaussian radius. */
-internal val MaterialBlurRadius: Dp = 24.dp
+/** Wide enough that a poster reads as color behind the rows: at 24dp its shapes showed between them. */
+internal val MaterialBlurRadius: Dp = 36.dp
+
+/** How much of the page's color the layered material shows. The text colors in `Palette` are measured against it. */
+private const val MaterialPageColor = 0.5f
 
 /** expo-blur intensity 70 on the tab bar. */
 internal val TabBarBlurRadius: Dp = 28.dp

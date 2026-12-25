@@ -8,10 +8,12 @@ struct PlayerQualityPicker: View {
     let quality: StreamingQuality
     let onSelect: (StreamingQuality) -> Void
 
+    @Environment(\.playerDrawerSizes) private var sizes
+
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: sizes.rowSpacing) {
             Text("Streaming quality")
-                .playerFont(.drawerRow)
+                .playerFont(.drawerRow(sizes.rowFont))
                 .foregroundStyle(.white.opacity(0.92))
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
@@ -29,13 +31,15 @@ struct PlayerQualityPicker: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
+            // the system menu sets its own type; this is its one step up.
+            .controlSize(sizes.roomy ? .large : .regular)
             // the player drawer is always dark, even when the app uses light appearance.
             .environment(\.colorScheme, .dark)
             .foregroundStyle(.white)
             .tint(.white)
             .accessibilityIdentifier("player-quality")
         }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 48)
+        .padding(.horizontal, sizes.rowPadding)
+        .frame(minHeight: sizes.rowHeight)
     }
 }

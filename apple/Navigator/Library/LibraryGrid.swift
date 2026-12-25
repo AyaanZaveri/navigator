@@ -10,6 +10,9 @@ import SwiftUI
 final class LibraryScrollState {
     /// The first item at the top of the screen.
     var topIndex = 0
+    /// The letter of the last jump, which the scrubber keeps lit while its
+    /// row is at the top.
+    var pickedLetter: String?
 }
 
 // the grid is a swiftui lazyvgrid, not a uicollectionview. every cell has a
@@ -33,6 +36,7 @@ struct LibraryGrid: View {
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var chipPosition = ScrollPosition(idType: String.self)
     @State private var headerHeight: CGFloat = 0
@@ -45,8 +49,6 @@ struct LibraryGrid: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // ipad: the tab root's title, under the tab bar on the grid's edge.
-                TabRootLargeTitle(gutter: layout.gutter)
                 header
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 content
@@ -73,7 +75,7 @@ struct LibraryGrid: View {
         .refreshable { await model.refresh() }
         .overlay(alignment: .trailing) {
             if model.showsLetterIndex {
-                LetterIndexOverlay(letters: model.letters, order: model.preferences.order, scroll: scroll, jump: jump)
+                LetterIndexOverlay(letters: model.letters, order: model.preferences.order, layout: layout, scroll: scroll, jump: jump)
                     // a quick fade in, a quicker one out, and no movement; at once with reduce motion.
                     .transition(reduceMotion ? .identity : .asymmetric(
                         insertion: .opacity.animation(Motion.easeOut(0.15)),
@@ -130,12 +132,12 @@ struct LibraryGrid: View {
                 .fill(Palette.skeleton)
                 .frame(height: ControlMetrics.railHeight)
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, Spacing.m)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
                 .padding(.bottom, chipsToGrid)
                 .accessibilityHidden(true)
         } else if model.views.count > 1 {
             libraryPicker
-                .padding(.top, Spacing.m)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
                 .padding(.bottom, chipsToGrid)
         } else {
             Color.clear.frame(height: Spacing.s)
@@ -371,6 +373,7 @@ struct LibraryGrid: View {
         let screen = layout.columns * layout.rows(filling: viewportHeight)
         store.land(on: index..<min(total, index + screen))
         scroll.topIndex = index
+        scroll.pickedLetter = letter
         model.anchorIndex = index
     }
 }
@@ -391,24 +394,36 @@ private struct LetterIndexOverlay: View {
     /// Nil until the counts arrive.
     let letters: LibraryLetterIndex?
     let order: LibrarySortOrder
+    let layout: LibraryGridLayout
     let scroll: LibraryScrollState
     let jump: (String) -> Void
 
+    private var current: String? {
+        guard let letters else { return nil }
+        // the chosen letter stays lit until the grid moves off its row, so the rail agrees with the finger: that
+        // row can start with titles of the letter before.
+        if let picked = scroll.pickedLetter, layout.rowStart(letters.offset(of: picked, order: order)) == scroll.topIndex { return picked }
+        return letters.letter(at: scroll.topIndex, order: order)
+    }
+
     var body: some View {
-        LibraryLetterScrubber(index: letters, order: order, current: letters?.letter(at: scroll.topIndex, order: order), jump: jump)
+        LibraryLetterScrubber(index: letters, order: order, current: current, jump: jump)
             .padding(.vertical, Spacing.s)
     }
 }
 
 /// An empty or error state under the header: a title, a hint and actions.
-private struct LibraryMessage<Actions: View>: View {
+/// Library and Live TV share it.
+struct LibraryMessage<Actions: View>: View {
     let title: String
     let hint: String
+    var icon: Lucide = .clapperboard
+    var identifier = "library-message"
     @ViewBuilder let actions: Actions
 
     var body: some View {
         VStack(spacing: Spacing.m) {
-            LucideIcon(.clapperboard, size: 24)
+            LucideIcon(icon, size: 24)
                 .foregroundStyle(Palette.mutedForeground)
                 .frame(width: 48, height: 48)
                 .background(Palette.muted, in: RoundedRectangle(cornerRadius: Radius.largeButton))
@@ -430,7 +445,7 @@ private struct LibraryMessage<Actions: View>: View {
         .padding(.vertical, Spacing.xxxl)
         .frame(maxWidth: .infinity, minHeight: 260)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("library-message")
+        .accessibilityIdentifier(identifier)
     }
 }
 #endif

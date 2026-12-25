@@ -2,11 +2,15 @@ package app.navigator.core
 
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 /**
@@ -20,6 +24,8 @@ import okhttp3.OkHttpClient
  * @param metadataSettings Swift creates its own `MetadataSettings()`; it is
  *   passed in here so the app can give it its secure store.
  * @param http the client every `JellyfinService` this model opens uses.
+ * @param scope where live TV loads run, on the thread that calls this model.
+ *   The default is the main dispatcher, which stands in for Swift's main actor.
  */
 public class AppModel(
   private val keychain: KeychainStore = KeychainStore(),
@@ -27,6 +33,7 @@ public class AppModel(
   private val defaults: SettingsStore,
   public val metadataSettings: MetadataSettings = MetadataSettings(),
   private val http: OkHttpClient = NavigatorHttp.default,
+  private val scope: CoroutineScope = MainScope(),
 ) {
   public enum class Phase {
     launching,
@@ -92,6 +99,21 @@ public class AppModel(
   private val _homeStore = MutableStateFlow(HomeStore())
   public val homeStore: StateFlow<HomeStore> = _homeStore.asStateFlow()
 
+  private var liveListings: LiveListings? = null
+  private var listingsJob: Job? = null
+
+  private val _liveTV = MutableStateFlow<LiveTVModel?>(null)
+
+  /** Live TV on the signed-in server. Null when signed out. */
+  public val liveTV: StateFlow<LiveTVModel?> = _liveTV.asStateFlow()
+
+  /** Where the names and the guide data of the channels come from. */
+  public var channelSource: ChannelLogoSource = ChannelLogoSource.automatic
+    set(value) {
+      field = value
+      liveListings?.follow(value)
+    }
+
   init {
     // A new provider or token changes the titles, so Home loads them again
     // under the new revision instead of showing the old provider's cache.
@@ -117,6 +139,7 @@ public class AppModel(
       _service.value = service
       _homeStore.value = makeHomeStore(library = service)
       _phase.value = Phase.signedIn
+      loadLiveTV()
     } else {
       _homeStore.value = makeHomeStore(library = null)
       _phase.value = Phase.signedOut
@@ -207,6 +230,26 @@ public class AppModel(
     _homeStore.value = makeHomeStore(library = service)
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedIn
+    loadLiveTV()
+  }
+
+  /** Finds out whether this server has live TV, which decides its tab. */
+  private fun loadLiveTV() {
+    val service = _service.value ?: return
+    val session = service.session
+    _liveTV.value?.retire()
+    val listings = LiveListings(JellyfinLiveTVSource(service), channelSource)
+    liveListings = listings
+    val model = LiveTVModel(
+      source = listings,
+      accountKey = "${session.server}|${session.userID}",
+      defaults = defaults,
+      scope = scope,
+    )
+    _liveTV.value = model
+    listingsJob?.cancel()
+    listingsJob = scope.launch { listings.changes().collect { model.relist() } }
+    scope.launch { model.checkAvailability() }
   }
 
   public suspend fun signOut() {
@@ -223,6 +266,10 @@ public class AppModel(
     val previousHome = _homeStore.value
     _service.value = null
     _account.value = null
+    _liveTV.value?.retire()
+    _liveTV.value = null
+    listingsJob?.cancel()
+    liveListings = null
     _homeStore.value = makeHomeStore(library = null)
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedOut

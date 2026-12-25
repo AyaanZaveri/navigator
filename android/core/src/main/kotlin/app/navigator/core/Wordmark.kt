@@ -5,8 +5,10 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlinx.serialization.Serializable
 
 /** The visible ink of a title logo, as fractions of its image canvas. */
+@Serializable
 data class WordmarkBounds(
   val left: Double,
   val top: Double,

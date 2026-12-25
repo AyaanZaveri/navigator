@@ -47,6 +47,15 @@ public final class AppModel {
     public static let homeLibraryOnlyKey = "navigator.home.libraryOnly"
     public private(set) var homeStore = HomeStore()
 
+    /// Live TV on the signed-in server. Nil when signed out.
+    public private(set) var liveTV: LiveTVModel?
+    @ObservationIgnored private var liveListings: LiveListings?
+    @ObservationIgnored private var listingsTask: Task<Void, Never>?
+    /// Where the names and the guide data of the channels come from.
+    @ObservationIgnored public var channelSource = ChannelLogoSource.automatic {
+        didSet { liveListings?.follow(channelSource) }
+    }
+
     private let keychain: KeychainStore
     private let clientInfo: JellyfinService.ClientInfo
     private let defaults: UserDefaults
@@ -77,6 +86,7 @@ public final class AppModel {
             homeStore = makeHomeStore(library: service)
             phase = .signedIn
             loadAccount()
+            loadLiveTV()
         } else {
             homeStore = makeHomeStore(library: nil)
             phase = .signedOut
@@ -140,6 +150,7 @@ public final class AppModel {
         homeState = .idle
         phase = .signedIn
         loadAccount()
+        loadLiveTV()
     }
 
     /// Reads the user's picture tag once for this session. A failure keeps
@@ -151,6 +162,21 @@ public final class AppModel {
             guard let profile = try? await service.loadAccountProfile(), self.service === service else { return }
             account = profile
         }
+    }
+
+    /// Finds out whether this server has live TV, which decides its tab.
+    private func loadLiveTV() {
+        guard let service else { return }
+        let session = service.session
+        let listings = LiveListings(server: service, choice: channelSource)
+        liveListings = listings
+        let model = LiveTVModel(source: listings, accountKey: "\(session.server.absoluteString)|\(session.userID)", defaults: defaults)
+        liveTV = model
+        listingsTask?.cancel()
+        listingsTask = Task { [weak model] in
+            for await _ in listings.changes() { await model?.relist() }
+        }
+        Task { await model.checkAvailability() }
     }
 
     public func signOut() async {
@@ -165,6 +191,9 @@ public final class AppModel {
         let previousHome = homeStore
         service = nil
         account = nil
+        liveTV = nil
+        listingsTask?.cancel()
+        liveListings = nil
         homeStore = makeHomeStore(library: nil)
         homeState = .idle
         phase = .signedOut

@@ -16,12 +16,15 @@ public class MetadataClient(
   session: OkHttpClient = NavigatorHttp.default,
   private val cache: StartupCache? = null,
   public val titleRevision: Int = 0,
+  seerr: SeerrSession? = null,
+  seerrClient: SeerrClient? = null,
 ) {
   private val preferences: MetadataPreferences =
     MetadataPreferences(provider = preferences.provider, tmdbToken = preferences.tmdbToken, mdbListKey = preferences.mdbListKey)
   private val session: OkHttpClient = session
   public val cinemeta: CinemetaClient = CinemetaClient(session = session)
   private val http: CatalogHTTP = CatalogHTTP(session)
+  private val seerrTMDB: TMDBClient? = seerr?.let { TMDBClient(SeerrMetadata(it, seerrClient ?: SeerrClient(session))) }
 
   /**
    * Library titles read the server's details and artwork (see
@@ -31,6 +34,12 @@ public class MetadataClient(
 
   private val tmdb: TMDBClient? get() = preferences.tmdbToken?.let { TMDBClient(token = it, session = session) }
   private val selectedTMDB: TMDBClient? get() = if (preferences.provider == MetadataProvider.tmdb) tmdb else null
+
+  /**
+   * Where a title outside the library gets TMDB's data: TMDB itself, or the
+   * connected Seerr. Null when only Cinemeta is left, or was chosen.
+   */
+  private val titleTMDB: TMDBClient? get() = selectedTMDB ?: if (usesLibraryMetadata) seerrTMDB else null
 
   public suspend fun cachedTitle(kind: CatalogKind, imdbID: String): CatalogTitle? {
     if (!imdbID.isIMDbID) return null
@@ -57,7 +66,7 @@ public class MetadataClient(
   }
 
   private suspend fun fetchTitle(kind: CatalogKind, imdbID: String): CatalogTitle {
-    val selected = selectedTMDB ?: return cinemeta.title(kind = kind, imdbID = imdbID)
+    val selected = titleTMDB ?: return cinemeta.title(kind = kind, imdbID = imdbID)
     val (base, detail) = coroutineScope {
       val publicTitle = async { runCatchingCancellable { cinemeta.title(kind = kind, imdbID = imdbID) }.getOrNull() }
       val tmdbTitle = async { runCatchingCancellable { selected.title(kind = kind, imdbID = imdbID) }.getOrNull() }
@@ -76,12 +85,30 @@ public class MetadataClient(
     onResults: (suspend (List<CatalogTitle>) -> Unit)? = null,
   ): List<CatalogTitle> {
     selectedTMDB?.let { return it.search(kind = kind, query = query, onResults = onResults) }
-    return cinemeta.catalog(kind = kind, query = query)
+    titleTMDB?.let { seerr ->
+      // seerr can be off or signed out, and search must still answer then
+      val results = runCatchingCancellable { seerr.search(kind = kind, query = query, onResults = onResults) }.getOrNull()
+      currentCoroutineContext().ensureActive()
+      if (!results.isNullOrEmpty()) return results
+    }
+    return withoutMissingPosters(cinemeta.catalog(kind = kind, query = query))
+  }
+
+  /** The same titles, with no poster where the picture does not exist. */
+  // cinemeta makes a poster address from every id, so only the picture's own
+  // server knows. asked before the cards show, so none has to move later.
+  private suspend fun withoutMissingPosters(titles: List<CatalogTitle>): List<CatalogTitle> = coroutineScope {
+    titles.map { title ->
+      async {
+        val poster = title.poster
+        if (poster != null && http.isMissing(poster, timeout = 1.0)) title.copy(poster = null) else title
+      }
+    }.awaitAll()
   }
 
   public suspend fun related(title: CatalogTitle, limit: Int = 12): List<CatalogTitle> {
     if (limit <= 0) return emptyList()
-    val selected = selectedTMDB
+    val selected = titleTMDB
     if (selected != null) {
       val results = runCatchingCancellable { selected.recommendations(title, limit = limit) }.getOrNull()
       currentCoroutineContext().ensureActive()
@@ -109,12 +136,12 @@ public class MetadataClient(
    */
   public suspend fun tmdbID(kind: CatalogKind, imdbID: String): Int? = tmdb?.tmdbID(kind = kind, imdbID = imdbID)
 
-  public suspend fun movieCollection(title: CatalogTitle): MovieCollection? = tmdb?.movieCollection(title)
+  public suspend fun movieCollection(title: CatalogTitle): MovieCollection? = (tmdb ?: seerrTMDB)?.movieCollection(title)
 
-  public suspend fun seriesCast(tmdbID: Int): List<TitlePerson> = selectedTMDB?.seriesCast(tmdbID = tmdbID) ?: emptyList()
+  public suspend fun seriesCast(tmdbID: Int): List<TitlePerson> = titleTMDB?.seriesCast(tmdbID = tmdbID) ?: emptyList()
 
   public suspend fun seasonFacts(tmdbID: Int, season: Int): Map<Int, EpisodeMetadata> =
-    selectedTMDB?.seasonFacts(tmdbID = tmdbID, season = season) ?: emptyMap()
+    titleTMDB?.seasonFacts(tmdbID = tmdbID, season = season) ?: emptyMap()
 
   public suspend fun validateTMDBToken() {
     tmdb?.validateToken()
@@ -170,7 +197,7 @@ public class MetadataClient(
   }
 
   public suspend fun searchDiscovery(index: JellyfinLibraryIndex? = null): CatalogSection? {
-    val selected = selectedTMDB
+    val selected = titleTMDB
     if (selected != null) {
       val trending = runCatchingCancellable { selected.discovery(TMDBClient.Feed.trendingMovies) }.getOrNull()
       currentCoroutineContext().ensureActive()

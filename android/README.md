@@ -37,6 +37,14 @@ adb shell am start -n app.navigator.android.debug/app.navigator.MainActivity --e
 
 The titles, years, genres and watch states are the same on every run. The images are flat colours.
 
+## Design
+
+Follow [Native sheets and drawers](../DESIGN.md#native-sheets-and-drawers) for every sheet, drawer and menu. The Swift app follows the same rules. On Android:
+
+- Use `FloatingSheet` or `FloatingDrawer`. Do not build another sheet container.
+- Change the glass in `GlassSurface.kt`, never for one surface. Then run `LayeredMaterialTest`, which checks the text contrast.
+- Use `glassMutedForeground` and `glassDestructive` for text directly on glass. Use `mutedForeground` and `destructive` on solid rows and pages.
+
 ## Porting rules
 
 - Port concepts and behavior, not Swift syntax. Keep the Swift type and member names so the two apps stay easy to compare.

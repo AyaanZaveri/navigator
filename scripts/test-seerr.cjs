@@ -29,7 +29,46 @@ assert.equal(seerr.seerrState(M.UNKNOWN, [{ status: R.PENDING, is4k: true }]), '
 const requests = [{ status: R.PENDING, seasons: [{ seasonNumber: 3 }] }];
 assert.equal(seerr.seerrState(undefined, requests, 3), 'pending');
 assert.equal(seerr.seerrState(undefined, requests, 4), 'requestable');
-assert.equal(seerr.seerrState(M.PARTIAL, [], 2), 'requestable');
+assert.equal(seerr.seerrState(M.PARTIAL, [], 2), 'partial', 'seerr takes no request for a season that is partly on the server');
+assert.equal(seerr.seerrState(M.PARTIAL, [{ status: R.PENDING, seasons: [{ seasonNumber: 2 }] }], 2), 'pending');
+
+// Only a download that is running reads as downloading. These lists are what Seerr 3.5.2 sent.
+const queue = (status, seasonNumber = 3) => [{ status, episode: { seasonNumber } }];
+assert.equal(seerr.seerrState(M.PROCESSING, [], 3, []), 'processing', 'a monitored season that has not aired');
+assert.equal(seerr.seerrState(M.PROCESSING, [], 3, queue('downloading')), 'downloading');
+assert.equal(seerr.seerrState(M.PROCESSING, [], 3, queue('completed')), 'downloading', 'a finished file is still on its way in');
+for (const status of ['paused', 'queued', 'warning', 'failed', 'delay']) {
+    assert.equal(seerr.seerrState(M.PROCESSING, [], 3, queue(status)), 'processing', `${status} is not downloading`);
+}
+assert.equal(seerr.seerrState(M.PROCESSING, [], 2, queue('downloading')), 'processing', 'another season is downloading');
+assert.equal(seerr.seerrState(M.UNKNOWN, [], 3, queue('downloading')), 'downloading', 'the jellyfin scan reset the season mid-download');
+assert.equal(seerr.seerrState(M.PROCESSING, [{ status: R.APPROVED }], undefined, [{ status: 'downloading' }]), 'downloading', 'a movie has no episode');
+assert.equal(seerr.seerrState(M.AVAILABLE, [], undefined, queue('downloading')), 'available', 'a better copy of a title that can play');
+
+// Progress, from what Seerr sent for one file at 40% with 12 minutes left.
+const gb = 1024 ** 3, now = Date.parse('2026-12-22T20:48:09Z');
+const file = (status, size, sizeLeft, seasonNumber = 1, minutes) => ({ status, size, sizeLeft, episode: { seasonNumber },
+    estimatedCompletionTime: minutes === undefined ? undefined : new Date(now + minutes * 60_000).toISOString() });
+const progress = (list, number) => { const value = seerr.seerrProgress(list, number, now); return value && plain(value); };
+assert.deepEqual(progress([file('downloading', 2516582400, 1509949440, 1, 12)]), { percent: 40, minutesLeft: 12 });
+assert.deepEqual(progress([file('downloading', gb, 0)]), { percent: 99 }, 'never 100 before the import');
+assert.deepEqual(progress([file('downloading', gb, gb / 2, 1, 5), file('queued', gb, gb, 1, 20)]), { percent: 25, minutesLeft: 20 }, 'files that wait count too');
+assert.deepEqual(progress([file('downloading', gb, gb / 2, 1), file('downloading', gb, gb, 2)], 1), { percent: 50 }, 'one season');
+assert.deepEqual(progress([file('downloading', gb, gb / 2, 1, -3), file('failed', gb, gb, 1)]), { percent: 50 }, 'a past estimate and a failed file are left out');
+assert.equal(progress([file('queued', gb, gb)]), undefined, 'nothing runs yet');
+assert.equal(progress([{ status: 'downloading' }]), undefined, 'no size known');
+assert.deepEqual([1, 60, 65, 1500, 3000].map(seerr.seerrTimeLeft), ['1m left', '1h left', '1h 5m left', '25h left', '2d left']);
+
+// The button follows the seasons.
+const season = (seasonNumber, state) => ({ seasonNumber, name: `Season ${seasonNumber}`, episodeCount: 15, state });
+const display = (state, ...states) => seerr.seerrDisplayState('series', state, states.map((value, index) => season(index + 1, value)));
+assert.equal(display('partial', 'available', 'available', 'processing'), 'processing', 'The Pitt: season 3 is only monitored');
+assert.equal(display('partial', 'available', 'available', 'downloading'), 'downloading');
+assert.equal(display('processing', 'processing', 'requestable'), 'partial', 'season 2 can still be requested after season 1');
+assert.equal(display('partial', 'available', 'partial'), 'available', 'nothing left to request');
+assert.equal(display('requestable', 'requestable'), 'requestable');
+assert.equal(seerr.seerrDisplayState('movie', 'downloading', undefined), 'downloading');
+assert.deepEqual(plain(seerr.seerrOpenSeasons([season(1, 'partial'), season(2, 'failed'), season(3, 'requestable')])).map(item => item.seasonNumber), [2, 3]);
 
 assert.equal(seerr.seerrCanRequest(2, 'tv'), true, 'admins can request');
 assert.equal(seerr.seerrCanRequest(32, 'movie'), true);
@@ -87,6 +126,80 @@ assert.equal(desktop(() => api.normalizeSeerrServer('192.168.1.20:5055')), 'http
     await api.seerr({ server: 'https://r.example.com', method: 'key', secret: 'k' }, '/auth/me');
     assert.equal(calls[1].init.headers['X-Api-Key'], 'k');
     assert.equal(calls[1].init.headers.Cookie, undefined);
+
+    // Seerr rejects a "+" in a query with 400, so spaces go out as %20.
+    const connected = { server: 'https://r.example.com', method: 'key', secret: 'k' };
+    const titles = load('lib/server/seerr/titles.ts', { 'server-only': {}, './api': api }, fixture);
+    calls.length = 0;
+    reply = url => new Response(JSON.stringify(url.includes('/search') ? { results: [
+        { id: 344851, mediaType: 'tv', name: 'Unrelated show' }, { id: 550, mediaType: 'movie', title: 'Fight Club' },
+    ] } : {}));
+    assert.equal(await titles.seerrTMDBId(connected, 'tt0137523', 'movie'), 550, 'the type picks the right match');
+    assert.equal(calls[0].url, 'https://r.example.com/api/v1/search?query=imdb%3Att0137523');
+
+    // Titles from Seerr read like TMDB's own answers.
+    const metadata = load('lib/server/seerr/metadata.ts', { 'server-only': {}, './api': api,
+        '@/lib/server/metadata-cache': load('lib/server/metadata-cache.ts', { 'server-only': {} }, { ...fixture, Buffer }) }, fixture);
+    const { seerrRoute, toTMDB, readSeerrMetadata } = metadata;
+    const asked = (path, params) => { const route = seerrRoute(path, params); return route && plain({ path: route.path, query: route.query }); };
+    assert.deepEqual(asked('movie/550', { language: 'en-US', append_to_response: 'credits' }), { path: '/movie/550', query: { language: 'en-US' } }, 'seerr answers 400 to a parameter it does not know');
+    assert.deepEqual(asked('find/tt0137523', { external_source: 'imdb_id' }), { path: '/search', query: { query: 'imdb:tt0137523' } });
+    assert.deepEqual(asked('search/tv', { query: 'imdb:tt1 alien', include_adult: false }).query, { query: 'imdb tt1 alien', page: 1 }, 'a typed prefix is not a lookup');
+    assert.equal(asked('tv/1396/season/2/episode/3').path, '/tv/1396/season/2');
+    for (const path of ['movie/550/images', 'discover/movie', 'trending/movie/week', 'movie/../auth/me', 'person/1/images', 'tv/1396/season/x']) assert.equal(seerrRoute(path), null, path);
+    assert.deepEqual(plain(toTMDB({ posterPath: '/a.jpg', collection: { id: 10 }, releases: { results: [] }, mediaInfo: { id: 1 },
+        episodes: [{ stillPath: 'https://image.tmdb.org/t/p/original//s.jpg', episodeNumber: 1 }, { stillPath: null }] })), {
+        poster_path: '/a.jpg', belongs_to_collection: { id: 10 }, release_dates: { results: [] },
+        episodes: [{ still_path: '/s.jpg', episode_number: 1 }, { still_path: null }],
+    });
+    calls.length = 0;
+    reply = () => new Response(JSON.stringify({ id: 1, episodes: [{ episodeNumber: 2, name: 'Second' }], externalIds: { imdbId: 'tt1' } }));
+    assert.equal((await readSeerrMetadata(connected, 'tv/1396/season/2/episode/2')).name, 'Second', 'the season answers for one episode');
+    await assert.rejects(readSeerrMetadata(connected, 'tv/1396/season/2/episode/9'), error => error.status === 404);
+    assert.equal((await readSeerrMetadata(connected, 'tv/1396/external_ids')).imdb_id, 'tt1');
+    await readSeerrMetadata(connected, 'tv/1396');
+    assert.equal(calls.length, 2, 'one season and one title');
+    await readSeerrMetadata({ ...connected, secret: 'other' }, 'tv/1396');
+    assert.equal(calls.length, 3, 'another account never gets this answer');
+
+    calls.length = 0;
+    const asleep = { ...connected, server: 'https://asleep.example.com' };
+    reply = () => { throw new TypeError('fetch failed'); };
+    await assert.rejects(readSeerrMetadata(asleep, 'movie/550'));
+    await assert.rejects(readSeerrMetadata(asleep, 'movie/551'), /did not answer/);
+    assert.equal(calls.length, 1, 'a server that did not answer is left alone for a while');
+
+    // Search leaves people out and gives each title its IMDb ID, or its TMDB ID when it has none.
+    calls.length = 0;
+    reply = url => new Response(JSON.stringify(url.includes('/search') ? { results: [
+        { id: 1, mediaType: 'person', name: 'Someone' },
+        { id: 87739, mediaType: 'tv', name: "The Queen's Gambit", firstAirDate: '2020-10-23', posterPath: '/a.jpg' },
+        { id: 784047, mediaType: 'movie', title: 'Creating', releaseDate: '2021-04-26', posterPath: '//evil.test/a.jpg' },
+    ] } : url.endsWith('/tv/87739') ? { externalIds: { imdbId: 'tt10048342' } } : { externalIds: { imdbId: null } }));
+    const found = plain(await titles.searchSeerrTitles(connected, "queen's gambit", 20));
+    assert.equal(calls[0].url, 'https://r.example.com/api/v1/search?query=queen%27s%20gambit&page=1');
+    assert.deepEqual(found.map(item => [item.id, item.tmdbId, item.type, item.year, item.poster]), [
+        ['tt10048342', 87739, 'series', 2020, 'https://image.tmdb.org/t/p/w500/a.jpg'], ['tmdb:784047', 784047, 'movie', 2021, undefined],
+    ]);
+
+    // Search shows the library first, then what only Seerr knows, and stands alone when Seerr is down.
+    const owned = { id: 'tt0137523', type: 'movie', name: 'Fight Club', year: 1999 };
+    const search = async (session, answer) => {
+        const { GET } = load('app/api/search/results/stream/route.ts', {
+            '@/lib/discovery': {}, '@/lib/addon-search': {},
+            '@/lib/server/jellyfin/library': { jellyfinOnlySession: async () => ({}),
+                jellyfinOnlySearchPage: async () => ({ results: [owned], provider: 'Cinemeta' }) },
+            '@/lib/server/seerr/session': { currentSeerrSession: async () => session },
+            '@/lib/server/seerr/titles': { searchSeerrTitles: answer },
+        }, { ...globals, ReadableStream, TextEncoder });
+        const events = (await (await GET(new Request('https://app/api/search/results/stream?q=fight'))).text()).trim().split('\n').map(line => JSON.parse(line));
+        return events.filter(event => event.filter === 'all').map(event => [event.partial === true, event.page.results.map(item => item.id)]);
+    };
+    const other = { id: 'tt9999999', type: 'movie', name: 'Fight Night', year: 2024 };
+    const copy = { id: 'tmdb:550', tmdbId: 550, type: 'movie', name: 'Fight Club', year: 1999 };
+    assert.deepEqual(await search(connected, async () => [copy, other]), [[true, ['tt0137523']], [false, ['tt0137523', 'tt9999999']]]);
+    assert.deepEqual(await search(connected, async () => { throw new Error('down'); }), [[true, ['tt0137523']], [false, ['tt0137523']]]);
+    assert.deepEqual(await search(null, () => assert.fail('no Seerr')), [[false, ['tt0137523']]]);
 
     assert.equal(api.seerrUserName({ displayName: ' ', jellyfinUsername: 'mark' }), 'mark');
     console.log('seerr ok');

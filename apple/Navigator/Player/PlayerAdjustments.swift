@@ -1,4 +1,5 @@
 import NavigatorKit
+import NavigatorPlayer
 import SwiftUI
 #if os(iOS)
 import AVFAudio
@@ -23,7 +24,10 @@ enum PlayerAdjustKind: Equatable {
 /// app or the player comes back, so the next swipe starts where the last
 /// one ended. Volume is the system media volume and stays, like the
 /// hardware buttons. It is set through a hidden `MPVolumeView`, which also
-/// keeps the system volume HUD away while the player draws its own.
+/// keeps the system volume HUD away while the player draws its own. An
+/// output with a volume of its own ignores the system's, as some Bluetooth
+/// speakers and car systems do; there the player plays quieter instead
+/// (`SwipeVolume`).
 @MainActor
 @Observable
 final class PlayerAdjustments {
@@ -40,7 +44,19 @@ final class PlayerAdjustments {
     /// volume a moment after the slider changes it, so a swipe that starts
     /// right after another one reads this instead.
     @ObservationIgnored private var lastVolume: (value: Double, at: TimeInterval)?
-    @ObservationIgnored weak var volumeSlider: UISlider?
+    // the view, not its slider: the system hides and lays out the slider
+    // again when the audio output changes, so it is looked up for each change.
+    @ObservationIgnored weak var volumeView: MPVolumeView?
+    /// Whose own volume a swipe changes when the output keeps one.
+    @ObservationIgnored private weak var engine: (any PlayerEngine)?
+    @ObservationIgnored private var volume = SwipeVolume()
+    /// The player took over because the system's slider was off, not because
+    /// the output ignored it.
+    @ObservationIgnored private var sliderWasOff = false
+    /// The level the running swipe last asked for.
+    @ObservationIgnored private var wantedVolume = 0.0
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    @ObservationIgnored private var routeObserver: (any NSObjectProtocol)?
 
     /// The brightness the viewer chose in a player, for the rest of the
     /// app's run. Every player shares it, so a new episode keeps it too.
@@ -58,8 +74,41 @@ final class PlayerAdjustments {
     /// How long the volume this player set wins over the system's reading.
     static let volumeSettleSeconds = 1.0
 
+    /// The engine on screen. The next episode's engine starts at full
+    /// volume, so it takes over the level the last one had.
+    func attach(_ engine: any PlayerEngine) {
+        guard self.engine !== engine else { return }
+        self.engine = engine
+        if volume.usesPlayer { engine.setVolume(volume.gain) }
+        guard routeObserver == nil else { return }
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            // a category change is the same output, often from the app's own session setup.
+            guard reason != .categoryChange else { return }
+            MainActor.assumeIsolated { self?.outputChanged() }
+        }
+    }
+
+    isolated deinit {
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+    }
+
+    private func outputChanged() {
+        settleTask?.cancel()
+        settleTask = nil
+        lastVolume = nil
+        sliderWasOff = false
+        if volume.usesPlayer { engine?.setVolume(1) }
+        volume.outputChanged()
+    }
+
     func begin(_ kind: PlayerAdjustKind) {
         hideTask?.cancel()
+        // the slider is off for a moment while an output connects; it is back, so use it.
+        if kind == .volume, sliderWasOff, volumeView.flatMap(Self.slider(in:))?.isEnabled == true { outputChanged() }
         self.kind = kind
         startLevel = current(kind)
         level = startLevel
@@ -77,8 +126,7 @@ final class PlayerAdjustments {
         // already at the end still says so once.
         let stopped = endStop.reached(next)
         guard next != level else { return stopped }
-        level = next
-        apply(kind, next)
+        level = apply(kind, next)
         return stopped
     }
 
@@ -119,27 +167,79 @@ final class PlayerAdjustments {
             if let lastVolume, ProcessInfo.processInfo.systemUptime - lastVolume.at < Self.volumeSettleSeconds {
                 return lastVolume.value
             }
-            // the session's reading is the system volume itself; the slider
-            // can hold a stale value while it is off screen.
-            return Double(AVAudioSession.sharedInstance().outputVolume)
+            return volume.heard(system: Self.systemVolume)
         }
     }
 
-    private func apply(_ kind: PlayerAdjustKind, _ value: Double) {
+    /// Applies `value` and returns the level to show.
+    private func apply(_ kind: PlayerAdjustKind, _ value: Double) -> Double {
         switch kind {
         case .brightness:
-            guard let screen = Self.screen else { return }
+            guard let screen = Self.screen else { return value }
             if originalBrightness == nil { originalBrightness = Double(screen.brightness) }
             screen.brightness = value
             Self.chosenBrightness = value
+            return value
         case .volume:
-            guard let slider = volumeSlider else { return }
-            slider.value = Float(value)
-            // setting the value alone only moves the slider on current iOS;
-            // the value-changed action is what changes the system volume.
-            slider.sendActions(for: .valueChanged)
-            lastVolume = (value, ProcessInfo.processInfo.systemUptime)
+            return applyVolume(value)
         }
+    }
+
+    private func applyVolume(_ value: Double) -> Double {
+        let system = Self.systemVolume
+        let slider = volumeView.flatMap(Self.slider(in:))
+        // the system turns its slider off when the output has no volume to set.
+        if !volume.usesPlayer, slider?.isEnabled != true {
+            volume.useThePlayer(wanted: value, system: system)
+            sliderWasOff = true
+        }
+        wantedVolume = value
+        guard let target = volume.ask(value, system: system), let slider else {
+            lastVolume = nil
+            engine?.setVolume(volume.gain)
+            return volume.heard(system: system)
+        }
+        slider.value = Float(target)
+        // setting the value alone only moves the slider on current iOS;
+        // the value-changed action is what changes the system volume.
+        slider.sendActions(for: .valueChanged)
+        lastVolume = (target, ProcessInfo.processInfo.systemUptime)
+        checkOutputFollows(before: system)
+        return value
+    }
+
+    /// The slider reports no error when the output ignores it, so read the
+    /// system volume back a moment later.
+    private func checkOutputFollows(before: Double) {
+        guard settleTask == nil else { return }
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SwipeVolume.settleSeconds / 2))
+            // a level asked for just now has not had its time yet, so judge by this one.
+            guard !Task.isCancelled, let asked = self?.wantedVolume else { return }
+            try? await Task.sleep(for: .seconds(SwipeVolume.settleSeconds / 2))
+            guard !Task.isCancelled, let self else { return }
+            settleTask = nil
+            let system = Self.systemVolume
+            // the higher of the two: a finger that went down and back up proves nothing.
+            guard volume.settle(wanted: max(asked, wantedVolume), before: before, system: system) else { return }
+            _ = volume.ask(wantedVolume, system: system)
+            lastVolume = nil
+            engine?.setVolume(volume.gain)
+        }
+    }
+
+    /// The session's reading is the system volume itself; the slider can
+    /// hold a stale value while it is off screen.
+    private static var systemVolume: Double { Double(AVAudioSession.sharedInstance().outputVolume) }
+
+    /// The slider can sit deeper than the first level (iPadOS nests it), so
+    /// search the whole tree.
+    private static func slider(in view: UIView) -> UISlider? {
+        for subview in view.subviews {
+            if let slider = subview as? UISlider { return slider }
+            if let slider = slider(in: subview) { return slider }
+        }
+        return nil
     }
 
     private static var screen: UIScreen? {
@@ -157,6 +257,7 @@ final class PlayerAdjustments {
 /// not draw its own volume HUD.
 struct PlayerVolumeHost: UIViewRepresentable {
     let adjustments: PlayerAdjustments
+    let engine: (any PlayerEngine)?
 
     func makeUIView(context: Context) -> MPVolumeView {
         let view = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -164,27 +265,12 @@ struct PlayerVolumeHost: UIViewRepresentable {
         view.alpha = 0.01
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
-        DispatchQueue.main.async {
-            adjustments.volumeSlider = Self.slider(in: view)
-        }
+        adjustments.volumeView = view
         return view
     }
 
     func updateUIView(_ view: MPVolumeView, context: Context) {
-        // the slider is created lazily; look again until it is there.
-        if adjustments.volumeSlider == nil {
-            adjustments.volumeSlider = Self.slider(in: view)
-        }
-    }
-
-    /// The slider can sit deeper than the first level (iPadOS nests it), so
-    /// search the whole tree.
-    private static func slider(in view: UIView) -> UISlider? {
-        for subview in view.subviews {
-            if let slider = subview as? UISlider { return slider }
-            if let slider = slider(in: subview) { return slider }
-        }
-        return nil
+        if let engine { adjustments.attach(engine) }
     }
 }
 

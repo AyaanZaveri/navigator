@@ -35,6 +35,9 @@ IntroDB: IntroDB logo, IntroDB trademark
 Jellyfin and jellyfin-sdk-swift: CC BY-SA 4.0, (c) the Jellyfin contributors
   https://github.com/jellyfin/jellyfin-ux/blob/master/branding/SVG/icon-transparent.svg
   https://creativecommons.org/licenses/by-sa/4.0/
+IPTV-EPG: IPTV-EPG icon, IPTV-EPG trademark
+  https://iptv-epg.org/apple-touch-icon.png
+  The dark version has a white outline.
 Lucide: ISC (Lucide contributors)
   https://github.com/lucide-icons/lucide/blob/main/docs/public/logo-icon.svg
   The dark version uses the white stroke of the Lucide favicon.

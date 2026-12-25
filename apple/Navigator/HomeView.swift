@@ -29,6 +29,14 @@ struct HomeView: View {
         return shownStore
     }
 
+    /// The skeleton draws a Continue Watching row only where one will land:
+    /// the saved rows say so, and before they load a signed-in Home expects one.
+    private var expectsResume: Bool {
+        guard model.phase != .signedOut else { return false }
+        guard let content = displayedStore.content else { return true }
+        return content.continueWatching.contains { $0.state == .resume }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
@@ -41,7 +49,7 @@ struct HomeView: View {
                 .id(ObjectIdentifier(store))
                 .transition(.opacity)
                 if !launched {
-                    HomeLaunchSkeleton(metrics: metrics)
+                    HomeLaunchSkeleton(metrics: metrics, resume: expectsResume)
                         .transition(.opacity)
                 }
             }
@@ -147,16 +155,16 @@ extension HomeView {
     }
 }
 
-/// The launch cover: the loading hero and a rail, laid out as the empty
-/// feed draws them, over the background.
+/// The launch cover: the loading hero and rails, laid out as the feed draws
+/// the real ones, over the background.
 private struct HomeLaunchSkeleton: View {
     let metrics: LayoutMetrics
+    let resume: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HomeLoadingHero(metrics: metrics)
-            HomeLoadingRail(metrics: metrics)
-                .padding(.top, metrics.isRoomy ? 16 : 8)
+            HomeLoadingRails(metrics: metrics, resume: resume)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.background)
@@ -168,6 +176,9 @@ private struct HomeLaunchSkeleton: View {
 }
 
 private struct HomeFeed: View {
+    #if os(iOS)
+    @Environment(AppRouter.self) private var router
+    #endif
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
     @Environment(HapticsService.self) private var haptics
@@ -196,10 +207,12 @@ private struct HomeFeed: View {
                         .padding(.top, firstRailGap)
                         .padding(.bottom, 16)
                     }
+                    #if os(iOS)
+                    favoriteChannels
+                    #endif
                     catalogs(content.sections)
                 } else if store.error == nil {
-                    HomeLoadingRail(metrics: metrics)
-                        .padding(.top, firstRailGap)
+                    HomeLoadingRails(metrics: metrics, resume: signedIn)
                 }
             }
             #if os(iOS)
@@ -225,6 +238,24 @@ private struct HomeFeed: View {
             Text(removalError ?? "")
         }
     }
+
+    #if os(iOS)
+    /// The channels the viewer picked, and nothing for one who picked none.
+    /// The hero stays with movies and shows: a program that ends in ten
+    /// minutes is not something to feature.
+    @ViewBuilder private var favoriteChannels: some View {
+        if signedIn, let live = model.liveTV, live.isAvailable, !live.favorites.isEmpty {
+            MediaSection(title: "Favorite Channels", id: "live", metrics: metrics, items: live.favorites,
+                         gutter: metrics.homeRailGutter) { channel in
+                LiveChannelCard(channel: channel, width: LiveChannelCard.width(metrics), lineup: live.favorites)
+            }
+            .padding(.top, firstRailGap)
+            .padding(.bottom, 16)
+            // what is on changes while the app is away or on another tab.
+            .task { await live.refreshFavorites() }
+        }
+    }
+    #endif
 
     private var resumeEntries: [ContinueWatchingEntry] {
         store.content?.continueWatching.filter { $0.state == .resume && !leaving.contains($0.id) } ?? []
@@ -259,7 +290,7 @@ private struct HomeFeed: View {
     /// or just the home indicator when the tabs sit at the top (roomy iPad).
     private var endClearance: CGFloat { metrics.endClearance(bottomInset: bottomInset) }
 
-    private var firstRailGap: CGFloat { metrics.isRoomy ? 16 : 8 }
+    private var firstRailGap: CGFloat { metrics.homeFirstRailGap }
     private var railGap: CGFloat { metrics.isRoomy ? 32 : 20 }
 
     @ViewBuilder private var hero: some View {
@@ -280,7 +311,16 @@ private struct HomeFeed: View {
             HomeMessage(
                 title: signedIn ? "Nothing in your library yet" : "Browse movies and TV shows",
                 message: signedIn ? "Add movies and shows to your Jellyfin server. Navigator shows titles that have an IMDb ID." : nil
-            ) { EmptyView() }
+            ) {
+                #if os(iOS)
+                // a server with only channels is not empty.
+                if signedIn, model.liveTV?.isAvailable == true {
+                    Button("Open Live TV") { router.tab = .liveTV }
+                        .navigatorButton(.primary)
+                        .accessibilityIdentifier("home-open-live-tv")
+                }
+                #endif
+            }
         }
     }
 
@@ -362,61 +402,108 @@ private struct HomeMessage<Action: View>: View {
     }
 }
 
+/// The hero's loading stand-in. It repeats `HeroCarousel`'s stack, slots and
+/// gaps, so each shape sits where the real control lands.
 private struct HomeLoadingHero: View {
     let metrics: LayoutMetrics
 
     var body: some View {
-        VStack(alignment: metrics.isWide ? .leading : .center, spacing: 18) {
+        VStack(alignment: metrics.isWide ? .leading : .center, spacing: 0) {
             // no logo block: logos vary in shape, so a block where one lands
             // reads as one more blink when it swaps. the fixed-size facts,
             // play button and dot rail keep their silhouettes.
-            placeholder(min(metrics.logoSize.width, 190), height: 12, radius: 6)
-            placeholder(128, height: 48, radius: 24)
-            placeholder(142, height: 28, radius: 14)
+            LoadingLine(role: metrics.isWide ? .metadataWide : .metadata, width: min(metrics.logoSize.width, 190), height: 12)
+            if metrics.isWide {
+                VStack(alignment: .leading, spacing: 0) {
+                    LoadingLine(role: .heroDescription, width: metrics.heroCopyWidth, height: 12)
+                    LoadingLine(role: .heroDescription, width: metrics.heroCopyWidth * 0.7, height: 12)
+                }
+                .padding(.top, Spacing.m)
+            }
+            HStack(spacing: Spacing.m) {
+                Capsule().fill(Palette.skeleton)
+                    .frame(width: ControlMetrics.pillMinWidth, height: ControlMetrics.minHeight)
+                Circle().fill(Palette.skeleton)
+                    .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
+            }
+            .padding(.top, 18)
+            // the dots stay centered under leading copy too, as in the hero.
+            Capsule().fill(Palette.skeleton)
+                .frame(width: PageDots.width(count: HomeLayout.heroLimit), height: PageDots.pillHeight)
+                .frame(height: ControlMetrics.railHeight)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, metrics.heroPadding)
-        .padding(.bottom, 28)
-        .frame(maxWidth: .infinity)
-        .frame(height: metrics.heroHeight, alignment: metrics.isWide ? .bottomLeading : .bottom)
+        .padding(.bottom, metrics.heroBottomGap)
+        .frame(height: metrics.heroHeight, alignment: .bottom)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading featured titles")
         .accessibilityIdentifier("home-loading-hero")
     }
+}
 
-    private func placeholder(_ width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius)
-            .fill(Palette.skeleton)
-            .frame(width: width, height: height)
+/// The rows under the loading hero: Continue Watching when one will show,
+/// then a poster row, at the feed's own gaps.
+private struct HomeLoadingRails: View {
+    let metrics: LayoutMetrics
+    let resume: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if resume {
+                HomeLoadingRail(metrics: metrics, cardWidth: metrics.continueWidth) {
+                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                        .fill(Palette.skeleton)
+                        .frame(width: metrics.continueWidth, height: (metrics.continueWidth * 9 / 16).rounded())
+                }
+                .padding(.top, metrics.homeFirstRailGap)
+                .padding(.bottom, 16)
+            }
+            HomeLoadingRail(metrics: metrics, cardWidth: metrics.posterWidth) {
+                PosterCardSkeleton(width: metrics.posterWidth)
+            }
+            .padding(.top, metrics.homeFirstRailGap)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading catalogs")
+        .accessibilityIdentifier("home-loading-catalogs")
     }
 }
 
-private struct HomeLoadingRail: View {
+/// A loading `MediaSection`: a heading bar and enough cards to run past the edge.
+private struct HomeLoadingRail<Card: View>: View {
     let metrics: LayoutMetrics
-
-    private var shade: Color { Palette.skeleton }
+    let cardWidth: CGFloat
+    @ViewBuilder let card: Card
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
-            RoundedRectangle(cornerRadius: 5).fill(shade)
-                .frame(width: 144, height: 18)
-            HStack(spacing: metrics.railSpacing) {
-                ForEach(0..<Int(ceil(metrics.width / (metrics.posterWidth + metrics.railSpacing))), id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s) {
-                        RoundedRectangle(cornerRadius: Radius.medium).fill(shade)
-                            .frame(width: metrics.posterWidth, height: metrics.posterWidth * 1.5)
-                        RoundedRectangle(cornerRadius: Spacing.xs).fill(shade)
-                            .frame(width: metrics.posterWidth * 0.8, height: 12)
-                    }
-                }
+            LoadingLine(role: metrics.sectionTitleRole, width: 144, height: 18)
+            HStack(alignment: .top, spacing: metrics.railSpacing) {
+                ForEach(0..<Int(ceil(metrics.width / (cardWidth + metrics.railSpacing))), id: \.self) { _ in card }
             }
             .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.leading, metrics.homeRailGutter)
         .frame(width: metrics.width, alignment: .leading)
         .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading catalogs")
-        .accessibilityIdentifier("home-loading-catalogs")
+    }
+}
+
+/// A bar centered on one line of `role`, as tall as that line at every text
+/// size, so the text that replaces it does not move what is below.
+private struct LoadingLine: View {
+    let role: TypeRole
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        Text(verbatim: " ")
+            .navigatorFont(role)
+            .hidden()
+            .frame(width: width)
+            .overlay { Capsule().fill(Palette.skeleton).frame(height: height) }
     }
 }
 

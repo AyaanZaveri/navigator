@@ -21,7 +21,13 @@ class PlayerTrackLanguageTests {
     assertEquals(listOf("English", "SDH", "en"), display("English SDH", "en"))
     assertEquals(listOf("English", "AAC", "en"), display("en", "en", "aac"))
     assertEquals(listOf("Commentary", null, null), display("Commentary", null))
+    // a channel's captions seldom say their language.
+    assertEquals(listOf("Closed captions", null, null), display("Closed Captions", null, "eia_608"))
+    assertEquals(listOf("English", "Closed Captions", "en"), display("Closed Captions", "eng", "eia_608"))
     assertEquals(listOf("Track 3", null, null), display(null, null, index = 2))
+    assertEquals(listOf("Track 1", "Dolby Digital", null), display(null, "und", "ac3"))
+    assertEquals(listOf("Track 1", "Dolby Digital", null), display("UND (ac3)", "und", "ac3"))
+    assertEquals(listOf("Commentary", null, null), display("Commentary", "und"))
   }
 
   @Test fun `engine names do not repeat the language or codec`() {
@@ -160,5 +166,43 @@ class PreviewPlanningTests {
     }
     assertTrue(PreviewPlanning.isMostlyBlack(image(0), 64, 36))
     assertFalse(PreviewPlanning.isMostlyBlack(image(128), 64, 36))
+  }
+}
+
+class PlayerDrawerSizesTests {
+  @Test
+  fun titleButtonStaysClearOfTheDrawerCorner() {
+    // a plain corner: the circle ends where the checkmarks do.
+    assertEquals(18.0, PlayerDrawerSizes.compact.titleButtonInset(24.0))
+    assertEquals(20.0, PlayerDrawerSizes.roomy.titleButtonInset(24.0))
+    // a large display corner: the circle keeps about 10dp from the curve.
+    for (radius in listOf(31.0, 39.0, 45.0, 47.0, 54.0)) {
+      val sizes = PlayerDrawerSizes.compact
+      val circle = sizes.stepCircleSize / 2
+      // zero once the circle's center is past the curve.
+      val x = maxOf(0.0, radius - sizes.titleButtonInset(radius) - circle)
+      val y = maxOf(0.0, radius - 8 - sizes.titleHeight / 2)
+      assertTrue(radius - kotlin.math.hypot(x, y) - circle >= 10)
+    }
+  }
+
+  @Test
+  fun `tablet drawer contents are larger`() {
+    val tablet = PlayerLayoutMetrics(1376.0, 1032.0, PlayerInsets(bottom = 20.0))
+    assertEquals(PlayerDrawerSizes.roomy, tablet.drawerSizes)
+    assertEquals(560.0, tablet.drawerWidth)
+    assertTrue(tablet.drawerSizes.rowFont > PlayerDrawerSizes.compact.rowFont)
+    assertEquals(140.0, tablet.drawerSizes.chapterWidth(tablet.drawerWidth))
+    // a phone keeps its sizes in both orientations.
+    assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(956.0, 440.0, PlayerInsets(bottom = 21.0, leading = 62.0, trailing = 62.0)).drawerSizes)
+    assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(440.0, 956.0, PlayerInsets(top = 62.0, bottom = 34.0)).drawerSizes)
+    assertEquals(96.0, PlayerDrawerSizes.compact.chapterWidth(400.0))
+    // half of a split screen and a narrow window stay compact.
+    val split = PlayerLayoutMetrics(683.0, 1032.0, PlayerInsets(bottom = 20.0))
+    assertEquals(PlayerDrawerSizes.compact, split.drawerSizes)
+    assertEquals(460.0, split.drawerWidth)
+    assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(375.0, 1032.0, PlayerInsets(bottom = 20.0)).drawerSizes)
+    // a tablet with a 744dp short side is wide enough.
+    assertEquals(PlayerDrawerSizes.roomy, PlayerLayoutMetrics(744.0, 1133.0, PlayerInsets(top = 24.0, bottom = 20.0)).drawerSizes)
   }
 }

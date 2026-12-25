@@ -39,9 +39,9 @@ struct PlayerTimelineView: View {
 
         ZStack(alignment: .leading) {
             Capsule()
-                .fill(Color.white.opacity(0.26))
+                .fill(PlayerStyle.trackColor)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(Color.white.opacity(0.22)).frame(width: width * buffered)
+                    Rectangle().fill(PlayerStyle.trackLoadedColor).frame(width: width * buffered)
                 }
                 .overlay(alignment: .leading) {
                     // Intros, credits and the rest, under the fill.

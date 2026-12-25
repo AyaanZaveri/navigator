@@ -20,6 +20,76 @@ public enum SensorHousingSide: Sendable {
     case leading, trailing
 }
 
+/// Every size inside a player drawer, so all its panels grow together.
+public struct PlayerDrawerSizes: Equatable, Sendable {
+    /// True on a full-size tablet window.
+    public var roomy: Bool
+    public var widthLimit: Double
+    public var titleFont: Double
+    public var sectionFont: Double
+    public var rowFont: Double
+    public var detailFont: Double
+    public var emptyFont: Double
+    public var titleHeight: Double
+    public var rowHeight: Double
+    public var rowPaddingVertical: Double
+    /// Before a row's flag or icon, and after its checkmark. Headers align to it.
+    public var rowPadding: Double
+    /// A picture sits closer to the row's edge than an icon does.
+    public var rowPicturePadding: Double
+    public var rowSpacing: Double
+    public var rowPictureSpacing: Double
+    /// The box that holds a row's flag or icon, and its checkmark.
+    public var leadingWidth: Double
+    public var iconSize: Double
+    public var flagSize: Double
+    public var checkSize: Double
+    public var channelLogoWidth: Double
+    public var channelLogoHeight: Double
+    public var chapterMinWidth: Double
+    public var chapterMaxWidth: Double
+    public var chapterIconSize: Double
+    public var progressWidth: Double
+    public var progressHeight: Double
+    public var stepCircleSize: Double
+    public var stepTargetSize: Double
+    public var stepIconSize: Double
+    public var stepValueWidth: Double
+
+    /// Phones, narrow tablet windows and Apple TV.
+    public static let compact = PlayerDrawerSizes(
+        roomy: false, widthLimit: 400, titleFont: 17, sectionFont: 12, rowFont: 15, detailFont: 13, emptyFont: 14,
+        titleHeight: 44, rowHeight: 48, rowPaddingVertical: 6, rowPadding: 10, rowPicturePadding: 6,
+        rowSpacing: 10, rowPictureSpacing: 12, leadingWidth: 20, iconSize: 18, flagSize: 20, checkSize: 17,
+        channelLogoWidth: 60, channelLogoHeight: 40, chapterMinWidth: 56, chapterMaxWidth: 96, chapterIconSize: 16,
+        progressWidth: 36, progressHeight: 4, stepCircleSize: 36, stepTargetSize: 44, stepIconSize: 16, stepValueWidth: 52)
+
+    /// A tablet is held at arm's length, so everything is about a quarter
+    /// larger, and pictures grow more than text.
+    public static let roomy = PlayerDrawerSizes(
+        roomy: true, widthLimit: 560, titleFont: 22, sectionFont: 15, rowFont: 19, detailFont: 16, emptyFont: 17,
+        titleHeight: 52, rowHeight: 64, rowPaddingVertical: 10, rowPadding: 12, rowPicturePadding: 8,
+        rowSpacing: 14, rowPictureSpacing: 16, leadingWidth: 26, iconSize: 23, flagSize: 26, checkSize: 22,
+        channelLogoWidth: 90, channelLogoHeight: 60, chapterMinWidth: 96, chapterMaxWidth: 144, chapterIconSize: 22,
+        progressWidth: 48, progressHeight: 5, stepCircleSize: 44, stepTargetSize: 52, stepIconSize: 20, stepValueWidth: 68)
+
+    /// The short side a window needs for the roomy sizes. Every full iPad
+    /// window has it; half of a split iPad screen does not.
+    public static let roomyShortSide: Double = 700
+
+    /// The chapter frame: a quarter of the drawer, within its limits.
+    public func chapterWidth(drawerWidth: Double) -> Double {
+        min(chapterMaxWidth, max(chapterMinWidth, drawerWidth * 0.25)).rounded()
+    }
+
+    /// From the drawer's trailing edge to the round button on the title's
+    /// line. A small corner puts it over the checkmarks' edge. An iPhone's
+    /// large one curves into that spot, so half its radius keeps the circle clear.
+    public func titleButtonInset(cornerRadius: Double) -> Double {
+        max(8 + rowPadding, (cornerRadius / 2).rounded())
+    }
+}
+
 /// Every size the player chrome uses, from the window size, insets and text
 /// scale. Ported from `playerLayoutMetrics` in `mobile/lib/player-presentation.ts`.
 public struct PlayerLayoutMetrics: Equatable, Sendable {
@@ -49,6 +119,7 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
     public var titleLineHeight: Double
     public var titleMaxLines: Int
     public var drawerWidth: Double
+    public var drawerSizes: PlayerDrawerSizes
     public var drawerTopInset: Double
     public var drawerBottomInset: Double
     public var drawerTrailingInset: Double
@@ -114,11 +185,15 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
         let displayRadius = iPhone && inCorner ? Self.displayCornerRadius(width: width, height: height, insets: insets) : 0
         drawerTrailingRadius = max(Self.drawerRadius, (displayRadius - margin).rounded())
         #if os(tvOS)
+        // the television keeps its own width and the compact contents.
+        drawerSizes = .compact
         let drawerWidthLimit: Double = tablet ? 420 : 360
         let landscapeDrawerFraction = 0.42
         #else
         // Give chapter titles and track names more room while keeping most of the video visible.
-        let drawerWidthLimit: Double = tablet ? 460 : 400
+        drawerSizes = min(width, height) >= PlayerDrawerSizes.roomyShortSide ? .roomy : .compact
+        // a narrow tablet window keeps the drawer width it had.
+        let drawerWidthLimit = drawerSizes.roomy ? drawerSizes.widthLimit : tablet ? 460 : 400
         let landscapeDrawerFraction = 0.46
         #endif
         drawerWidth = min(drawerAvailable, drawerWidthLimit, max(260, (safeWidth * (landscape ? landscapeDrawerFraction : 0.86)).rounded()))
@@ -166,6 +241,12 @@ public enum PlayerSubtitleStyle {
     public static let lineHeight: Double = 1.4
     public static let outlineWidth: Double = 1.5
     public static let maxWidthFraction: Double = 0.9
+
+    /// The optional box behind the text: its padding and corner radius, as
+    /// shares of the text size.
+    public static let boxPaddingX: Double = 0.4
+    public static let boxPaddingY: Double = 0.15
+    public static let boxRadius: Double = 0.25
 
     public static func fontSize(width: Double) -> Double {
         max(18, min(30, width * 0.021))

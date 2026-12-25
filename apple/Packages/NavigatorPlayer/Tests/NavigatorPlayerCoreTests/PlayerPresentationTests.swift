@@ -77,6 +77,21 @@ struct PlayerLayoutTests {
         #expect(portrait.drawerTrailingRadius == 24)
     }
 
+    @Test func titleButtonStaysClearOfTheDrawerCorner() {
+        // a plain corner: the circle ends where the checkmarks do.
+        #expect(PlayerDrawerSizes.compact.titleButtonInset(cornerRadius: 24) == 18)
+        #expect(PlayerDrawerSizes.roomy.titleButtonInset(cornerRadius: 24) == 20)
+        // an iphone's display corner: the circle keeps about 10 points from the curve.
+        for radius in [31.0, 39, 45, 47, 54] {
+            let sizes = PlayerDrawerSizes.compact
+            let circle = sizes.stepCircleSize / 2
+            // zero once the circle's center is past the curve.
+            let x = max(0, radius - sizes.titleButtonInset(cornerRadius: radius) - circle)
+            let y = max(0, radius - 8 - sizes.titleHeight / 2)
+            #expect(radius - (x * x + y * y).squareRoot() - circle >= 10)
+        }
+    }
+
     @Test func tablet() {
         let iPad = metrics(1194, 834, top: 24, bottom: 20)
         #expect(iPad.tablet)
@@ -87,8 +102,27 @@ struct PlayerLayoutTests {
         // The timeline row's touch area stops at the home indicator inset.
         #expect(iPad.chromeBottomPadding == 20)
         #expect(iPad.drawerBottomInset == 20)
-        #expect(iPad.drawerWidth == 460)
-        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 460)
+        #expect(iPad.drawerWidth == 549)
+        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 560)
+    }
+
+    @Test func tabletDrawerContentsAreLarger() {
+        let iPad = metrics(1376, 1032, bottom: 20)
+        #expect(iPad.drawerSizes == .roomy)
+        #expect(iPad.drawerWidth == 560)
+        #expect(iPad.drawerSizes.rowFont > PlayerDrawerSizes.compact.rowFont)
+        #expect(iPad.drawerSizes.chapterWidth(drawerWidth: iPad.drawerWidth) == 140)
+        // a phone keeps its sizes in both orientations.
+        #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerSizes == .compact)
+        #expect(metrics(440, 956, top: 62, bottom: 34, iPhone: true).drawerSizes == .compact)
+        #expect(PlayerDrawerSizes.compact.chapterWidth(drawerWidth: 400) == 96)
+        // half of a split 13-inch ipad and a slide over window stay compact.
+        let split = metrics(683, 1032, bottom: 20)
+        #expect(split.drawerSizes == .compact)
+        #expect(split.drawerWidth == 460)
+        #expect(metrics(375, 1032, bottom: 20).drawerSizes == .compact)
+        // the smallest full ipad window is wide enough.
+        #expect(metrics(744, 1133, top: 24, bottom: 20).drawerSizes == .roomy)
     }
 
     @Test func tabletCornersBalance() {
@@ -162,6 +196,12 @@ struct PlayerTrackLanguageTests {
         #expect(display("English SDH", "en") == ["English", "SDH", "en"])
         #expect(display("en", "en", "aac") == ["English", "AAC", "en"])
         #expect(display("Commentary", nil) == ["Commentary", nil, nil])
+        #expect(display(nil, "und", "ac3") == ["Track 1", "Dolby Digital", nil])
+        #expect(display("UND (ac3)", "und", "ac3") == ["Track 1", "Dolby Digital", nil])
+        #expect(display("Commentary", "und") == ["Commentary", nil, nil])
+        // a channel's captions seldom say their language.
+        #expect(display("Closed Captions", nil, "eia_608") == ["Closed captions", nil, nil])
+        #expect(display("Closed Captions", "eng", "eia_608") == ["English", "Closed Captions", "en"])
         #expect(display(nil, nil, index: 2) == ["Track 3", nil, nil])
     }
 

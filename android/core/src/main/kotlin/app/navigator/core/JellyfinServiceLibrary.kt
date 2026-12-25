@@ -403,7 +403,7 @@ internal fun JellyfinService.Companion.libraryEntry(
   libraryArtwork: Boolean,
   artwork: (BaseItemDto) -> JellyfinService.LibraryArtwork?,
 ): CatalogEntry? {
-  if (row.catalogKind != kind) return null
+  if (row.catalogKind != kind || row.looksLikeLiveChannel) return null
   val id = row.id.jellyfinId()
   val name = row.name?.nonBlank ?: return null
   val imdb = row.imdbID

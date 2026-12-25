@@ -8,6 +8,7 @@ public struct MetadataClient: Sendable {
     private let cache: StartupCache?
     private let details: TitleDetailCache?
     private let cards: CardArtworkCache
+    private let seerr: SeerrMetadata?
     public let titleRevision: Int
     public let tmdbRevision: Int
 
@@ -15,7 +16,8 @@ public struct MetadataClient: Sendable {
     /// when a disk cache is given, so tests stay isolated.
     public init(preferences: MetadataPreferences = .init(), session: URLSession? = nil,
                 cache: StartupCache? = nil, titleRevision: Int = 0, tmdbRevision: Int = 0,
-                details: TitleDetailCache? = nil, cards: CardArtworkCache? = nil) {
+                details: TitleDetailCache? = nil, cards: CardArtworkCache? = nil,
+                seerr: SeerrSession? = nil, seerrClient: SeerrClient = SeerrClient()) {
         self.preferences = MetadataPreferences(provider: preferences.provider, tmdbToken: preferences.tmdbToken, mdbListKey: preferences.mdbListKey)
         self.session = session ?? CatalogHTTP.providerSession
         self.cache = cache
@@ -23,6 +25,7 @@ public struct MetadataClient: Sendable {
         self.tmdbRevision = tmdbRevision
         self.details = details ?? (cache == nil ? nil : .shared)
         self.cards = cards ?? (cache == nil ? CardArtworkCache(file: nil) : .shared)
+        self.seerr = seerr.map { SeerrMetadata(session: $0, client: seerrClient) }
         cinemeta = CinemetaClient(session: session)
         http = CatalogHTTP(session: session ?? CatalogHTTP.providerSession)
     }
@@ -33,6 +36,10 @@ public struct MetadataClient: Sendable {
 
     private var tmdb: TMDBClient? { preferences.tmdbToken.map { TMDBClient(token: $0, session: session) } }
     private var selectedTMDB: TMDBClient? { preferences.provider == .tmdb ? tmdb : nil }
+    private var seerrTMDB: TMDBClient? { seerr.map { TMDBClient(seerr: $0) } }
+    /// Where a title outside the library gets TMDB's data: TMDB itself, or the
+    /// connected Seerr. Nil when only Cinemeta is left, or was chosen.
+    private var titleTMDB: TMDBClient? { selectedTMDB ?? (usesLibraryMetadata ? seerrTMDB : nil) }
 
     /// The provider copy already in memory, without waiting, so a view
     /// made again draws it on its first frame.
@@ -67,9 +74,9 @@ public struct MetadataClient: Sendable {
     }
 
     private func fetchTitle(kind: CatalogKind, imdbID: String) async throws -> CatalogTitle {
-        guard let selectedTMDB else { return try await cinemeta.title(kind: kind, imdbID: imdbID) }
+        guard let titleTMDB else { return try await cinemeta.title(kind: kind, imdbID: imdbID) }
         async let publicTitle = try? cinemeta.title(kind: kind, imdbID: imdbID)
-        async let tmdbTitle = try? selectedTMDB.title(kind: kind, imdbID: imdbID)
+        async let tmdbTitle = try? titleTMDB.title(kind: kind, imdbID: imdbID)
         let (base, detail) = await (publicTitle, tmdbTitle)
         try Task.checkCancellation()
         guard var merged = CatalogTitle.merge(base, detail) else { throw CatalogError.unavailable }
@@ -80,13 +87,38 @@ public struct MetadataClient: Sendable {
 
     public func search(kind: CatalogKind, query: String, onResults: (@Sendable ([CatalogTitle]) async -> Void)? = nil) async throws -> [CatalogTitle] {
         if let selectedTMDB { return try await selectedTMDB.search(kind: kind, query: query, onResults: onResults) }
-        return try await cinemeta.catalog(kind: kind, query: query)
+        if let titleTMDB {
+            // seerr can be off or signed out, and search must still answer then
+            let results = try? await titleTMDB.search(kind: kind, query: query, onResults: onResults)
+            try Task.checkCancellation()
+            if let results, !results.isEmpty { return results }
+        }
+        return await withoutMissingPosters(try await cinemeta.catalog(kind: kind, query: query))
+    }
+
+    /// The same titles, with no poster where the picture does not exist.
+    // Cinemeta makes a poster address from every ID, so only the picture's own
+    // server knows. Asked before the cards show, so none has to move later.
+    private func withoutMissingPosters(_ titles: [CatalogTitle]) async -> [CatalogTitle] {
+        let missing = await withTaskGroup(of: String?.self) { group in
+            for title in titles {
+                guard let poster = title.poster else { continue }
+                group.addTask { await http.isMissing(poster, timeout: 1) ? title.id : nil }
+            }
+            return await group.reduce(into: Set<String>()) { if let id = $1 { $0.insert(id) } }
+        }
+        return titles.map { title in
+            guard missing.contains(title.id) else { return title }
+            var title = title
+            title.poster = nil
+            return title
+        }
     }
 
     public func related(to title: CatalogTitle, limit: Int = 12) async throws -> [CatalogTitle] {
         guard limit > 0 else { return [] }
-        if let selectedTMDB {
-            let results = try? await selectedTMDB.recommendations(for: title, limit: limit)
+        if let titleTMDB {
+            let results = try? await titleTMDB.recommendations(for: title, limit: limit)
             try Task.checkCancellation()
             if let results, !results.isEmpty { return results }
         }
@@ -159,7 +191,7 @@ public struct MetadataClient: Sendable {
     }
 
     public func movieCollection(for title: CatalogTitle) async throws -> MovieCollection? {
-        try await tmdb?.movieCollection(for: title)
+        try await (tmdb ?? seerrTMDB)?.movieCollection(for: title)
     }
 
     /// The title's TMDB ID: the one it carries, else a lookup by its IMDb
@@ -172,11 +204,11 @@ public struct MetadataClient: Sendable {
     }
 
     public func seriesCast(tmdbID: Int) async throws -> [TitlePerson] {
-        try await selectedTMDB?.seriesCast(tmdbID: tmdbID) ?? []
+        try await titleTMDB?.seriesCast(tmdbID: tmdbID) ?? []
     }
 
     public func seasonFacts(tmdbID: Int, season: Int) async throws -> [Int: EpisodeMetadata] {
-        try await selectedTMDB?.seasonFacts(tmdbID: tmdbID, season: season) ?? [:]
+        try await titleTMDB?.seasonFacts(tmdbID: tmdbID, season: season) ?? [:]
     }
 
     public func validateTMDBToken() async throws {
@@ -228,8 +260,8 @@ public struct MetadataClient: Sendable {
     }
 
     public func searchDiscovery(index: JellyfinLibraryIndex? = nil) async throws -> CatalogSection? {
-        if let selectedTMDB {
-            let trending = try? await selectedTMDB.discovery(.trendingMovies)
+        if let titleTMDB {
+            let trending = try? await titleTMDB.discovery(.trendingMovies)
             try Task.checkCancellation()
             if let trending, !trending.items.isEmpty {
                 return CatalogSection(id: trending.id, name: trending.name, items: Array(mapToLibrary(trending.items, index: index).prefix(12)))

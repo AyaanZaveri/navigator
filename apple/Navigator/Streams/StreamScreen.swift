@@ -882,53 +882,6 @@ private struct StreamToolbar: View {
     }
 }
 
-/// The Refresh arrows turn while streams load, instead of giving way to a
-/// spinner, so the control keeps its shape. A turn takes 0.8 seconds on a
-/// linear clock. When the load ends, the arrows finish the turn they are
-/// on and stop upright, so even a fast refresh shows one full turn. With
-/// Reduce Motion the arrows dim instead.
-private struct RefreshGlyph: View {
-    let spinning: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start: Date?
-    @State private var stop: Date?
-
-    static let turn: TimeInterval = 0.8
-
-    var body: some View {
-        TimelineView(.animation(paused: start == nil)) { context in
-            LucideIcon(.refreshCw, size: 18)
-                .rotationEffect(.degrees(angle(at: context.date)))
-                .opacity(reduceMotion && spinning ? 0.45 : 1)
-        }
-        .onChange(of: spinning, initial: true) { _, now in
-            guard !reduceMotion else { return }
-            if now {
-                if start == nil { start = .now }
-                stop = nil
-            } else if let start {
-                let turns = (Date.now.timeIntervalSince(start) / Self.turn).rounded(.up)
-                let end = start.addingTimeInterval(max(1, turns) * Self.turn)
-                stop = end
-                Task {
-                    try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
-                    if stop == end {
-                        self.start = nil
-                        self.stop = nil
-                    }
-                }
-            }
-        }
-    }
-
-    private func angle(at date: Date) -> Double {
-        guard let start else { return 0 }
-        let now = min(date, stop ?? date)
-        return now.timeIntervalSince(start) / Self.turn * 360
-    }
-}
-
 /// Refresh and Filters in one compact glass capsule. With filters on, the
 /// count follows the Filters icon.
 private struct StreamControlGroup: View {

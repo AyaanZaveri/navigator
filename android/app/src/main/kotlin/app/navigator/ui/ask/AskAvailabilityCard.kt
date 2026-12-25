@@ -83,7 +83,7 @@ private fun AskNoticeCard(
       NavigatorMark(size = 20.dp)
       Text(title, Modifier.semantics { heading() }, style = TypeRole.headline.style, color = palette.foreground)
     }
-    Text(message, style = TypeRole.caption.style, color = palette.mutedForeground)
+    Text(message, style = TypeRole.caption.style, color = palette.glassMutedForeground)
   }
 }
 

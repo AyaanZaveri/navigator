@@ -156,6 +156,17 @@ public struct SeerrClient: Sendable {
 
     // MARK: Titles
 
+    /// Seerr sends TMDB's bare file path. Anything else is dropped, so a server can't point the app at another host.
+    private static func poster(_ path: String?) -> URL? {
+        guard let path, path.range(of: #"^/[\w.-]+\.(jpg|jpeg|png|webp)$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w342\(path)")
+    }
+
+    /// `2026-12-22T20:48:09.000Z`, with or without the fraction.
+    private static func date(_ text: String) -> Date? {
+        (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(text, strategy: .iso8601))
+    }
+
     /// Availability and request state of one title on the connected server.
     public func titleStatus(_ saved: SeerrSession, type: SeerrMediaType, tmdbID: Int) async throws -> SeerrTitleStatus {
         let details: ProviderJSON?
@@ -172,18 +183,52 @@ public struct SeerrClient: Sendable {
                              seasons: row["seasons"]?.array?.compactMap { season in season["seasonNumber"]?.integer })
         }
         .sorted { $0.id > $1.id }
-        let state = seerrState(media?["status"]?.integer, requests: requests)
+        let downloads = (media?["downloadStatus"]?.rows ?? []).map { row in
+            SeerrDownload(status: row["status"]?.text, season: row["episode"]?["seasonNumber"]?.integer,
+                          size: row["size"]?.number, sizeLeft: row["sizeLeft"]?.number,
+                          estimatedCompletion: row["estimatedCompletionTime"]?.text.flatMap(Self.date))
+        }
+        let state = seerrState(media?["status"]?.integer, requests: requests, downloads: downloads)
         // specials (season 0) stay out, like Seerr's own season picker
         let seasons = type == .tv ? (details?["seasons"]?.rows ?? []).compactMap { row -> SeerrSeason? in
             guard let number = row["seasonNumber"]?.integer, number > 0 else { return nil }
             let info = media?["seasons"]?.rows.first { $0["seasonNumber"]?.integer == number }
-            let seasonState = state == .available ? .available : seerrState(info?["status"]?.integer, requests: requests, season: number)
+            let seasonState = state == .available ? .available : seerrState(info?["status"]?.integer, requests: requests, season: number, downloads: downloads)
             return SeerrSeason(seasonNumber: number, name: row["name"]?.text.map { String($0.prefix(120)) } ?? "Season \(number)",
                                episodeCount: row["episodeCount"]?.integer ?? 0,
-                               state: seasonState == .partial || seasonState == .blocked ? .requestable : seasonState)
+                               state: seasonState == .blocked ? .requestable : seasonState,
+                               poster: Self.poster(row["posterPath"]?.text) ?? Self.poster(details?["posterPath"]?.text),
+                               progress: seasonState == .downloading ? seerrProgress(downloads, season: number) : nil)
         } : nil
         return SeerrTitleStatus(state: state, canRequest: seerrCanRequest(permissions: saved.permissions, type: type),
-                                seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)")
+                                seasons: seasons, url: "\(saved.server)/\(type.rawValue)/\(tmdbID)",
+                                // a show with some seasons on the server reads as partial while another one downloads
+                                progress: state == .available ? nil : seerrProgress(downloads),
+                                poster: Self.poster(details?["posterPath"]?.text))
+    }
+
+    /// The TMDB ID behind an IMDb ID. Seerr looks it up with its own TMDB
+    /// access, so it works without a token in Navigator. One IMDb ID can match
+    /// both a movie and an unrelated show, so the type decides.
+    public func tmdbID(_ saved: SeerrSession, imdbID: String, type: SeerrMediaType) async throws -> Int? {
+        guard imdbID.wholeMatch(of: /tt\d+/) != nil else { return nil }
+        // seerr answers 400 to a bare colon in a query, which URLComponents leaves as it is
+        let body = try await send(server: saved.server, path: "/search?query=imdb%3A\(imdbID)", session: saved, timeout: 6).body
+        return body?["results"]?.rows.first { $0["mediaType"]?.text == type.rawValue }?["id"]?.positiveInteger
+    }
+
+    /// One of Seerr's title endpoints, as sent, for `SeerrMetadata`.
+    func read(_ saved: SeerrSession, path: String, query: [String: String], timeout: TimeInterval) async throws -> ProviderJSON {
+        // a bare colon or plus in a query is a 400 in seerr, so every reserved character is encoded
+        let search = query.isEmpty ? "" : "?\(encodedQuery(query))"
+        do {
+            guard let body = try await send(server: saved.server, path: "/\(path)\(search)", session: saved, timeout: timeout).body else {
+                throw CatalogError.invalidResponse
+            }
+            return body
+        } catch let error as SeerrError {
+            throw error.status == 0 ? CatalogError.unavailable : CatalogError.httpStatus(error.status)
+        }
     }
 
     /// Sends a request. Shows need the season numbers to ask for.
@@ -193,8 +238,9 @@ public struct SeerrClient: Sendable {
         let body: [String: Any] = type == .movie
             ? ["mediaType": "movie", "mediaId": tmdbID]
             : ["mediaType": "tv", "mediaId": tmdbID, "seasons": wanted]
+        let created: ProviderJSON?
         do {
-            _ = try await send(server: saved.server, path: "/request", method: "POST", body: body, session: saved)
+            created = try await send(server: saved.server, path: "/request", method: "POST", body: body, session: saved).body
         } catch let error as SeerrError {
             switch error.status {
             case 409: throw SeerrError("This title is already requested.", status: 409)
@@ -208,6 +254,8 @@ public struct SeerrClient: Sendable {
             default: throw SeerrError("Couldn’t reach Seerr. Try again in a moment.")
             }
         }
+        // seerr answers 202 with only a message when every season is on the server or already asked for
+        if created?["id"]?.integer == nil { throw SeerrError("Seerr has nothing left to request here.", status: 202) }
     }
 
     // MARK: HTTP

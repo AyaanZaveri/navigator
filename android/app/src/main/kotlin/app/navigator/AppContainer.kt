@@ -9,6 +9,8 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.navigator.ask.AskEngines
 import app.navigator.core.AppModel
 import app.navigator.core.AppSettings
+import app.navigator.core.EPGDirectory
+import app.navigator.core.EPGSchedules
 import app.navigator.core.JellyfinService
 import app.navigator.core.KeychainStore
 import app.navigator.core.MetadataSettings
@@ -28,10 +30,12 @@ import app.navigator.platform.downloads.DownloadDriver
 import app.navigator.player.AndroidPrefetchNetwork
 import app.navigator.player.CacheByteWarmer
 import app.navigator.player.PlaybackPrefetch
+import app.navigator.ui.components.DeletedImages
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.PlainLogos
 import app.navigator.ui.components.PosterCrop
 import app.navigator.ui.components.TitlePrefetch
+import app.navigator.ui.live.LiveLogoTiles
 import app.navigator.ui.title.TitlePageRules
 import coil3.ImageLoader
 import coil3.disk.DiskCache
@@ -41,6 +45,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
@@ -84,7 +90,7 @@ class AppContainer(
     defaults = settingsStore,
     metadataSettings = metadataSettings,
     http = http,
-  )
+  ).also { it.channelSource = appSettings.channelLogoSource.value }
 
   /** Skip segment actions, online skip timings and the still watching check. */
   val playbackPreferences: PlaybackPreferences
@@ -133,6 +139,11 @@ class AppContainer(
       // cards and wordmarks reach these like the swift `.shared` singletons; previews leave them null.
       ImagePipeline.install(ImagePipeline(app, imageLoader))
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
+      EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"))
+      // the big guide files come only on an unmetered network with the data saver off.
+      val prefetchNetwork = AndroidPrefetchNetwork(app)
+      EPGSchedules.configureShared(File(app.cacheDir, "Navigator/EPGSchedules")) { !prefetchNetwork.isExpensive && !prefetchNetwork.isConstrained }
+      LiveLogoTiles.install(app)
       // title prefetch warms pages with the title page's own loading and artwork rules.
       TitlePrefetch.shared.page = TitlePageRules(settingsStore)
       // downloads: installs DownloadManager.shared with its wi-fi gated transport (platform/downloads).
@@ -162,6 +173,8 @@ class AppContainer(
         DownloadDriver.start(app, it.appModel)
         // the launcher and the setting need to know early whether a model can run here.
         it.askEngines.refresh()
+        // titles outside the library come from a connected seerr
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch { it.seerr.session.collect(it.metadataSettings::useSeerr) }
       }
     }
 
@@ -169,7 +182,13 @@ class AppContainer(
     fun imageLoader(context: Context, http: OkHttpClient): ImageLoader =
       ImageLoader.Builder(context)
         .components {
-          add(OkHttpNetworkFetcherFactory(callFactory = { http }))
+          val images = http.newBuilder()
+            .addInterceptor(DeletedImages)
+            // its own queue. every artwork address is on the jellyfin host, which sends many on to a slow
+            // provider, and okhttp's five at a time let a few of those hold up a whole screen of artwork.
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 24 })
+            .build()
+          add(OkHttpNetworkFetcherFactory(callFactory = { images }))
           // poster crops have their own urls, so they cache and draw like any image.
           add(PosterCrop.FetcherFactory())
         }
