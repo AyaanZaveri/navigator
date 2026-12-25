@@ -17,6 +17,8 @@ The store name is "Navigator: Video Player", because another app has the name "N
 apple/scripts/testflight.sh <version> <build>
 ```
 
+The script builds the last commit. It leaves out changes that are not committed, and tells you so.
+
 Use a higher build number for each upload. Apple refuses a number that it already has for that version. Add `--no-upload` to get a signed IPA only. The script needs about 4 GB of free space and deletes its files at the end.
 
 ## Encryption question

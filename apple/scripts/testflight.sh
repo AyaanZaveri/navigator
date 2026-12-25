@@ -10,9 +10,18 @@ version=$1 build=$2 destination=upload
 [[ $version =~ ^[0-9]+(\.[0-9]+){1,2}$ && $build =~ ^[0-9]+$ ]] || { echo "version is like 0.5.0, build is a whole number" >&2; exit 64; }
 
 team=TB8627T3JT
-apple=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 work=$(mktemp -d "${TMPDIR:-/tmp}/navigator-testflight.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
+
+# builds the last commit, not the working files. another session can edit those during a build,
+# and an uploaded build cannot be taken back.
+sources=(apple assets/icons/apple) # the app icon is shared with the desktop app
+git -C "$repo" diff --quiet HEAD -- "${sources[@]}" || echo "Note: uncommitted changes in ${sources[*]} are not in this build." >&2
+mkdir "$work/src"
+git -C "$repo" archive HEAD "${sources[@]}" | tar -x -C "$work/src"
+apple="$work/src/apple"
+echo "Building $version ($build) from $(git -C "$repo" log -1 --format='%h %s')"
 
 # the app store build has its own bundle id. sideloaded builds keep the prototype id,
 # so altstore testers still get their updates.
