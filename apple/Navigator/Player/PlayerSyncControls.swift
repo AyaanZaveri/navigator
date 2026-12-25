@@ -175,7 +175,7 @@ private struct PlayerSyncStepButton: View {
             PlayerIconView(icon: direction < 0 ? .minus : .plus, size: sizes.stepIconSize, color: .white)
                 .frame(width: sizes.stepCircleSize, height: sizes.stepCircleSize)
         }
-        .buttonStyle(PlayerDrawerCircleStyle(onPressChange: pressChanged))
+        .buttonStyle(PlayerSyncStepStyle(onPressChange: pressChanged))
         // the target is larger than the circle that shows, and never under 44 points
         .frame(width: sizes.stepTargetSize, height: sizes.stepTargetSize)
         .contentShape(Rectangle())
@@ -220,9 +220,8 @@ private struct PlayerSyncStepButton: View {
 
 /// A faint circle that brightens and shrinks a little while pressed, the
 /// drawer's own press feedback (no glass on glass).
-struct PlayerDrawerCircleStyle: ButtonStyle {
-    var dimsWhenDisabled = true
-    var onPressChange: (Bool) -> Void = { _ in }
+private struct PlayerSyncStepStyle: ButtonStyle {
+    let onPressChange: (Bool) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -230,7 +229,7 @@ struct PlayerDrawerCircleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(Circle().fill(Color.white.opacity(configuration.isPressed ? 0.2 : 0.1)))
-            .opacity(isEnabled || !dimsWhenDisabled ? 1 : 0.4)
+            .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
             .animation(PlayerStyle.ease(configuration.isPressed ? 0.1 : 0.15), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in onPressChange(pressed) }

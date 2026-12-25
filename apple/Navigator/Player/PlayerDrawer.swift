@@ -519,7 +519,8 @@ struct DrawerRow: View {
     }
 }
 
-/// A round button at the end of a drawer's title line, the same circle as the timing buttons.
+/// A round button at the end of a drawer's title line. The same interactive
+/// glass as the buttons over the video, so it swells and stretches with the finger.
 struct PlayerDrawerButton<Glyph: View>: View {
     let label: String
     var identifier: String?
@@ -530,21 +531,11 @@ struct PlayerDrawerButton<Glyph: View>: View {
     @Environment(\.playerDrawerSizes) private var sizes
 
     var body: some View {
-        Button {
-            PlayerHaptics.selection()
-            action()
-        } label: {
-            glyph(sizes.iconSize)
-                .foregroundStyle(.white)
-                .frame(width: sizes.stepCircleSize, height: sizes.stepCircleSize)
-                // the target is larger than the circle, and never under 44 points.
-                .contentShape(Circle().inset(by: (sizes.stepCircleSize - sizes.stepTargetSize) / 2))
+        PlayerChromeButton(accessibilityLabel: label, identifier: identifier, size: sizes.stepCircleSize, action: action) {
+            glyph(sizes.iconSize).foregroundStyle(.white)
         }
-        // it turns while it works, so it does not dim too.
-        .buttonStyle(PlayerDrawerCircleStyle(dimsWhenDisabled: false))
+        // the chrome's target is a little taller than the title's line, which must not grow for it.
         .frame(width: sizes.stepTargetSize, height: sizes.stepTargetSize)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier ?? "")
     }
 }
 

@@ -468,8 +468,9 @@ since that is when a viewer wants another channel. A row stays at two lines:
 the channel, then `ProgressCapsule` and the program in one gray. No channel
 numbers, favorite marks or next program, so more channels fit on screen.
 
-A control on a drawer's title line is a `PlayerDrawerButton`: the same faint
-circle as the timing buttons. `PlayerDrawerSizes.titleButtonInset` places it,
+A control on a drawer's title line is a `PlayerDrawerButton`: the same
+interactive glass as the buttons over the video. The timing buttons stay flat,
+since they are part of a row. `PlayerDrawerSizes.titleButtonInset` places it,
 because an iPhone's drawer has the display's large corner and a bare icon at
 the rows' edge looks pushed into the curve.
 
