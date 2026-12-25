@@ -349,6 +349,10 @@ struct PageDots: View {
     private static let step: CGFloat = 24
     private static let padding: CGFloat = 6
 
+    /// The drawn pill's size, for loading shapes.
+    static let pillHeight = ControlMetrics.railHeight - 2 * padding
+    static func width(count: Int) -> CGFloat { CGFloat(count) * step + 2 * padding }
+
     var body: some View {
         dots
             .contentShape(Rectangle())
