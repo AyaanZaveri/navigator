@@ -117,6 +117,9 @@ struct LayoutMetrics: Equatable {
         return isRoomy ? 24 : 16
     }
 
+    /// Space between the hero and the first Home rail.
+    var homeFirstRailGap: CGFloat { isRoomy ? 16 : 8 }
+
     // MARK: Rails
 
     var railSpacing: CGFloat { Self.isTV ? 48 : Spacing.m }
