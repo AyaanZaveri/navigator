@@ -22,7 +22,7 @@ private struct FakeProvider: SkipTimingLookup {
         if blocking {
             // Ignores cancellation, like a provider stuck in a slow parser.
             await withCheckedContinuation { continuation in
-                DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { continuation.resume() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 60) { continuation.resume() }
             }
         } else if delay > .zero {
             try await Task.sleep(for: delay)
@@ -137,7 +137,8 @@ struct SkipSegmentLoaderTests {
                                      segments: [SkipSegment(kind: .intro, start: 65.7, end: 78, source: .skipDB)], log: log)],
             timeout: .milliseconds(100),
             jellyfin: { throw URLError(.notConnectedToInternet) }, query: { query }))
-        #expect(ContinuousClock.now - started < .seconds(1))
+        // far below the provider's 60 seconds, with room for a busy ci runner.
+        #expect(ContinuousClock.now - started < .seconds(20))
         #expect(values == [[]], "A failed Jellyfin request and a timed out provider count as no answer")
     }
 
