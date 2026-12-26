@@ -31,6 +31,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -218,6 +219,8 @@ class CardMenuLift(
   val lead: Dp,
   /** Where the part of the card that shows begins. More than zero means the page already shows [lead] there. */
   val from: () -> Dp,
+  /** Lets content drawn outside the card follow its exact press and release animation. */
+  val onPress: ((State<Float>) -> Unit)? = null,
   /** Draws the view. `open` goes from 0, on the card, to 1, lifted. */
   val content: @Composable (open: () -> Float) -> Unit,
 )
@@ -428,6 +431,7 @@ fun Modifier.cardMenuButton(
       key = source,
       onPress = {
         source.recording = true
+        lift?.onPress?.invoke(source.scale.asState())
         press(true)
         val prepare = scope.launch {
           delay(CardMenuGeometry.PREPARE_MILLIS)

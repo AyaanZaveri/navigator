@@ -475,9 +475,9 @@ aired stay one piece.
 
 The channel's name has the first line of its row, semibold at 72%, with the
 start time beside it. The program's title has the second. The name keeps its
-place at the logo while programs load, scroll and change. It reads as part of
-the programs, so the gap between two of them cuts through its letters and
-nothing lies in the gap.
+place at the logo while programs load, scroll and change. Each program clips
+the name to its own bounds. This keeps the gap between programs clear and
+lets a press or hold scale the visible letters with the program.
 
 The loading state is the guide itself with empty tiles and bars for words,
 never a separate skeleton page, because the times are known before the

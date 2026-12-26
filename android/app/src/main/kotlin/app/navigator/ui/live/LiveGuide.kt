@@ -41,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -58,8 +59,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -69,6 +72,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
@@ -773,6 +777,8 @@ private fun LiveGuideRow(
   val old = leaving?.let { guideCell(it.block, start, now, layout) }
   // where the name ends. the times keep clear of it, and read it while they draw.
   val nameWidth = remember { mutableFloatStateOf(0f) }
+  // The name stays pinned. Only the part over the pressed program moves with that program.
+  var press by remember(index, channel?.id, cells) { mutableStateOf<GuidePress?>(null) }
 
   // what stands where the old wait was fades in as that fades out.
   val arrives = { cell: GuideCell ->
@@ -801,11 +807,15 @@ private fun LiveGuideRow(
             if (shown == null || (cell.block.content == LiveGuideBlock.Content.Loading && !cell.airing)) {
               WaitingCell(cell, shown, index, now, layout, alpha)
             } else {
-              ProgramCell(cell, shown, store, index, now, layout, scroll, time, actions, onShowInfo, { nameWidth.floatValue }, alpha)
+              ProgramCell(cell, shown, store, index, now, layout, scroll, time, actions, onShowInfo, { nameWidth.floatValue }, alpha) {
+                press = GuidePress(cell, it)
+              }
             }
           }
         }
-        key("name") { ChannelName(channel?.name, index, layout, scroll, arrival, arriving) { nameWidth.floatValue = it } }
+        key("name") {
+          ChannelName(channel?.name, index, layout, scroll, arrival, arriving, { press }) { nameWidth.floatValue = it }
+        }
         key("gaps") { ProgramGaps(cells, layout) { if (arrives(it)) fade.value else 1f } }
       }
     }
@@ -814,6 +824,16 @@ private fun LiveGuideRow(
       Box(Modifier.graphicsLayer { this.alpha = arrival.value }) { ChannelTile(shown, store, index, layout, actions) }
     }
   }
+}
+
+private class GuidePress(val cell: GuideCell, val scale: State<Float>)
+
+/** The pressed cell in the pinned name's coordinates. Keep the full width for the scale pivot. */
+internal fun guidePressBounds(cellStart: Float, cellWidth: Float, nameStart: Float, name: Size, rtl: Boolean): Rect? {
+  val start = cellStart - nameStart
+  if (start >= name.width || start + cellWidth <= 0f) return null
+  val left = if (rtl) name.width - start - cellWidth else start
+  return Rect(left, 0f, left + cellWidth, name.height)
 }
 
 /**
@@ -829,6 +849,7 @@ private fun ChannelName(
   scroll: LiveGuideScroll,
   arrival: Animatable<Float, *>,
   arriving: Boolean,
+  press: () -> GuidePress?,
   onWidth: (Float) -> Unit,
 ) {
   val palette = NavigatorTheme.palette
@@ -838,6 +859,28 @@ private fun ChannelName(
       .height(layout.rowHeight)
       .widthIn(max = layout.nameRoom)
       .graphicsLayer { translationX = if (mirrored) -scroll.x else scroll.x }
+      .drawWithContent {
+        val held = press()
+        val factor = held?.scale?.value ?: 1f
+        if (held == null || factor == 1f) {
+          drawContent()
+          return@drawWithContent
+        }
+        // Match TimeStrip's rounded placement, including the part hidden under the logo.
+        val width = held.cell.full.roundToPx().toFloat()
+        val start = (LiveGuideLayout.tuck + Spacing.m).roundToPx() + scroll.x
+        val bounds = guidePressBounds(held.cell.left.roundToPx().toFloat(), width, start, size, mirrored)
+        if (bounds == null) {
+          drawContent()
+          return@drawWithContent
+        }
+        if (bounds.left > 0f || bounds.right < size.width) {
+          clipRect(left = bounds.left, right = bounds.right, clipOp = ClipOp.Difference) { this@drawWithContent.drawContent() }
+        }
+        scale(factor, pivot = bounds.center) {
+          clipRect(left = bounds.left, right = bounds.right) { this@drawWithContent.drawContent() }
+        }
+      }
       .clearAndSetSemantics { },
     verticalArrangement = Arrangement.spacedBy(Spacing.xxs, Alignment.CenterVertically),
   ) {
@@ -1002,6 +1045,7 @@ private fun ProgramCell(
   /** The width of the channel's name, which lies over the cells at the logo. */
   nameWidth: () -> Float,
   alpha: (() -> Float)?,
+  onPress: (State<Float>) -> Unit,
 ) {
   val palette = NavigatorTheme.palette
   val block = cell.block
@@ -1047,6 +1091,7 @@ private fun ProgramCell(
           width = layout.tileWidth + LIFT_WORDS,
           lead = layout.tileWidth,
           from = from,
+          onPress = onPress,
           content = { open ->
             LiftedProgram(
               channel, shown.display, title ?: " ", clock, lit, layout,

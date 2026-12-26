@@ -486,18 +486,16 @@ private struct LiveGuideName: View, Equatable {
     let name: String?
     let index: Int
     let layout: LiveGuideLayout
-    /// The row that was on screen before its channel arrived.
-    @State private var waited: Int?
+    let isHere: Bool
 
     /// The ink of the name, and of the time beside it.
     static let ink = Palette.foreground.opacity(0.72)
 
     nonisolated static func == (lhs: LiveGuideName, rhs: LiveGuideName) -> Bool {
-        lhs.name == rhs.name && lhs.index == rhs.index && lhs.layout == rhs.layout
+        lhs.name == rhs.name && lhs.index == rhs.index && lhs.layout == rhs.layout && lhs.isHere == rhs.isHere
     }
 
     var body: some View {
-        let isHere = name != nil && waited != index
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(name ?? " ")
                 .navigatorFont(LiveGuideLayout.nameRole)
@@ -509,14 +507,8 @@ private struct LiveGuideName: View, Equatable {
             Text(verbatim: " ").navigatorFont(.cardTitle)
         }
         .frame(width: layout.nameRoom, height: layout.rowHeight, alignment: .leading)
-        .visualEffect { content, proxy in content.offset(x: LiveGuideRow.hidden(proxy, before: Spacing.m)) }
-        .padding(.leading, Spacing.m)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onChange(of: name == nil ? index : nil, initial: true) { _, missing in
-            // a name fades in when it arrives, not when a scroll brings it.
-            withAnimation(waited == index ? Motion.revealTile : nil) { waited = missing }
-        }
     }
 }
 
@@ -553,6 +545,8 @@ private struct LiveGuideRow: View, Equatable {
     let showProgram: (LiveProgramInfo) -> Void
     /// The part of the day that was still on its way when the row was drawn.
     @State private var waited: Wait?
+    /// The name fades in once for the whole row, even when the schedule splits into cells.
+    @State private var waitedName: Int?
 
     private struct Wait: Equatable {
         let row: Int
@@ -612,23 +606,11 @@ private struct LiveGuideRow: View, Equatable {
                         .opacity(isBehind(shown, cell) ? 0 : 1)
                 }
             }
-            LiveGuideName(name: channel?.name, index: index, layout: layout)
-                .equatable()
-            // the name reads as part of the programs, so the gap between two of them cuts it. a
-            // strip in the page's color costs less than a mask, and the name's line is clear of
-            // the round corners.
-            ForEach(cells) { cell in
-                if cell.block.content != .loading {
-                    Palette.background
-                        .frame(width: LiveGuideLayout.gap, height: layout.rowHeight)
-                        .offset(x: layout.x(cell.block.end.timeIntervalSince(start)) - LiveGuideLayout.gap)
-                        .opacity(isBehind(shown, cell) ? 0 : 1)
-                }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
         .frame(width: layout.width, height: layout.rowHeight, alignment: .topLeading)
+        .onChange(of: channel == nil ? index : nil, initial: true) { _, missing in
+            withAnimation(waitedName == index ? Motion.revealTile : nil) { waitedName = missing }
+        }
         .onChange(of: waits, initial: true) { _, waits in
             withAnimation(waited?.row == index ? Motion.revealTile : nil) { waited = waits }
         }
@@ -643,6 +625,7 @@ private struct LiveGuideRow: View, Equatable {
         // the first program reaches under the logo.
         let lead = block.start <= start ? LiveGuideLayout.tuck : 0
         let width = max(2, layout.x(block.end.timeIntervalSince(block.start)) - LiveGuideLayout.gap)
+        let x = layout.x(block.start.timeIntervalSince(start)) - lead
         Group {
             if let channel {
                 let airing = isOn(block)
@@ -652,7 +635,7 @@ private struct LiveGuideRow: View, Equatable {
                 Button {
                     if let program, !airing { showInfo(program) } else { watchChannel(channel, lineup()) }
                 } label: {
-                    label(block, channel: channel, width: width, lead: lead)
+                    label(block, channel: channel, width: width, lead: lead, x: x)
                 }
                 // a cell can be hours long. it shrinks by as much as a short one, or the
                 // part on screen would slide toward a center that is far away.
@@ -664,11 +647,11 @@ private struct LiveGuideRow: View, Equatable {
                 .accessibilityHint(program != nil && !airing ? "Show program info" : "Watch channel")
                 .accessibilityIdentifier(program.map { "live-program-\($0.id)" } ?? "live-row-\(channel.id)")
             } else {
-                label(block, channel: nil, width: width, lead: lead)
+                label(block, channel: nil, width: width, lead: lead, x: x)
                     .accessibilityHidden(true)
             }
         }
-        .offset(x: layout.x(block.start.timeIntervalSince(start)) - lead)
+        .offset(x: x)
     }
 
     /// The cell over its hold menu. ios fits the whole cell on the screen, and
@@ -713,7 +696,7 @@ private struct LiveGuideRow: View, Equatable {
     }
 
     /// `width` is the program's time; `lead` is the part under the logo before it.
-    private func label(_ block: LiveGuideBlock, channel: LiveChannel?, width: CGFloat, lead: CGFloat) -> some View {
+    private func label(_ block: LiveGuideBlock, channel: LiveChannel?, width: CGFloat, lead: CGFloat, x: CGFloat) -> some View {
         // without a program nothing says that the channel is on, so its cell is a quiet one.
         let isOn = isOn(block) && block.program != nil
         let colors = colors(isOn: isOn), aired = aired(block, width: width, lead: lead)
@@ -740,6 +723,17 @@ private struct LiveGuideRow: View, Equatable {
             }
         }
         .frame(width: lead + width, height: layout.rowHeight, alignment: .leading)
+        .overlay(alignment: .leading) {
+            // Each button clips and scales its own slice of the pinned name.
+            LiveGuideName(name: channel?.name, index: index, layout: layout, isHere: channel != nil && waitedName != index)
+                .equatable()
+                .visualEffect { [x] content, proxy in
+                    // A later cell starts past the name, so its offset can be negative.
+                    // On a bounce at the start, keep the name with the first cell.
+                    let left = proxy.frame(in: .scrollView(axis: .horizontal)).minX
+                    return content.offset(x: Spacing.m + max(-x, LiveGuideLayout.tuck - left))
+                }
+        }
         .clipShape(shape)
         .contentShape(shape)
     }
@@ -799,7 +793,7 @@ private struct LiveGuideRow: View, Equatable {
 
     /// How much of a program is under the logo, from a part of its cell that
     /// starts `before` points into it.
-    nonisolated static func hidden(_ proxy: GeometryProxy, before: CGFloat) -> CGFloat {
+    nonisolated private static func hidden(_ proxy: GeometryProxy, before: CGFloat) -> CGFloat {
         max(0, LiveGuideLayout.tuck + before - proxy.frame(in: .scrollView(axis: .horizontal)).minX)
     }
 
