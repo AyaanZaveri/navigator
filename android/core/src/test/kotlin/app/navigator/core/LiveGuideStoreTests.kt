@@ -23,6 +23,8 @@ private fun at(hours: Double): Instant = Instant.ofEpochSecond(1_800_000_000L + 
 
 /** A server whose schedule answers the tests can hold back or fail. */
 private class GuideServer(val count: Int = 150, private val airing: LiveProgram? = null) : LiveTVSource {
+  val pageStarts = mutableListOf<Int>()
+
   /** The channels of every schedule request, and the times it asked between. */
   val asks = mutableListOf<List<String>>()
   val times = mutableListOf<Pair<Instant, Instant>>()
@@ -61,6 +63,7 @@ private class GuideServer(val count: Int = 150, private val airing: LiveProgram?
   override suspend fun liveOrigin(channelID: String): LiveOrigin? = null
 
   override suspend fun liveChannels(group: LiveChannelGroup, startIndex: Int, limit: Int): LiveChannelPage {
+    pageStarts.add(startIndex)
     while (holdsPages && startIndex > 0) delay(2)
     val all = list ?: (0 until count).map { LiveChannel(id = "c$it", name = "Channel $it", current = airing?.copy(channelID = "c$it")) }
     return LiveChannelPage(channels = all.drop(startIndex).take(limit), total = all.size)
@@ -226,6 +229,18 @@ class LiveGuideStoreTests {
     val failed = server.asks.filter { "c3" in it }.map { it.size }
     assertEquals(listOf(40, 20, 10, 5, 2, 1), failed.take(6))
     assertEquals(listOf(3), (0 until 10).filter { store.shows(it) == null })
+  }
+
+  @Test
+  fun `a reload skips pages queued by the previous read`() = runTest {
+    val server = GuideServer(count = 3)
+    val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, opening = 1, pageSize = 2)
+    store.start()
+    // Reload before the queued page at 1 runs. The new first page already includes 1.
+    store.reload()
+    until { store.channel(at = 2) != null }
+    assertEquals(listOf(0, 0, 2), server.pageStarts)
+    assertEquals(listOf("c0", "c1", "c2"), (0..2).mapNotNull { store.channel(at = it)?.id })
   }
 
   @Test

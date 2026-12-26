@@ -9,6 +9,7 @@ private func at(_ hours: Double) -> Date { Date(timeIntervalSince1970: 1_800_000
 /// A server whose schedule answers the tests can hold back or fail.
 private actor GuideServer: LiveTVSource {
     let count: Int
+    private(set) var pageStarts: [Int] = []
     /// The channels of every schedule request, and the times it asked between.
     var asks: [[String]] = []
     var times: [(from: Date, to: Date)] = []
@@ -50,6 +51,7 @@ private actor GuideServer: LiveTVSource {
     func setLiveFavorite(_ favorite: Bool, channelID: String) async throws {}
 
     func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
+        pageStarts.append(startIndex)
         while holdsPages, startIndex > 0 { try await Task.sleep(for: .milliseconds(2)) }
         let all = list ?? (0..<count).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", current: airing?.on("c\($0)")) }
         return LiveChannelPage(channels: Array(all.dropFirst(startIndex).prefix(limit)), total: all.count)
@@ -190,6 +192,17 @@ struct LiveGuideStoreTests {
         let failed = await server.asks.filter { $0.contains("c3") }.map(\.count)
         #expect(Array(failed.prefix(6)) == [40, 20, 10, 5, 2, 1])
         #expect((0..<10).filter { shows(store, $0) == nil } == [3])
+    }
+
+    @Test func aReloadSkipsPagesQueuedByThePreviousRead() async {
+        let server = GuideServer(count: 3)
+        let store = LiveGuideStore(group: .all, source: server, opening: 1, pageSize: 2)
+        await store.start()
+        // Reload before the queued page at 1 runs. The new first page already includes 1.
+        await store.reload()
+        await until { store.channel(at: 2) != nil }
+        #expect(await server.pageStarts == [0, 0, 2])
+        #expect((0..<3).compactMap { store.channel(at: $0)?.id } == ["c0", "c1", "c2"])
     }
 
     @Test func aLaterCopyWithGuideDataIsAskedForItsSchedule() async {

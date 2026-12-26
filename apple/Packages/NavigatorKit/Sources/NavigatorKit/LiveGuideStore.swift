@@ -288,7 +288,11 @@ public final class LiveGuideStore {
             let size = step ?? pageSize
             next += size
             pageRequests += 1
-            Task { [weak self] in await self?.loadPage(start, limit: size) }
+            // A refresh can replace this read before the task gets its first turn.
+            Task { [weak self, reading] in
+                guard let self, self.reading == reading else { return }
+                await self.loadPage(start, limit: size)
+            }
         }
     }
 
