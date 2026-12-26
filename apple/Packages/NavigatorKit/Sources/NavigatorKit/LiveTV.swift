@@ -75,6 +75,9 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     /// The viewer marked this one or a copy.
     public var hasFavorite: Bool { isFavorite || copies.contains(where: \.isFavorite) }
 
+    /// Whether anything knows what is on it, so a title without a program is only late.
+    public var hasSchedule: Bool { listing != nil || versions.contains(where: \.airs) }
+
     /// The server's channel to read the schedule of: some copies have none.
     var scheduleID: String { airs ? id : copies.first(where: \.airs)?.id ?? id }
 

@@ -22,8 +22,10 @@ final class LivePlayerModel {
     /// The server's channels that show this one, best first, and the one that plays.
     private(set) var versions: [LiveChannel] = []
     private(set) var versionID: String
-    /// What is on, and what follows it.
+    /// What is on.
     private(set) var program: LiveProgram?
+    /// The schedule has said what is on, or that nothing is.
+    private(set) var knowsProgram = false
     private(set) var engine: (any PlayerEngine)?
     /// This channel has shown a picture. Stays true while it reconnects.
     private(set) var firstFrame = false
@@ -36,6 +38,10 @@ final class LivePlayerModel {
     private(set) var held: PlayerStill?
     private(set) var reconnecting = false
     private(set) var chromeVisible = true
+    /// The screen has the shape it keeps. A phone turns when the player opens:
+    /// the controls would turn with it, and the engine's set-up would drop its frames.
+    var isSettled = false
+    private(set) var isClosing = false
     private(set) var seekFeedback: PlayerModel.SeekFeedback?
     private(set) var now = Date.now
     /// The drawer on screen.
@@ -94,11 +100,17 @@ final class LivePlayerModel {
         self.service = service
         self.live = live
         self.settings = settings
+        // the first frame has the program already, or the name would be the title for a moment.
+        program = Self.known(on: channel, in: lineup)
+    }
+
+    private static func known(on channel: LiveChannel, in lineup: LiveLineup) -> LiveProgram? {
+        lineup.program(on: channel.id, at: .now) ?? channel.current.flatMap { $0.isAiring(at: .now) ? $0 : nil }
     }
 
     // MARK: State for the views
 
-    var controlsVisible: Bool { !firstFrame || failed || chromeVisible }
+    var controlsVisible: Bool { isSettled && (!firstFrame || failed || chromeVisible) }
     var isPlaying: Bool { engine?.isPlaying ?? false }
     /// Behind the broadcast, so there is a way back to offer.
     private(set) var isBehind = false
@@ -136,7 +148,8 @@ final class LivePlayerModel {
     func tune(to next: LiveChannel) {
         channel = next
         // the list can be hours old by now, and an old program must not name the new channel.
-        program = lineup.program(on: next.id, at: .now) ?? next.current.flatMap { $0.isAiring(at: .now) ? $0 : nil }
+        program = Self.known(on: next, in: lineup)
+        knowsProgram = false
         schedule = []
         firstFrame = false
         setDrawer(nil)
@@ -266,6 +279,9 @@ final class LivePlayerModel {
             }
             playback = found
         }
+        while !isSettled {
+            guard (try? await Task.sleep(for: .milliseconds(16))) != nil, !closed else { return }
+        }
         let streams = playback?.streams ?? []
         for index in streamIndex..<max(streamIndex, streams.count) {
             if await show(streams[index], with: aether()) {
@@ -369,6 +385,12 @@ final class LivePlayerModel {
         Task { await service.closeLive(playback) }
     }
 
+    /// The sound goes at once. The picture stays until the player has faded out.
+    func leave() {
+        isClosing = true
+        engine?.pause()
+    }
+
     func close() {
         guard !closed else { return }
         closed = true
@@ -391,12 +413,19 @@ final class LivePlayerModel {
         scheduleTask?.cancel()
         let channel = channel
         scheduleTask = Task { [weak self] in
-            let now = Date.now
-            guard let found = try? await self?.live?.source.livePrograms(for: [channel], from: now.addingTimeInterval(-1800),
-                                                                         to: now.addingTimeInterval(LiveGuideTimeline.chunk)),
-                  let self, !Task.isCancelled else { return }
-            schedule = found
-            updateProgram()
+            // a server that opens a channel can be too busy to answer the first time.
+            for wait in [Duration.zero, .seconds(5), .seconds(15)] {
+                guard (try? await Task.sleep(for: wait)) != nil else { return }
+                let now = Date.now
+                let found = try? await self?.live?.source.livePrograms(for: [channel], from: now.addingTimeInterval(-1800),
+                                                                       to: now.addingTimeInterval(LiveGuideTimeline.chunk))
+                guard let self, !Task.isCancelled else { return }
+                guard let found else { continue }
+                schedule = found
+                updateProgram()
+                knowsProgram = true
+                return
+            }
         }
     }
 

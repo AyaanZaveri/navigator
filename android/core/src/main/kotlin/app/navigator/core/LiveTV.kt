@@ -71,6 +71,9 @@ public data class LiveChannel(
   /** The viewer marked this one or a copy. */
   public val hasFavorite: Boolean get() = isFavorite || copies.any { it.isFavorite }
 
+  /** Whether anything knows what is on it, so a title without a program is only late. */
+  public val hasSchedule: Boolean get() = listing != null || versions.any { it.hasGuide }
+
   /** The server's channel to read the schedule of: some copies have none. */
   // a program of the server's set on a copy of the channel counts as guide data, as in swift's didSet.
   // one from iptv-epg says nothing about the server.

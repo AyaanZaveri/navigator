@@ -537,6 +537,8 @@ struct LiveVersionTests {
         await server.list([list[0], LiveChannel(id: "hd", name: "ABC (EAST)", current: program("now", 0, 1, channel: "hd"))])
         let store = LiveGuideStore(group: .all, source: server)
         await store.start()
+        #expect(!list[0].hasSchedule)
+        #expect(store.channel(at: 0)?.hasSchedule == true)
         #expect(store.program(on: "sd", at: at(0.5))?.id == "now")
         store.show(rows: 0..<1, from: at(0))
         await until { store.program(on: "sd", at: at(0.5))?.name == "Show" }
@@ -712,6 +714,12 @@ struct LiveListingsTests {
         #expect(await (try listings(.iptvEPG, server: server)).named(channels).map(\.name) == ["CP 24", "YTV"])
         #expect(await (try listings(.automatic, server: server)).named(channels).map(\.name) == ["CP24", "YTV"])
         #expect(await (try listings(.server, server: server)).named(channels).map(\.name) == ["CA | Cable Pulse 24 (CP24)", "CA: YTV HD"])
+    }
+
+    @Test func aListingIsASchedule() async throws {
+        let server = FakeLiveTV()
+        #expect(await (try listings(.iptvEPG, server: server)).named(channels).map(\.hasSchedule) == [true, true])
+        #expect(await (try listings(.automatic, server: server)).named(channels).map(\.hasSchedule) == [false, false])
     }
 
     @Test func aChannelComesWithTheProgramOfItsListing() async throws {

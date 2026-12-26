@@ -1544,6 +1544,8 @@ class LiveVersionTests {
     server.names = listOf(list[0], LiveChannel(id = "hd", name = "ABC (EAST)", current = program("now", 0.0, 1.0, channel = "hd")))
     val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope)
     store.start()
+    assertFalse(list[0].hasSchedule)
+    assertEquals(true, store.channel(at = 0)?.hasSchedule)
     assertEquals("now", store.program(on = "sd", at = at(0.5))?.id)
     store.show(rows = 0 until 1, from = at(0.0))
     until { store.program(on = "sd", at = at(0.5))?.name == "Show" }
@@ -1731,6 +1733,13 @@ class LiveListingsTests {
     assertEquals(listOf("CP 24", "YTV"), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.name })
     assertEquals(listOf("CP24", "YTV"), listings(ChannelLogoSource.automatic, server).named(channels).map { it.name })
     assertEquals(listOf("CA | Cable Pulse 24 (CP24)", "CA: YTV HD"), listings(ChannelLogoSource.server, server).named(channels).map { it.name })
+  }
+
+  @Test
+  fun `a listing is a schedule`() = runTest {
+    val server = FakeLiveTV()
+    assertEquals(listOf(true, true), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.hasSchedule })
+    assertEquals(listOf(false, false), listings(ChannelLogoSource.automatic, server).named(channels).map { it.hasSchedule })
   }
 
   @Test

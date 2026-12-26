@@ -3,7 +3,8 @@ import AVFoundation
 import CoreImage
 
 /// The picture a stream stopped on, for the wait until the next one shows.
-public struct PlayerStill: @unchecked Sendable {
+public struct PlayerStill: Identifiable, @unchecked Sendable {
+    public var id: ObjectIdentifier { ObjectIdentifier(image) }
     public let image: CGImage
     /// Width over height as the viewer saw it: some channels do not have square pixels.
     public let aspect: CGFloat

@@ -14,24 +14,36 @@ struct LivePlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: LivePlayerModel?
     @State private var shown = false
+    /// Black over the player while the phone turns back.
+    @State private var curtain = false
+    /// The black is all that is left.
+    @State private var isBehindCurtain = false
+    @State private var turn = LiveTurn()
 
     var body: some View {
         ZStack {
-            Color.black
-            if let model { LivePlayerContent(model: model, onClose: close) }
+            LiveLight.beyond(.black)
+            if let model { LivePlayerContent(model: model, onClose: close).opacity(isBehindCurtain ? 0 : 1) }
+            LiveLight.beyond(.black).opacity(curtain ? 1 : 0)
         }
+        .background { LiveTurnObserver(turn: turn) }
         .ignoresSafeArea()
         .opacity(shown ? 1 : 0)
         .presentationBackground(.clear)
-        .statusBarHidden()
+        .statusBarHidden(shown)
         .persistentSystemOverlays(.hidden)
         .onAppear {
-            PlayerOrientation.enterPlayer()
-            guard model == nil else { return }
+            guard model == nil else { return PlayerOrientation.enterPlayer() }
             let model = LivePlayerModel(request: request, service: app.service, live: app.liveTV, settings: settings)
             self.model = model
-            // the engine starts after the fade, as in the main player: its set-up drops frames.
-            withAnimation(.easeOut(duration: 0.25)) { shown = true } completion: { model.start() }
+            model.start()
+            withAnimation(.easeOut(duration: 0.2)) { shown = true } completion: {
+                // after the fade, or the page would be seen turning.
+                Task {
+                    await turn.run(PlayerOrientation.enterPlayer)
+                    model.isSettled = true
+                }
+            }
         }
         .onDisappear {
             model?.close()
@@ -41,14 +53,80 @@ struct LivePlayerScreen: View {
         .accessibilityIdentifier("live-player")
     }
 
+    /// The same the other way: the phone turns back out of sight, and then
+    /// the page is there as the viewer left it.
     private func close() {
-        model?.close()
-        withAnimation(.easeIn(duration: 0.2)) { shown = false } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { dismiss() }
+        guard model?.isClosing != true else { return }
+        model?.leave()
+        withAnimation(.easeOut(duration: LiveTurn.isNeeded ? 0.16 : 0)) { curtain = LiveTurn.isNeeded } completion: {
+            // a fade thins every layer by itself, so the picture would show through the black.
+            isBehindCurtain = curtain
+            Task {
+                await turn.run(PlayerOrientation.leavePlayer)
+                withAnimation(.easeOut(duration: 0.2)) { shown = false } completion: {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { dismiss() }
+                }
+            }
         }
     }
+}
+
+/// Turns a phone for the player and says when it has turned.
+@MainActor
+private final class LiveTurn {
+    static var isNeeded: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    private var waiting: (id: Int, CheckedContinuation<Void, Never>)?
+    private var count = 0
+
+    func run(_ turn: () -> Void) async {
+        guard Self.isNeeded else { return turn() }
+        count += 1
+        let id = count
+        await withCheckedContinuation { continuation in
+            waiting = (id, continuation)
+            // nobody sees the turn, so nobody waits for it: animated, it takes 600 ms.
+            UIView.setAnimationsEnabled(false)
+            turn()
+            Task {
+                // a screen that is shared or mirrored can stay as it is.
+                try? await Task.sleep(for: .milliseconds(700))
+                if waiting?.id == id { finish() }
+            }
+        }
+    }
+
+    func finish() {
+        UIView.setAnimationsEnabled(true)
+        waiting?.1.resume()
+        waiting = nil
+    }
+}
+
+/// UIKit is the one that knows when a turn ends.
+private struct LiveTurnObserver: UIViewControllerRepresentable {
+    let turn: LiveTurn
+
+    final class Controller: UIViewController {
+        var turn: LiveTurn?
+
+        override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+            super.viewWillTransition(to: size, with: coordinator)
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.turn?.finish() }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.turn = turn
+        controller.view.isUserInteractionEnabled = false
+        controller.view.backgroundColor = .clear
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {}
 }
 
 private struct LivePlayerContent: View {
@@ -64,6 +142,8 @@ private struct LivePlayerContent: View {
     @State private var pip = PlayerPictureInPicture()
     @State private var airPlay = PlayerAirPlayRoutes()
     @State private var adjustments = PlayerAdjustments()
+    /// The channel's tile, which also gives the wait its color.
+    @State private var logo = LiveLogoDisplay()
     /// From the bottom of the screen to the top of the title row. Subtitles lift just above it.
     @State private var chromeTop: Double?
     nonisolated private static let stageSpace = "live-player-stage"
@@ -124,6 +204,9 @@ private struct LivePlayerContent: View {
             .animation(reduceMotion ? nil : PlayerStyle.ease(model.controlsVisible ? 0.2 : 0.16), value: model.controlsVisible)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+        LiveLight(tint: logo.shown(model.channel, source: settings.channelLogoSource)?.dark, flat: !model.isSettled, alone: model.held == nil || model.slow)
+            .opacity(model.pictureUp || model.failed ? 0 : 1)
+            .animation(PlayerStyle.ease(0.24), value: model.pictureUp)
 
         if live {
             PlayerGesturePlane(
@@ -289,7 +372,7 @@ private struct LivePlayerContent: View {
         let playIcon = (layout.playButtonSize * 0.42).rounded()
         let step = Int(PlayerTimelineMath.seekStep)
         // the old channel stops as its buttons fade, and must not flip the icon on its way out.
-        let showsPause = model.isPlaying || !live
+        let showsPause = model.isPlaying || !live || model.isClosing
         // unmounted once hidden, as in the main player: its hidden glass leaves a faint pill on ipad.
         return PlayerGlassMount(visible: visible) { shown in
             PlayerGlassGroup(spacing: 24) {
@@ -335,30 +418,26 @@ private struct LivePlayerContent: View {
             HStack(alignment: .bottom, spacing: 12) {
                 HStack(spacing: Spacing.m) {
                     // the guide's tile, so the channel looks the same in both places.
-                    LiveChannelLogo(channel: model.channel, size: text.tile, cornerRadius: 10, hasEdge: false)
+                    LiveChannelLogo(channel: model.channel, size: text.tile, cornerRadius: 10, hasEdge: false, guideDisplay: logo)
                         .modifier(fade)
                     VStack(alignment: .leading, spacing: LiveIdentityMetrics.gap) {
-                        // the name first, then the facts about it, as on the channel cards.
-                        Text(model.program?.name ?? model.channel.name)
-                            .playerFont(.title(layout.titleFontSize))
-                            .foregroundStyle(.white)
-                            .lineLimit(layout.titleMaxLines)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("player-title")
-                            .modifier(fade)
+                        // the name over the program, as in the guide. it is there from the
+                        // start and keeps its place, so a late program only fades in under it.
                         HStack(spacing: 0) {
-                            if model.program != nil {
+                            if namesProgram {
                                 Text(model.channel.name)
+                                    .playerFont(.channel)
                                     .accessibilityIdentifier("live-player-channel")
                             }
-                            LiveStatusText(status: status(live: live), joins: model.program != nil, reduceMotion: reduceMotion)
+                            LiveStatusText(status: status(live: live), joins: namesProgram, reduceMotion: reduceMotion)
                         }
-                        .playerFont(.metadata)
                         .foregroundStyle(PlayerStyle.metadataColor)
                         .lineLimit(1)
                         .modifier(fade)
+                        title(layout: layout)
+                            .modifier(fade)
                     }
-                    // centered on the letters, from the top of the title's capitals to the last baseline: the line boxes have uneven air.
+                    // centered on the letters, from the top of the name's capitals to the last baseline: the line boxes have uneven air.
                     .alignmentGuide(VerticalAlignment.center) { ($0[.firstTextBaseline] - text.capHeight + $0[.lastTextBaseline]) / 2 }
                 }
                 .padding(.bottom, 6)
@@ -379,7 +458,27 @@ private struct LivePlayerContent: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// What the line under the title says about the picture.
+    /// The title is a program, so the channel's name has the line over it.
+    /// Nothing changes places later: a channel that no schedule knows has its name as the title.
+    private var namesProgram: Bool { model.program != nil || model.channel.hasSchedule }
+
+    private func title(layout: PlayerLayoutMetrics) -> some View {
+        let text = model.program?.name ?? (!namesProgram ? model.channel.name : model.knowsProgram ? "No schedule" : nil)
+        // a space holds the line until the schedule answers.
+        return Text(text ?? " ")
+            .playerFont(.title(layout.titleFontSize))
+            .foregroundStyle(.white.opacity(model.program == nil && namesProgram ? 0.6 : 1))
+            .lineLimit(layout.titleMaxLines)
+            .contentTransition(.opacity)
+            .animation(PlayerStyle.ease(0.24), value: text)
+            // another channel's words change at once, like its name.
+            .id(model.channel.id)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHidden(text == nil)
+            .accessibilityIdentifier("player-title")
+    }
+
+    /// What the line of the channel's name says about the picture.
     private func status(live: Bool) -> LiveStatusText.Status? {
         if live { return model.videoFacts.map { .quality($0) } }
         return model.slow ? .connecting : nil
@@ -656,12 +755,12 @@ private struct LiveChromeFade: ViewModifier {
 }
 
 /// The size of the logo tile, from the text beside it: as tall as a title of
-/// one line and the line under it.
+/// one line and the line over it.
 private struct LiveIdentityMetrics {
     static let gap: CGFloat = 3
 
     let tile: CGSize
-    /// The height of the title's capitals.
+    /// The height of the capitals on the first line.
     let capHeight: CGFloat
 
     init(titleSize: CGFloat, dynamicTypeSize: DynamicTypeSize) {
@@ -669,17 +768,17 @@ private struct LiveIdentityMetrics {
             let size = style.scaledSize(dynamicTypeSize)
             return UIFont(name: style.face.rawValue, size: size) ?? .systemFont(ofSize: size)
         }
-        let title = font(.title(titleSize))
-        capHeight = title.capHeight
+        let title = font(.title(titleSize)), name = font(.channel)
+        capHeight = name.capHeight
         // at the largest text sizes the title needs the width more than the logo does.
-        let height = min(64, (title.lineHeight + Self.gap + font(.metadata).lineHeight).rounded())
+        let height = min(64, (title.lineHeight + Self.gap + name.lineHeight).rounded())
         tile = CGSize(width: height * 1.5, height: height)
     }
 }
 
-/// The end of the line under the title: the picture's size and frame rate,
+/// The end of the line over the title: the picture's size and frame rate,
 /// or that a slow channel is still coming. Until there is one, a space holds
-/// the line's height, so the title does not move.
+/// the line's height, so the tile does not move.
 private struct LiveStatusText: View {
     enum Status {
         case quality(PlayerVideoFacts)
@@ -707,6 +806,7 @@ private struct LiveStatusText: View {
 
     var body: some View {
         Text(status.map { joins ? " · \($0.text)" : $0.text } ?? " ")
+            .playerFont(.metadata)
             // a long channel name gets shorter, this never does.
             .fixedSize()
             .opacity(status == nil ? 0 : 1)
@@ -718,9 +818,10 @@ private struct LiveStatusText: View {
     }
 }
 
-/// What the video surface shows until the next picture: the last one,
-/// dimmed, so a channel change does not flash black. Black when there is
-/// none, or when the wait gets long enough for an old picture to mislead.
+/// What the video surface shows until the next picture: the last one, so a
+/// channel change does not flash black. It melts toward the new channel's
+/// name, as artwork does on a title page. Black when there is none, or when
+/// the wait gets long enough for an old picture to mislead.
 private struct LiveHeldPicture: View {
     let still: PlayerStill?
     let fit: PlayerVideoFit
@@ -729,36 +830,107 @@ private struct LiveHeldPicture: View {
     let faded: Bool
     let dimmed: Bool
 
+    @State private var melted: (id: PlayerStill.ID, planes: [UIImage])?
+
+    /// Softer from the middle down, as the art of a title page is behind its words.
+    private static let layers = [BlurLayer(radius: 8, start: 0.34, end: 0.60), BlurLayer(radius: 24, start: 0.50, end: 0.76),
+                                 BlurLayer(radius: 48, start: 0.66, end: 0.94)]
+    /// The blur is a share of the picture, so one size does for every screen.
+    private static let width: CGFloat = 800
+
     var body: some View {
         ZStack {
             ZStack {
                 Color.black
                 if let still {
-                    picture(still)
-                        .opacity(faded ? 0 : 1)
-                        .animation(.easeOut(duration: 0.6), value: faded)
+                    ZStack {
+                        picture(Image(decorative: still.image, scale: 1), still.aspect)
+                        if let melted, melted.id == still.id {
+                            ForEach(Array(zip(Self.layers, melted.planes)), id: \.0) { layer, plane in
+                                Color.clear
+                                    .overlay { picture(Image(uiImage: plane), still.aspect) }
+                                    .mask {
+                                        LinearGradient(stops: [.init(color: .clear, location: layer.start), .init(color: .black, location: layer.end)],
+                                                       startPoint: .top, endPoint: .bottom)
+                                    }
+                            }
+                            .transition(.opacity)
+                        }
+                    }
+                    .opacity(faded ? 0 : 1)
+                    .animation(.easeOut(duration: 0.6), value: faded)
                 }
             }
             .opacity(covers ? 1 : 0)
             // it takes over from the paused picture between two frames, and gives way to the new one slowly.
             .animation(covers ? nil : PlayerStyle.ease(0.24), value: covers)
             Color.black
-                .opacity(dimmed ? 0.65 : 0)
+                .opacity(dimmed ? 0.4 : 0)
                 .animation(PlayerStyle.ease(0.24), value: dimmed)
         }
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: still?.id) {
+            guard let still else { return melted = nil }
+            let source = LoadedImage(image: UIImage(cgImage: still.image), fromCache: true)
+            var planes: [UIImage] = []
+            for layer in Self.layers {
+                guard let plane = await ImagePipeline.blur(source, sigma: layer.sigma, displayWidth: Self.width), !Task.isCancelled else { return }
+                planes.append(plane)
+            }
+            withAnimation(PlayerStyle.ease(0.24)) { melted = (still.id, planes) }
+        }
     }
 
     /// Where the video was, so the copy does not shift.
-    @ViewBuilder private func picture(_ still: PlayerStill) -> some View {
-        let image = Image(decorative: still.image, scale: 1).resizable()
+    @ViewBuilder private func picture(_ image: Image, _ aspect: CGFloat) -> some View {
+        let image = image.resizable()
         switch fit {
-        case .fit: image.aspectRatio(still.aspect, contentMode: .fit)
-        case .fill: Color.clear.overlay { image.aspectRatio(still.aspect, contentMode: .fill) }
+        case .fit: image.aspectRatio(aspect, contentMode: .fit)
+        case .fill: Color.clear.overlay { image.aspectRatio(aspect, contentMode: .fill) }
         case .stretch: image
         }
+    }
+}
+
+/// The channel's color while its picture is on the way: the row the viewer
+/// chose in the guide, opened up. It comes from the side the logo is on.
+private struct LiveLight: View {
+    let tint: LiveLogoTile.Tint?
+    /// The phone is about to turn, and one color looks the same all the way.
+    let flat: Bool
+    /// There is no last picture behind it.
+    let alone: Bool
+
+    /// A color that covers more than the screen: while a phone turns, a view
+    /// has its new shape already, and the page would show beside it.
+    static func beyond(_ color: Color) -> some View { color.padding(-1000) }
+
+    var body: some View {
+        // the grays of a row in the guide without a color.
+        let color = tint?.color ?? Color(white: 0.15), near = tint?.aired ?? Color(white: 0.21)
+        GeometryReader { proxy in
+            ZStack {
+                Self.beyond(color).opacity(flat ? 1 : 0)
+                LinearGradient(stops: [
+                    .init(color: color.opacity(0), location: 0.36), .init(color: color.opacity(0.4), location: 0.62),
+                    .init(color: color.opacity(0.8), location: 0.82), .init(color: color.opacity(0.9), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                .opacity(alone ? 0 : 1)
+                RadialGradient(stops: [
+                    .init(color: near, location: 0), .init(color: color, location: 0.36), .init(color: color.opacity(0.62), location: 0.58),
+                    .init(color: color.opacity(0.22), location: 0.8), .init(color: color.opacity(0), location: 1),
+                ], center: UnitPoint(x: 0.08, y: 0.94), startRadius: 0, endRadius: max(proxy.size.width, proxy.size.height) * 1.05)
+                .opacity(alone && !flat ? 1 : 0)
+            }
+        }
+        // only a last picture that goes away gives its place slowly. one that comes is there at once.
+        .animation(alone ? .easeOut(duration: 0.4) : nil, value: alone)
+        .animation(.easeOut(duration: 0.4), value: flat)
+        .animation(.easeOut(duration: 0.24), value: color)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

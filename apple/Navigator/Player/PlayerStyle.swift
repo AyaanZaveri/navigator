@@ -16,6 +16,8 @@ enum PlayerFont {
     case title(CGFloat)
     /// `metadataText`: the year or episode line above the title.
     case metadata
+    /// A live channel's name on that line, in the weight it has in the guide.
+    case channel
     /// `timeText`: elapsed and remaining time.
     case time
     /// `statusPillText`: "2× speed", "Buffering…", "+10s".
@@ -55,7 +57,7 @@ enum PlayerFont {
         switch self {
         case .title(let size), .subtitle(let size), .skipPill(let size): size
         case .drawerTitle(let size), .drawerSection(let size), .drawerRow(let size), .drawerDetail(let size), .drawerEmpty(let size): size
-        case .metadata, .errorDetail, .upNextAction: 14
+        case .metadata, .channel, .errorDetail, .upNextAction: 14
         case .time, .status: 13
         case .speedBadge, .upNextCaption, .upNextTimer: 12
         case .errorTitle: 18

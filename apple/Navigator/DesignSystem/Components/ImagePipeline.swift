@@ -142,8 +142,9 @@ final class ImagePipeline {
     /// Core Image is thread safe; one context avoids re-creating GPU state.
     private nonisolated static let context = CIContext(options: [.cacheIntermediates: false])
 
+    /// The same for a picture that has no address, such as the last frame of a channel.
     @concurrent
-    private nonisolated static func blur(_ source: LoadedImage, sigma: CGFloat, displayWidth: CGFloat) async -> UIImage? {
+    nonisolated static func blur(_ source: LoadedImage, sigma: CGFloat, displayWidth: CGFloat) async -> UIImage? {
         guard let cgImage = source.image.cgImage, cgImage.width > 0, displayWidth > 0 else { return nil }
         let scale = min(1, 640 / CGFloat(cgImage.width))
         let input = CIImage(cgImage: cgImage).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
