@@ -56,7 +56,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -113,10 +112,13 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.CardMenuGeometry
 import app.navigator.ui.components.CardMenuLift
+import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.cardMenuButton
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.LayoutMetrics
@@ -255,7 +257,7 @@ private val GuideCacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behin
  * stays put while the programs of every row move together.
  *
  * The times stay at [topPadding], under the page's title and groups. The rows
- * run under all of them and fade there.
+ * scroll behind the same frosted header as Library and Search.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -392,13 +394,14 @@ fun LiveGuide(
     onDispose { scroll.onMove = null }
   }
 
-  // how much of the first row is under the times. read while drawing, so a scroll composes nothing.
+  val headerBlur = rememberBlurTarget()
+  // Show the glass as soon as the first row crosses the gap under the times.
   val under = remember(listState, density) {
     {
       if (listState.firstVisibleItemIndex > 0) {
         1f
       } else {
-        (listState.firstVisibleItemScrollOffset / with(density) { Spacing.m.toPx() }).coerceIn(0f, 1f)
+        (listState.firstVisibleItemScrollOffset / with(density) { LiveGuideLayout.gap.toPx() }).coerceIn(0f, 1f)
       }
     }
   }
@@ -448,6 +451,7 @@ fun LiveGuide(
         cacheWindow = GuideCacheWindow,
         modifier = Modifier
           .fillMaxSize()
+          .blurTarget(headerBlur)
           .graphicsLayer { alpha = presence }
           .onSizeChanged {
             stripWidth = it.width - with(density) { (layout.gutter + layout.tileWidth).toPx() }
@@ -471,11 +475,13 @@ fun LiveGuide(
         }
       }
     }
-    // Fade the rows under the header without sampling the scrolling list for a blur each frame.
+    // The time strip already includes its bottom gap. Keep the first visible row clear.
     HeaderSurface(
-      modifier = Modifier.fillMaxWidth().height(head + Spacing.l),
+      modifier = Modifier.fillMaxWidth().height(head),
       progress = under,
-      fade = Spacing.xxxl,
+      fade = LiveGuideLayout.gap,
+      target = headerBlur,
+      edge = HeaderEdge.hard,
     )
     LiveGuideHeader(
       layout,
@@ -483,7 +489,6 @@ fun LiveGuide(
       now,
       scroll,
       time,
-      under,
       Modifier
         .padding(top = topPadding)
         // the header draws over the rows, so talkback is told to read it first.
@@ -515,7 +520,6 @@ private fun LiveGuideHeader(
   now: Instant,
   scroll: LiveGuideScroll,
   time: LiveTime,
-  under: () -> Float,
   modifier: Modifier,
   onReturnToNow: () -> Unit,
 ) {
@@ -526,7 +530,7 @@ private fun LiveGuideHeader(
   val role = TypeRole.fact.face(NavigatorFace.semibold).style
   val nowX = layout.x(secondsBetween(start, now))
   val mark = palette.primary
-  Box(modifier.fillMaxWidth().height(layout.timesHeight).ground(palette.background, layout.headerHeight / 2, under)) {
+  Box(modifier.fillMaxWidth().height(layout.timesHeight)) {
     Row(
       Modifier.fillMaxWidth().height(layout.headerHeight).drawWithContent {
         drawContent()
@@ -604,25 +608,6 @@ private fun LiveGuideHeader(
         }
       }
     }
-  }
-}
-
-/**
- * A calm ground of the page's color behind the times, which are words with no
- * glass. It reaches half a header past them and shows only while rows are
- * under the header.
- */
-private fun Modifier.ground(color: Color, past: Dp, under: () -> Float): Modifier = drawWithCache {
-  val reach = past.toPx()
-  val inks = floatArrayOf(0f, 0.35f, 0.85f, 0.95f, 0.95f, 0.8f, 0.4f, 0.12f, 0f)
-  val brush = Brush.verticalGradient(
-    colorStops = Array(inks.size) { it / (inks.size - 1f) to color.copy(alpha = inks[it]) },
-    startY = -reach,
-    endY = size.height + reach,
-  )
-  onDrawBehind {
-    val ink = under()
-    if (ink > 0f) drawRect(brush, Offset(0f, -reach), Size(size.width, size.height + reach * 2), alpha = ink)
   }
 }
 
