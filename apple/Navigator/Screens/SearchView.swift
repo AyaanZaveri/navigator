@@ -154,8 +154,7 @@ struct SearchView: View {
                     ScrollView(.horizontal) {
                         typeChips(phase).padding(.horizontal, layout.gutter)
                     }
-                    .scrollIndicators(.hidden)
-                    .scrollClipDisabled()
+                    .filterChipRow()
                     .padding(.top, Spacing.m)
                 }
             }
@@ -174,18 +173,15 @@ struct SearchView: View {
                 ForEach(SearchFilter.allCases, id: \.self) { filter in
                     let (label, spoken) = filterNames(filter)
                     if ready {
-                        FilterChip(selected: store.filter == filter, accessibilityLabel: spoken, identifier: "search-filter-\(filter.rawValue)") {
+                        FilterChip(selected: store.filter == filter, accessibilityLabel: spoken, identifier: "search-filter-\(filter.rawValue)",
+                                   compact: true) {
                             // the chip animates itself; the grid swaps at once.
                             withAnimation(nil) { selectFilter(filter) }
                         } label: { ink in
                             FilterChipText(title: label, ink: ink)
                         }
                     } else {
-                        FilterChipText(title: label, ink: .clear)
-                            .padding(.horizontal, Spacing.l)
-                            .frame(minHeight: ControlMetrics.minHeight)
-                            .background(Palette.skeleton, in: Capsule())
-                            .accessibilityHidden(true)
+                        FilterChipPlaceholder(title: label)
                     }
                 }
             }

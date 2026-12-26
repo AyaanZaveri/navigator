@@ -71,7 +71,7 @@ Nested groups hold colors for specific places:
 
 `ControlMetrics` holds control sizes: `minHeight` 48 (every touch target),
 `compactHeight` 40, `railHeight` 44, `pillMinWidth` 128, `pillPadding` 24,
-`iconSize` 20 and `chipHeight` 24.
+`iconSize` 20, `filterHeight` 36 and `chipHeight` 24.
 
 ### Motion
 
@@ -437,7 +437,13 @@ Library, Live TV, Downloads and Search share one header: `tabRootTitle`,
 `TabRootLargeTitle`. Controls that stay over the content, such as Live TV's
 groups or Search's field and type chips, start 12 points under the title.
 A filter under a tab's title is always `FilterChip`, never a segmented
-control.
+control. There it is `compact`: 36 points tall (`filterHeight`) in a 48-point
+touch target, in a row with `filterChipRow()`, so the page starts higher. A
+chip in a pane or a sheet keeps 48.
+
+A chip whose label has a mark of its own needs no check (`checks: false`). Live
+TV's groups have the flag or the icon that the group list gives them
+(`LiveGroupMark`). The fill shows the selected one, and the row never moves.
 
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in

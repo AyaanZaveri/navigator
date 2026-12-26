@@ -130,7 +130,7 @@ struct LibraryGrid: View {
             // its filters' place, so the grid does not drop when they load.
             Capsule()
                 .fill(Palette.skeleton)
-                .frame(height: ControlMetrics.railHeight)
+                .frame(height: ControlMetrics.filterHeight)
                 .padding(.horizontal, layout.gutter)
                 .padding(.top, TabRootBar.contentGap(sizeClass))
                 .padding(.bottom, chipsToGrid)
@@ -156,7 +156,7 @@ struct LibraryGrid: View {
         ScrollView(.horizontal) {
             HStack(spacing: Spacing.s) {
                 ForEach(model.views) { view in
-                    FilterChip(view.name, selected: view.id == model.selectedID, identifier: "library-view-\(view.id)") {
+                    FilterChip(view.name, selected: view.id == model.selectedID, identifier: "library-view-\(view.id)", compact: true) {
                         model.select(view.id)
                     }
                     .id(view.id)
@@ -176,8 +176,7 @@ struct LibraryGrid: View {
             guard let id else { return }
             withAnimation(reduceMotion ? nil : Motion.easeOut(0.25)) { chipPosition.scrollTo(id: id, anchor: .center) }
         }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
+        .filterChipRow()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Libraries")
         .accessibilityIdentifier("library-views")

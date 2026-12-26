@@ -40,6 +40,8 @@ enum ControlMetrics {
     static let minHeight: CGFloat = 48
     /// Compact glass buttons (Back) draw 40 points inside a 48-point target.
     static let compactHeight: CGFloat = 40
+    /// Filter chips in the row under a tab's title, inside a 48-point target.
+    static let filterHeight: CGFloat = 36
     /// The hero dot rail keeps a 44-point touch height.
     static let railHeight: CGFloat = 44
     /// View keeps at least this width.
