@@ -474,12 +474,15 @@ still lost, and its row gets darker with it, so the logo and the part that has
 aired stay one piece.
 
 The channel's name has the first line of its row, semibold at 72%, with the
-start time beside it. The program's title has the second. The name is in the
-column that does not scroll, so it keeps its place while programs load, scroll
-and change. The loading state is the guide itself with empty tiles and bars
-for words, never a separate skeleton page, because the times are known before
-the channels are. What arrives on screen fades in over the cell that stood for
-it (`Motion.revealTile`). What a scroll brings is there at once: schedules load
+start time beside it. The program's title has the second. The name keeps its
+place at the logo while programs load, scroll and change. It reads as part of
+the programs, so the gap between two of them cuts through its letters and
+nothing lies in the gap.
+
+The loading state is the guide itself with empty tiles and bars for words,
+never a separate skeleton page, because the times are known before the
+channels are. What arrives on screen fades in over the cell that stood for it
+(`Motion.revealTile`). What a scroll brings is there at once: schedules load
 160 rows ahead, and the logos of the next 800 rows wait on disk.
 
 A group never opens empty. The rows of the last group stay for up to 1.2

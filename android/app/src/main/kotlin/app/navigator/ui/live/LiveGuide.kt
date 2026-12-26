@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -93,7 +94,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -693,6 +693,9 @@ private data class GuideCell(
 ) {
   val full: Dp get() = lead + width
 
+  /** Its place in the strip of programs, which begins under the logo. */
+  val left: Dp get() = x - lead + LiveGuideLayout.tuck
+
   /** It has all of the channel's color. Without a program nothing says that the channel is on. */
   val lit: Boolean get() = airing && block.program != null
 }
@@ -789,14 +792,18 @@ private fun LiveGuideRow(
   // where the name ends. the times keep clear of it, and read it while they draw.
   val nameWidth = remember { mutableFloatStateOf(0f) }
 
+  // what stands where the old wait was fades in as that fades out.
+  val arrives = { cell: GuideCell ->
+    leaving != null && cell.block.start >= leaving.block.start && cell.block.start < leaving.block.end
+  }
+
   Box(Modifier.fillMaxWidth().height(layout.pitch).padding(start = layout.gutter)) {
-    // first in the row, so it is measured before the times that keep clear of it, and drawn over them.
-    ChannelName(channel?.name, index, layout, arrival, arriving) { nameWidth.floatValue = it }
     // the logo lies over the programs, which slide under it.
     Box(Modifier.fillMaxWidth().padding(start = layout.tileWidth - LiveGuideLayout.tuck).height(layout.pitch).clipToBounds()) {
       TimeStrip(
         scroll,
-        offsets = (listOfNotNull(old) + cells).map { it.x - it.lead + LiveGuideLayout.tuck },
+        // the name begins beside the logo, and the gaps draw at their own places.
+        offsets = (listOfNotNull(old) + cells).map { it.left } + listOf(LiveGuideLayout.tuck + Spacing.m, 0.dp),
         Modifier.height(layout.pitch),
       ) {
         if (old != null) {
@@ -807,13 +814,7 @@ private fun LiveGuideRow(
         // by place in the row, so the next channel to take the row reuses the cells.
         cells.forEachIndexed { place, cell ->
           key(place) {
-            // what stands where the old wait was fades in as that fades out.
-            val alpha: (() -> Float)? =
-              if (leaving != null && cell.block.start >= leaving.block.start && cell.block.start < leaving.block.end) {
-                { fade.value }
-              } else {
-                null
-              }
+            val alpha: (() -> Float)? = if (arrives(cell)) ({ fade.value }) else null
             // a row that waits for its schedule already names its channel, on the same cell, so the program lands in place.
             if (shown == null || (cell.block.content == LiveGuideBlock.Content.Loading && !cell.airing)) {
               WaitingCell(cell, shown, index, now, layout, alpha)
@@ -822,6 +823,8 @@ private fun LiveGuideRow(
             }
           }
         }
+        key("name") { ChannelName(channel?.name, index, layout, scroll, arrival, arriving) { nameWidth.floatValue = it } }
+        key("gaps") { ProgramGaps(cells, layout) { if (arrives(it)) fade.value else 1f } }
       }
     }
     if (shown == null || arriving) LoadingTile(layout)
@@ -832,26 +835,27 @@ private fun LiveGuideRow(
 }
 
 /**
- * The channel's name over its programs. It belongs to the column that does not
- * scroll, so it stays in its place while the programs load, scroll and change.
- * It is for the eyes: the tile and the programs say it to talkback.
+ * A channel's name, on the first line of its programs. It stays at the logo
+ * while they load, scroll and change under it. The tile and the programs say
+ * it to talkback.
  */
 @Composable
 private fun ChannelName(
   name: String?,
   index: Int,
   layout: LiveGuideLayout,
+  scroll: LiveGuideScroll,
   arrival: Animatable<Float, *>,
   arriving: Boolean,
   onWidth: (Float) -> Unit,
 ) {
   val palette = NavigatorTheme.palette
+  val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
   Column(
     Modifier
-      .zIndex(1f)
-      .padding(start = layout.tileWidth + Spacing.m)
       .height(layout.rowHeight)
       .widthIn(max = layout.nameRoom)
+      .graphicsLayer { translationX = if (mirrored) -scroll.x else scroll.x }
       .clearAndSetSemantics { },
     verticalArrangement = Arrangement.spacedBy(Spacing.xxs, Alignment.CenterVertically),
   ) {
@@ -880,6 +884,26 @@ private fun ChannelName(
     // the line of the title, so the name is on the first of the two.
     Text(" ", style = onTitleStyle)
   }
+}
+
+/**
+ * The gaps between programs, drawn once more over the channel's name. The name
+ * reads as part of the programs, so a gap cuts it. The page's color costs less
+ * than a clip, and the name's line is clear of the round corners.
+ */
+@Composable
+private fun ProgramGaps(cells: List<GuideCell>, layout: LiveGuideLayout, alpha: (GuideCell) -> Float) {
+  val page = NavigatorTheme.palette.background
+  Spacer(
+    Modifier.height(layout.rowHeight).drawBehind {
+      cells.zipWithNext { cell, next ->
+        val from = cell.left.roundToPx() + cell.full.roundToPx()
+        val to = next.left.roundToPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) -to else from
+        if (to > from) drawRect(page, Offset(x.toFloat(), 0f), Size((to - from).toFloat(), size.height), alpha(cell))
+      }
+    },
+  )
 }
 
 /** A channel at the leading edge of its row. A tap watches it. */
