@@ -307,8 +307,10 @@ fun LiveGuide(
     }
   }
 
-  LaunchedEffect(store, start, total) {
+  LaunchedEffect(store, start, total, isLeaving) {
     val count = total ?: return@LaunchedEffect
+    // rows on their way out need no more.
+    if (isLeaving) return@LaunchedEffect
     // the store loads the guide's whole length, so a sideways scroll asks for nothing.
     snapshotFlow { rows }.collect { rows ->
       if (count == 0) return@collect

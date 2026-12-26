@@ -46,13 +46,17 @@ public final class LiveTVModel {
 
     /// The waits before the groups are asked for again after a failure.
     @ObservationIgnored private let groupRetries: [Duration]
+    /// A guide that comes back after this long reads its list again.
+    @ObservationIgnored private let guideLife: Duration
     /// The server has not named its groups since the app started.
     @ObservationIgnored private var needsGroups = true
 
     public init(source: any LiveTVSource, accountKey: String, defaults: UserDefaults = .standard,
-                groupRetries: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], closingTime: Duration = .seconds(2)) {
+                groupRetries: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], closingTime: Duration = .seconds(2),
+                guideLife: Duration = .seconds(600)) {
         self.source = source
         self.closingTime = closingTime
+        self.guideLife = guideLife
         pictures = defaults.data(forKey: "livetv.pictures.\(accountKey)").flatMap { try? JSONDecoder().decode([String: PlayerVideoFacts].self, from: $0) } ?? [:]
         self.groupRetries = groupRetries
         self.defaults = defaults
@@ -148,19 +152,25 @@ public final class LiveTVModel {
         guide = kept.first { $0.group == group && $0.hidden == hides }
             ?? LiveGuideStore(group: group, source: source, hidden: hides, after: last)
         kept.removeAll { $0.group == group || $0.group == last.group }
+        last.setAside()
         if last.group != group, last.phase != .failed { kept.insert(last, at: 0) }
         // the list of every channel can take a minute to read, so it stays the longest.
         if kept.count > Self.keptLimit, let oldest = kept.lastIndex(where: { $0.group != .all }) { kept.remove(at: oldest) }
-        let guide = guide
-        Task { await guide.start() }
+        let guide = guide, isOld = guide.isOld(after: guideLife)
+        // the old rows stay until the new ones are here.
+        Task { if isOld { await guide.reload() } else { await guide.start() } }
     }
 
+    /// Reads everything again. It goes on when the page that asked leaves.
+    // "Try again" and a pull on its page do: the guide's rows take the page's place at once.
     public func refresh() async {
-        kept = []
-        async let favorites: Void = refreshFavorites()
-        if needsGroups, let found = try? await source.liveGroups() { take(found) }
-        await guide.reload()
-        await favorites
+        await Task {
+            kept = []
+            async let favorites: Void = refreshFavorites()
+            if needsGroups, let found = try? await source.liveGroups() { take(found) }
+            await guide.reload()
+            await favorites
+        }.value
     }
 
     /// Reads the favorites and what is on them now.

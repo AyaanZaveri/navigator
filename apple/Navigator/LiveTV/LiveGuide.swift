@@ -180,6 +180,7 @@ struct LiveGuide: View {
         .task(id: LogoStock(step: rows.lowerBound / 6, isRead: store.channel(at: min(total, rows.upperBound + Self.logoStock) - 1) != nil,
                             source: settings.channelLogoSource, isWatching: playback.live != nil), priority: .utility) { await stockLogos(total: total) }
         .onChange(of: start) { load() }
+        .onChange(of: isLeaving) { load() }
         .task { await followTheClock() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { tick() }
@@ -258,8 +259,8 @@ struct LiveGuide: View {
         return max(0, first - 1)..<max(1, min(last, first + count + 1))
     }
 
-    // the store loads the guide's whole length, so a sideways scroll asks for nothing.
-    private func load() { store.show(rows: rows, from: start) }
+    // the store loads the guide's whole length, so a sideways scroll asks for nothing. rows on their way out need no more.
+    private func load() { if !isLeaving { store.show(rows: rows, from: start) } }
 
     /// Makes the logos of the rows a scroll reaches next: five screens the
     /// way it moves, and one the other way. Channels that just arrived need the

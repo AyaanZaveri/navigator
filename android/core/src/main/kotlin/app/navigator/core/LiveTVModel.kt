@@ -4,6 +4,7 @@ import java.time.Instant
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,6 +37,8 @@ public class LiveTVModel(
   /** The waits before the groups are asked for again after a failure. */
   private val groupRetries: List<Duration> = listOf(2.seconds, 6.seconds, 15.seconds),
   private val closingTime: Duration = 2.seconds,
+  /** A guide that comes back after this long reads its list again. */
+  private val guideLife: Duration = 10.minutes,
 ) {
   // its own job, so signing out stops the guide's loads.
   private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -191,12 +194,15 @@ public class LiveTVModel(
     guideHides = _hiddenGroups.value
     val last = _guide.value
     val guide = kept.firstOrNull { it.group == group && it.hidden == hides(group) } ?: makeGuide(group, after = last)
+    last.setAside()
     drop(except = guide) { it.group == group || it.group == last.group }
     if (last.group == group || last.phase.value == LiveGuideStore.Phase.failed) last.retire() else kept.add(0, last)
     // the list of every channel can take a minute to read, so it stays the longest.
     if (kept.size > keptLimit) kept.removeAt(kept.indexOfLast { it.group != LiveChannelGroup.All }).retire()
     _guide.value = guide
-    scope.launch { guide.start() }
+    val isOld = guide.isOld(after = guideLife)
+    // the old rows stay until the new ones are here.
+    scope.launch { if (isOld) guide.reload() else guide.start() }
   }
 
   /** Forgets the kept guides that match, and stops their loads. */
@@ -212,12 +218,16 @@ public class LiveTVModel(
   private fun makeGuide(group: LiveChannelGroup, after: LiveGuideStore? = null): LiveGuideStore =
     LiveGuideStore(group = group, source = source, scope = scope, hidden = hides(group), after = after)
 
-  public suspend fun refresh(): Unit = coroutineScope {
-    drop()
-    val favorites = async { refreshFavorites() }
-    if (needsGroups) runCatchingCancellable { source.liveGroups() }.getOrNull()?.let { take(it) }
-    _guide.value.reload()
-    favorites.await()
+  /** Reads everything again. It goes on when the page that asked leaves. */
+  // "Try again" and a pull on its page do: the guide's rows take the page's place at once.
+  public suspend fun refresh() {
+    scope.launch {
+      drop()
+      val favorites = async { refreshFavorites() }
+      if (needsGroups) runCatchingCancellable { source.liveGroups() }.getOrNull()?.let { take(it) }
+      _guide.value.reload()
+      favorites.await()
+    }.join()
   }
 
   /** Reads the favorites and what is on them now. */

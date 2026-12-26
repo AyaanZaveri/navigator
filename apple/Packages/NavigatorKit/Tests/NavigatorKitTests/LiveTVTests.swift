@@ -68,6 +68,9 @@ private actor FakeLiveTV: LiveTVSource {
     /// Channels in one answer, whatever the request asks for.
     var most = Int.max
     func answer(atMost most: Int) { self.most = most }
+    /// How long a page of channels takes. A request that is called off fails, as a real one does.
+    var pace = Duration.zero
+    func answer(after pace: Duration) { self.pace = pace }
 
     var airing: [String: LiveProgram] = [:]
 
@@ -87,6 +90,7 @@ private actor FakeLiveTV: LiveTVSource {
 
     func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
         channelRequests.append(startIndex)
+        if pace > .zero { try await Task.sleep(for: pace) }
         let limit = min(limit, most)
         let all = !names.isEmpty ? names.map { channel in
             var channel = channel
@@ -421,6 +425,78 @@ struct LiveTVStoreTests {
         model.guide.show(rows: 0..<10, from: at(0))
         try? await Task.sleep(for: .milliseconds(30))
         #expect(await server.scheduleRequests.count == asked)
+    }
+
+    @Test func aGuideFromLongAgoReadsItsListAgain() async {
+        let server = FakeLiveTV()
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults(), guideLife: .zero)
+        await model.start()
+        await until { model.guide.total == 150 }
+        let every = model.guide
+        model.select(.named("NEWS"))
+        await until { model.guide.total == 150 }
+        await server.list([LiveChannel(id: "new", name: "CNN")])
+        model.select(.all)
+        // the old rows are there at once, and then the new list takes their place.
+        #expect(model.guide === every)
+        #expect(model.guide.total == 150)
+        await until { model.guide.total == 1 }
+        #expect(model.guide.channel(at: 0)?.id == "new")
+    }
+
+    @Test func aGuideOutOfSightAsksForNoSchedules() async {
+        let server = FakeLiveTV()
+        await server.loseSchedules(true)
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
+        await model.start()
+        model.guide.waits.rests = [.milliseconds(5)]
+        model.guide.show(rows: 0..<10, from: at(0))
+        // it tries again and again while its rows are on screen.
+        for _ in 0..<200 {
+            if await server.scheduleRequests.count > 6 { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await server.scheduleRequests.count > 6)
+        model.select(.named("NEWS"))
+        try? await Task.sleep(for: .milliseconds(30))
+        let asked = await server.scheduleRequests.count
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(await server.scheduleRequests.count == asked)
+        await server.loseSchedules(false)
+        model.select(.all)
+        model.guide.show(rows: 0..<10, from: at(0))
+        await until { model.guide.program(on: "c5", at: at(0.5)) != nil }
+        #expect(model.guide.program(on: "c5", at: at(0.5)) != nil)
+    }
+
+    @Test func aRefreshOutlivesThePageThatAskedForIt() async {
+        let server = FakeLiveTV()
+        await server.answer(after: .milliseconds(30))
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
+        let page = Task { await model.refresh() }
+        try? await Task.sleep(for: .milliseconds(10))
+        page.cancel()
+        await until { model.guide.total == 150 }
+        #expect(model.guide.total == 150)
+    }
+
+    @Test func aReloadThatIsCalledOffReadsTheWholeListLater() async {
+        func channels(_ count: Int) -> [LiveChannel] { (0..<count).map { LiveChannel(id: "c\($0)", name: "Channel \($0)") } }
+        let server = FakeLiveTV()
+        // more rows than the store reads in a hurry.
+        await server.list(channels(500))
+        let store = LiveGuideStore(group: .all, source: server, opening: 10, pageSize: 50)
+        store.waits.rests = [.milliseconds(5)]
+        await store.start()
+        await until { store.total == 500 }
+        await server.list(channels(520))
+        await server.answer(after: .milliseconds(30))
+        let page = Task { await store.reload() }
+        try? await Task.sleep(for: .milliseconds(10))
+        page.cancel()
+        await server.answer(after: .zero)
+        await until { store.total == 520 }
+        #expect(store.total == 520)
     }
 
     @Test func aGroupTheProviderDroppedFallsBackToEveryChannel() async {

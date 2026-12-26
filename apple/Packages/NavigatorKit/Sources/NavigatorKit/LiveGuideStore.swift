@@ -104,6 +104,8 @@ public final class LiveGuideStore {
     /// What the guide before this one knew. A channel in both groups has its programs at once.
     @ObservationIgnored private var earlier: (programs: [String: [LiveProgram]], chunks: [String: Set<Int>])?
     @ObservationIgnored private var shown: (rows: Range<Int>, from: Date)?
+    /// When the list was last read from its start.
+    @ObservationIgnored private var readAt = Date.now
 
     private struct ScheduleRequest {
         /// Where the channels were in the list when it was sent.
@@ -167,8 +169,10 @@ public final class LiveGuideStore {
     /// Loads the first channels. Does nothing once they are there.
     public func start() async {
         guard total == nil, pageRequests == 0 else { return }
+        readAt = .now
         phase = .loading
         next = opening
+        pageRequests = 1
         await loadPage(0, limit: opening)
     }
 
@@ -176,6 +180,7 @@ public final class LiveGuideStore {
     public func reload() async {
         generation += 1
         let mine = generation
+        readAt = .now
         pageRetry?.cancel()
         pageRetry = nil
         pageFailures = 0
@@ -250,6 +255,13 @@ public final class LiveGuideStore {
         shown = (rows, from)
         loadNext()
     }
+
+    /// The provider can have other channels by now.
+    func isOld(after life: Duration) -> Bool { total != nil && Date.now.timeIntervalSince(readAt) >= life / .seconds(1) }
+
+    /// The guide left the screen and may come back. Its channels go on loading,
+    /// and no schedule does until it shows its rows again.
+    func setAside() { (shown, movesUp) = (nil, false) }
 
     /// A favorite changed somewhere else.
     func setFavorite(_ favorite: Bool, channelID: String) {
@@ -401,7 +413,6 @@ public final class LiveGuideStore {
 
     private func loadPage(_ start: Int, limit: Int) async {
         let mine = reading
-        if start == 0 { pageRequests += 1 }
         do {
             let answer = await named(try await source.liveChannels(in: group, startIndex: start, limit: limit))
             guard mine == reading else { return }

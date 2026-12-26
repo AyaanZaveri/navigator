@@ -155,6 +155,9 @@ public class LiveGuideStore(
   }
   private var shown: Shown? = null
 
+  /** When the list was last read from its start. */
+  private var readAt = Instant.now()
+
   private class Earlier(val programs: Map<String, List<LiveProgram>>, val chunks: Map<String, Set<Int>>)
 
   private data class Shown(val rows: IntRange, val from: Instant)
@@ -204,9 +207,11 @@ public class LiveGuideStore(
   /** Loads the first channels. Does nothing once they are there. */
   public suspend fun start() {
     if (_total.value != null || pageRequests != 0) return
+    readAt = Instant.now()
     _phase.value = Phase.loading
     changed()
     next = opening
+    pageRequests = 1
     loadPage(0, limit = opening)
   }
 
@@ -214,6 +219,7 @@ public class LiveGuideStore(
   public suspend fun reload() {
     generation += 1
     val mine = generation
+    readAt = Instant.now()
     pageRetry?.cancel()
     pageRetry = null
     pageFailures = 0
@@ -245,19 +251,20 @@ public class LiveGuideStore(
       next = size
       take(page, limit = size)
       loadNext()
-    } catch (cancel: CancellationException) {
-      throw cancel
     } catch (error: Throwable) {
-      if (mine != generation) return
-      isReloading = false
-      pageRequests = 0
-      // the rows that are here stay. reading again adds only what they lack.
-      if (_total.value != null) {
-        retryPages()
-      } else {
-        _phase.value = Phase.failed
-        changed()
+      val isCancelled = error is CancellationException
+      if (mine == generation) {
+        isReloading = false
+        pageRequests = 0
+        // the rows that are here stay. reading again adds only what they lack.
+        if (_total.value != null) {
+          retryPages()
+        } else if (!isCancelled) {
+          _phase.value = Phase.failed
+          changed()
+        }
       }
+      if (isCancelled) throw error
     }
   }
 
@@ -301,6 +308,19 @@ public class LiveGuideStore(
     }
     shown = Shown(rows, from)
     loadNext()
+  }
+
+  /** The provider can have other channels by now. */
+  internal fun isOld(after: Duration): Boolean =
+    _total.value != null && java.time.Duration.between(readAt, Instant.now()).toMillis() >= after.inWholeMilliseconds
+
+  /**
+   * The guide left the screen and may come back. Its channels go on loading,
+   * and no schedule does until it shows its rows again.
+   */
+  internal fun setAside() {
+    shown = null
+    movesUp = false
   }
 
   /** A favorite changed somewhere else. */
@@ -474,7 +494,6 @@ public class LiveGuideStore(
 
   private suspend fun loadPage(start: Int, limit: Int) {
     val mine = reading
-    if (start == 0) pageRequests += 1
     try {
       val answer = named(source.liveChannels(group, startIndex = start, limit = limit))
       if (mine != reading) return

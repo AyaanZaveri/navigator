@@ -19,9 +19,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -116,6 +118,9 @@ private class FakeLiveTV : LiveTVSource {
   /** Channels in one answer, whatever the request asks for. */
   var most = Int.MAX_VALUE
 
+  /** How long a page of channels takes. */
+  var pace = Duration.ZERO
+
   /** What a search finds, by the letters asked for. */
   var names = listOf<LiveChannel>()
 
@@ -145,6 +150,7 @@ private class FakeLiveTV : LiveTVSource {
 
   override suspend fun liveChannels(group: LiveChannelGroup, startIndex: Int, limit: Int): LiveChannelPage {
     channelRequests.add(startIndex)
+    delay(pace)
     val limit = minOf(limit, most)
     val all = if (names.isNotEmpty()) {
       names.map { it.copy(isFavorite = it.id in favorites) }
@@ -169,8 +175,8 @@ private class FakeLiveTV : LiveTVSource {
   override suspend fun searchLiveChannels(term: String): List<LiveChannel> = names.filter { it.serverName.contains(term, ignoreCase = true) }
 
   override suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> {
-    if (losesSchedules) throw IOException("timed out")
     scheduleRequests.add(channelIDs)
+    if (losesSchedules) throw IOException("timed out")
     next?.let { return it }
     // one program across the chunk's edge, so both chunks return it.
     return channelIDs.filter { it !in silent }.map {
@@ -510,6 +516,79 @@ class LiveTVStoreTests {
     model.guide.value.show(rows = 0 until 10, from = at(0.0))
     delay(30)
     assertEquals(asked, server.scheduleRequests.size)
+  }
+
+  @Test
+  fun `a guide from long ago reads its list again`() = runTest {
+    val server = FakeLiveTV()
+    val model = LiveTVModel(server, "a", defaults(), backgroundScope, guideLife = Duration.ZERO)
+    model.start()
+    until { model.guide.value.total.value == 150 }
+    val every = model.guide.value
+    model.select(LiveChannelGroup.Named("NEWS"))
+    until { model.guide.value.total.value == 150 }
+    server.names = listOf(LiveChannel(id = "new", name = "CNN"))
+    model.select(LiveChannelGroup.All)
+    // the old rows are there at once, and then the new list takes their place.
+    assertSame(every, model.guide.value)
+    assertEquals(150, every.total.value)
+    until { every.total.value == 1 }
+    assertEquals("new", every.channel(at = 0)?.id)
+  }
+
+  @Test
+  fun `a guide out of sight asks for no schedules`() = runTest {
+    val server = FakeLiveTV()
+    server.losesSchedules = true
+    val model = LiveTVModel(server, "a", defaults(), backgroundScope)
+    model.start()
+    model.guide.value.waits = LiveGuideStore.Waits(rests = listOf(5.milliseconds))
+    model.guide.value.show(rows = 0 until 10, from = at(0.0))
+    // it tries again and again while its rows are on screen.
+    until { server.scheduleRequests.size > 6 }
+    assertTrue(server.scheduleRequests.size > 6)
+    model.select(LiveChannelGroup.Named("NEWS"))
+    delay(30)
+    val asked = server.scheduleRequests.size
+    delay(80)
+    assertEquals(asked, server.scheduleRequests.size)
+    server.losesSchedules = false
+    model.select(LiveChannelGroup.All)
+    model.guide.value.show(rows = 0 until 10, from = at(0.0))
+    until { model.guide.value.program(on = "c5", at = at(0.5)) != null }
+    assertNotNull(model.guide.value.program(on = "c5", at = at(0.5)))
+  }
+
+  @Test
+  fun `a refresh outlives the page that asked for it`() = runTest {
+    val server = FakeLiveTV()
+    server.pace = 30.milliseconds
+    val model = LiveTVModel(server, "a", defaults(), backgroundScope)
+    val page = launch { model.refresh() }
+    delay(10)
+    page.cancel()
+    until { model.guide.value.total.value == 150 }
+    assertEquals(150, model.guide.value.total.value)
+  }
+
+  @Test
+  fun `a reload that is called off reads the whole list later`() = runTest {
+    fun channels(count: Int) = List(count) { LiveChannel(id = "c$it", name = "Channel $it") }
+    val server = FakeLiveTV()
+    // more rows than the store reads in a hurry.
+    server.names = channels(500)
+    val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, opening = 10, pageSize = 50)
+    store.waits = LiveGuideStore.Waits(rests = listOf(5.milliseconds))
+    store.start()
+    until { store.total.value == 500 }
+    server.names = channels(520)
+    server.pace = 30.milliseconds
+    val page = launch { store.reload() }
+    delay(10)
+    page.cancel()
+    server.pace = Duration.ZERO
+    until { store.total.value == 520 }
+    assertEquals(520, store.total.value)
   }
 
   @Test
