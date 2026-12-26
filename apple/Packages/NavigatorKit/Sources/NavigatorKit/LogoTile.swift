@@ -16,8 +16,37 @@ public struct LogoTile: Codable, Equatable, Sendable {
         public var green: UInt8
         public var blue: UInt8
 
+        fileprivate var supportsWhiteMark: Bool { chroma > 40 && LogoColor.whiteContrast(self) >= LogoTile.contrast }
+
         public init(_ red: UInt8, _ green: UInt8, _ blue: UInt8) {
             (self.red, self.green, self.blue) = (red, green, blue)
+        }
+    }
+
+    /// A white mark can get its color from a version that only appears in another group.
+    public struct SharedColors {
+        private struct Key: Hashable {
+            let source: ChannelLogoSource
+            let identity: String
+            let url: URL
+        }
+        private var colors: [Key: RGB] = [:]
+
+        public init() {}
+
+        /// Keep the first readable color for this exact artwork. Never share the provider's image or stream.
+        public mutating func resolve(_ tile: LogoTile, channel: LiveChannel, source: ChannelLogoSource, url: URL?) -> LogoTile {
+            guard tile.isWhite, source != .server, let url, !channel.identity.hasPrefix("id:") else { return tile }
+            let key = Key(source: source, identity: channel.identity, url: url)
+            if let known = colors[key] {
+                var result = tile
+                result.color = known
+                return result
+            }
+            if let color = tile.color, color.supportsWhiteMark {
+                colors[key] = color
+            }
+            return tile
         }
     }
 
@@ -85,7 +114,7 @@ public struct LogoTile: Codable, Equatable, Sendable {
         case .plain: other.isCard ? other.accent : nil
         case .picture, .paper, .whitened: nil
         }
-        guard isWhite, let color = brand, color.chroma > 40, LogoColor.whiteContrast(color) >= Self.contrast else { return nil }
+        guard isWhite, let color = brand, color.supportsWhiteMark else { return nil }
         var tile = self
         tile.color = color
         return tile

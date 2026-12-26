@@ -1206,6 +1206,29 @@ struct LogoTileTests {
         #expect(card.isCard && white.recolored(like: card)?.color == .init(200, 0, 0))
     }
 
+    @Test func whiteCP24ArtworkKeepsItsColorAcrossGuideGroups() throws {
+        let canada = LiveChannel(id: "canada", name: "CA: CP 24")
+        let favorite = LiveChannel(id: "favorite", name: "CA | Cable Pulse 24 (CP24)")
+        let url = try #require(ChannelLogoCatalog.shared.match(canada)?.url)
+        #expect(url == ChannelLogoCatalog.shared.match(favorite)?.url)
+        var colors = LogoTile.SharedColors()
+        let white = try #require(logo { x, y in inside(x, y, 8) ? (255, 255, 255, 255) : (0, 0, 0, 0) })
+        var red = white
+        red.color = .init(200, 1, 2)
+        #expect(colors.resolve(white, channel: canada, source: .automatic, url: url) == white)
+        #expect(colors.resolve(red, channel: favorite, source: .automatic, url: url) == red)
+        let reused = colors.resolve(white, channel: canada, source: .automatic, url: url)
+        #expect(reused == red)
+        #expect(reused.guideTint(dark: true) == red.guideTint(dark: true))
+        var blue = white
+        blue.color = .init(0, 90, 170)
+        #expect(colors.resolve(blue, channel: canada, source: .automatic, url: url) == red)
+        #expect(colors.resolve(white, channel: canada, source: .iptvEPG, url: url) == white)
+        #expect(colors.resolve(white, channel: canada, source: .automatic, url: url.appending(path: "other")) == white)
+        let cnn = LiveChannel(id: "cnn", name: "US: CNN")
+        #expect(colors.resolve(white, channel: cnn, source: .automatic, url: url) == white)
+    }
+
     private func pixel(_ tile: LogoTile, _ x: Int, _ y: Int) -> [UInt8]? {
         tile.pixels.map { Array($0[((y * tile.width + x) * 4)...].prefix(4)) }
     }

@@ -69,6 +69,24 @@ data class LogoTile(
   data class RGB(val red: Int, val green: Int, val blue: Int) {
     /** 0xRRGGBB, as the pixels have it. */
     internal val packed: Int get() = packRGB(red, green, blue)
+    internal val supportsWhiteMark: Boolean get() = chromaOf(packed) > 40 && LogoColor.whiteContrast(packed) >= contrast
+  }
+
+  /** A white mark can get its color from a version that only appears in another group. */
+  class SharedColors {
+    private data class Key(val source: ChannelLogoSource, val identity: String, val url: String)
+    private val colors = mutableMapOf<Key, RGB>()
+
+    /** Keep the first readable color for this exact artwork. Never share the provider's image or stream. */
+    fun resolve(tile: LogoTile, channel: LiveChannel, source: ChannelLogoSource, url: String?): LogoTile {
+      if (!tile.isWhite || source == ChannelLogoSource.server || url == null || channel.identity.startsWith("id:")) return tile
+      val key = Key(source, channel.identity, url)
+      val known = colors[key]
+      if (known != null) return if (tile.color == known) tile else tile.copy(color = known)
+      val color = tile.color ?: return tile
+      if (color.supportsWhiteMark) colors[key] = color
+      return tile
+    }
   }
 
   /** Which rule decided. */
@@ -122,7 +140,7 @@ data class LogoTile(
       Route.plain -> if (like.isCard) like.accent else null
       Route.picture, Route.paper, Route.whitened -> null
     }
-    if (!isWhite || brand == null || chromaOf(brand.packed) <= 40 || LogoColor.whiteContrast(brand.packed) < contrast) return null
+    if (!isWhite || brand == null || !brand.supportsWhiteMark) return null
     return copy(color = brand)
   }
 

@@ -69,8 +69,21 @@ final class LiveLogoTiles {
     // by size and not count: a tile is about 200 kB, so this keeps some 300.
     private init() { cache.totalCostLimit = 64 << 20 }
 
+    private var colors = LogoTile.SharedColors()
+
+    private func resolved(_ logo: LiveLogoTile, channel: LiveChannel, source: ChannelLogoSource) -> LiveLogoTile {
+        let tile = colors.resolve(logo.tile, channel: channel, source: source, url: logo.url)
+        guard tile.color != logo.tile.color else { return logo }
+        return LiveLogoTile(tile: tile, image: logo.image, url: logo.url)
+    }
+
     func cached(_ channel: LiveChannel, source: ChannelLogoSource) -> LiveLogoTile? {
-        cache.object(forKey: Self.key(channel, source))?.value
+        let key = Self.key(channel, source)
+        guard let saved = cache.object(forKey: key)?.value else { return nil }
+        // Another group may have found a color since this row was last on screen.
+        let logo = resolved(saved, channel: channel, source: source)
+        if logo.tile.color != saved.tile.color { hold(logo, key) }
+        return logo
     }
 
     /// Loads logos before their rows are on screen. A new call replaces what
@@ -142,8 +155,8 @@ final class LiveLogoTiles {
     /// goes on when a row leaves the screen: the row is often back soon.
     func tile(for channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) async -> LiveLogoTile? {
         self.source = source
+        if let known = cached(channel, source: source) { return known }
         let key = Self.key(channel, source)
-        if let known = cache.object(forKey: key) { return known.value }
         if let task = inFlight[key] { return await task.value }
         let task = Task { await find(channel, source: source, service: service) }
         inFlight[key] = task
@@ -155,11 +168,13 @@ final class LiveLogoTiles {
     private func find(_ channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) async -> LiveLogoTile? {
         let key = Self.key(channel, source)
         if let (saved, isDue) = await LiveLogoFiles.read(key as String) {
-            hold(saved, key)
+            let logo = resolved(saved, channel: channel, source: source)
+            hold(logo, key)
             if isDue { renew(channel, source: source, service: service) }
-            return saved
+            return logo
         }
-        guard let found = await look(for: channel, source: source, service: service) else { return nil }
+        guard let candidate = await look(for: channel, source: source, service: service) else { return nil }
+        let found = resolved(candidate, channel: channel, source: source)
         hold(found, key)
         return found
     }
@@ -193,22 +208,23 @@ final class LiveLogoTiles {
         let match = source == .server ? nil : await Self.match(channel)
         // the stock takes only what the collections have: the server has to ask a provider for each of its own.
         let urls = coloring == .brief ? source.logos(server: own, match: match, listing: listing) : match.map { [$0.url] } ?? []
-        var found: LiveLogoTile?
+        var first: LiveLogoTile?
         for url in urls {
             // The first pass may have just failed, or another channel may share this file.
             if coloring != .brief, let failed = silent[url], failed.timeIntervalSinceNow > -Self.silence { continue }
-            found = await tile(at: url)
-            if found != nil {
+            first = await tile(at: url)
+            if first != nil {
                 silent[url] = nil
                 break
             }
             isSure = false
             if !Task.isCancelled { silent[url] = .now }
         }
-        guard let found else { return nil }
+        guard let original = first else { return nil }
+        let found = resolved(original, channel: channel, source: source)
 
         let others = own.filter { $0 != found.url }
-        guard found.tile.isWhite, !others.isEmpty else {
+        guard found.tile.isWhite, found.tile.color == original.tile.color, !others.isEmpty else {
             await LiveLogoFiles.write(found, key, isSure: isSure)
             return found
         }
@@ -216,7 +232,8 @@ final class LiveLogoTiles {
         // white artwork takes the color of the server's picture. a host can need ten
         // seconds for that, and an empty tile says nothing, so a late one is for the next time.
         let colored = Task { [isSure] in
-            let (tile, answered) = await color(found, like: others)
+            let (candidate, answered) = await color(found, like: others)
+            let tile = resolved(candidate, channel: channel, source: source)
             await LiveLogoFiles.write(tile, key, isSure: isSure && answered)
             return tile
         }

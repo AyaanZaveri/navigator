@@ -971,6 +971,26 @@ class LogoTileTests {
     assertTrue(card.isCard && white.recolored(like = card)?.color == LogoTile.RGB(200, 0, 0))
   }
 
+  @Test fun `white CP24 artwork keeps its color across guide groups`() {
+    val canada = LiveChannel(id = "canada", name = "CA: CP 24")
+    val favorite = LiveChannel(id = "favorite", name = "CA | Cable Pulse 24 (CP24)")
+    val url = assertNotNull(ChannelLogoCatalog.shared.match(canada)).url
+    assertEquals(url, ChannelLogoCatalog.shared.match(favorite)?.url)
+    val colors = LogoTile.SharedColors()
+    val white = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(255, 255, 255) else clear })
+    val red = white.copy(color = LogoTile.RGB(200, 1, 2))
+    val source = ChannelLogoSource.automatic
+    assertEquals(white, colors.resolve(white, canada, source, url))
+    assertEquals(red, colors.resolve(red, favorite, source, url))
+    val reused = colors.resolve(white, canada, source, url)
+    assertEquals(red, reused)
+    assertEquals(red.guideTint(true), reused.guideTint(true))
+    assertEquals(red, colors.resolve(white.copy(color = LogoTile.RGB(0, 90, 170)), canada, source, url))
+    assertEquals(white, colors.resolve(white, canada, ChannelLogoSource.iptvEPG, url))
+    assertEquals(white, colors.resolve(white, canada, source, "$url?v=2"))
+    assertEquals(white, colors.resolve(white, LiveChannel(id = "cnn", name = "US: CNN"), source, url))
+  }
+
   private fun pixel(tile: LogoTile, x: Int, y: Int): List<Int>? =
     tile.pixels?.let { pixels -> List(4) { pixels[(y * tile.width + x) * 4 + it].toInt() and 0xFF } }
 

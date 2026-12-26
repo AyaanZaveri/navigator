@@ -116,7 +116,21 @@ class LiveLogoTiles private constructor(private val context: Context) {
   /** The addresses that gave no picture, and when. */
   private val silent = HashMap<String, Long>()
 
-  fun cached(channel: LiveChannel, source: ChannelLogoSource): LiveLogoTile? = cache.get(key(channel, source))
+  private val colors = LogoTile.SharedColors()
+
+  private fun resolved(logo: LiveLogoTile, channel: LiveChannel, source: ChannelLogoSource): LiveLogoTile {
+    val tile = colors.resolve(logo.tile, channel, source, logo.url)
+    return if (tile === logo.tile) logo else LiveLogoTile(tile, logo.bitmap, logo.url)
+  }
+
+  fun cached(channel: LiveChannel, source: ChannelLogoSource): LiveLogoTile? {
+    val key = key(channel, source)
+    val saved = cache.get(key) ?: return null
+    // Another group may have found a color since this row was last on screen.
+    val logo = resolved(saved, channel, source)
+    if (logo !== saved) cache.put(key, logo)
+    return logo
+  }
 
   /**
    * Loads logos before their rows are on screen. A new call replaces what
@@ -200,8 +214,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
    */
   suspend fun tile(channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?): LiveLogoTile? {
     this.source = source
+    cached(channel, source)?.let { return it }
     val key = key(channel, source)
-    cache.get(key)?.let { return it }
     val task = inFlight.getOrPut(key) {
       scope.async {
         try {
@@ -217,11 +231,12 @@ class LiveLogoTiles private constructor(private val context: Context) {
   private suspend fun find(channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?): LiveLogoTile? {
     val key = key(channel, source)
     files.read(key)?.let { (saved, isDue) ->
-      cache.put(key, saved)
+      val logo = resolved(saved, channel, source)
+      cache.put(key, logo)
       if (isDue) renew(channel, source, service)
-      return saved
+      return logo
     }
-    val found = look(channel, source, service) ?: return null
+    val found = resolved(look(channel, source, service) ?: return null, channel, source)
     cache.put(key, found)
     return found
   }
@@ -272,10 +287,11 @@ class LiveLogoTiles private constructor(private val context: Context) {
       isSure = false
       silent[url] = SystemClock.elapsedRealtime()
     }
-    val found = first ?: return null
+    val original = first ?: return null
+    val found = resolved(original, channel, source)
 
     val others = own.filter { it != found.url }
-    if (!found.tile.isWhite || others.isEmpty()) {
+    if (!found.tile.isWhite || found.tile.color != original.tile.color || others.isEmpty()) {
       files.write(found, key, isSure)
       return found
     }
@@ -283,7 +299,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
     // white artwork takes the color of the server's picture. a host can need ten
     // seconds for that, and an empty tile says nothing, so a late one is for the next time.
     val colored = scope.async {
-      val (tile, answered) = color(found, others)
+      val (candidate, answered) = color(found, others)
+      val tile = resolved(candidate, channel, source)
       files.write(tile, key, isSure && answered)
       tile
     }
