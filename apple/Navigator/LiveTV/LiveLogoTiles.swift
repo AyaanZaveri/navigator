@@ -247,7 +247,7 @@ private enum LiveLogoFiles {
     }
 
     /// Change the number when a rule in `LogoTile`, `LiveLogoTiles`, `ChannelIdentity` or `ChannelLogoCatalog` changes.
-    private static let name = "channel-tiles-9"
+    private static let name = "channel-tiles-10"
     /// A channel can change its logo, so the app looks again after a month.
     private static let life: TimeInterval = 30 * 24 * 60 * 60
     /// The same for a tile that a better logo may replace.

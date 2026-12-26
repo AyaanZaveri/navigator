@@ -229,6 +229,10 @@ struct LogoParts {
     struct Part {
         /// Its pixels, how many of them are lost on each tile, are light or have no color, and its rows.
         var area = 0, faint = 0, pale = 0, light = 0, dull = 0, rows = 0
+        /// The sum of its colors.
+        var red = 0, green = 0, blue = 0
+        /// The box around it.
+        var top = Int.max, bottom = 0, left = Int.max, right = 0
 
         var isFaint: Bool { Double(faint) >= Double(area) * 0.35 }
         var isPale: Bool { Double(pale) >= Double(area) * 0.6 }
@@ -236,21 +240,40 @@ struct LogoParts {
         /// Black or gray with no color in it. A dark crest full of light detail is a drawing, and its negative is wrong.
         var isDarkLettering: Bool { isFaint && isDull && Double(light) <= Double(area) * 0.3 }
         var isPaleLettering: Bool { isPale && isDull }
+        /// Its color on average.
+        var color: LogoTile.RGB { LogoTile.RGB(UInt8(red / area), UInt8(green / area), UInt8(blue / area)) }
     }
+
+    /// The contrast of small lettering, which is what WCAG asks of text.
+    private static let wordContrast = 4.5
+    /// With less than this part of the contrast it needs, a word is lost.
+    private static let lostBelow = 0.75
+    /// Lettering from this height on is large, as a part of the tile's height. In the guide it is 17 points.
+    private static let largeAbove = 0.28
+    /// A solid shape from this height on is a dot or a box, and not the dot of an i.
+    private static let shapeAbove = 0.1
 
     let width: Int
     var all: [Part]
     private let spans: [(start: Int, end: Int, shape: Int)]
+    /// The height of the tile in pixels of the canvas.
+    private let tileHeight: Double
 
-    init(_ bits: [UInt8], width: Int) {
+    init(_ canvas: LogoCanvas, _ tally: LogoTally) {
+        let width = canvas.width, ink = tally.ink ?? .full
         self.width = width
-        (all, spans) = bits.withUnsafeBufferPointer { bits in
+        // the ink fills the inner box of a tile, and the guide's tiles are 3:2.
+        tileHeight = max(ink.width * Double(width) / (LogoTile.boxWidth * 1.5), ink.height * Double(canvas.height) / LogoTile.boxHeight)
+        (all, spans) = tally.bits.withUnsafeBufferPointer { bits in canvas.pixels.withUnsafeBufferPointer { pixels in
             let shapes = LogoShapes(bits, width: width, mask: 0xFF, corners: true)
             var all = [Part](repeating: Part(), count: shapes.count)
             for (start, end, shape) in shapes.spans {
-                var faint = 0, pale = 0, light = 0, dull = 0
+                var faint = 0, pale = 0, light = 0, dull = 0, red = 0, green = 0, blue = 0
                 for index in start..<end {
                     let here = Int(bits[index])
+                    red += Int(pixels[index * 4])
+                    green += Int(pixels[index * 4 + 1])
+                    blue += Int(pixels[index * 4 + 2])
                     light += here >> 1 & 1
                     faint += here >> 3 & 1
                     pale += here >> 4 & 1
@@ -262,8 +285,59 @@ struct LogoParts {
                 all[shape].light += light
                 all[shape].dull += dull
                 all[shape].rows += 1
+                all[shape].red += red
+                all[shape].green += green
+                all[shape].blue += blue
+                all[shape].top = min(all[shape].top, start / width)
+                all[shape].bottom = max(all[shape].bottom, start / width)
+                all[shape].left = min(all[shape].left, start % width)
+                all[shape].right = max(all[shape].right, (end - 1) % width)
             }
             return (all, shapes.spans)
+        } }
+    }
+
+    /// The contrast that a part needs on a tile. A word in the tile's own hue has only its lightness to
+    /// stand out. Another hue, large lettering, and a dot or a box are easy to see.
+    private func contrast(of part: Part, on tile: LogoColor) -> Double {
+        let color = LogoColor(part.color), height = Double(part.bottom - part.top + 1), width = Double(part.right - part.left + 1)
+        let isOther = color.chroma >= 0.04 && (tile.chroma < 0.015 || LogoColor.turn(color.hue, tile.hue) > 45)
+        let isShape = height >= tileHeight * Self.shapeAbove && Double(part.area) >= height * width * 0.68 && max(height, width) < min(height, width) * 2
+        return isOther || isShape || height >= tileHeight * Self.largeAbove ? LogoTile.contrast : Self.wordContrast
+    }
+
+    /// How many pixels are in parts that are hard to read on a dark tile.
+    func lost(on tile: LogoTile.RGB) -> Int {
+        let ground = LogoColor(tile), against = LogoColor.whiteContrast(tile)
+        // black lettering turns white, so it is not lost.
+        return all.reduce(0) { sum, part in
+            guard part.area > 0, !part.isDarkLettering else { return sum }
+            return against / LogoColor.whiteContrast(part.color) < contrast(of: part, on: ground) * Self.lostBelow ? sum + part.area : sum
+        }
+    }
+
+    /// Makes the parts that are too dim for a dark tile lighter, until they read. Only the lightness
+    /// changes, since the hue is the brand's.
+    func lift(_ canvas: inout LogoCanvas, on tile: LogoTile.RGB) {
+        let ground = LogoColor(tile), against = LogoColor.whiteContrast(tile)
+        // one step for a whole part, so its shading stays.
+        let steps = all.map { part -> [Int]? in
+            guard part.area > 0, !part.isDarkLettering else { return nil }
+            // white lettering inside of a box has to read too.
+            let limit = max(against / contrast(of: part, on: ground), part.light * 50 > part.area ? LogoTile.contrast : 1)
+            guard LogoColor.whiteContrast(part.color) > limit else { return nil }
+            let lighter = LogoColor(part.color).moved(toWhiteContrast: limit).rgb
+            return [Int(lighter.red) - Int(part.color.red), Int(lighter.green) - Int(part.color.green), Int(lighter.blue) - Int(part.color.blue)]
+        }
+        canvas.pixels.withUnsafeMutableBufferPointer { pixels in
+            for (start, end, shape) in spans {
+                guard let step = steps[shape] else { continue }
+                // the soft edge lies outside of the span, and so can the next letter.
+                let row = start / width * width
+                for index in max(row, start - 2)..<min(row + width, end + 2) where start..<end ~= index || pixels[index * 4 + 3] < 128 {
+                    for channel in 0..<3 { pixels[index * 4 + channel] = UInt8(min(255, max(0, Int(pixels[index * 4 + channel]) + step[channel]))) }
+                }
+            }
         }
     }
 

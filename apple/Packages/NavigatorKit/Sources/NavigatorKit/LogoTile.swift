@@ -67,7 +67,9 @@ public struct LogoTile: Codable, Equatable, Sendable {
         guard brand.chroma >= Self.grayBelow else { return nil }
         // white or black on top would wash the hue out, so the aired part is a richer shade of it.
         let (lightness, chroma) = dark ? (aired ? (0.36, 0.085) : (0.285, 0.055)) : (aired ? (0.9, 0.08) : (0.94, 0.045))
-        return LogoColor(lightness: lightness, chroma: chroma, hue: Self.tileHue(brand)).rgb
+        // the aired part goes on from the tile, so beside a darker tile the whole row is darker.
+        let tile = color.map { LogoColor($0).lightness } ?? 1, share = dark ? min(1, max(0.3, tile) / 0.36) : 1
+        return LogoColor(lightness: lightness * share, chroma: chroma * share, hue: Self.tileHue(brand)).rgb
     }
 
     /// The canvas's width over its height.
@@ -110,11 +112,13 @@ public struct LogoTile: Codable, Equatable, Sendable {
     private static let accentShareBelow = 0.88
     private static let colorfulAbove = 0.04
     /// The WCAG floor for a graphic. By APCA it is at least 61 on every hue, and 45 is enough for one.
-    private static let contrast = 3.0
-    /// The tiles for a logo in its own colors, the lightest and richest first.
-    private static let grounds: [(lightness: Double, chroma: Double)] = [(0.37, 0.105), (0.34, 0.09), (0.31, 0.075), (0.28, 0.055)]
-    /// How much harder to read than on the darkest one the logo may be.
-    private static let readingLoss = 0.05
+    static let contrast = 3.0
+    /// The lightness of the tiles for a logo in its own colors, the lightest first.
+    private static let grounds = [0.37, 0.34, 0.31, 0.28]
+    /// Their chroma for each step of lightness. With one share of it, a darker tile looks as rich.
+    private static let groundRichness = 0.284
+    /// How much harder to read than on the darkest one the logo may be, and how much of it may be in words that are lost.
+    private static let readingLoss = 0.05, lostWords = 0.03
     private static let borderShare = 0.6
     private static let darkInkShare = 0.35
     private static let hiddenShare = 0.1
@@ -226,7 +230,7 @@ public struct LogoTile: Codable, Equatable, Sendable {
 
     /// A logo in its own colors, on the tile that hides less of it. Nil when a cut logo needs its white sheet.
     private static func own(_ source: LogoCanvas, _ tally: LogoTally, _ bounds: WordmarkBounds, isCut: Bool) -> LogoTile? {
-        let parts = LogoParts(tally.bits, width: source.width)
+        let parts = LogoParts(source, tally)
         var hiddenOnDark = 0, hiddenOnPaper = 0, total = 0, hasDarkLettering = false, hasPaleLettering = false
         for part in parts.all where part.rows > 0 {
             total += part.rows
@@ -245,10 +249,11 @@ public struct LogoTile: Codable, Equatable, Sendable {
             tile.isLostOnDark = true
             return tile
         }
-        let tint = mainColor(tally).map { ground(for: $0, tally) }
-        guard hasDarkLettering || isCut else { return original(.plain, tint, source, bounds) }
+        let tint = mainColor(tally).map { ground(for: $0, tally, parts) }, isDim = parts.lost(on: tint ?? base) > 0
+        guard isDim || hasDarkLettering || isCut else { return original(.plain, tint, source, bounds) }
         // black lettering turns white beside a colored sign, as brands do it themselves on black.
         if hasDarkLettering { parts.swap(&canvas, white: base) { $0.isDarkLettering } }
+        if isDim { parts.lift(&canvas, on: tint ?? base) }
         var tile = drawn(.plain, tint, canvas, bounds)
         tile.isLostOnDark = hasDarkLettering && !isCut
         return tile
@@ -281,12 +286,15 @@ public struct LogoTile: Codable, Equatable, Sendable {
     }
 
     /// The tile for a logo that keeps its own colors: its hue, as light and as rich as the logo still reads on.
-    private static func ground(for brand: RGB, _ tally: LogoTally) -> RGB {
+    private static func ground(for brand: RGB, _ tally: LogoTally, _ parts: LogoParts? = nil) -> RGB {
         let brand = LogoColor(brand)
         // no richer than the logo itself, or a dusty beige would sit on orange.
-        let shades = grounds.map { LogoColor(lightness: $0.lightness, chroma: min($0.chroma, brand.chroma * 0.8), hue: tileHue(brand)).rgb }
+        let shades = grounds.map { LogoColor(lightness: $0, chroma: min($0 * groundRichness, brand.chroma * 0.8), hue: tileHue(brand)).rgb }
         let darkest = shades[shades.count - 1], least = tally.reads(on: darkest, contrast) - readingLoss
-        return shades.first { tally.reads(on: $0, contrast) >= least } ?? darkest
+        return shades.first {
+            // a small word counts for little beside a large sign, so the parts are read one by one too.
+            tally.reads(on: $0, contrast) >= least && Double(parts?.lost(on: $0) ?? 0) <= Double(tally.opaque) * lostWords
+        } ?? darkest
     }
 
     /// A dark or a pale yellow is olive to the eye, and nobody's logo is. Gold is the yellow of the dark.

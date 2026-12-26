@@ -296,8 +296,9 @@ internal class LogoShapes(bits: ByteArray, width: Int, mask: Int, corners: Boole
 }
 
 /** The separate parts of a logo on clear space: letters, signs, crests. */
-internal class LogoParts(bits: ByteArray, private val width: Int) {
-  private val spans = LogoShapes(bits, width, mask = 0xFF, corners = true)
+internal class LogoParts(canvas: LogoCanvas, tally: LogoTally) {
+  private val width = canvas.width
+  private val spans = LogoShapes(tally.bits, width, mask = 0xFF, corners = true)
   val count = spans.count
 
   // its pixels, how many of them are lost on each tile, are light or have no color, and its rows.
@@ -308,7 +309,24 @@ internal class LogoParts(bits: ByteArray, private val width: Int) {
   private val dull = IntArray(count)
   val rows = IntArray(count)
 
+  // the sum of its colors, and the box around it.
+  private val red = IntArray(count)
+  private val green = IntArray(count)
+  private val blue = IntArray(count)
+  private val top = IntArray(count) { Int.MAX_VALUE }
+  private val bottom = IntArray(count)
+  private val left = IntArray(count) { Int.MAX_VALUE }
+  private val right = IntArray(count)
+
+  /** The height of the tile in pixels of the canvas. */
+  private val tileHeight: Double
+
   init {
+    // the ink fills the inner box of a tile, and the guide's tiles are 3:2.
+    val ink = tally.ink ?: WordmarkBounds.full
+    tileHeight = max(ink.width * width / (LogoTile.boxWidth * 1.5), ink.height * canvas.height / LogoTile.boxHeight)
+    val bits = tally.bits
+    val pixels = canvas.pixels
     for (span in 0 until spans.size) {
       val shape = spans.shapes[span]
       val start = spans.starts[span]
@@ -319,9 +337,16 @@ internal class LogoParts(bits: ByteArray, private val width: Int) {
         faint[shape] += here shr 3 and 1
         pale[shape] += here shr 4 and 1
         dull[shape] += here shr 5 and 1
+        red[shape] += pixels.byte(index * 4)
+        green[shape] += pixels.byte(index * 4 + 1)
+        blue[shape] += pixels.byte(index * 4 + 2)
       }
       area[shape] += end - start
       rows[shape] += 1
+      top[shape] = min(top[shape], start / width)
+      bottom[shape] = max(bottom[shape], start / width)
+      left[shape] = min(left[shape], start % width)
+      right[shape] = max(right[shape], (end - 1) % width)
     }
   }
 
@@ -335,6 +360,64 @@ internal class LogoParts(bits: ByteArray, private val width: Int) {
   fun isDarkLettering(part: Int): Boolean = isFaint(part) && isDull(part) && light[part].toDouble() <= area[part].toDouble() * 0.3
 
   fun isPaleLettering(part: Int): Boolean = isPale(part) && isDull(part)
+
+  /** Its color on average. */
+  private fun color(part: Int): Int = packRGB(red[part] / area[part], green[part] / area[part], blue[part] / area[part])
+
+  /**
+   * The contrast that a part needs on a tile. A word in the tile's own hue has only its lightness to
+   * stand out. Another hue, large lettering, and a dot or a box are easy to see.
+   */
+  private fun contrast(part: Int, tile: LogoColor): Double {
+    val color = LogoColor.of(color(part))
+    val height = (bottom[part] - top[part] + 1).toDouble()
+    val width = (right[part] - left[part] + 1).toDouble()
+    val isOther = color.chroma >= 0.04 && (tile.chroma < 0.015 || LogoColor.turn(color.hue, tile.hue) > 45)
+    val isShape = height >= tileHeight * shapeAbove && area[part] >= height * width * 0.68 && max(height, width) < min(height, width) * 2
+    return if (isOther || isShape || height >= tileHeight * largeAbove) LogoTile.contrast else wordContrast
+  }
+
+  /** How many pixels are in parts that are hard to read on a dark tile. */
+  fun lost(tile: Int): Int {
+    val ground = LogoColor.of(tile)
+    val against = LogoColor.whiteContrast(tile)
+    // black lettering turns white, so it is not lost.
+    return (0 until count).sumOf { part ->
+      if (area[part] == 0 || isDarkLettering(part)) return@sumOf 0
+      if (against / LogoColor.whiteContrast(color(part)) < contrast(part, ground) * lostBelow) area[part] else 0
+    }
+  }
+
+  /**
+   * Makes the parts that are too dim for a dark tile lighter, until they read. Only the lightness
+   * changes, since the hue is the brand's.
+   */
+  fun lift(canvas: LogoCanvas, tile: Int) {
+    val ground = LogoColor.of(tile)
+    val against = LogoColor.whiteContrast(tile)
+    // one step for a whole part, so its shading stays.
+    val steps = Array(count) { part ->
+      if (area[part] == 0 || isDarkLettering(part)) return@Array null
+      // white lettering inside of a box has to read too.
+      val limit = max(against / contrast(part, ground), if (light[part] * 50 > area[part]) LogoTile.contrast else 1.0)
+      val color = color(part)
+      if (LogoColor.whiteContrast(color) <= limit) return@Array null
+      val lighter = LogoColor.of(color).movedToWhiteContrast(limit).rgb
+      intArrayOf(redOf(lighter) - redOf(color), greenOf(lighter) - greenOf(color), blueOf(lighter) - blueOf(color))
+    }
+    val pixels = canvas.pixels
+    for (span in 0 until spans.size) {
+      val step = steps[spans.shapes[span]] ?: continue
+      val start = spans.starts[span]
+      val end = spans.ends[span]
+      // the soft edge lies outside of the span, and so can the next letter.
+      val row = start / width * width
+      for (index in max(row, start - 2) until min(row + width, end + 2)) {
+        if (index !in start until end && pixels.byte(index * 4 + 3) >= 128) continue
+        for (channel in 0 until 3) pixels[index * 4 + channel] = (pixels.byte(index * 4 + channel) + step[channel]).coerceIn(0, 255).toByte()
+      }
+    }
+  }
 
   /** Swaps dark and light in the lettering, so its holes stay holes. White turns into `white`. */
   fun swap(canvas: LogoCanvas, white: Int, isLettering: (Int) -> Boolean) {
@@ -352,5 +435,19 @@ internal class LogoParts(bits: ByteArray, private val width: Int) {
         pixels.paint(at, packRGB(swapped, swapped, swapped))
       }
     }
+  }
+
+  private companion object {
+    /** The contrast of small lettering, which is what WCAG asks of text. */
+    const val wordContrast = 4.5
+
+    /** With less than this part of the contrast it needs, a word is lost. */
+    const val lostBelow = 0.75
+
+    /** Lettering from this height on is large, as a part of the tile's height. In the guide it is 17 dp. */
+    const val largeAbove = 0.28
+
+    /** A solid shape from this height on is a dot or a box, and not the dot of an i. */
+    const val shapeAbove = 0.1
   }
 }

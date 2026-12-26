@@ -887,6 +887,36 @@ class LogoTileTests {
     assertTrue(abs(lightness(from = 26, color(255, 214, 0)) - 0.37) < 0.005)
   }
 
+  @Test fun `a dim word gets lighter in its own hue`() {
+    // a white sign, and small lettering in one color under it.
+    fun signed(color: IntArray, isMark: (Int, Int) -> Boolean): LogoTile =
+      assertNotNull(logo { x, y -> if (inside(x, y, 6) && y < 14) color(255, 255, 255) else if (isMark(x, y)) color else clear })
+    fun isLetter(x: Int, y: Int) = inside(x, y, 6) && y >= 20 && x % 5 < 3
+    fun contrast(tile: LogoTile, x: Int, y: Int): Pair<Double, LogoColor> {
+      val (red, green, blue) = assertNotNull(pixel(tile, x, y))
+      val mark = packRGB(red, green, blue)
+      return LogoColor.whiteContrast(assertNotNull(tile.color).packed) / LogoColor.whiteContrast(mark) to LogoColor.of(mark)
+    }
+    // brick red has 1.8:1 on a light red tile. the tile gets darker, and the word lighter.
+    val brick = color(160, 58, 47)
+    val word = signed(brick, ::isLetter)
+    val (read, lighter) = contrast(word, 11, 22)
+    assertTrue(word.route == LogoTile.Route.plain && read > 4.4 && read < 4.7)
+    assertTrue(LogoColor.turn(lighter.hue, LogoColor.of(packRGB(160, 58, 47)).hue) < 3)
+    assertTrue(abs(LogoColor.of(assertNotNull(word.color).packed).lightness - 0.28) < 0.005)
+    assertEquals(listOf(255, 255, 255, 255), pixel(word, 11, 10))
+    // the part of the row that has aired goes on from that tile.
+    assertTrue(abs(LogoColor.of(assertNotNull(word.guideTint(dark = true, aired = true)).packed).lightness - 0.3) < 0.005)
+    // a box is easy to see, so it keeps more of its color.
+    val box = signed(brick) { x, y -> x in 26 until 34 && y in 16 until 24 }
+    assertTrue(abs(contrast(box, 30, 20).first - 3) < 0.15)
+    // orange reads as it is, on the lightest tile.
+    val orange = signed(color(245, 152, 54), ::isLetter)
+    assertNull(orange.pixels)
+    assertTrue(abs(LogoColor.of(assertNotNull(orange.color).packed).lightness - 0.37) < 0.005)
+    assertTrue(abs(LogoColor.of(assertNotNull(orange.guideTint(dark = true, aired = true)).packed).lightness - 0.36) < 0.005)
+  }
+
   @Test fun `a dark yellow is gold and not olive`() {
     val tile = assertNotNull(
       logo { x, y -> if (!inside(x, y, 6)) clear else if (x > 34) color(255, 240, 0) else color(255, 255, 255) },
@@ -1014,12 +1044,12 @@ class LogoTileTests {
   }
 
   @Test fun `guide tints keep the hue and the contrast of the words`() {
-    for (dark in listOf(false, true)) {
+    for ((dark, lightness) in listOf(false to 0.6, true to 0.6, true to 0.28)) {
       val foreground = if (dark) 250 else 10
       val page = if (dark) 10 else 255
       val detail = if (dark) 161 else 99
       for (hue in 0 until 360) {
-        val brand = LogoColor(lightness = 0.6, chroma = 0.13, hue = hue.toDouble()).rgb
+        val brand = LogoColor(lightness = lightness, chroma = if (lightness == 0.6) 0.13 else 0.07, hue = hue.toDouble()).rgb
         val color = LogoTile.RGB(redOf(brand), greenOf(brand), blueOf(brand))
         val tile = LogoTile(LogoTile.Route.redrawn, color, width = 60, height = 30, ink = WordmarkBounds.full)
         val tint = assertNotNull(tile.guideTint(dark))
@@ -1027,7 +1057,7 @@ class LogoTileTests {
         // a pale or a dark yellow is olive, so it moves to gold.
         val original = LogoColor.of(brand).hue
         assertTrue(LogoColor.turn(shown.hue, if (original >= 88 && original < 118) 88.0 else original) < 5)
-        assertTrue(abs(shown.lightness - (if (dark) 0.285 else 0.94)) < 0.005)
+        assertTrue(abs(shown.lightness - (if (lightness == 0.28) 0.2375 else if (dark) 0.285 else 0.94)) < 0.005)
         assertTrue(shown.chroma > 0.02 && shown.chroma < (if (dark) 0.058 else 0.048))
         fun mix(color: LogoTile.RGB, over: Int, share: Double): LogoTile.RGB {
           fun one(value: Int) = (value * (1 - share) + over * share).roundToInt()

@@ -58,7 +58,10 @@ data class LogoTile(
     if (brand.chroma < grayBelow) return null
     // white or black on top would wash the hue out, so the aired part is a richer shade of it.
     val (lightness, chroma) = if (dark) (if (aired) 0.36 to 0.085 else 0.285 to 0.055) else (if (aired) 0.9 to 0.08 else 0.94 to 0.045)
-    return unpack(LogoColor(lightness = lightness, chroma = chroma, hue = tileHue(brand)).rgb)
+    // the aired part goes on from the tile, so beside a darker tile the whole row is darker.
+    val tile = color?.let { LogoColor.of(it.packed).lightness } ?: 1.0
+    val share = if (dark) minOf(1.0, maxOf(0.3, tile) / 0.36) else 1.0
+    return unpack(LogoColor(lightness = lightness * share, chroma = chroma * share, hue = tileHue(brand)).rgb)
   }
 
   /** Channel values from 0 to 255. */
@@ -196,13 +199,17 @@ data class LogoTile(
     private const val colorfulAbove = 0.04
 
     /** The WCAG floor for a graphic. By APCA it is at least 61 on every hue, and 45 is enough for one. */
-    private const val contrast = 3.0
+    internal const val contrast = 3.0
 
-    /** The tiles for a logo in its own colors, the lightest and richest first. Lightness and chroma. */
-    private val grounds = listOf(0.37 to 0.105, 0.34 to 0.09, 0.31 to 0.075, 0.28 to 0.055)
+    /** The lightness of the tiles for a logo in its own colors, the lightest first. */
+    private val grounds = listOf(0.37, 0.34, 0.31, 0.28)
 
-    /** How much harder to read than on the darkest one the logo may be. */
+    /** Their chroma for each step of lightness. With one share of it, a darker tile looks as rich. */
+    private const val groundRichness = 0.284
+
+    /** How much harder to read than on the darkest one the logo may be, and how much of it may be in words that are lost. */
     private const val readingLoss = 0.05
+    private const val lostWords = 0.03
     private const val borderShare = 0.6
     private const val darkInkShare = 0.35
     private const val hiddenShare = 0.1
@@ -333,7 +340,7 @@ data class LogoTile(
 
     /** A logo in its own colors, on the tile that hides less of it. Null when a cut logo needs its white sheet. */
     private fun own(source: LogoCanvas, tally: LogoTally, bounds: WordmarkBounds, isCut: Boolean): LogoTile? {
-      val parts = LogoParts(tally.bits, source.width)
+      val parts = LogoParts(source, tally)
       var hiddenOnDark = 0
       var hiddenOnPaper = 0
       var total = 0
@@ -357,11 +364,13 @@ data class LogoTile(
         parts.swap(canvas, black.packed) { parts.isPaleLettering(it) }
         return drawn(Route.paper, paper.packed, canvas, bounds).copy(isLostOnDark = true)
       }
-      val tint = mainColor(tally)?.let { ground(it, tally) }
-      if (!hasDarkLettering && !isCut) return original(Route.plain, tint, source, bounds)
+      val tint = mainColor(tally)?.let { ground(it, tally, parts) }
+      val isDim = parts.lost(tint ?: base.packed) > 0
+      if (!isDim && !hasDarkLettering && !isCut) return original(Route.plain, tint, source, bounds)
+      val canvas = if (isDim || hasDarkLettering) source.copy() else source
       // black lettering turns white beside a colored sign, as brands do it themselves on black.
-      val canvas = if (hasDarkLettering) source.copy() else source
       if (hasDarkLettering) parts.swap(canvas, base.packed) { parts.isDarkLettering(it) }
+      if (isDim) parts.lift(canvas, tint ?: base.packed)
       return drawn(Route.plain, tint, canvas, bounds).copy(isLostOnDark = hasDarkLettering && !isCut)
     }
 
@@ -401,13 +410,16 @@ data class LogoTile(
     private fun mark(accent: Int): Int = (if (isOlive(accent) || LogoColor.whiteContrast(accent) < 1.8) black else white).packed
 
     /** The tile for a logo that keeps its own colors: its hue, as light and as rich as the logo still reads on. */
-    private fun ground(brand: Int, tally: LogoTally): Int {
+    private fun ground(brand: Int, tally: LogoTally, parts: LogoParts? = null): Int {
       val color = LogoColor.of(brand)
       // no richer than the logo itself, or a dusty beige would sit on orange.
-      val shades = grounds.map { (lightness, chroma) -> LogoColor(lightness, min(chroma, color.chroma * 0.8), tileHue(color)).rgb }
+      val shades = grounds.map { LogoColor(it, min(it * groundRichness, color.chroma * 0.8), tileHue(color)).rgb }
       val darkest = shades.last()
       val least = tally.reads(darkest, contrast) - readingLoss
-      return shades.firstOrNull { tally.reads(it, contrast) >= least } ?: darkest
+      return shades.firstOrNull {
+        // a small word counts for little beside a large sign, so the parts are read one by one too.
+        tally.reads(it, contrast) >= least && (parts?.lost(it) ?: 0) <= tally.opaque * lostWords
+      } ?: darkest
     }
 
     /** A dark or a pale yellow is olive to the eye, and nobody's logo is. Gold is the yellow of the dark. */

@@ -1120,6 +1120,38 @@ struct LogoTileTests {
         #expect(abs(try lightness(from: 26, (255, 214, 0)) - 0.37) < 0.005)
     }
 
+    @Test func aDimWordGetsLighterInItsOwnHue() throws {
+        // a white sign, and small lettering in one color under it.
+        func signed(_ color: (UInt8, UInt8, UInt8), _ isMark: (Int, Int) -> Bool) throws -> LogoTile {
+            try #require(logo { x, y in
+                if inside(x, y, 6), y < 14 { return (255, 255, 255, 255) }
+                return isMark(x, y) ? (color.0, color.1, color.2, 255) : (0, 0, 0, 0)
+            })
+        }
+        func isLetter(_ x: Int, _ y: Int) -> Bool { inside(x, y, 6) && y >= 20 && x % 5 < 3 }
+        func contrast(_ tile: LogoTile, _ x: Int, _ y: Int) throws -> (Double, LogoColor) {
+            let mark = try #require(pixel(tile, x, y)), color = LogoTile.RGB(mark[0], mark[1], mark[2])
+            return (LogoColor.whiteContrast(try #require(tile.color)) / LogoColor.whiteContrast(color), LogoColor(color))
+        }
+        // brick red has 1.8:1 on a light red tile. the tile gets darker, and the word lighter.
+        let brick: (UInt8, UInt8, UInt8) = (160, 58, 47), hue = LogoColor(.init(160, 58, 47)).hue
+        let word = try signed(brick, isLetter), (read, color) = try contrast(word, 11, 22)
+        #expect(word.route == .plain && read > 4.4 && read < 4.7)
+        #expect(LogoColor.turn(color.hue, hue) < 3)
+        #expect(abs(LogoColor(try #require(word.color)).lightness - 0.28) < 0.005)
+        #expect(pixel(word, 11, 10) == [255, 255, 255, 255])
+        // the part of the row that has aired goes on from that tile.
+        #expect(abs(LogoColor(try #require(word.guideTint(dark: true, aired: true))).lightness - 0.3) < 0.005)
+        // a box is easy to see, so it keeps more of its color.
+        let box = try signed(brick) { x, y in (26..<34).contains(x) && (16..<24).contains(y) }
+        #expect(abs(try contrast(box, 30, 20).0 - 3) < 0.15)
+        // orange reads as it is, on the lightest tile.
+        let orange = try signed((245, 152, 54), isLetter)
+        #expect(orange.pixels == nil)
+        #expect(abs(LogoColor(try #require(orange.color)).lightness - 0.37) < 0.005)
+        #expect(abs(LogoColor(try #require(orange.guideTint(dark: true, aired: true))).lightness - 0.36) < 0.005)
+    }
+
     @Test func aDarkYellowIsGoldAndNotOlive() throws {
         let tile = try #require(logo { x, y in
             guard inside(x, y, 6) else { return (0, 0, 0, 0) }
@@ -1241,17 +1273,17 @@ struct LogoTileTests {
     }
 
     @Test func guideTintsKeepTheHueAndTheContrastOfTheWords() throws {
-        for dark in [false, true] {
+        for (dark, lightness) in [(false, 0.6), (true, 0.6), (true, 0.28)] {
             let foreground = dark ? 250.0 : 10.0, page = dark ? 10.0 : 255.0
             let detail = dark ? 161.0 : 99.0
             for hue in 0..<360 {
-                let brand = LogoColor(lightness: 0.6, chroma: 0.13, hue: Double(hue)).rgb
+                let brand = LogoColor(lightness: lightness, chroma: lightness == 0.6 ? 0.13 : 0.07, hue: Double(hue)).rgb
                 let tile = LogoTile(route: .redrawn, color: brand, width: 60, height: 30, ink: .full)
                 let tint = try #require(tile.guideTint(dark: dark))
                 let shown = LogoColor(tint)
                 // a pale or a dark yellow is olive, so it moves to gold.
                 #expect(LogoColor.turn(shown.hue, (88..<118).contains(LogoColor(brand).hue) ? 88 : LogoColor(brand).hue) < 5)
-                #expect(abs(shown.lightness - (dark ? 0.285 : 0.94)) < 0.005)
+                #expect(abs(shown.lightness - (lightness == 0.28 ? 0.2375 : dark ? 0.285 : 0.94)) < 0.005)
                 #expect(shown.chroma > 0.02 && shown.chroma < (dark ? 0.058 : 0.048))
                 func mix(_ color: LogoTile.RGB, _ over: Double, _ share: Double) -> LogoTile.RGB {
                     func one(_ value: UInt8) -> UInt8 { UInt8((Double(value) * (1 - share) + over * share).rounded()) }
