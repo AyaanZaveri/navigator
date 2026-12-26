@@ -2,6 +2,7 @@ package app.navigator.ui.settings
 
 import android.content.res.Resources
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
@@ -37,7 +38,8 @@ internal fun LazyListScope.channelLogoSettingsSection(
     for (option in ChannelLogoSource.entries) {
       val isSelected = option == source
       row(key = option.rawValue, onClick = { if (!isSelected) onSelect(option) }, role = Role.RadioButton) {
-        CreditLogoView(option.logo, size = 20.dp, modifier = Modifier.width(LicenseLogoSize))
+        // Center the 20dp square in the wider column without stretching its background.
+        CreditLogoView(option.logo, size = 20.dp, modifier = Modifier.width(LicenseLogoSize).wrapContentWidth())
         Text(option.title(resources), Modifier.weight(1f).semantics { selected = isSelected })
         if (isSelected) LucideIcon(Lucide.check, size = 20.dp, strokeWidth = 2.5f, tint = NavigatorTheme.palette.primary)
       }
