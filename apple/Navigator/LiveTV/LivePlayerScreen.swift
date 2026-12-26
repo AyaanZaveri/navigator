@@ -628,7 +628,6 @@ private struct LiveVersionList: View {
 
     /// The provider of each version, as far as the server has said.
     @State private var sources: [String: String] = [:]
-    @Environment(\.playerDrawerSizes) private var sizes
 
     var body: some View {
         VStack(spacing: 2) {
@@ -638,22 +637,12 @@ private struct LiveVersionList: View {
                     label: version.serverName,
                     labelLines: 1,
                     detail: detail(version),
-                    detailShimmers: model.live?.measuringID == version.id,
+                    detailShimmers: model.live?.measuringIDs.contains(version.id) == true,
                     leading: .channel(model.channel),
                     selected: version.id == model.versionID,
                     identifier: "live-player-version-\(index)",
                     selectedIdentifier: "live-player-version-active"
                 ) { model.selectVersion(version) }
-            }
-            if model.checksAfterClose {
-                Text("Versions from the provider you're watching are checked after you close the player.")
-                    .playerFont(.drawerDetail(sizes.detailFont))
-                    .foregroundStyle(.white.opacity(0.58))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, sizes.rowPadding)
-                    .padding(.top, 8)
-                    .accessibilityIdentifier("live-player-versions-note")
             }
         }
         .task(id: model.versions.map(\.id)) {
@@ -674,7 +663,7 @@ private struct LiveVersionList: View {
     /// while there is nothing to say.
     private func detail(_ version: LiveChannel) -> String {
         let live = model.live
-        let state: String? = if live?.measuringID == version.id {
+        let state: String? = if live?.measuringIDs.contains(version.id) == true {
             "Checking…"
         } else if live?.didNotOpen(version.id) == true {
             "Didn't open"

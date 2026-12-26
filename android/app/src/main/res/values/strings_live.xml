@@ -87,7 +87,6 @@
     <string name="live_player_versions">Versions</string>
     <string name="live_player_versions_check">Check versions again</string>
     <string name="live_player_versions_checking">Checking versions</string>
-    <string name="live_player_versions_note">Versions from the provider you\'re watching are checked after you close the player.</string>
     <string name="live_player_version_checking">Checking…</string>
     <string name="live_player_version_closed">Didn\'t open</string>
     <string name="live_player_versions_state">%1$d versions, %2$s</string>

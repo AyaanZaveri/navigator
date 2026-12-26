@@ -20,6 +20,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -89,10 +90,10 @@ public class LiveTVModel(
   private val unmeasured = HashSet<String>()
   private var measuring: Job? = null
   private var measurements = 0
-  private val _measuringID = MutableStateFlow<String?>(null)
+  private val _measuringIDs = MutableStateFlow<Set<String>>(emptySet())
 
-  /** The version whose picture is being read now. */
-  public val measuringID: StateFlow<String?> = _measuringID.asStateFlow()
+  /** The versions whose pictures are being read now, one for each provider at most. */
+  public val measuringIDs: StateFlow<Set<String>> = _measuringIDs.asStateFlow()
 
   private val _isChecking = MutableStateFlow(false)
 
@@ -310,8 +311,8 @@ public class LiveTVModel(
   }
 
   /**
-   * Learns the pictures of a channel's versions, one at a time, while
-   * `besides` plays or after it closed. Null means that nothing plays, so
+   * Learns the pictures of a channel's versions, one at a time for each
+   * provider and several providers at once, while `besides` plays or after it closed. Null means that nothing plays, so
    * every provider is free. `again` names versions to look at even when
    * their picture is known. `measure` throws when no stream comes.
    */
@@ -352,28 +353,61 @@ public class LiveTVModel(
       if (!playing) delay(closingTime)
       provider = runCatchingCancellable { provider(besides) }.getOrNull() ?: return
     }
-    for (version in versions) {
-      currentCoroutineContext().ensureActive()
-      if (version.id !in again && (_pictures.value[version.id]?.isCounted == true || version.id in unmeasured)) continue
+    val wanted = versions.filter {
+      it.id in again || (_pictures.value[it.id]?.isMeasured != true && it.id !in unmeasured)
+    }
+    val answered = HashSet<String>()
+    loadProviders(wanted) { id, _ -> answered.add(id) }
+    val lanes = LinkedHashMap<String, MutableList<LiveChannel>>()
+    for (version in wanted) {
+      val known = if (version.id in answered) name(origins[version.id]) else null
       if (provider != null) {
-        val other = runCatchingCancellable { provider(version) }.getOrNull() ?: continue
-        val isFree = if (playing) provider.isNotEmpty() && other.isNotEmpty() && other != provider else other == provider
+        if (known == null) continue
+        val isFree = if (playing) provider.isNotEmpty() && known.isNotEmpty() && known != provider else known == provider
         if (!isFree) continue
       }
-      _measuringID.value = version.id
+      lanes.getOrPut(known ?: "") { mutableListOf() }.add(version)
+    }
+    // versions without a provider can be from any of them, so they wait until the others are done.
+    val unnamed = lanes.remove("").orEmpty()
+    coroutineScope {
+      val gate = Semaphore(measuringLimit)
+      for (lane in lanes.values) launch { gate.withPermit { look(lane, measure) } }
+    }
+    look(unnamed, measure)
+  }
+
+  /** Reads the versions of one provider, one after the other. */
+  private suspend fun look(lane: List<LiveChannel>, measure: suspend (LiveChannel) -> PlayerVideoFacts?) {
+    var justClosed = false
+    for (version in lane) {
+      currentCoroutineContext().ensureActive()
+      _measuringIDs.update { it + version.id }
       try {
-        val facts = measure(version)
+        val facts = try {
+          measure(version)
+        } catch (cancel: CancellationException) {
+          throw cancel
+        } catch (error: Throwable) {
+          // a provider with one stream can still count the last one, which is no fault of this version.
+          if (!justClosed) throw error
+          delay(closingTime)
+          measure(version)
+        }
+        justClosed = true
         note(opened = true, version.id)
-        if (facts != null) remember(facts, of = version.id) else unmeasured.add(version.id)
+        if (facts != null) remember(facts, of = version.id)
+        if (facts?.isMeasured != true) unmeasured.add(version.id)
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (_: Throwable) {
         // a look that was called off says nothing about the version.
         currentCoroutineContext().ensureActive()
+        justClosed = false
         note(opened = false, version.id)
         unmeasured.add(version.id)
       } finally {
-        _measuringID.value = null
+        _measuringIDs.update { it - version.id }
       }
     }
   }
@@ -391,7 +425,9 @@ public class LiveTVModel(
   }
 
   /** Empty when the server does not name it. */
-  private suspend fun provider(version: LiveChannel): String = origin(version)?.takeIf { it.isProvider }?.name ?: ""
+  private suspend fun provider(version: LiveChannel): String = name(origin(version))
+
+  private fun name(origin: LiveOrigin?): String = origin?.takeIf { it.isProvider }?.name ?: ""
 
   private fun choices(key: String): Map<String, String> =
     defaults.getString("$key.$accountKey")?.let { runCatching { NavigatorJson.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty()
@@ -470,6 +506,9 @@ public class LiveTVModel(
   }
 
   public companion object {
+    /** Streams read at once. More would take the bandwidth of the channel that plays. */
+    private const val measuringLimit = 3
+
     private val signOnly = Regex("^us/=([a-z]+)")
     private val letterThenDigit = Regex("(\\p{L})(\\d)")
     private val letterSpaceDigit = Regex("(\\p{L})\\s+(\\d)")

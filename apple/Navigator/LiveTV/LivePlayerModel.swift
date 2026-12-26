@@ -589,9 +589,6 @@ final class LivePlayerModel {
     /// A check needs a channel that plays, or one that gave up.
     var canCheckVersions: Bool { live?.isChecking == false && (firstFrame || failed) }
 
-    /// Some versions wait until the provider on screen is free.
-    var checksAfterClose: Bool { live?.isChecking == false && firstFrame && !unchecked.isEmpty }
-
     /// Looks at every version again because the viewer asked for it.
     func checkVersions() {
         guard canCheckVersions else { return }

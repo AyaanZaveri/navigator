@@ -15,6 +15,9 @@ public struct PlayerVideoFacts: Codable, Equatable, Sendable {
         self.isCounted = isCounted
     }
 
+    /// The size and the counted rate are both known, so another look has nothing to add.
+    public var isMeasured: Bool { isCounted && frameRate != nil }
+
     /// Such as "1080p · 60 fps". 4K goes by width, since a wide film has fewer lines.
     public var label: String {
         let size = width >= 3840 || height >= 2160 ? "4K" : "\(height)p"
@@ -26,6 +29,6 @@ public struct PlayerVideoFacts: Codable, Equatable, Sendable {
     // a player says what the stream claims, so it never replaces a count of the same picture.
     public func updated(with next: Self) -> Self {
         guard width == next.width, height == next.height, !next.isCounted else { return next }
-        return isCounted || next.frameRate == nil ? self : next
+        return isMeasured || next.frameRate == nil ? self : next
     }
 }

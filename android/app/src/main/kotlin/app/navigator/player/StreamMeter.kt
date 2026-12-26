@@ -35,6 +35,9 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
     .callTimeout(0, TimeUnit.SECONDS)
     .build()
 
+  /** A stream may take longer to start than a list does. */
+  private val patient = client.newBuilder().readTimeout(START_SECONDS, TimeUnit.SECONDS).build()
+
   /** The picture of a stream, or null when it does not say. Throws when no stream comes. */
   suspend fun measure(stream: LiveStream): PlayerVideoFacts? = withContext(Dispatchers.IO) {
     if (!stream.isPlaylist) return@withContext video(stream.url, stream)
@@ -81,14 +84,15 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
   }
 
   /** Writes the start of the stream to [file]. Gives the counted rate, or null when the pictures could not be counted. */
-  private suspend fun sample(request: Request, file: File): Double? = client.newCall(request).closingOnCancel { call ->
+  private suspend fun sample(request: Request, file: File): Double? = patient.newCall(request).closingOnCancel { call ->
     val frames = TransportFrames()
     var total = 0L
     try {
       call.execute().use { response ->
         // an error page is no video.
         if (!response.isSuccessful) throw IOException("bad server response ${response.code}")
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_SECONDS)
+        // a slow start takes nothing from the time to count.
+        var deadline: Long? = null
         val buffer = ByteArray(CHUNK)
         FileOutputStream(file).use { output ->
           val input = response.body.byteStream()
@@ -100,7 +104,8 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
             total += count
             if (frames.isDone || total >= (if (frames.isEmpty) HEADER_LIMIT else LIMIT)) break
             // a slow stream runs out of time with enough to look at.
-            if (System.nanoTime() > deadline) break
+            val end = deadline ?: (System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_SECONDS)).also { deadline = it }
+            if (System.nanoTime() > end) break
           }
         }
       }
@@ -126,7 +131,7 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
         val height = format.integer(MediaFormat.KEY_HEIGHT) ?: continue
         if (height <= 0) continue
         val own = format.integer(MediaFormat.KEY_FRAME_RATE)?.toDouble()?.takeIf { it > 0 }
-        return PlayerVideoFacts(width, height, rate ?: own, isCounted = true)
+        return PlayerVideoFacts(width, height, rate ?: own, isCounted = rate != null)
       }
       return null
     } catch (_: Exception) {
@@ -144,6 +149,11 @@ class StreamMeter(http: OkHttpClient = NavigatorHttp.default, private val folder
 
     /** A stream whose pictures can't be counted only has to show its header. */
     const val HEADER_LIMIT = 4 shl 20
+
+    /** How long a stream may take to start. Some 4K channels need 10 seconds. */
+    const val START_SECONDS = 20L
+
+    /** Then how long it may take to show enough pictures. */
     const val PATIENCE_SECONDS = 12L
     const val REQUEST_SECONDS = 10L
     const val CHUNK = 64 shl 10

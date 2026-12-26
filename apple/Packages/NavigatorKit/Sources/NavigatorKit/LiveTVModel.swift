@@ -24,8 +24,8 @@ public final class LiveTVModel {
     @ObservationIgnored private let accountKey: String
     @ObservationIgnored private var origins: [String: LiveOrigin] = [:]
     private var pictures: [String: PlayerVideoFacts]
-    /// The version whose picture is being read now.
-    public private(set) var measuringID: String?
+    /// The versions whose pictures are being read now, one for each provider at most.
+    public private(set) var measuringIDs: Set<String> = []
     /// A check the viewer asked for is running.
     public private(set) var isChecking = false
     /// When a version last gave no stream.
@@ -35,6 +35,8 @@ public final class LiveTVModel {
     @ObservationIgnored private var measuring: Task<Void, Never>?
     @ObservationIgnored private var measurements = 0
     @ObservationIgnored private let closingTime: Duration
+    /// Streams read at once. More would take the bandwidth of the channel that plays.
+    private static let measuringLimit = 3
     /// What the guide on screen leaves out.
     @ObservationIgnored private var guideHides: Set<String>
     /// The guides of other groups, the last one first, so going back to one shows it at once.
@@ -285,8 +287,8 @@ public final class LiveTVModel {
         if !opened { misses[versionID] = .now } else if misses[versionID] != nil { misses[versionID] = nil }
     }
 
-    /// Learns the pictures of a channel's versions, one at a time, while
-    /// `own` plays or after it closed. Nil means that nothing plays, so
+    /// Learns the pictures of a channel's versions, one at a time for each
+    /// provider and several providers at once, while `own` plays or after it closed. Nil means that nothing plays, so
     /// every provider is free. `again` names versions to look at even when
     /// their picture is known. `measure` throws when no stream comes.
     // most providers allow one stream at a time and cut off the older one. so
@@ -307,7 +309,7 @@ public final class LiveTVModel {
     }
 
     private func look(at versions: [LiveChannel], besides own: LiveChannel?, playing: Bool, again: Set<String>,
-                      with measure: @Sendable (LiveChannel) async throws -> PlayerVideoFacts?) async {
+                      with measure: @escaping @Sendable (LiveChannel) async throws -> PlayerVideoFacts?) async {
         var provider: String?
         if let own {
             // the provider needs a moment to see that its stream closed.
@@ -315,23 +317,61 @@ public final class LiveTVModel {
             guard let name = try? await self.provider(of: own) else { return }
             provider = name
         }
-        for version in versions {
+        let wanted = versions.filter { version in
+            again.contains(version.id) || (pictures[version.id]?.isMeasured != true && !unmeasured.contains(version.id))
+        }
+        var answered: Set<String> = []
+        _ = await loadProviders(for: wanted) { id, _ in answered.insert(id) }
+        var lanes: [[LiveChannel]] = [], places: [String: Int] = [:]
+        for version in wanted {
             guard !Task.isCancelled else { return }
-            guard again.contains(version.id) || (pictures[version.id]?.isCounted != true && !unmeasured.contains(version.id)) else { continue }
+            let known = answered.contains(version.id) ? name(of: origins[version.id]) : nil
             if let provider {
-                guard let other = try? await self.provider(of: version),
-                      playing ? !provider.isEmpty && !other.isEmpty && other != provider : other == provider else { continue }
+                guard let known, playing ? !provider.isEmpty && !known.isEmpty && known != provider : known == provider else { continue }
             }
+            let lane = known ?? ""
+            if let place = places[lane] { lanes[place].append(version) } else {
+                places[lane] = lanes.count
+                lanes.append([version])
+            }
+        }
+        // versions without a provider can be from any of them, so they wait until the others are done.
+        let unnamed = places[""].map { lanes.remove(at: $0) } ?? []
+        await withTaskGroup(of: Void.self) { group in
+            var waiting = lanes[...]
+            func next() {
+                guard !Task.isCancelled, let lane = waiting.popFirst() else { return }
+                group.addTask { await self.look(along: lane, with: measure) }
+            }
+            for _ in 0..<Self.measuringLimit { next() }
+            for await _ in group { next() }
+        }
+        await look(along: unnamed, with: measure)
+    }
+
+    /// Reads the versions of one provider, one after the other.
+    private func look(along lane: [LiveChannel], with measure: @Sendable (LiveChannel) async throws -> PlayerVideoFacts?) async {
+        var justClosed = false
+        for version in lane {
             guard !Task.isCancelled else { return }
-            measuringID = version.id
-            defer { measuringID = nil }
+            measuringIDs.insert(version.id)
+            defer { measuringIDs.remove(version.id) }
             do {
-                let facts = try await measure(version)
+                let facts: PlayerVideoFacts?
+                do { facts = try await measure(version) } catch {
+                    // a provider with one stream can still count the last one, which is no fault of this version.
+                    guard justClosed, !Task.isCancelled else { throw error }
+                    try await Task.sleep(for: closingTime)
+                    facts = try await measure(version)
+                }
+                justClosed = true
                 note(opened: true, version.id)
-                if let facts { remember(picture: facts, of: version.id) } else { unmeasured.insert(version.id) }
+                if let facts { remember(picture: facts, of: version.id) }
+                if facts?.isMeasured != true { unmeasured.insert(version.id) }
             } catch {
                 // a look that was called off says nothing about the version.
                 guard !Task.isCancelled else { return }
+                justClosed = false
                 note(opened: false, version.id)
                 unmeasured.insert(version.id)
             }
@@ -349,8 +389,10 @@ public final class LiveTVModel {
 
     /// Empty when the server does not name it.
     private func provider(of version: LiveChannel) async throws -> String {
-        try await origin(of: version).flatMap { $0.isProvider ? $0.name : nil } ?? ""
+        name(of: try await origin(of: version))
     }
+
+    private func name(of origin: LiveOrigin?) -> String { origin.flatMap { $0.isProvider ? $0.name : nil } ?? "" }
 
     private func choices(of key: String) -> [String: String] {
         defaults.dictionary(forKey: "\(key).\(accountKey)") as? [String: String] ?? [:]

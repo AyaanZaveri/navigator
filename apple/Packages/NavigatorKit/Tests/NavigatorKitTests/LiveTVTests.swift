@@ -728,14 +728,16 @@ struct LiveVersionTests {
         measure(playing: true)
         await until { model.picture(of: "pony") != nil }
         await model.waitForPictures()
-        #expect(await asked.ids == ["pony", "4k"])
+        #expect(await asked.ids.sorted() == ["4k", "pony"])
         // the player says what the stream claims, which does not replace the count.
         model.remember(picture: PlayerVideoFacts(width: 1280, height: 720, frameRate: 25), of: "hd")
         model.remember(picture: PlayerVideoFacts(width: 1920, height: 1080, frameRate: 25), of: "pony")
         // after it closes, its own provider is free. what is known or silent is not asked again.
         measure(playing: false)
         await model.waitForPictures()
-        #expect(await asked.ids == ["pony", "4k", "hd", "sd"])
+        // the ones of one provider keep their order.
+        #expect(await asked.ids.suffix(2) == ["hd", "sd"])
+        #expect(await asked.ids.count == 4)
         // the next launch still knows them.
         let next = LiveTVModel(source: server, accountKey: "a", defaults: suite)
         #expect(["hd", "sd", "pony"].map { next.picture(of: $0)?.label } == Array(repeating: "1080p · 60 fps", count: 3))
@@ -770,19 +772,88 @@ struct LiveVersionTests {
             }
             #expect(model.isChecking)
             await model.waitForPictures()
-            #expect(!model.isChecking && model.measuringID == nil)
+            #expect(!model.isChecking && model.measuringIDs.isEmpty)
         }
         // the provider on screen is left alone, also when the viewer asks.
         await check(besides: list[1])
-        #expect(await asked.ids == ["pony", "4k"])
+        #expect(await asked.ids.sorted() == ["4k", "pony"])
         #expect(model.picture(of: "pony") == new && model.picture(of: "sd") == old)
         // what gave no stream says so, and keeps the picture it had.
         #expect(model.didNotOpen("4k") && !model.didNotOpen("pony") && model.picture(of: "4k") == old)
         // nothing plays, so nothing is spared.
         await check(besides: nil)
-        #expect(await asked.ids == ["pony", "4k", "hd", "sd", "pony", "4k"])
+        #expect(await asked.ids.suffix(4).sorted() == ["4k", "hd", "pony", "sd"])
         model.note(opened: true, "4k")
         #expect(!model.didNotOpen("4k"))
+    }
+
+    private actor Lanes {
+        private var open: [String: Int] = [:]
+        private(set) var most = 0, mostOfOne = 0
+        func start(_ provider: String) {
+            open[provider, default: 0] += 1
+            most = max(most, open.values.reduce(0, +))
+            mostOfOne = max(mostOfOne, open.values.max() ?? 0)
+        }
+        func end(_ provider: String) { open[provider, default: 0] -= 1 }
+        var total: Int { open.values.reduce(0, +) }
+    }
+
+    @Test func providersAreLookedAtTogetherAndEachOneStreamAtATime() async {
+        let server = FakeLiveTV()
+        // the last two have no name, so they can be from any of the others.
+        let names = ["1": "A", "2": "A", "3": "B", "4": "B", "5": "C", "6": "D"]
+        await server.provide(names)
+        let model = model(server), lanes = Lanes()
+        let versions = (1...8).map { LiveChannel(id: "\($0)", name: "CP24") }
+        model.measurePictures(of: versions, besides: nil, playing: true) { version in
+            let provider = names[version.id] ?? ""
+            if provider.isEmpty { #expect(await lanes.total == 0) }
+            await lanes.start(provider)
+            try await Task.sleep(for: .milliseconds(30))
+            await lanes.end(provider)
+            return PlayerVideoFacts(width: 1920, height: 1080, frameRate: 50, isCounted: true)
+        }
+        await model.waitForPictures()
+        #expect(await lanes.most == 3)
+        #expect(await lanes.mostOfOne == 1)
+        #expect(versions.allSatisfy { model.picture(of: $0.id) != nil })
+    }
+
+    @Test func aRefusalRightAfterAnotherStreamGetsOneMoreTry() async {
+        let server = FakeLiveTV()
+        await server.provide(["1": "A", "2": "A", "3": "A", "4": "A"])
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: UserDefaults(suiteName: "livetv-\(UUID().uuidString)")!, closingTime: .zero)
+        let asked = Asked()
+        model.measurePictures(of: (1...4).map { LiveChannel(id: "\($0)", name: "CP24") }, besides: nil, playing: true) { version in
+            let before = await asked.ids.count { $0 == version.id }
+            await asked.add(version.id)
+            // the provider still counts the first stream, and the other two are broken.
+            if version.id == "2" && before == 0 || ["3", "4"].contains(version.id) { throw URLError(.badServerResponse) }
+            return PlayerVideoFacts(width: 1920, height: 1080, frameRate: 50, isCounted: true)
+        }
+        await model.waitForPictures()
+        // the fourth comes after one that did not open, so nothing can be in its way.
+        #expect(await asked.ids == ["1", "2", "2", "3", "3", "4"])
+        #expect((1...4).map { model.didNotOpen("\($0)") } == [false, false, true, true])
+    }
+
+    @Test func aPictureWithoutItsRateIsLookedAtAgain() async {
+        let server = FakeLiveTV()
+        let model = model(server), asked = Asked()
+        // as saved by a version that ran out of time.
+        model.remember(picture: PlayerVideoFacts(width: 3840, height: 2160, isCounted: true), of: "4k")
+        for _ in 0..<2 {
+            model.measurePictures(of: [list[6]], besides: nil, playing: true) { version in
+                await asked.add(version.id)
+                return PlayerVideoFacts(width: 3840, height: 2160)
+            }
+            await model.waitForPictures()
+        }
+        // once for each launch, not each time the drawer opens.
+        #expect(await asked.ids == ["4k"])
+        model.remember(picture: PlayerVideoFacts(width: 3840, height: 2160, frameRate: 50), of: "4k")
+        #expect(model.picture(of: "4k")?.label == "4K · 50 fps")
     }
 
     @Test func aPictureKeepsTheBetterLook() {

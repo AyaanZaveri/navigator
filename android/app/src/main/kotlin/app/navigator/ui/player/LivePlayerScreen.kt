@@ -490,7 +490,7 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
 private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, layout: PlayerLayoutMetrics) {
   val live = model.live
   val pictures by (live?.pictures ?: MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
-  val measuringID by (live?.measuringID ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
+  val measuringIDs by (live?.measuringIDs ?: MutableStateFlow(emptySet())).collectAsStateWithLifecycle()
   val checking by (live?.isChecking ?: MutableStateFlow(false)).collectAsStateWithLifecycle()
   val misses by (live?.misses ?: MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
   // the provider of each version, as far as the server has said.
@@ -532,7 +532,7 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
         val selected = version.id == state.versionID
         // the picture, then the provider. the space keeps the row's height while there is nothing to say.
         val status = when {
-          measuringID == version.id -> stringResource(R.string.live_player_version_checking)
+          version.id in measuringIDs -> stringResource(R.string.live_player_version_checking)
           version.id in misses && live?.didNotOpen(version.id) == true -> stringResource(R.string.live_player_version_closed)
           else -> pictures[version.id]?.label ?: version.quality.label
         }
@@ -542,23 +542,12 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
           label = version.serverName,
           labelLines = 1,
           detail = if (facts.isEmpty()) " " else facts.joinToString(" · "),
-          detailShimmers = measuringID == version.id,
+          detailShimmers = version.id in measuringIDs,
           selected = selected,
           onClick = { model.selectVersion(version) },
           modifier = Modifier.testTag(if (selected) "live-player-version-active" else "live-player-version-$index"),
           thumbnail = { LiveChannelLogo(state.channel, tile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
         )
-      }
-      // some versions wait until the provider on screen is free.
-      if (state.live && !checking && state.unchecked.isNotEmpty()) {
-        item(key = "note", contentType = "note") {
-          Text(
-            stringResource(R.string.live_player_versions_note),
-            Modifier.padding(start = layout.drawerSizes.rowPadding.dp, top = 8.dp, end = layout.drawerSizes.rowPadding.dp).testTag("live-player-versions-note"),
-            style = PlayerType.drawerDetail(layout.drawerSizes),
-            color = PlayerColors.drawerDetail,
-          )
-        }
       }
     }
   }

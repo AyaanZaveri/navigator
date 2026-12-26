@@ -1764,14 +1764,16 @@ class LiveVersionTests {
     measure(playing = true)
     until { model.picture(of = "pony") != null }
     model.waitForPictures()
-    assertEquals(listOf("pony", "4k"), asked)
+    assertEquals(setOf("pony", "4k"), asked.toSet())
+    assertEquals(2, asked.size)
     // the player says what the stream claims, which does not replace the count.
     model.remember(PlayerVideoFacts(width = 1280, height = 720, frameRate = 25.0), of = "hd")
     model.remember(PlayerVideoFacts(width = 1920, height = 1080, frameRate = 25.0), of = "pony")
     // after it closes, its own provider is free. what is known or silent is not asked again.
     measure(playing = false)
     model.waitForPictures()
-    assertEquals(listOf("pony", "4k", "hd", "sd"), asked)
+    // the ones of one provider keep their order.
+    assertEquals(listOf("hd", "sd"), asked.drop(2))
     // the next launch still knows them.
     val next = LiveTVModel(server, "a", settings, backgroundScope)
     assertEquals(List(3) { "1080p · 60 fps" }, listOf("hd", "sd", "pony").map { next.picture(of = it)?.label })
@@ -1813,11 +1815,12 @@ class LiveVersionTests {
       assertTrue(model.isChecking.value)
       model.waitForPictures()
       assertFalse(model.isChecking.value)
-      assertNull(model.measuringID.value)
+      assertTrue(model.measuringIDs.value.isEmpty())
     }
     // the provider on screen is left alone, also when the viewer asks.
     check(besides = list[1])
-    assertEquals(listOf("pony", "4k"), asked)
+    assertEquals(setOf("pony", "4k"), asked.toSet())
+    assertEquals(2, asked.size)
     assertEquals(new, model.picture(of = "pony"))
     assertEquals(old, model.picture(of = "sd"))
     // what gave no stream says so, and keeps the picture it had.
@@ -1826,9 +1829,72 @@ class LiveVersionTests {
     assertEquals(old, model.picture(of = "4k"))
     // nothing plays, so nothing is spared.
     check(besides = null)
-    assertEquals(listOf("pony", "4k", "hd", "sd", "pony", "4k"), asked)
+    assertEquals(listOf("4k", "hd", "pony", "sd"), asked.drop(2).sorted())
     model.note(opened = true, "4k")
     assertFalse(model.didNotOpen("4k"))
+  }
+
+  @Test
+  fun `providers are looked at together and each one stream at a time`() = runTest {
+    val server = FakeLiveTV()
+    // the last two have no name, so they can be from any of the others.
+    val names = mapOf("1" to "A", "2" to "A", "3" to "B", "4" to "B", "5" to "C", "6" to "D")
+    server.providers = names
+    val model = model(server)
+    val versions = (1..8).map { LiveChannel(id = "$it", name = "CP24") }
+    val open = mutableListOf<String>()
+    var most = 0
+    model.measurePictures(of = versions, besides = null, playing = true) { version ->
+      val provider = names[version.id].orEmpty()
+      if (provider.isEmpty()) assertTrue(open.isEmpty())
+      assertFalse(provider in open)
+      open += provider
+      most = maxOf(most, open.size)
+      kotlinx.coroutines.delay(1_000)
+      open -= provider
+      PlayerVideoFacts(1920, 1080, 50.0, isCounted = true)
+    }
+    model.waitForPictures()
+    assertEquals(3, most)
+    assertTrue(versions.all { model.picture(of = it.id) != null })
+  }
+
+  @Test
+  fun `a refusal right after another stream gets one more try`() = runTest {
+    val server = FakeLiveTV()
+    server.providers = mapOf("1" to "A", "2" to "A", "3" to "A", "4" to "A")
+    val model = model(server)
+    val asked = mutableListOf<String>()
+    model.measurePictures(of = (1..4).map { LiveChannel(id = "$it", name = "CP24") }, besides = null, playing = true) { version ->
+      val before = asked.count { it == version.id }
+      asked += version.id
+      // the provider still counts the first stream, and the other two are broken.
+      if ((version.id == "2" && before == 0) || version.id in listOf("3", "4")) throw java.io.IOException()
+      PlayerVideoFacts(1920, 1080, 50.0, isCounted = true)
+    }
+    model.waitForPictures()
+    // the fourth comes after one that did not open, so nothing can be in its way.
+    assertEquals(listOf("1", "2", "2", "3", "3", "4"), asked)
+    assertEquals(listOf(false, false, true, true), (1..4).map { model.didNotOpen("$it") })
+  }
+
+  @Test
+  fun `a picture without its rate is looked at again`() = runTest {
+    val model = model(FakeLiveTV())
+    val asked = mutableListOf<String>()
+    // as saved by a version that ran out of time.
+    model.remember(PlayerVideoFacts(3840, 2160, isCounted = true), of = "4k")
+    repeat(2) {
+      model.measurePictures(of = listOf(list[6]), besides = null, playing = true) { version ->
+        asked += version.id
+        PlayerVideoFacts(3840, 2160)
+      }
+      model.waitForPictures()
+    }
+    // once for each launch, not each time the drawer opens.
+    assertEquals(listOf("4k"), asked)
+    model.remember(PlayerVideoFacts(3840, 2160, frameRate = 50.0), of = "4k")
+    assertEquals("4K · 50 fps", model.picture(of = "4k")?.label)
   }
 
   @Test

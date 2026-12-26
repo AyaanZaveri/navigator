@@ -38,7 +38,9 @@ public enum StreamMeter {
 
     private static func video(at url: URL, of stream: LiveStream) async throws -> PlayerVideoFacts? {
         let sample = StreamSample()
-        try await sample.read(request(url, of: stream))
+        var request = request(url, of: stream)
+        request.timeoutInterval = StreamSample.startPatience
+        try await sample.read(request)
         let (data, rate) = sample.found
         guard !data.isEmpty else { throw URLError(.zeroByteResource) }
         // the engine reads the size from a file. one connection is all a provider has to give.
@@ -50,7 +52,7 @@ public enum StreamMeter {
             try? AetherEngine.probe(url: file, limits: ProbeLimits(maxInputBytes: 64 << 20, timeBudget: 5))
         }.value
         guard let probe, probe.videoHeight > 0 else { return nil }
-        return PlayerVideoFacts(width: Int(probe.videoWidth), height: Int(probe.videoHeight), frameRate: rate ?? probe.videoFrameRate, isCounted: true)
+        return PlayerVideoFacts(width: Int(probe.videoWidth), height: Int(probe.videoHeight), frameRate: rate ?? probe.videoFrameRate, isCounted: rate != nil)
     }
 }
 
@@ -60,19 +62,23 @@ private final class StreamSample: NSObject, URLSessionDataDelegate, @unchecked S
     private static let limit = 16 << 20
     /// A stream whose pictures can't be counted only has to show its header.
     private static let headerLimit = 4 << 20
+    /// How long a stream may take to start. Some 4K channels need 10 seconds.
+    static let startPatience: TimeInterval = 20
+    /// Then how long it may take to show enough pictures.
     private static let patience: TimeInterval = 12
 
     // the session calls back on one queue, and `found` is read after its last call.
     private var data = Data()
     private var frames = TransportFrames()
     private var enough = false
+    private var began: Date?
     private var continuation: CheckedContinuation<Void, any Error>?
 
     var found: (Data, Double?) { (data, frames.rate) }
 
     func read(_ request: URLRequest) async throws {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForResource = Self.patience
+        configuration.timeoutIntervalForResource = Self.startPatience + Self.patience
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         let task = session.dataTask(with: request)
         defer { session.invalidateAndCancel() }
@@ -94,9 +100,12 @@ private final class StreamSample: NSObject, URLSessionDataDelegate, @unchecked S
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
         guard !enough else { return }
+        // a slow start takes nothing from the time to count.
+        let began = began ?? .now
+        self.began = began
         data.append(chunk)
         frames.read(chunk)
-        enough = frames.isDone || data.count >= (frames.isEmpty ? Self.headerLimit : Self.limit)
+        enough = frames.isDone || Date.now.timeIntervalSince(began) > Self.patience || data.count >= (frames.isEmpty ? Self.headerLimit : Self.limit)
         if enough { dataTask.cancel() }
     }
 
