@@ -14,6 +14,8 @@ struct LivePlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: LivePlayerModel?
     @State private var shown = false
+    /// The page behind can't be seen, so what it does with the status bar's space can't either.
+    @State private var covers = false
     /// Black over the player while the phone turns back.
     @State private var curtain = false
     /// The black is all that is left.
@@ -30,7 +32,7 @@ struct LivePlayerScreen: View {
         .ignoresSafeArea()
         .opacity(shown ? 1 : 0)
         .presentationBackground(.clear)
-        .statusBarHidden(shown)
+        .statusBarHidden(covers)
         .persistentSystemOverlays(.hidden)
         .onAppear {
             guard model == nil else { return PlayerOrientation.enterPlayer() }
@@ -38,6 +40,7 @@ struct LivePlayerScreen: View {
             self.model = model
             model.start()
             withAnimation(.easeOut(duration: 0.2)) { shown = true } completion: {
+                covers = true
                 // after the fade, or the page would be seen turning.
                 Task {
                     await turn.run(PlayerOrientation.enterPlayer)
@@ -63,6 +66,9 @@ struct LivePlayerScreen: View {
             isBehindCurtain = curtain
             Task {
                 await turn.run(PlayerOrientation.leavePlayer)
+                // the page takes its place again before it shows.
+                covers = false
+                await PlayerCover.pageSettles()
                 withAnimation(.easeOut(duration: 0.2)) { shown = false } completion: {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true

@@ -14,6 +14,8 @@ struct PlayerScreen: View {
     @State private var model: PlayerModel?
     @State private var run: PlayerRun?
     @State private var shown = false
+    /// The page behind can't be seen, so what it does with the status bar's space can't either.
+    @State private var covers = false
 
     var body: some View {
         ZStack {
@@ -26,7 +28,7 @@ struct PlayerScreen: View {
         .opacity(shown ? 1 : 0)
         .presentationBackground(.clear)
         #if os(iOS)
-        .statusBarHidden()
+        .statusBarHidden(covers)
         .persistentSystemOverlays(.hidden)
         #endif
         .onAppear {
@@ -44,6 +46,7 @@ struct PlayerScreen: View {
             withAnimation(.easeOut(duration: 0.25)) {
                 shown = true
             } completion: {
+                covers = true
                 model.start()
             }
         }
@@ -76,14 +79,26 @@ struct PlayerScreen: View {
 
     private func close() {
         model?.close()
-        withAnimation(.easeIn(duration: 0.2)) {
-            shown = false
-        } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { dismiss() }
+        // the page takes its place again before it shows.
+        covers = false
+        Task {
+            await PlayerCover.pageSettles()
+            withAnimation(.easeIn(duration: 0.2)) {
+                shown = false
+            } completion: {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { dismiss() }
+            }
         }
     }
+}
+
+/// An iPad page moves when the status bar goes or comes back, as its safe
+/// area starts under the bar. The players do that while they cover the page.
+enum PlayerCover {
+    /// Two frames: one to change the status bar, one for the page's layout.
+    static func pageSettles() async { try? await Task.sleep(for: .milliseconds(34)) }
 }
 
 private struct PlayerContent: View {
