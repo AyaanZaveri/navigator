@@ -61,7 +61,7 @@ public struct ChannelLogoCatalog: Sendable {
         for count in (1..<words.count).reversed() {
             let name = Self.key(for: words[..<count].joined())
             // one word alone is a family only when it has local stations or numbers: "Premiere 2".
-            guard count > 1 || Self.networks.contains(name) || (name.count > 3 && !Self.isGeneric(name) && words[1...].allSatisfy { $0.allSatisfy(\.isNumber) }) else {
+            guard count > 1 || Self.networks.contains(name) || (country == "ca" && ["city", "global"].contains(name)) || (name.count > 3 && !Self.isGeneric(name) && words[1...].allSatisfy { $0.allSatisfy(\.isNumber) }) else {
                 return nil
             }
             for country in Self.near(country) { if let found = best(name, in: country) { return Self.url(found) } }
@@ -69,7 +69,7 @@ public struct ChannelLogoCatalog: Sendable {
         return nil
     }
 
-    private static let networks: Set<String> = ["abc", "cbs", "nbc", "fox", "pbs", "cw", "metv", "telemundo", "univision", "unimas", "cbc", "ctv", "city", "global", "itv", "wwe"]
+    private static let networks: Set<String> = ["abc", "cbs", "nbc", "fox", "pbs", "cw", "metv", "telemundo", "univision", "unimas", "cbc", "ctv", "itv", "wwe"]
 
     private static let endings = ["channel", "network", "tv", ""]
 

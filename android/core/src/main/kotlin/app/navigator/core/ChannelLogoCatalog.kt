@@ -70,7 +70,7 @@ class ChannelLogoCatalog private constructor() {
     for (count in words.size - 1 downTo 1) {
       val name = key(words.subList(0, count).joinToString(""))
       // one word alone is a family only when it has local stations or numbers: "Premiere 2".
-      val isFamily = count > 1 || name in networks ||
+      val isFamily = count > 1 || name in networks || (country == "ca" && name in setOf("city", "global")) ||
         (name.length > 3 && !isGeneric(name) && words.drop(1).all { word -> word.codePoints().allMatch { isNumber(it) } })
       if (!isFamily) return null
       for (near in near(country)) best(name, near)?.let { return url(it) }
@@ -199,7 +199,7 @@ class ChannelLogoCatalog private constructor() {
 
     private const val NEWLINE = '\n'.code.toByte()
 
-    private val networks = setOf("abc", "cbs", "nbc", "fox", "pbs", "cw", "metv", "telemundo", "univision", "unimas", "cbc", "ctv", "city", "global", "itv", "wwe")
+    private val networks = setOf("abc", "cbs", "nbc", "fox", "pbs", "cw", "metv", "telemundo", "univision", "unimas", "cbc", "ctv", "itv", "wwe")
     private val endings = listOf("channel", "network", "tv", "")
     private val articles = listOf("", "the")
     private val elsewhere = listOf("int", "us", "uk")

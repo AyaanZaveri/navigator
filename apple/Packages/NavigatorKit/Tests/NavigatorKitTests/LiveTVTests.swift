@@ -465,6 +465,8 @@ struct ChannelIdentityTests {
     @Test(arguments: [
         ("ABC (EAST)", "ABC (WEST)"), ("CA | Sportsnet East", "CA | Sportsnet West"), ("CA | TSN 1", "CA | TSN 2"),
         ("US | CNN", "UK | CNN"), ("OH | COLUMBUS | ABC - WSYX", "OH | COLUMBUS | FOX - WSYX"), ("UK | ITV 2", "UK | ITV 2 +1"),
+        // the one of Wales.
+        ("UK: BBC One", "UK: BBC One (W)"),
     ])
     func otherChannelsStayApart(one: String, other: String) {
         #expect(key(one) != key(other))
@@ -485,6 +487,12 @@ struct ChannelIdentityTests {
         #expect(key("CW (KBCW) San Francisco") == "us/=kbcw-cw")
         #expect(key("IR| RTE ONE HD", group: "IR| IRELAND") == "ie/rteone")
         #expect(key("IR| IRIB 1", group: "IR| IRAN")?.hasPrefix("ir/") == true)
+    }
+
+    @Test func theGroupsCountryWinsOverTheOneInALongerTag() {
+        // not from Curacao, and not from Poland.
+        #expect(key("NL-CW| NPO 1", group: "NL| NEDERLAND") == key("NL: NPO 1"))
+        #expect(key("SKY PL: SKY SPORTS F1", group: "UK| SPORTS")?.hasPrefix("uk/skysportsf1") == true)
     }
 
     @Test func anEventFeedIsNeverACopy() {
@@ -1533,6 +1541,13 @@ struct ChannelLogoCatalogTests {
         #expect(path("beIN Sport 1") == path("beIN SPORTS 1"))
         #expect(path("Bee n Sport 1 Extra") == nil)
         #expect(path("Bee n Sport 99") == nil)
+    }
+
+    @Test func aNetworkWithAnOrdinaryWordForANameNeedsItsCountry() {
+        #expect(path("CA | City TV Vancouver") == "city-tv-ca.png")
+        #expect(path("CA | Global News BC") == "global-news-ca.png")
+        #expect(path("US: City Life") == nil)
+        #expect(path("US: Global Music") == nil)
     }
 
     @Test func aNumberedFeedIsOnlyAMatchForItsSeries() throws {

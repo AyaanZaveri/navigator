@@ -1332,6 +1332,13 @@ class ChannelLogoCatalogTests {
     assertNull(path("Bee n Sport 99"))
   }
 
+  @Test fun `a network with an ordinary word for a name needs its country`() {
+    assertEquals("city-tv-ca.png", path("CA | City TV Vancouver"))
+    assertEquals("global-news-ca.png", path("CA | Global News BC"))
+    assertNull(path("US: City Life"))
+    assertNull(path("US: Global Music"))
+  }
+
   @Test fun `a numbered feed is only a match for its series`() {
     val match = assertNotNull(logo("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET"))
     assertTrue(match.isSeries)
@@ -1464,6 +1471,8 @@ class ChannelIdentityTests {
     val pairs = listOf(
       "ABC (EAST)" to "ABC (WEST)", "CA | Sportsnet East" to "CA | Sportsnet West", "CA | TSN 1" to "CA | TSN 2",
       "US | CNN" to "UK | CNN", "OH | COLUMBUS | ABC - WSYX" to "OH | COLUMBUS | FOX - WSYX", "UK | ITV 2" to "UK | ITV 2 +1",
+      // the one of Wales.
+      "UK: BBC One" to "UK: BBC One (W)",
     )
     for ((one, other) in pairs) assertNotEquals(key(one), key(other), "$one and $other")
   }
@@ -1485,6 +1494,13 @@ class ChannelIdentityTests {
     assertEquals("us/=kbcw-cw", key("CW (KBCW) San Francisco"))
     assertEquals("ie/rteone", key("IR| RTE ONE HD", group = "IR| IRELAND"))
     assertEquals(true, key("IR| IRIB 1", group = "IR| IRAN")?.startsWith("ir/"))
+  }
+
+  @Test
+  fun `the groups country wins over the one in a longer tag`() {
+    // not from Curacao, and not from Poland.
+    assertEquals(key("NL: NPO 1"), key("NL-CW| NPO 1", group = "NL| NEDERLAND"))
+    assertEquals(true, key("SKY PL: SKY SPORTS F1", group = "UK| SPORTS")?.startsWith("uk/skysportsf1"))
   }
 
   @Test

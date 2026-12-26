@@ -115,8 +115,9 @@ public data class ChannelIdentity private constructor(
             if (known != null) {
               // "TF| CUATRO" is in "ES| TELEFONICA".
               country = groupCountry ?: known
-            } else if (!takesCountry(tag)) {
-              if (groupCountry != null) country = groupCountry else extras.add(tag)
+            } else {
+              if (!takesCountry(tag) && groupCountry == null) extras.add(tag)
+              country = groupCountry ?: country
             }
           }
           if (parts.size > 2 && stationSign(body) == null) extras.addAll(parts.subList(1, parts.size - 1))
@@ -138,6 +139,8 @@ public data class ChannelIdentity private constructor(
             } else {
               // "US-S: FOX SPORTS 1" is in one list, "US: FS1" in the next.
               if (!takesNote(head) && !takesCountry(head)) extras.add(head)
+              // "SKY PL: SKY SPORTS F1" in "UK| SPORTS" is not from Poland.
+              country = groupCountry ?: country
               body = rest
             }
           }
@@ -275,7 +278,8 @@ public data class ChannelIdentity private constructor(
         if (key.isEmpty() || key == whole || key == station?.sign) continue
         // "Ipswich Town (2)" is one more feed of the same game, and "(S)" is a provider's mark.
         if (key.length == 1 && words.isNotEmpty()) {
-          if (hasCoasts && key == "w") isWest = true
+          // west where there are coasts, and Wales in "BBC One (W)".
+          if (key == "w") if (hasCoasts) isWest = true else extras.add(item)
           continue
         }
         // one list marks its canadian channels with their owner: "CA: (GLB) ABC SPARK".

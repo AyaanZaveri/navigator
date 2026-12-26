@@ -99,8 +99,9 @@ public struct ChannelIdentity: Hashable, Sendable {
                 } else if let known = Self.country(tag) {
                     // "TF| CUATRO" is in "ES| TELEFONICA".
                     country = groupCountry ?? known
-                } else if !takesCountry(inside: tag) {
-                    if let groupCountry { country = groupCountry } else { extras.append(tag) }
+                } else {
+                    if !takesCountry(inside: tag), groupCountry == nil { extras.append(tag) }
+                    country = groupCountry ?? country
                 }
                 if parts.count > 2, Self.stationSign(body) == nil { extras += parts[1..<parts.count - 1] }
             }
@@ -117,6 +118,8 @@ public struct ChannelIdentity: Hashable, Sendable {
                 } else {
                     // "US-S: FOX SPORTS 1" is in one list, "US: FS1" in the next.
                     if !takesNote(head), !takesCountry(inside: head) { extras.append(head) }
+                    // "SKY PL: SKY SPORTS F1" in "UK| SPORTS" is not from Poland.
+                    country = groupCountry ?? country
                     body = rest
                 }
             } else if parts.count == 1, let space = body.firstIndex(of: " "), let known = Self.country(String(body[..<space])),
@@ -369,7 +372,8 @@ public struct ChannelIdentity: Hashable, Sendable {
                 if key.isEmpty || key == whole || key == station?.sign { continue }
                 // "Ipswich Town (2)" is one more feed of the same game, and "(S)" is a provider's mark.
                 if key.count == 1, !words.isEmpty {
-                    if hasCoasts, key == "w" { isWest = true }
+                    // west where there are coasts, and Wales in "BBC One (W)".
+                    if key == "w" { if hasCoasts { isWest = true } else { extras.append(note) } }
                     continue
                 }
                 // one list marks its canadian channels with their owner: "CA: (GLB) ABC SPARK".

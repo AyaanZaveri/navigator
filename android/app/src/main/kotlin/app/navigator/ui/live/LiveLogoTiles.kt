@@ -422,7 +422,7 @@ private class LiveLogoFiles(private val caches: File) {
 
   private companion object {
     /** Change the number when a rule in `LogoTile`, [LiveLogoTiles], `ChannelIdentity` or `ChannelLogoCatalog` changes. */
-    const val NAME = "channel-tiles-10"
+    const val NAME = "channel-tiles-11"
 
     /** A channel can change its logo, so the app looks again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000
