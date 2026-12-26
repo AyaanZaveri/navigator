@@ -97,7 +97,11 @@ class StartupCacheTests {
       val time = Instant.ofEpochSecond(100_000)
       val item = MediaItem(id = "show-id", kind = MediaKind.series, name = "Show")
       val details = TitleDetails(catalog = CatalogTitle(id = "tt1", kind = CatalogKind.series, name = "Show"), item = item)
-      val snapshot = LibraryTitleSnapshot(details = details)
+      val snapshot = LibraryTitleSnapshot(
+        details = details,
+        related = listOf(MediaItem(id = "other", kind = MediaKind.series, name = "Other")),
+        collection = MovieCollection(name = "Set", parts = emptyList()),
+      )
       cache.saveLibraryTitle(snapshot, id = "show-id", scope = scope("A"), titleRevision = 3, now = time)
       val reopened = StartupCache(directory = directory)
       assertEquals(snapshot, reopened.libraryTitle(id = "show-id", scope = scope("A"), titleRevision = 3, now = time))

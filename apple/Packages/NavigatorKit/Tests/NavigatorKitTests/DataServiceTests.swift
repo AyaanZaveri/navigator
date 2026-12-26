@@ -21,11 +21,12 @@ struct DataServiceTests {
         func availability(_ id: String) async throws -> LibraryAvailability {
             try await service.libraryAvailability(for: CatalogTitle(id: id, kind: .movie, name: "Movie"), index: .init())
         }
-        #expect(try await availability("tt600") == .available(itemID: "ignored-filter"))
-        // the search answers with another film.
-        #expect(try await availability("tt601") == .missing)
         // the filter works and finds nothing, so nothing is searched.
         #expect(try await availability("tt602") == .missing)
+        #expect(try await availability("tt600") == .available(itemID: "ignored-filter"))
+        // the filter is known to be ignored, so it is not asked again (422
+        // here). the search answers with another film.
+        #expect(try await availability("tt601") == .missing)
     }
 
     @Test func sdkQueriesCarryUserAndResolveEpisodeRanges() async throws {
@@ -298,7 +299,8 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
                 return (200, episodeResult)
             case ("GET", "/Items") where value("anyProviderIdEquals") == "imdb.tt500":
                 return (200, #"{"Items":[{"Id":"show","Type":"Series","ProviderIds":{"Imdb":"tt500"}}]}"#)
-            case ("GET", "/Items") where ["imdb.tt600", "imdb.tt601"].contains(value("anyProviderIdEquals")):
+            case ("GET", "/Items") where value("anyProviderIdEquals") == "imdb.tt601": return (422, "{}")
+            case ("GET", "/Items") where value("anyProviderIdEquals") == "imdb.tt600":
                 return (200, #"{"Items":[{"Id":"popular","Type":"Movie","ProviderIds":{"Imdb":"tt1"}},{"Id":"popular-2","Type":"Movie","ProviderIds":{"Imdb":"tt2"}}]}"#)
             case ("GET", "/Items") where value("anyProviderIdEquals") == "imdb.tt602": return (200, #"{"Items":[]}"#)
             case ("GET", "/Items") where value("searchTerm") == "tt600":

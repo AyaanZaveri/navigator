@@ -71,6 +71,13 @@ public sealed interface LibraryAvailability {
 }
 
 internal class LibraryIndexMemory {
+  /**
+   * The server lists any titles for a provider ID filter, so later lookups
+   * go straight to its search.
+   */
+  @Volatile
+  var ignoresProviderFilter: Boolean = false
+
   private val mutex = Mutex()
   private var cached: JellyfinLibraryIndex? = null
   private var inFlight: Deferred<JellyfinLibraryIndex>? = null
@@ -188,10 +195,13 @@ public suspend fun JellyfinService.findLibraryItem(
   val known = index ?: runCatchingCancellable { loadLibraryIndex() }.getOrNull()
   currentCoroutineContext().ensureActive()
   known?.itemID(kind = kind, imdbID = imdbID)?.let { return it }
-  val rows = libraryRows(kind, "anyProviderIdEquals" to "imdb.$imdbID")
-  // aiostreams ignores this filter and lists any titles, so a row with another
-  // id means the server did not look. its search takes an imdb id.
-  if (rows.none { it.imdbID != imdbID }) return JellyfinService.exactLibraryMatch(rows, kind = kind, imdbID = imdbID)
+  if (!libraryIndexMemory.ignoresProviderFilter) {
+    val rows = libraryRows(kind, "anyProviderIdEquals" to "imdb.$imdbID")
+    // aiostreams ignores this filter and lists any titles, so a row with another
+    // id means the server did not look. its search takes an imdb id.
+    if (rows.none { it.imdbID != imdbID }) return JellyfinService.exactLibraryMatch(rows, kind = kind, imdbID = imdbID)
+    libraryIndexMemory.ignoresProviderFilter = true
+  }
   val found = libraryRows(kind, "searchTerm" to imdbID)
   return JellyfinService.exactLibraryMatch(found, kind = kind, imdbID = imdbID)
 }

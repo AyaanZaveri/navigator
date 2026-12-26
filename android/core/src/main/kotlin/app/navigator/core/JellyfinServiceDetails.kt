@@ -256,33 +256,50 @@ internal val BaseItemDto.looksLikeLiveChannel: Boolean
   get() = type == BaseItemKind.MOVIE && providerIds.isNullOrEmpty() && productionYear == null && premiereDate == null &&
     runTimeTicks == null && (primaryImageAspectRatio ?: 0.0) >= 1
 
-public suspend fun JellyfinService.loadTitleDetails(id: String, metadata: MetadataClient? = null): TitleDetails {
-  val dto = client.libraryApi.getItem(itemId = id.jellyfinUUID(), userId = session.userID.jellyfinUUID()).content
-  var details = TitleDetails(dto) ?: throw JellyfinService.ServiceError.NoPlayableSource
-  if (metadata == null) return details
-  val imdb = details.imdbID ?: return details
-  val kind = dto.catalogKind ?: return details
-  details = coroutineScope {
-    val title = async { runCatchingCancellable { metadata.title(kind = kind, imdbID = imdb) }.getOrNull() }
-    val rating = async { runCatchingCancellable { metadata.rottenTomatoesRating(kind = kind, imdbID = imdb) }.getOrNull() }
-    details.copy(metadata = title.await(), rottenTomatoesRating = rating.await())
-  }
-  val title = details.metadata
-  val tmdbID = title?.tmdbID
-  if (kind == CatalogKind.series && title != null && tmdbID != null) {
-    val aggregate = runCatchingCancellable { metadata.seriesCast(tmdbID = tmdbID) }.getOrNull()
-    if (aggregate != null && aggregate.isNotEmpty()) {
-      val regular = title.people ?: emptyList()
-      val people = TitlePerson.mergeCast(
-        aggregate = aggregate,
-        regular = regular.filter { it.credit == "Actor" },
-        names = title.castNames ?: emptyList(),
-      ) + regular.filter { it.credit != "Actor" }
-      details = details.copy(metadata = title.copy(people = people))
+/**
+ * The server's details, with the provider's title, score and cast when
+ * [metadata] is given. [hint] is the catalog title the item was found with:
+ * its IMDb ID starts the provider's requests at once, instead of after the
+ * server's answer.
+ */
+public suspend fun JellyfinService.loadTitleDetails(
+  id: String,
+  metadata: MetadataClient? = null,
+  hint: CatalogTitle? = null,
+): TitleDetails {
+  if (metadata == null) return serverDetails(id).first
+  val known = hint?.takeIf { it.id.isIMDbID }
+  val details = coroutineScope {
+    val early = known?.let { async { providerTitle(it.kind, it.id, metadata) } }
+    val (server, serverKind) = serverDetails(id)
+    val imdb = server.imdbID ?: known?.id
+    val kind = serverKind ?: known?.kind
+    if (imdb == null || kind == null) return@coroutineScope server
+    val provider = if (early != null && imdb == known.id && kind == known.kind) {
+      early.await()
+    } else {
+      early?.cancel()
+      providerTitle(kind, imdb, metadata)
     }
+    server.copy(metadata = provider.first, rottenTomatoesRating = provider.second)
   }
   currentCoroutineContext().ensureActive()
   return details
+}
+
+/** The provider's title with a show's full cast, and the Rotten Tomatoes score. */
+private suspend fun providerTitle(kind: CatalogKind, imdbID: String, metadata: MetadataClient): Pair<CatalogTitle?, Int?> =
+  coroutineScope {
+    val rating = async { runCatchingCancellable { metadata.rottenTomatoesRating(kind = kind, imdbID = imdbID) }.getOrNull() }
+    // the cast does not wait for the score, which can be the slower one.
+    val title = runCatchingCancellable { metadata.title(kind = kind, imdbID = imdbID) }.getOrNull()
+      ?.let { metadata.addingSeriesCast(it) }
+    title to rating.await()
+  }
+
+private suspend fun JellyfinService.serverDetails(id: String): Pair<TitleDetails, CatalogKind?> {
+  val dto = client.libraryApi.getItem(itemId = id.jellyfinUUID(), userId = session.userID.jellyfinUUID()).content
+  return (TitleDetails(dto) ?: throw JellyfinService.ServiceError.NoPlayableSource) to dto.catalogKind
 }
 
 public suspend fun JellyfinService.loadTitleDetails(

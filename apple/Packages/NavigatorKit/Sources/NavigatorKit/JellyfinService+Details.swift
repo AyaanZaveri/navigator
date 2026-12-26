@@ -195,24 +195,46 @@ extension BaseItemDto {
 }
 
 extension JellyfinService {
-    public func loadTitleDetails(id: String, metadata: MetadataClient? = nil) async throws -> TitleDetails {
-        let dto = try await client.send(Paths.getItem(itemID: id, userID: session.userID)).value
-        guard var details = TitleDetails(dto) else { throw ServiceError.noPlayableSource }
-        guard let metadata, let imdb = details.imdbID, let kind = dto.catalogKind else { return details }
-        async let title = try? metadata.title(kind: kind, imdbID: imdb)
-        async let rating = try? metadata.rottenTomatoesRating(kind: kind, imdbID: imdb)
-        details.metadata = await title
-        details.rottenTomatoesRating = await rating
-        if kind == .series, var title = details.metadata,
-           let tmdbID = title.tmdbID,
-           let aggregate = try? await metadata.seriesCast(tmdbID: tmdbID), !aggregate.isEmpty {
-            let regular = title.people ?? []
-            title.people = TitlePerson.mergeCast(aggregate: aggregate, regular: regular.filter { $0.credit == "Actor" },
-                                                 names: title.castNames ?? []) + regular.filter { $0.credit != "Actor" }
-            details.metadata = title
-        }
+    /// The server's details, with the provider's title, score and cast when
+    /// `metadata` is given. `hint` is the catalog title the item was found
+    /// with: its IMDb ID starts the provider's requests at once, instead of
+    /// after the server's answer.
+    public func loadTitleDetails(id: String, metadata: MetadataClient? = nil, hint: CatalogTitle? = nil) async throws -> TitleDetails {
+        guard let metadata else { return try await serverDetails(id: id).details }
+        let known = hint.flatMap { $0.id.isIMDbID ? $0 : nil }
+        async let early = providerTitle(for: known, metadata: metadata)
+        var (details, kind) = try await serverDetails(id: id)
+        guard let imdb = details.imdbID ?? known?.id, let kind = kind ?? known?.kind else { return details }
+        let provider = if imdb == known?.id, kind == known?.kind, let started = await early { started }
+            else { await providerTitle(kind: kind, imdbID: imdb, metadata: metadata) }
+        details.metadata = provider.title
+        details.rottenTomatoesRating = provider.rating
         try Task.checkCancellation()
         return details
+    }
+
+    private struct ProviderTitle: Sendable {
+        var title: CatalogTitle?
+        var rating: Int?
+    }
+
+    private func providerTitle(for title: CatalogTitle?, metadata: MetadataClient) async -> ProviderTitle? {
+        guard let title else { return nil }
+        return await providerTitle(kind: title.kind, imdbID: title.id, metadata: metadata)
+    }
+
+    private func providerTitle(kind: CatalogKind, imdbID: String, metadata: MetadataClient) async -> ProviderTitle {
+        async let rating = try? metadata.rottenTomatoesRating(kind: kind, imdbID: imdbID)
+        // the cast does not wait for the score, which can be the slower one.
+        var title = try? await metadata.title(kind: kind, imdbID: imdbID)
+        if let found = title { title = await metadata.addingSeriesCast(to: found) }
+        return ProviderTitle(title: title, rating: await rating)
+    }
+
+    private func serverDetails(id: String) async throws -> (details: TitleDetails, kind: CatalogKind?) {
+        let dto = try await client.send(Paths.getItem(itemID: id, userID: session.userID)).value
+        guard let details = TitleDetails(dto) else { throw ServiceError.noPlayableSource }
+        return (details, dto.catalogKind)
     }
 
     public func loadTitleDetails(for entry: CatalogEntry, metadata: MetadataClient? = nil,

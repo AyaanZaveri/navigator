@@ -207,6 +207,18 @@ public struct MetadataClient: Sendable {
         try await titleTMDB?.seriesCast(tmdbID: tmdbID) ?? []
     }
 
+    /// `title` with a show's cast over every season. A movie, and a show whose
+    /// cast could not load, come back as they are.
+    public func addingSeriesCast(to title: CatalogTitle) async -> CatalogTitle {
+        guard title.kind == .series, let tmdbID = title.tmdbID,
+              let aggregate = try? await seriesCast(tmdbID: tmdbID), !aggregate.isEmpty else { return title }
+        let regular = title.people ?? []
+        var title = title
+        title.people = TitlePerson.mergeCast(aggregate: aggregate, regular: regular.filter { $0.credit == "Actor" },
+                                             names: title.castNames ?? []) + regular.filter { $0.credit != "Actor" }
+        return title
+    }
+
     public func seasonFacts(tmdbID: Int, season: Int) async throws -> [Int: EpisodeMetadata] {
         try await titleTMDB?.seasonFacts(tmdbID: tmdbID, season: season) ?? [:]
     }

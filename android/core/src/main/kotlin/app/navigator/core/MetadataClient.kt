@@ -140,6 +140,24 @@ public class MetadataClient(
 
   public suspend fun seriesCast(tmdbID: Int): List<TitlePerson> = titleTMDB?.seriesCast(tmdbID = tmdbID) ?: emptyList()
 
+  /**
+   * [title] with a show's cast over every season. A movie, and a show whose
+   * cast could not load, come back as they are.
+   */
+  public suspend fun addingSeriesCast(title: CatalogTitle): CatalogTitle {
+    val tmdbID = title.tmdbID
+    if (title.kind != CatalogKind.series || tmdbID == null) return title
+    val aggregate = runCatchingCancellable { seriesCast(tmdbID = tmdbID) }.getOrNull()
+    if (aggregate.isNullOrEmpty()) return title
+    val regular = title.people ?: emptyList()
+    val cast = TitlePerson.mergeCast(
+      aggregate = aggregate,
+      regular = regular.filter { it.credit == "Actor" },
+      names = title.castNames ?: emptyList(),
+    )
+    return title.copy(people = cast + regular.filter { it.credit != "Actor" })
+  }
+
   public suspend fun seasonFacts(tmdbID: Int, season: Int): Map<Int, EpisodeMetadata> =
     titleTMDB?.seasonFacts(tmdbID = tmdbID, season = season) ?: emptyMap()
 

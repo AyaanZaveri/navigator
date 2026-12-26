@@ -21,8 +21,9 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * A library title page as it last loaded: the details, a show's seasons,
- * the episodes of the seasons it showed and the resume episode. The page
- * draws it at once and then refreshes it from the server.
+ * the episodes of the seasons it showed, the resume episode, the related
+ * titles and a movie's collection. The page draws it at once and then
+ * refreshes it from the server.
  */
 @Serializable
 public data class LibraryTitleSnapshot(
@@ -30,6 +31,9 @@ public data class LibraryTitleSnapshot(
   val seasons: List<SeriesSeason> = emptyList(),
   val episodesBySeason: Map<Int, List<SeriesEpisode>> = emptyMap(),
   val resume: SeriesEpisode? = null,
+  // defaults, so a page saved before these existed still opens.
+  val related: List<MediaItem> = emptyList(),
+  val collection: MovieCollection? = null,
 )
 
 /**

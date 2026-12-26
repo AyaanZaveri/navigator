@@ -74,7 +74,8 @@ struct StartupCacheTests {
         let time = Date(timeIntervalSince1970: 100_000)
         let item = MediaItem(id: "show-id", kind: .series, name: "Show")
         let details = TitleDetails(catalog: CatalogTitle(id: "tt1", kind: .series, name: "Show"), item: item)
-        let snapshot = LibraryTitleSnapshot(details: details)
+        let snapshot = LibraryTitleSnapshot(details: details, related: [MediaItem(id: "other", kind: .series, name: "Other")],
+                                            collection: MovieCollection(name: "Set", parts: []))
         try await cache.saveLibraryTitle(snapshot, id: "show-id", scope: scope("A"), titleRevision: 3, now: time)
         let reopened = StartupCache(directory: directory)
         #expect(await reopened.libraryTitle(id: "show-id", scope: scope("A"), titleRevision: 3, now: time) == snapshot)

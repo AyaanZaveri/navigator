@@ -41,6 +41,12 @@ public enum LibraryAvailability: Equatable, Sendable {
 
 actor LibraryIndexMemory {
     private var cached: JellyfinLibraryIndex?
+    /// The server lists any titles for a provider ID filter, so later lookups
+    /// go straight to its search.
+    private(set) var ignoresProviderFilter = false
+
+    func noteIgnoredProviderFilter() { ignoresProviderFilter = true }
+
     private var inFlight: Task<JellyfinLibraryIndex, Error>?
 
     func load(force: Bool, fetch: @escaping @Sendable () async throws -> JellyfinLibraryIndex) async throws -> JellyfinLibraryIndex {
@@ -117,11 +123,14 @@ extension JellyfinService {
         let known = if let index { index } else { try? await loadLibraryIndex() }
         try Task.checkCancellation()
         if let id = known?.itemID(kind: kind, imdbID: imdbID) { return id }
-        let rows = try await libraryRows(kind: kind, filter: ("anyProviderIdEquals", "imdb.\(imdbID)"))
-        // aiostreams ignores this filter and lists any titles, so a row with
-        // another id means the server did not look. its search takes an imdb id.
-        guard rows.contains(where: { $0.imdbID != imdbID }) else {
-            return Self.exactLibraryMatch(rows, kind: kind, imdbID: imdbID)
+        if await !libraryIndexMemory.ignoresProviderFilter {
+            let rows = try await libraryRows(kind: kind, filter: ("anyProviderIdEquals", "imdb.\(imdbID)"))
+            // aiostreams ignores this filter and lists any titles, so a row with
+            // another id means the server did not look. its search takes an imdb id.
+            guard rows.contains(where: { $0.imdbID != imdbID }) else {
+                return Self.exactLibraryMatch(rows, kind: kind, imdbID: imdbID)
+            }
+            await libraryIndexMemory.noteIgnoredProviderFilter()
         }
         let found = try await libraryRows(kind: kind, filter: ("searchTerm", imdbID))
         return Self.exactLibraryMatch(found, kind: kind, imdbID: imdbID)
