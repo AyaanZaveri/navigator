@@ -71,7 +71,7 @@ private extension ChannelLogoSource {
 
     var logo: CreditLogo {
         switch self {
-        case .automatic: .symbol(.wandSparkles)
+        case .automatic: .navigator
         case .iptvEPG: .color("credit-iptv-epg")
         case .server: .color("credit-jellyfin")
         }
@@ -79,8 +79,8 @@ private extension ChannelLogoSource {
 
     var selectionMessage: String {
         switch self {
-        case .automatic: "Live TV uses your server's logos and guide. Small or missing logos come from public collections."
-        case .iptvEPG: "Live TV uses names, logos and guide data from iptv-epg.org first, then your server's. Every two days on Wi-Fi, this downloads the guide for each country your channels are from. The US guide is about 65\u{00A0}MB. Most others are under 20\u{00A0}MB."
+        case .automatic: "Navigator uses the guide on your server and shortens its channel names. Logos come from public collections first, then from your server."
+        case .iptvEPG: "Choose this if your server has little guide data. Live TV uses names, logos and guide data from iptv-epg.org first, then from your server. Every two days on Wi-Fi, it downloads the guide for each country your channels are from. The US guide is about 100\u{00A0}MB. Others are 5 to 35\u{00A0}MB."
         case .server: "Live TV uses only the names, logos and guide from your server."
         }
     }

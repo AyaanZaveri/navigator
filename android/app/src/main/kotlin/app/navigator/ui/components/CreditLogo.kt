@@ -49,6 +49,9 @@ sealed interface CreditLogo {
   /** Short text on a muted tile, for an entry with no logo of its own. */
   data class Monogram(val text: String) : CreditLogo
 
+  /** The Navigator mark on a teal tile, for a choice that Navigator makes. */
+  data object Navigator : CreditLogo
+
   /**
    * A mark the app draws in code. Android only: the Swift app ships these
    * as images, and drawing them needs no extra drawables.
@@ -104,6 +107,15 @@ fun CreditLogoView(logo: CreditLogo, size: Dp, modifier: Modifier = Modifier) {
           overflow = TextOverflow.Clip,
         )
       }
+      CreditLogo.Navigator -> Box(
+        Modifier
+          .fillMaxSize()
+          .clip(shape)
+          .background(NavigatorTileFill),
+        contentAlignment = Alignment.Center,
+      ) {
+        NavigatorMark(size = size * 0.75f, color = androidx.compose.ui.graphics.Color.White)
+      }
       is CreditLogo.Drawn -> when (logo.mark) {
         DrawnMark.navigator -> Box(
           Modifier
@@ -138,6 +150,9 @@ private const val CORNER_RATIO = 0.225f
 // the app icon's dark plate, so the drawn navigator credit reads as the icon in both themes.
 private val NavigatorAppIconFill = androidx.compose.ui.graphics.Color(0xFF0B1013)
 
+// that plate would be lost on a dark card, so the tile of a choice has one teal in both themes.
+private val NavigatorTileFill = androidx.compose.ui.graphics.Color(0xFF1B9388)
+
 @Preview(showBackground = true)
 @Composable
 private fun CreditLogoPreview() {
@@ -145,6 +160,7 @@ private fun CreditLogoPreview() {
     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Spacing.s)) {
       CreditLogoView(CreditLogo.Drawn(DrawnMark.navigator), size = 24.dp)
       CreditLogoView(CreditLogo.Drawn(DrawnMark.jellyfin), size = 24.dp)
+      CreditLogoView(CreditLogo.Navigator, size = 24.dp)
       CreditLogoView(CreditLogo.Symbol(Lucide.tv), size = 24.dp)
       CreditLogoView(CreditLogo.Monogram("Aa"), size = 24.dp)
       CreditLogoView(CreditLogo.Monogram("K"), size = 56.dp)

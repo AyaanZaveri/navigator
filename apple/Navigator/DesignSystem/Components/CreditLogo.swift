@@ -14,6 +14,8 @@ enum CreditLogo: Hashable, Sendable {
     case symbol(Lucide)
     /// Short text on a muted tile, for an entry with no logo of its own.
     case monogram(String)
+    /// The Navigator mark on a teal tile, for a choice that Navigator makes.
+    case navigator
 }
 
 /// An entry's logo, fitted inside a square of `size` points so names line
@@ -60,6 +62,11 @@ struct CreditLogoView: View {
                 .frame(width: size, height: size)
                 .background(Palette.muted, in: shape)
                 .overlay(shape.strokeBorder(Palette.border))
+        case .navigator:
+            // the app icon's white mark. its dark plate would be lost on a dark card, so the teal is the same in both appearances.
+            NavigatorMark(size: size * 0.75, tint: .white)
+                .frame(width: size, height: size)
+                .background(Color(light: 0x1B9388, dark: 0x1B9388), in: shape)
         }
     }
 }

@@ -21,8 +21,8 @@ import app.navigator.ui.theme.NavigatorTheme
 
 // parity: settings.channel-logos
 /**
- * Where the channel logos in Live TV come from, as a list with a check mark
- * like the metadata source.
+ * Where the channel names, logos and guide in Live TV come from, as a list
+ * with a check mark like the metadata source.
  */
 internal fun LazyListScope.channelLogoSettingsSection(
   resources: Resources,
@@ -54,7 +54,7 @@ private fun ChannelLogoSource.title(resources: Resources): String = when (this) 
 
 private val ChannelLogoSource.logo: CreditLogo
   get() = when (this) {
-    ChannelLogoSource.automatic -> CreditLogo.Symbol(Lucide.wandSparkles)
+    ChannelLogoSource.automatic -> CreditLogo.Navigator
     ChannelLogoSource.iptvEPG -> CreditLogo.Color(R.drawable.credit_iptv_epg)
     ChannelLogoSource.server -> CreditLogo.Drawn(DrawnMark.jellyfin)
   }
