@@ -58,6 +58,11 @@ data class WordmarkAnalysis(
    * the highlights of a metallic logo, which vanish on white first.
    */
   val highlightLuminance: Double = luminance,
+  /**
+   * Where any visible pixel is, thin details included. Outside it the
+   * canvas is empty, so `fit` may push that part off the slot.
+   */
+  val extent: WordmarkBounds = WordmarkBounds.full,
 ) {
   /** Width over height of the visible ink, not the padded canvas. */
   val opticalAspect: Double
@@ -136,6 +141,7 @@ object Wordmark {
       luminance = luminance,
       colorfulShare = if (visible > 0) colorful.toDouble() / visible.toDouble() else 0.0,
       highlightLuminance = highlight ?: luminance,
+      extent = alphaExtent(alpha = alpha, width = width, height = height, threshold = threshold) ?: WordmarkBounds.full,
     )
   }
 
@@ -144,7 +150,25 @@ object Wordmark {
    * are clearly visible, so faint glows and stray pixels do not. Bytes are
    * read unsigned; `threshold` is 0...255.
    */
-  fun alphaBounds(alpha: ByteArray, width: Int, height: Int, threshold: Int = 32): WordmarkBounds? {
+  fun alphaBounds(alpha: ByteArray, width: Int, height: Int, threshold: Int = 32): WordmarkBounds? =
+    alphaRange(
+      alpha, width, height, threshold,
+      rowMinimum = max(1, swiftRounded(width.toDouble() * 0.005).toInt()),
+      columnMinimum = max(1, swiftRounded(height.toDouble() * 0.01).toInt()),
+    )
+
+  /** Bounds of every visible pixel, down to a single one. */
+  fun alphaExtent(alpha: ByteArray, width: Int, height: Int, threshold: Int = 32): WordmarkBounds? =
+    alphaRange(alpha, width, height, threshold, rowMinimum = 1, columnMinimum = 1)
+
+  private fun alphaRange(
+    alpha: ByteArray,
+    width: Int,
+    height: Int,
+    threshold: Int,
+    rowMinimum: Int,
+    columnMinimum: Int,
+  ): WordmarkBounds? {
     if (width <= 0 || height <= 0 || alpha.size < width * height) return null
     val rows = IntArray(height)
     val columns = IntArray(width)
@@ -163,8 +187,6 @@ object Wordmark {
       if (start < 0 || end < 0) return null
       return start..end
     }
-    val rowMinimum = max(1, swiftRounded(width.toDouble() * 0.005).toInt())
-    val columnMinimum = max(1, swiftRounded(height.toDouble() * 0.01).toInt())
     val vertical = range(rows, rowMinimum) ?: return null
     val horizontal = range(columns, columnMinimum) ?: return null
     return WordmarkBounds(
@@ -185,8 +207,10 @@ object Wordmark {
 
   /**
    * Places the whole logo image so its visible ink fits the slot, aligned
-   * by `alignment` (0 is leading or top, 1 is trailing or bottom). The image
-   * never grows past `canvasWidth`, so thin edge details stay on screen.
+   * by `alignment` (0 is leading or top, 1 is trailing or bottom). The part
+   * of the image inside `extent` never leaves `canvasWidth`, so thin edge
+   * details stay on screen. Empty margins may leave it: some servers send
+   * logos with wide empty sides, and those pushed the ink off its edge.
    * The returned frame is in the slot's coordinates and may extend past it
    * where the canvas has transparent margins.
    */
@@ -196,21 +220,24 @@ object Wordmark {
     bounds: WordmarkBounds,
     alignment: Point = Point(0.5, 0.5),
     canvasWidth: Double? = null,
+    extent: WordmarkBounds = WordmarkBounds.full,
   ): Rect {
     val widthLimit = if (slot.width.isFinite() && slot.width > 0) slot.width else 1.0
     val heightLimit = if (slot.height.isFinite() && slot.height > 0) slot.height else 1.0
     val original = if (aspect.isFinite() && aspect > 0) aspect else 1.0
     val visible = bounds.normalized
+    val kept = extent.normalized
     val horizontalLimit = canvasWidth?.takeIf { it.isFinite() && it > 0 } ?: widthLimit
-    val height = minOf(heightLimit / visible.height, widthLimit / (original * visible.width), horizontalLimit / original)
+    val height = minOf(heightLimit / visible.height, widthLimit / (original * visible.width), horizontalLimit / (original * kept.width))
     val width = height * original
     val visibleWidth = width * visible.width
     val visibleHeight = height * visible.height
 
     fun clamp(value: Double): Double = if (value.isFinite()) max(0.0, min(1.0, value)) else 0.5
     val x = clamp(alignment.x)
-    val minLeft = (widthLimit - horizontalLimit) * x
-    val maxLeft = minLeft + horizontalLimit - width
+    val canvasLeft = (widthLimit - horizontalLimit) * x
+    val minLeft = canvasLeft - width * kept.left
+    val maxLeft = canvasLeft + horizontalLimit - width * (kept.left + kept.width)
     val opticalLeft = (widthLimit - visibleWidth) * x - width * visible.left
     return Rect(
       x = max(minLeft, min(maxLeft, opticalLeft)),

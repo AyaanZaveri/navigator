@@ -32,6 +32,9 @@ public struct WordmarkAnalysis: Equatable, Sendable {
     /// Pixel aspect ratio of the whole canvas, width over height.
     public var aspect: Double
     public var bounds: WordmarkBounds
+    /// Where any visible pixel is, thin details included. Outside it the
+    /// canvas is empty, so `fit` may push that part off the slot.
+    public var extent: WordmarkBounds
     /// Average opacity over the whole canvas, 0...1.
     public var coverage: Double
     /// Relative luminance of the visible ink, 0...1.
@@ -44,10 +47,11 @@ public struct WordmarkAnalysis: Equatable, Sendable {
     /// the highlights of a metallic logo, which vanish on white first.
     public var highlightLuminance: Double
 
-    public init(aspect: Double, bounds: WordmarkBounds, coverage: Double, luminance: Double,
+    public init(aspect: Double, bounds: WordmarkBounds, extent: WordmarkBounds = .full, coverage: Double, luminance: Double,
                 colorfulShare: Double = 0, highlightLuminance: Double? = nil) {
         self.aspect = aspect
         self.bounds = bounds
+        self.extent = extent
         self.coverage = coverage
         self.luminance = luminance
         self.colorfulShare = colorfulShare
@@ -117,6 +121,7 @@ public enum Wordmark {
         return WordmarkAnalysis(
             aspect: Double(width) / Double(height),
             bounds: alphaBounds(alpha: alpha, width: width, height: height, threshold: threshold) ?? .full,
+            extent: alphaExtent(alpha: alpha, width: width, height: height, threshold: threshold) ?? .full,
             coverage: coverage,
             luminance: luminance,
             colorfulShare: visible > 0 ? Double(colorful) / Double(visible) : 0,
@@ -127,6 +132,18 @@ public enum Wordmark {
     /// Bounds of the visible ink. A row or column counts when a few pixels
     /// are clearly visible, so faint glows and stray pixels do not.
     public static func alphaBounds(alpha: [UInt8], width: Int, height: Int, threshold: UInt8 = 32) -> WordmarkBounds? {
+        alphaRange(alpha: alpha, width: width, height: height, threshold: threshold,
+                   rowMinimum: max(1, Int((Double(width) * 0.005).rounded())),
+                   columnMinimum: max(1, Int((Double(height) * 0.01).rounded())))
+    }
+
+    /// Bounds of every visible pixel, down to a single one.
+    public static func alphaExtent(alpha: [UInt8], width: Int, height: Int, threshold: UInt8 = 32) -> WordmarkBounds? {
+        alphaRange(alpha: alpha, width: width, height: height, threshold: threshold, rowMinimum: 1, columnMinimum: 1)
+    }
+
+    private static func alphaRange(alpha: [UInt8], width: Int, height: Int, threshold: UInt8,
+                                   rowMinimum: Int, columnMinimum: Int) -> WordmarkBounds? {
         guard width > 0, height > 0, alpha.count >= width * height else { return nil }
         var rows = [Int](repeating: 0, count: height)
         var columns = [Int](repeating: 0, count: width)
@@ -141,8 +158,6 @@ public enum Wordmark {
                   let end = counts.lastIndex(where: { $0 >= minimum }) else { return nil }
             return start...end
         }
-        let rowMinimum = max(1, Int((Double(width) * 0.005).rounded()))
-        let columnMinimum = max(1, Int((Double(height) * 0.01).rounded()))
         guard let vertical = range(rows, minimum: rowMinimum),
               let horizontal = range(columns, minimum: columnMinimum) else { return nil }
         return WordmarkBounds(
@@ -162,24 +177,28 @@ public enum Wordmark {
     }
 
     /// Places the whole logo image so its visible ink fits the slot, aligned
-    /// by `alignment` (0 is leading or top, 1 is trailing or bottom). The image
-    /// never grows past `canvasWidth`, so thin edge details stay on screen.
+    /// by `alignment` (0 is leading or top, 1 is trailing or bottom). The part
+    /// of the image inside `extent` never leaves `canvasWidth`, so thin edge
+    /// details stay on screen. Empty margins may leave it: some servers send
+    /// logos with wide empty sides, and those pushed the ink off its edge.
     /// The returned frame is in the slot's coordinates and may extend past it
     /// where the canvas has transparent margins.
-    public static func fit(slot: CGSize, aspect: Double, bounds: WordmarkBounds, alignment: CGPoint = CGPoint(x: 0.5, y: 0.5), canvasWidth: Double? = nil) -> CGRect {
+    public static func fit(slot: CGSize, aspect: Double, bounds: WordmarkBounds, extent: WordmarkBounds = .full, alignment: CGPoint = CGPoint(x: 0.5, y: 0.5), canvasWidth: Double? = nil) -> CGRect {
         let widthLimit = slot.width.isFinite && slot.width > 0 ? Double(slot.width) : 1
         let heightLimit = slot.height.isFinite && slot.height > 0 ? Double(slot.height) : 1
         let original = aspect.isFinite && aspect > 0 ? aspect : 1
         let visible = bounds.normalized
+        let kept = extent.normalized
         let horizontalLimit = canvasWidth.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? widthLimit
-        let height = min(heightLimit / visible.height, widthLimit / (original * visible.width), horizontalLimit / original)
+        let height = min(heightLimit / visible.height, widthLimit / (original * visible.width), horizontalLimit / (original * kept.width))
         let width = height * original
         let visibleWidth = width * visible.width
         let visibleHeight = height * visible.height
         func clamp(_ value: Double) -> Double { value.isFinite ? max(0, min(1, value)) : 0.5 }
         let x = clamp(Double(alignment.x))
-        let minLeft = (widthLimit - horizontalLimit) * x
-        let maxLeft = minLeft + horizontalLimit - width
+        let canvasLeft = (widthLimit - horizontalLimit) * x
+        let minLeft = canvasLeft - width * kept.left
+        let maxLeft = canvasLeft + horizontalLimit - width * (kept.left + kept.width)
         let opticalLeft = (widthLimit - visibleWidth) * x - width * visible.left
         return CGRect(
             x: max(minLeft, min(maxLeft, opticalLeft)),
