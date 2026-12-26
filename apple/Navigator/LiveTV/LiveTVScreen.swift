@@ -49,7 +49,7 @@ private struct LiveTVBrowser: View {
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(size: proxy.size)
-            // the other tab roots' gutter, so the title and the guide share an edge.
+            // the other tab roots' gutter, so the buttons and the guide share an edge.
             let gutter = PosterGridLayout(metrics: metrics, textScale: 1).gutter
             let layout = LiveGuideLayout(metrics: metrics, gutter: gutter, textLines: titleLine + detailLine + Spacing.xxs)
             ZStack { content(shown ?? live.guide, layout: layout, bottomInset: proxy.safeAreaInsets.bottom) }
@@ -59,7 +59,7 @@ private struct LiveTVBrowser: View {
                 // way to another group are there on any of thousands of rows.
                 .modifier(PinnedOnTop {
                     groups(gutter: gutter)
-                        .padding(.top, TabRootBar.contentGap)
+                        .padding(.top, TabRootBar.contentGap(sizeClass))
                         .padding(.bottom, Spacing.s)
                 })
         }
@@ -90,6 +90,7 @@ private struct LiveTVBrowser: View {
         }
         .tabBarRowControls {
             if showsListButton { groupListButton.modifier(OwnGlassCircle(enabled: true)) }
+            Spacer()
             AccountPill()
         }
         .sheet(isPresented: $showsGroups) { LiveGroupSheet(live: live) }

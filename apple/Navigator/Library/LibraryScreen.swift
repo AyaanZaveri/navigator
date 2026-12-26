@@ -24,7 +24,6 @@ struct LibraryScreen: View {
                 signedOut
             }
         }
-        // the title on the bar buttons' line, as on Downloads.
         .tabRootTitle("Library")
         .task(id: sourceKey) { makeModel() }
         .sheet(isPresented: $showsSignIn) {
@@ -230,7 +229,10 @@ private struct LibraryBrowser: View {
             if model.selectedID != nil {
                 LibraryViewOptions(model: model, showsFilters: $showsFilters, ownGlass: true)
             }
-            if !model.isPushed { AccountPill() }
+            if !model.isPushed {
+                Spacer()
+                AccountPill()
+            }
         }
         // a sheet on a phone, a drawer from the trailing edge on ipad.
         .sheet(isPresented: Binding(get: { showsFilters && sizeClass != .regular }, set: { showsFilters = $0 })) {
@@ -365,7 +367,7 @@ private struct LibraryViewOptions: View {
     }
 }
 /// The bar's round glass for a button drawn off the bar: as tall as the
-/// account pill beside it.
+/// account pill.
 struct OwnGlassCircle: ViewModifier {
     let enabled: Bool
 

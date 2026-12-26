@@ -40,7 +40,6 @@ struct DownloadsScreen: View {
             if sizeClass != .regular { AccountToolbarItem() }
         }
         .tabBarRowControls { AccountPill() }
-        // the title on the bar buttons' line, as on Library.
         .tabRootTitle("Downloads")
         .sheet(isPresented: $showsSignIn) {
             SignInView(presentation: sizeClass == .regular ? .dialog : .sheet)
@@ -111,7 +110,7 @@ struct DownloadsScreen: View {
                 }
             }
             .padding(.horizontal, layout.gutter)
-            .padding(.top, sizeClass == .regular ? TabRootBar.contentGap : Spacing.s)
+            .padding(.top, TabRootBar.contentGap(sizeClass, compact: Spacing.s))
             .padding(.bottom, Spacing.xxl)
         }
         .scrollIndicators(.hidden)

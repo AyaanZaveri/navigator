@@ -34,6 +34,7 @@ struct LibraryGrid: View {
     /// What a held cell offers: the same Go to and Play as a Home or Search poster.
     var menuTarget: (LibraryGridItem) -> TitleCardTarget? = { _ in nil }
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position = ScrollPosition(idType: Int.self)
@@ -131,22 +132,22 @@ struct LibraryGrid: View {
                 .fill(Palette.skeleton)
                 .frame(height: ControlMetrics.filterHeight)
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, TabRootBar.contentGap)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
                 .padding(.bottom, chipsToGrid)
                 .accessibilityHidden(true)
         } else if model.views.count > 1 {
             libraryPicker
-                .padding(.top, TabRootBar.contentGap)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
                 .padding(.bottom, chipsToGrid)
         } else {
-            Color.clear.frame(height: Spacing.s)
+            Color.clear.frame(height: model.isPushed ? Spacing.s : TabRootBar.contentGap(sizeClass, compact: Spacing.s))
         }
     }
 
-    /// Three steps down the page: the title, the chips a step under it, and
-    /// the grid twice the row gap under the chips, so the chips read as the
-    /// grid's control and not as one more row.
-    private var chipsToGrid: CGFloat { max(Spacing.xxl, layout.gap * 2) }
+    /// Keep the first row as far below the chips as Search results are below the field.
+    private var chipsToGrid: CGFloat {
+        sizeClass == .regular ? TabRootBar.controlsGap : max(Spacing.xxl, layout.gap * 2)
+    }
 
     /// One library of several: filter chips in a row that scrolls. Always
     /// chips, never a segmented control, so the row looks the same on every

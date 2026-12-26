@@ -434,14 +434,19 @@ that same bar. It becomes the top tab bar on iPad and Apple TV.
 
 Library, Live TV, Downloads and Search share `tabRootTitle`. A phone uses
 `AccountToolbarItem` and leaves 12 points above the first controls.
-On iPad, the heading, the floating tabs and the buttons
-(`tabBarRowControls`) are one row with one center line, also when the
-heading shrinks. The first controls in the page, such as the library chips
-or the search field, start 32 points under the tab bar (`contentGap`), and
-the content they act on starts 32 points under them (`controlsGap`). Keep
-the two gaps equal. The heading does not get a row of its own: it then
-floats between the tabs and the controls.
-A filter under a tab's title is always `FilterChip`, never a segmented
+On regular-width iPad windows, the selected tab identifies the page.
+Keep the heading for VoiceOver. Put View options or Channel groups at
+the leading edge of the tab row and the account pill at the trailing edge.
+Align both with the grid. A collection keeps Back and its name at the
+leading edge and View options at the trailing edge.
+
+Leave 24 points from the tabs to the first controls or posters. The system
+reserves 20 points, and `TabRootBar.contentGap` adds four. Leave 32 points
+from the chips or search field to the Library grid or Search results.
+On wide iPads, the search field spans half the poster columns, rounded
+down, up to four. Reserve room for the filters before the user types.
+
+A filter at the top of a tab is always `FilterChip`, never a segmented
 control. There it is `compact`: 36 points tall (`filterHeight`) in a 48-point
 touch target, in a row with `filterChipRow()`, so the page starts higher. A
 chip in a pane or a sheet keeps 48.

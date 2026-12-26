@@ -3,45 +3,23 @@ import NavigatorKit
 import SwiftUI
 
 // parity: platform.page-headers
-/// The title of a tab root (Library, Live TV, Downloads, Search) on the same line as its bar
-/// buttons, as the App Store's tab roots do, instead of a large title on a
-/// row of its own under them.
-///
-/// At rest the large title is the bar's leading item, so the bar centers it
-/// on the buttons' line inside its own margins. Once the content scrolls,
-/// it shrinks to the inline title's size where it stands, at the leading
-/// edge as Android keeps its title, rather than moving to the middle of the
-/// bar, where the wide trailing buttons crowd it. The buttons stay in the
-/// bar, so sort and filters are a tap away anywhere in a long grid, and the
-/// bar keeps the system's scroll edge effect.
-///
-/// No native placement does this: `ToolbarItemPlacement.largeTitle` (iOS
-/// 26) replaces the large title's content but keeps it on its own row, and
-/// UIKit's inline large title mode never collapses.
-///
-/// On iPad the title sits on the floating tab bar's row too, in the empty
-/// space before the tabs, across from the buttons. A row of its own under
-/// the tab bar pushed the content down and only repeated the tab's name.
-/// The system bar is hidden there, so the page draws the title and its
-/// buttons (`tabBarRowControls`) at the content's gutter, and the page has
-/// one edge on both sides.
+/// The selected tab names the page on iPad. Keep the row around it for
+/// page actions at the leading edge and the account pill at the trailing edge.
+/// A phone has its tabs at the bottom, so it keeps a visible heading in the
+/// navigation bar. The heading shrinks in place as the page scrolls.
 struct TabRootTitleModifier: ViewModifier {
     let title: String
     /// Whether the content has scrolled away from the top.
     let collapsed: Bool
     /// The page's leading gutter, which the title lines up with.
     let gutter: CGFloat
-    /// The page's width, which the iPad title shares with the tab bar.
-    let width: CGFloat
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            // no system title: the leading item is the title at rest and once
-            // scrolled, so it never jumps to the middle of the bar.
-            .navigationTitle("")
+            .navigationTitle(sizeClass == .regular ? title : "")
             .navigationBarTitleDisplayMode(.inline)
             // ipad: no system bar at all. a shown bar beside the floating tab
             // bar sometimes lays itself out as a second row under it after a
@@ -60,32 +38,20 @@ struct TabRootTitleModifier: ViewModifier {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if sizeClass == .regular, room >= Self.minRoom {
-                    label
-                        .frame(maxWidth: room, alignment: .leading)
-                        .frame(height: TabRootBar.rowHeight)
-                        .padding(.leading, gutter)
-                        // one line with the tabs and the buttons, large or small: a
-                        // title a few points under it looks dropped, and it takes
-                        // the air over the page's first controls.
-                        .padding(.top, TabBarRow.top)
+                if sizeClass == .regular {
+                    // Keep the page in the VoiceOver headings rotor even when
+                    // the selected tab is an icon, as it is for Search.
+                    Color.clear
+                        .frame(height: 1)
+                        .padding(.horizontal, gutter)
+                        .accessibilityElement()
+                        .accessibilityLabel(title)
+                        .accessibilityAddTraits(.isHeader)
                         .allowsHitTesting(false)
-                        // measured from the top of the screen, as the tab bar is.
-                        .ignoresSafeArea(edges: .top)
                 }
             }
             .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: collapsed)
     }
-
-    /// iPad: the space between the gutter and the centered tab bar.
-    private var room: CGFloat { width / 2 - Self.tabBarHalfWidth - Spacing.m - gutter }
-    /// Half the floating tab bar with all five tabs, as measured on iPadOS 27.
-    // fixed, as the system does not report it. without Live TV the bar is
-    // narrower, which only leaves the title more air.
-    private static let tabBarHalfWidth: CGFloat = 216
-    /// Under this the title would be too small to read. The selected tab
-    /// names the page anyway, so a narrow window leaves it out.
-    private static let minRoom: CGFloat = 104
 
     private var barTitle: some View {
         label
@@ -151,10 +117,11 @@ enum TabRootBar {
         sizeClass == .regular ? regularMargin : compactMargin
     }
 
-    /// The air over a tab root's first row. The iPad's tab bar keeps 20
-    /// points clear under it, so there this makes 32, the same as
-    /// `controlsGap` leaves under the controls.
-    static let contentGap: CGFloat = Spacing.m
+    /// The top tabs already reserve 20 points below the glass. Add four
+    /// for a 24-point gap. A phone has its tabs at the bottom.
+    static func contentGap(_ sizeClass: UserInterfaceSizeClass?, compact: CGFloat = Spacing.m) -> CGFloat {
+        sizeClass == .regular ? Spacing.xs : compact
+    }
 
     /// The air between the controls at the top (chips or a field) and the
     /// content they act on, on iPad.
@@ -162,8 +129,8 @@ enum TabRootBar {
 }
 
 extension View {
-    /// Puts `controls` on the iPad floating tab bar's row, at the trailing
-    /// edge, where the hidden navigation bar would put its trailing items.
+    /// Puts controls on the iPad tab bar row. A single group trails.
+    /// A spacer separates the page action from the account pill.
     /// The page's header draws them (`tabRootTitle` or `listPageHeader`),
     /// above its own layers, so they stay on top and take taps. Nothing on
     /// a phone, whose pages keep their buttons in the system bar.
@@ -173,13 +140,13 @@ extension View {
 
     /// Draws the `tabBarRowControls` of the page inside, on a row whose top
     /// edge is `top` points from the top of the screen and `height` tall,
-    /// `trailing` points in from the trailing edge.
-    func tabBarRowControlsHost(top: CGFloat, height: CGFloat, trailing: CGFloat) -> some View {
+    /// `gutter` points in from both edges.
+    func tabBarRowControlsHost(top: CGFloat, height: CGFloat, gutter: CGFloat) -> some View {
         overlayPreferenceValue(TabBarRowControlsKey.self, alignment: .topTrailing) { controls in
             if let controls {
                 controls.view
                     .frame(height: height)
-                    .padding(.trailing, trailing)
+                    .padding(.horizontal, gutter)
                     .padding(.top, top)
                     // measured from the top of the screen, as the tab bar is.
                     .ignoresSafeArea(edges: .top)
@@ -267,8 +234,7 @@ struct TabRootCollapsedKey: PreferenceKey {
 }
 
 extension View {
-    /// Puts `title` on the bar's line, collapsing to the inline title once
-    /// a scroll view inside reports `tabRootCollapses(_:)`.
+    /// Names a tab root. A phone also shows the title on the bar.
     func tabRootTitle(_ title: String) -> some View {
         modifier(TabRootTitleHost(title: title))
     }
@@ -290,10 +256,10 @@ private struct TabRootTitleHost: ViewModifier {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onPreferenceChange(TabRootCollapsedKey.self) { collapsed = $0 }
-            .modifier(TabRootTitleModifier(title: title, collapsed: collapsed, gutter: gutter, width: width))
+            .modifier(TabRootTitleModifier(title: title, collapsed: collapsed, gutter: gutter))
             .modifier(TabBarRowEdge())
             // ipad: the page's buttons on the tab bar's row, on the grid's gutter, so the page has one edge.
-            .tabBarRowControlsHost(top: TabBarRow.top, height: TabRootBar.rowHeight, trailing: gutter)
+            .tabBarRowControlsHost(top: TabBarRow.top, height: TabRootBar.rowHeight, gutter: gutter)
     }
 }
 #endif

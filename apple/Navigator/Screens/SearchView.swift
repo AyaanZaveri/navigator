@@ -140,17 +140,17 @@ struct SearchView: View {
     private func header(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if layout.horizontalToolbar {
-                HStack(spacing: Spacing.xl) {
-                    field.frame(width: layout.fieldWidth)
+                HStack(spacing: sizeClass == .regular ? layout.gap : Spacing.xl) {
+                    field.frame(width: sizeClass == .regular ? layout.gridFieldWidth : layout.fieldWidth)
                     typeChips(phase)
                 }
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, TabRootBar.contentGap)
+                .padding(.top, TabRootBar.contentGap(sizeClass))
             } else {
                 field
                     .frame(maxWidth: layout.fieldWidth)
                     .padding(.horizontal, layout.gutter)
-                    .padding(.top, TabRootBar.contentGap)
+                    .padding(.top, TabRootBar.contentGap(sizeClass))
                 if showsFilters(phase) {
                     ScrollView(.horizontal) {
                         typeChips(phase).padding(.horizontal, layout.gutter)
@@ -480,6 +480,15 @@ private struct SearchLayout {
     var horizontalToolbar: Bool { LayoutMetrics.isTV || (width >= 720 && textScale <= 1.3) }
     /// Room for the type filter beside the field.
     var filterWidth: CGFloat { LayoutMetrics.isTV ? 530 : 320 }
+    #if os(iOS)
+    /// End the field on a poster edge. Keep room for the filters even
+    /// before typing, so the field stays still when results arrive.
+    var gridFieldWidth: CGFloat {
+        let span = min(4, columns / 2)
+        return CGFloat(span) * (cardWidth + gap) - gap
+    }
+    #endif
+
     var fieldWidth: CGFloat {
         min(560, horizontalToolbar ? width - filterWidth - Spacing.xl : width)
     }
