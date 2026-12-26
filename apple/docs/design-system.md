@@ -495,16 +495,15 @@ The title, the groups and the times stay, and the rows run under them
 (`PinnedOnTop`). They dissolve there, as results do under Search's field, so
 the guide has no line under the times.
 
-The live player opens out of the row the viewer tapped. The guide fades to the
-channel's color, the phone turns out of sight, and the controls fade in with
-every word in its place. Closing is the same the other way, through black. The
-channel's name has the line over the title, with the picture's size and frame
-rate after it. While a channel opens, `LiveLight` gives the screen its color,
-strongest beside the logo. On a channel change the last picture stays, dimmed,
-and melts into the new channel's color from the middle down, with the three
-blur planes that a title page's art has. A slow channel loses that picture
-after 5 seconds and keeps the light. There is no spinner and no logo in the
-center: the bar is the loader.
+The live player opens from the selected row. The guide fades to the channel's
+color at 40% over black while the phone turns. Once the phone settles, the
+controls fade in and the channel's color brightens toward the bottom of the
+screen. The channel name stays above the title, followed by the picture size
+and frame rate. On a channel change, the same glow sits over the dimmed last
+picture. The three blur layers from a title page soften the picture from the
+middle down. After 5 seconds the old picture fades into the dim channel color
+and the glow stays in place. The progress bar shows that the channel is
+loading. Closing the player fades through black.
 
 The live player has the film player's drawers. Channels takes the place of
 Chapters: the same button icon, a picture row (`DrawerRow` with

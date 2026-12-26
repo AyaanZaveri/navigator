@@ -894,8 +894,9 @@ private struct LiveHeldPicture: View {
     }
 }
 
-/// The channel's color while its picture is on the way: the row the viewer
-/// chose in the guide, opened up. It comes from the side the logo is on.
+// parity: browse.live-tv
+/// The same bottom glow on first tune and on a channel change. A dim
+/// version of the channel's color fills in when there is no last picture.
 private struct LiveLight: View {
     let tint: LiveLogoTile.Tint?
     /// The phone is about to turn, and one color looks the same all the way.
@@ -908,22 +909,15 @@ private struct LiveLight: View {
     static func beyond(_ color: Color) -> some View { color.padding(-1000) }
 
     var body: some View {
-        // the grays of a row in the guide without a color.
-        let color = tint?.color ?? Color(white: 0.15), near = tint?.aired ?? Color(white: 0.21)
-        GeometryReader { proxy in
-            ZStack {
-                Self.beyond(color).opacity(flat ? 1 : 0)
-                LinearGradient(stops: [
-                    .init(color: color.opacity(0), location: 0.36), .init(color: color.opacity(0.4), location: 0.62),
-                    .init(color: color.opacity(0.8), location: 0.82), .init(color: color.opacity(0.9), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-                .opacity(alone ? 0 : 1)
-                RadialGradient(stops: [
-                    .init(color: near, location: 0), .init(color: color, location: 0.36), .init(color: color.opacity(0.62), location: 0.58),
-                    .init(color: color.opacity(0.22), location: 0.8), .init(color: color.opacity(0), location: 1),
-                ], center: UnitPoint(x: 0.08, y: 0.94), startRadius: 0, endRadius: max(proxy.size.width, proxy.size.height) * 1.05)
-                .opacity(alone && !flat ? 1 : 0)
-            }
+        let color = tint?.color ?? Color(white: 0.15)
+        ZStack {
+            Self.beyond(color.mix(with: .black, by: 0.6, in: .device))
+                .opacity(flat || alone ? 1 : 0)
+            LinearGradient(stops: [
+                .init(color: color.opacity(0), location: 0.36), .init(color: color.opacity(0.4), location: 0.62),
+                .init(color: color.opacity(0.8), location: 0.82), .init(color: color.opacity(0.9), location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+            .opacity(flat ? 0 : 1)
         }
         // only a last picture that goes away gives its place slowly. one that comes is there at once.
         .animation(alone ? .easeOut(duration: 0.4) : nil, value: alone)
