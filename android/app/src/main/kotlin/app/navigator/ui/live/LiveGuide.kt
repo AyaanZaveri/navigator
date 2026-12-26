@@ -342,18 +342,20 @@ fun LiveGuide(
   val watching by router.playback.live.collectAsStateWithLifecycle()
   val tab by router.tab.collectAsStateWithLifecycle()
   // a channel that opens and the other tabs, which keep this one, need the network more.
-  val mayStock = watching == null && tab == AppTab.liveTV
-  LaunchedEffect(store, source, total, mayStock, lifecycle) {
-    val count = total ?: 0
-    if (count == 0 || !mayStock) return@LaunchedEffect
+  val mayStock = !isLeaving && watching == null && tab == AppTab.liveTV
+  LaunchedEffect(store, source, mayStock, lifecycle) {
+    if (!mayStock) return@LaunchedEffect
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-      // while the guide rests, makes the logos of the rows below, then of those above. the rows can still be on their way.
+      // Later pages must not restart the wait once the next screenfuls are here.
       combine(snapshotFlow { rows }, store.revision) { rows, _ ->
-        (rows.first / LOGO_STEP) to (store.channel(at = min(count, rows.last + 1 + LOGO_STOCK) - 1) != null)
+        val count = store.total.value ?: 0
+        if (count == 0) null else (rows.first / LOGO_STEP) to (store.channel(at = min(count, rows.last + 1 + LOGO_STOCK) - 1) != null)
       }
         .distinctUntilChanged()
-        .collectLatest {
+        .collectLatest { window ->
+          if (window == null) return@collectLatest
           delay(REST_MILLIS)
+          val count = store.total.value ?: return@collectLatest
           val rest = (rows.last + 1 until count).asSequence() + (rows.first - 1 downTo 0).asSequence()
           LiveLogoTiles.shared?.stock(rest.take(LOGO_STOCK).mapNotNull { store.channel(at = it) }.toList(), source, container.appModel.service.value)
         }

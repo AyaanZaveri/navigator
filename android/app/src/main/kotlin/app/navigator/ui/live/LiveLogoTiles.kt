@@ -262,8 +262,13 @@ class LiveLogoTiles private constructor(private val context: Context) {
     val urls = if (coloring == Coloring.brief) source.logos(own, match, listing) else listOfNotNull(match?.url)
     var first: LiveLogoTile? = null
     for (url in urls) {
+      // The first pass may have just failed, or another channel may share this file.
+      if (coloring != Coloring.brief && silent[url]?.let { SystemClock.elapsedRealtime() - it < SILENCE_MILLIS } == true) continue
       first = tile(url)
-      if (first != null) break
+      if (first != null) {
+        silent.remove(url)
+        break
+      }
       isSure = false
       silent[url] = SystemClock.elapsedRealtime()
     }

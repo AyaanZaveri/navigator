@@ -178,7 +178,7 @@ struct LiveGuide: View {
         // in steps, since a list of the next rows is not worth making for each one.
         .onChange(of: rows.lowerBound / 6) { old, new in prepareLogos(up: new < old) }
         .task(id: LogoStock(step: rows.lowerBound / 6, isRead: store.channel(at: min(total, rows.upperBound + Self.logoStock) - 1) != nil,
-                            source: settings.channelLogoSource, isWatching: playback.live != nil), priority: .utility) { await stockLogos(total: total) }
+                            source: settings.channelLogoSource, paused: isLeaving || playback.live != nil), priority: .utility) { await stockLogos() }
         .onChange(of: start) { load() }
         .onChange(of: isLeaving) { load() }
         .task { await followTheClock() }
@@ -277,15 +277,17 @@ struct LiveGuide: View {
 
     /// What starts that work over. The rows can still be on their way.
     private struct LogoStock: Hashable {
-        let step: Int, isRead: Bool, source: ChannelLogoSource, isWatching: Bool
+        let step: Int, isRead: Bool, source: ChannelLogoSource, paused: Bool
     }
 
     /// Makes the logos of the rows below, then of those above. A channel that opens needs the network more.
-    private func stockLogos(total: Int) async {
-        guard playback.live == nil, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
-        let rest = Array(rows.upperBound..<max(rows.upperBound, total)) + (0..<rows.lowerBound).reversed()
-        await LiveLogoTiles.shared.stock(rest.prefix(Self.logoStock).compactMap { store.channel(at: $0) }, source: settings.channelLogoSource,
-                                         service: app.service)
+    private func stockLogos() async {
+        guard !isLeaving, playback.live == nil, (try? await Task.sleep(for: .seconds(1.5))) != nil, let total = store.total else { return }
+        // More pages can arrive during the wait. Only visit the rows we will prepare.
+        let below = (rows.upperBound..<max(rows.upperBound, total)).prefix(Self.logoStock)
+        let above = (0..<rows.lowerBound).reversed().prefix(Self.logoStock - below.count)
+        let channels = (Array(below) + above).compactMap { store.channel(at: $0) }
+        await LiveLogoTiles.shared.stock(channels, source: settings.channelLogoSource, service: app.service)
     }
 
     // MARK: Clock

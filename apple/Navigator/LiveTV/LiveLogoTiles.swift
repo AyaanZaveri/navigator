@@ -195,8 +195,13 @@ final class LiveLogoTiles {
         let urls = coloring == .brief ? source.logos(server: own, match: match, listing: listing) : match.map { [$0.url] } ?? []
         var found: LiveLogoTile?
         for url in urls {
+            // The first pass may have just failed, or another channel may share this file.
+            if coloring != .brief, let failed = silent[url], failed.timeIntervalSinceNow > -Self.silence { continue }
             found = await tile(at: url)
-            if found != nil { break }
+            if found != nil {
+                silent[url] = nil
+                break
+            }
             isSure = false
             if !Task.isCancelled { silent[url] = .now }
         }
