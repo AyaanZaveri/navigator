@@ -55,27 +55,35 @@ public struct LogoTile: Codable, Equatable, Sendable {
     public var isCard = false
     /// The file itself has dark ink, so it needs this tile: without one, a dark page hides a part of it.
     public var isLostOnDark = false
-    /// The logo's main color, for a tile that does not show it: a white or gray
-    /// tile, or a picture that covers its tile. Nil for black, white and rainbows.
+    /// The logo's main color, for a tile that does not show it: a white, gray
+    /// or dark tile, or a picture that covers its tile. Nil for black, white and rainbows.
     var accent: RGB?
 
-    /// The current program's background. Keep the logo hue and leave enough
-    /// contrast for the detail text, including under the 8% aired overlay.
-    public func guideTint(dark: Bool) -> RGB? {
+    /// The background of the channel's programs, and a stronger one for the part that
+    /// has aired. Both keep the logo's hue and leave enough contrast for the small text.
+    public func guideTint(dark: Bool, aired: Bool = false) -> RGB? {
         guard let source = accent ?? color else { return nil }
         let brand = LogoColor(source)
         guard brand.chroma >= Self.grayBelow else { return nil }
-        return LogoColor(lightness: dark ? 0.285 : 0.94, chroma: dark ? 0.055 : 0.045, hue: brand.hue).rgb
+        // white or black on top would wash the hue out, so the aired part is a richer shade of it.
+        let (lightness, chroma) = dark ? (aired ? (0.36, 0.085) : (0.285, 0.055)) : (aired ? (0.9, 0.08) : (0.94, 0.045))
+        return LogoColor(lightness: lightness, chroma: chroma, hue: Self.tileHue(brand)).rgb
     }
 
     /// The canvas's width over its height.
     public var aspect: Double { Double(width) / Double(height) }
 
-    /// The tile in a color the logo does not have, such as the one behind an
-    /// older version of it. Nil when white is hard to read on it, or when it
+    /// The tile in the brand color of another version of the logo, for white
+    /// artwork that has none. Nil when white is hard to read on it, or when it
     /// is as gray as the neutral tile.
-    public func recolored(_ color: RGB) -> LogoTile? {
-        guard isWhite, color.chroma > 40, LogoColor.whiteContrast(color) >= Self.contrast else { return nil }
+    public func recolored(like other: LogoTile) -> LogoTile? {
+        // a picture can have any color, and paper has none.
+        let brand: RGB? = switch other.route {
+        case .border, .redrawn: other.accent ?? other.color
+        case .plain: other.isCard ? other.accent : nil
+        case .picture, .paper, .whitened: nil
+        }
+        guard isWhite, let color = brand, color.chroma > 40, LogoColor.whiteContrast(color) >= Self.contrast else { return nil }
         var tile = self
         tile.color = color
         return tile
@@ -103,6 +111,10 @@ public struct LogoTile: Codable, Equatable, Sendable {
     private static let colorfulAbove = 0.04
     /// The WCAG floor for a graphic. By APCA it is at least 61 on every hue, and 45 is enough for one.
     private static let contrast = 3.0
+    /// The tiles for a logo in its own colors, the lightest and richest first.
+    private static let grounds: [(lightness: Double, chroma: Double)] = [(0.37, 0.105), (0.34, 0.09), (0.31, 0.075), (0.28, 0.055)]
+    /// How much harder to read than on the darkest one the logo may be.
+    private static let readingLoss = 0.05
     private static let borderShare = 0.6
     private static let darkInkShare = 0.35
     private static let hiddenShare = 0.1
@@ -113,6 +125,8 @@ public struct LogoTile: Codable, Equatable, Sendable {
     private static let blurredAbove = 0.5
     /// The hues that turn to olive and mustard in the dark: gold, yellow and lime.
     private static let olive = 65.0..<131.0
+    /// Yellow, and the hue of gold for a dark tile of it.
+    private static let yellow = 88.0..<118.0
 
     // MARK: Routes
 
@@ -133,7 +147,7 @@ public struct LogoTile: Codable, Equatable, Sendable {
 
     /// A white or gray tile says nothing about the channel, so the guide needs the logo's own color.
     private static func withAccent(_ tile: LogoTile?, _ canvas: LogoCanvas) -> LogoTile? {
-        guard var tile, tile.color.map({ LogoColor($0).chroma < grayBelow }) ?? true else { return tile }
+        guard var tile, tile.accent == nil, tile.color.map({ LogoColor($0).chroma < grayBelow }) ?? true else { return tile }
         tile.accent = mainColor(LogoTally(canvas))
         return tile
     }
@@ -146,27 +160,29 @@ public struct LogoTile: Codable, Equatable, Sendable {
         if flat.map({ canvas.seam(on: $0) >= seamShare }) ?? true, let picture = source.picture(border: border) {
             return drawn(.picture, nil, picture, .full)
         }
-        guard var color = flat ?? border else {
-            var tile = original(.plain, bannerColor(source), source, source.ink() ?? .full)
+        guard let color = flat ?? border else {
+            let tally = LogoTally(source), brand = bannerColor(tally)
+            var tile = original(.plain, brand.map { ground(for: $0, tally) }, source, source.ink() ?? .full)
+            tile.accent = brand
             tile.isCard = true
             return tile
         }
-        if max(color.red, color.green, color.blue) < 0x20 {
-            // Move the black edge and its glow together so the edge meets the tile.
-            let background = bannerColor(canvas) ?? base
-            canvas.lift(from: color, to: background)
-            color = background
+        guard max(color.red, color.green, color.blue) < 0x20 else {
+            return canvas.ink(filled: true).map { drawn(.border, color, canvas, $0) }
         }
-        return canvas.ink(filled: true).map { drawn(.border, color, canvas, $0) }
+        // Move the black edge and its glow together so the edge meets the tile.
+        let tally = LogoTally(canvas), brand = bannerColor(tally), background = brand.map { ground(for: $0, tally) } ?? base
+        canvas.lift(from: color, to: background)
+        guard var tile = canvas.ink(filled: true).map({ drawn(.border, background, canvas, $0) }) else { return nil }
+        tile.accent = brand
+        return tile
     }
 
     /// A filled card or a banner on black can still have one strong brand color.
-    /// Keep the artwork intact, including small numbers and gradients.
-    private static func bannerColor(_ canvas: LogoCanvas) -> RGB? {
-        let tally = LogoTally(canvas)
+    private static func bannerColor(_ tally: LogoTally) -> RGB? {
         guard let accent = tally.accent, Double(tally.colored) >= Double(tally.opaque) * colorfulAbove,
               Double(tally.likeAccent) >= Double(tally.colored) * accentShareBelow else { return nil }
-        return tinted(accent)
+        return accent
     }
 
     /// A logo on clear space. An `isCut` logo had a white sheet behind it, and
@@ -229,7 +245,7 @@ public struct LogoTile: Codable, Equatable, Sendable {
             tile.isLostOnDark = true
             return tile
         }
-        let tint = mainColor(tally).map(tinted)
+        let tint = mainColor(tally).map { ground(for: $0, tally) }
         guard hasDarkLettering || isCut else { return original(.plain, tint, source, bounds) }
         // black lettering turns white beside a colored sign, as brands do it themselves on black.
         if hasDarkLettering { parts.swap(&canvas, white: base) { $0.isDarkLettering } }
@@ -264,49 +280,17 @@ public struct LogoTile: Codable, Equatable, Sendable {
         return against < 1.8 ? (accent, black) : (color.moved(toWhiteContrast: contrast).rgb, white)
     }
 
-    /// The neutral tile with a little of the logo's color, and no lighter or
-    /// darker. Every hue gives the same share of what it has at that lightness.
-    static func tinted(_ color: RGB) -> RGB {
-        let color = LogoColor(color)
-        var tint = LogoColor(lightness: LogoColor(base).lightness, chroma: 0, hue: color.hue)
-        tint.chroma = tint.mostChroma * min(0.4, color.richness * 0.5)
-        return tint.rgb
+    /// The tile for a logo that keeps its own colors: its hue, as light and as rich as the logo still reads on.
+    private static func ground(for brand: RGB, _ tally: LogoTally) -> RGB {
+        let brand = LogoColor(brand)
+        // no richer than the logo itself, or a dusty beige would sit on orange.
+        let shades = grounds.map { LogoColor(lightness: $0.lightness, chroma: min($0.chroma, brand.chroma * 0.8), hue: tileHue(brand)).rgb }
+        let darkest = shades[shades.count - 1], least = tally.reads(on: darkest, contrast) - readingLoss
+        return shades.first { tally.reads(on: $0, contrast) >= least } ?? darkest
     }
 
-    /// A static background behind the original mark. Filled pictures and
-    /// banners already have an edge color that must meet the tile exactly.
-    public struct Background: Equatable, Sendable {
-        public enum Style: Sendable { case diagonal, corner, glow }
-        public let style: Style
-        public let colors: [RGB]
-    }
-
-    public var background: Background? {
-        guard let color, route == .redrawn || (route == .plain && !isWhite) else { return nil }
-        let brand = LogoColor(color), richness = brand.richness
-        func shade(_ change: Double, _ strength: Double = 1) -> RGB {
-            var stop = LogoColor(lightness: min(1, max(0, brand.lightness + change)), chroma: 0, hue: brand.hue)
-            stop.chroma = stop.mostChroma * min(1, richness * strength)
-            return stop.rgb
-        }
-        if route == .redrawn {
-            // Move away from the ink, so neither end sacrifices contrast.
-            let whiteInk = LogoColor.whiteContrast(color) >= Self.contrast
-            let end = shade(whiteInk ? -0.085 : 0.055)
-            return Background(style: .diagonal, colors: whiteInk ? [color, color, end] : [end, color, color])
-        }
-        if isCard && aspect >= 3 {
-            // A soft band the height of the wordmark. Sample a Gaussian once
-            // instead of blurring an image on each frame of a scroll.
-            let colors = (-4...4).map { row in
-                let weight = exp(-Double(row * row) / 7)
-                return shade(0.07 + 0.09 * weight, 1.5 + 0.5 * weight)
-            }
-            return Background(style: .glow, colors: colors)
-        }
-        // Leave the middle dark for colored lettering and small channel numbers.
-        return Background(style: .corner, colors: [shade(0.115, 1.9), color])
-    }
+    /// A dark or a pale yellow is olive to the eye, and nobody's logo is. Gold is the yellow of the dark.
+    private static func tileHue(_ brand: LogoColor) -> Double { yellow.contains(brand.hue) ? yellow.lowerBound : brand.hue }
 
     // MARK: Placement
 

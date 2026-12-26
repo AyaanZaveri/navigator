@@ -23,6 +23,8 @@ enum LogoBit {
 private struct Reading {
     var bits: UInt8 = 0
     var isDark = false, isDim = false
+    /// How much light it gives off, from 0 to 255.
+    var light = 0
     // chroma, not saturation: pale pink and pure red are equally saturated.
     var chroma = 0
 
@@ -33,8 +35,10 @@ private struct Reading {
         chroma = high - low
         // the chroma over what that lightness leaves room for. near black and near white have no color to the eye.
         let hasColor = chroma * 4 > 255 - abs(sum - 255) && sum > 61 && sum < 485
+        let luminance = 0.2126 * linear[red] + 0.7152 * linear[green] + 0.0722 * linear[blue]
+        light = Int(luminance * 255 + 0.5)
         // how light a color is, by the contrast of white on it.
-        let contrast = 1.05 / (0.2126 * linear[red] + 0.7152 * linear[green] + 0.0722 * linear[blue] + 0.05)
+        let contrast = 1.05 / (luminance + 0.05)
         isDark = contrast > 4.8
         isDim = contrast > 1.6
         bits = hasColor || contrast > 3.95 ? LogoBit.mark : LogoBit.light
@@ -61,10 +65,15 @@ struct LogoTally {
     var main: LogoTile.RGB?
     /// Where the logo is inside its canvas. Nil when there is nothing.
     var ink: WordmarkBounds?
+    /// How many pixels give off how much light, from 0 to 255.
+    private var lights = [Int](repeating: 0, count: 256)
 
     private static let nearHue = 45.0
     /// A red and navy crest has 59% in one family, and a peacock at most 30%.
     private static let mainShare = 0.4
+    /// How much the hues of a logo with a main color agree at least, on a side of the color circle or on a
+    /// line through it. Blue beside orange is on one line, and the feathers of a peacock point every way.
+    private static let oneSide = 0.3, oneLine = 0.6
 
     /// Colors that share the upper half of each channel: how much they cover, and the sum of their pixels.
     private struct Group {
@@ -106,6 +115,7 @@ struct LogoTally {
                             opaque += run
                             if reading.isDark { dark += run }
                             if reading.isDim { dim += run }
+                            lights[reading.light] += run
                             guard reading.bits & LogoBit.color != 0 else { continue }
                             colored += run
                             // by rgb chroma: the most that oklch has is twice as much for blue as for
@@ -127,8 +137,18 @@ struct LogoTally {
         readHues(groups)
     }
 
+    /// How well the logo reads on a tile, from 0 to 1. A pixel counts in full from this contrast up.
+    func reads(on tile: LogoTile.RGB, _ contrast: Double) -> Double {
+        let ground = 1.05 / LogoColor.whiteContrast(tile)
+        let sum = lights.enumerated().reduce(0.0) { sum, part in
+            let light = Double(part.offset) / 255 + 0.05
+            return sum + Double(part.element) * min(1, (max(light, ground) / min(light, ground) - 1) / (contrast - 1))
+        }
+        return sum / Double(max(1, opaque))
+    }
+
     private mutating func readHues(_ groups: [Group]) {
-        var main = Group(), hues: [(hue: Double, count: Int)] = [], x = 0.0, y = 0.0
+        var main = Group(), hues: [(hue: Double, count: Int)] = [], x = 0.0, y = 0.0, lineX = 0.0, lineY = 0.0
         for group in groups where group.count > 0 {
             if group.weight > main.weight { main = group }
             let hue = LogoColor(group.color).hue
@@ -136,12 +156,16 @@ struct LogoTally {
             // hues are angles and add up as directions: 359 and 1 are both red.
             x += cos(hue * .pi / 180) * Double(group.count)
             y += sin(hue * .pi / 180) * Double(group.count)
+            // twice the angle puts opposite hues in one place.
+            lineX += cos(hue * .pi / 90) * Double(group.count)
+            lineY += sin(hue * .pi / 90) * Double(group.count)
         }
         guard main.count > 0 else { return }
         accent = main.color
         let hue = LogoColor(main.color).hue
         for other in hues where LogoColor.turn(other.hue, hue) <= Self.nearHue { likeAccent += other.count }
         spread = 1 - hypot(x, y) / Double(colored)
+        guard hypot(x, y) >= Double(colored) * Self.oneSide || hypot(lineX, lineY) >= Double(colored) * Self.oneLine else { return }
         if likeAccent * 2 >= colored { return self.main = accent }
         // 10 degrees in a part, and a family is five parts wide.
         var parts = [Int](repeating: 0, count: 36)

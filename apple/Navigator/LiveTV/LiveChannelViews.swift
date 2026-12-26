@@ -55,20 +55,7 @@ struct LiveChannelLogo: View {
         let logo = display.shown(channel, source: settings.channelLogoSource)
         let missed = display.loaded?.key == key
         ZStack {
-            Self.emptyColor
-            if let background = logo?.background {
-                let colors = background.colors.map(Color.init)
-                switch background.style {
-                case .diagonal:
-                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                case .corner:
-                    RadialGradient(colors: colors, center: .topLeading, startRadius: 0, endRadius: size.width * 0.72)
-                case .glow:
-                    LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
-                }
-            } else if let color = logo?.tile.color {
-                Color(color)
-            }
+            Color(logo?.tile.color ?? LogoTile.base)
             if let logo {
                 artwork(logo).transition(.opacity)
             } else if missed {

@@ -41,6 +41,9 @@ private class Reading {
   var isDark = false
   var isDim = false
 
+  /** How much light it gives off, from 0 to 255. */
+  var light = 0
+
   // chroma, not saturation: pale pink and pure red are equally saturated.
   var chroma = 0
 
@@ -49,8 +52,10 @@ private class Reading {
     chroma = chromaOf(rgb)
     // the chroma over what that lightness leaves room for. near black and near white have no color to the eye.
     val hasColor = chroma * 4 > 255 - abs(sum - 255) && sum > 61 && sum < 485
+    val luminance = LogoColor.luminance(rgb)
+    light = (luminance * 255 + 0.5).toInt()
     // how light a color is, by the contrast of white on it.
-    val contrast = LogoColor.whiteContrast(rgb)
+    val contrast = 1.05 / (luminance + 0.05)
     isDark = contrast > 4.8
     isDim = contrast > 1.6
     bits = if (hasColor || contrast > 3.95) LogoBit.mark else LogoBit.light
@@ -87,6 +92,9 @@ internal class LogoTally(canvas: LogoCanvas) {
 
   /** Where the logo is inside its canvas. Null when there is nothing. */
   val ink: WordmarkBounds?
+
+  /** How many pixels give off how much light, from 0 to 255. */
+  private val lights = IntArray(256)
 
   init {
     val width = canvas.width
@@ -129,6 +137,7 @@ internal class LogoTally(canvas: LogoCanvas) {
         opaque += run
         if (reading.isDark) dark += run
         if (reading.isDim) dim += run
+        lights[reading.light] += run
         if (reading.bits and LogoBit.color == 0) continue
         colored += run
         // by rgb chroma: the most that oklch has is twice as much for blue as for
@@ -148,11 +157,24 @@ internal class LogoTally(canvas: LogoCanvas) {
     readHues(weights, counts) { packRGB(reds[it] / counts[it], greens[it] / counts[it], blues[it] / counts[it]) }
   }
 
+  /** How well the logo reads on a tile, from 0 to 1. A pixel counts in full from this contrast up. */
+  fun reads(tile: Int, contrast: Double): Double {
+    val ground = 1.05 / LogoColor.whiteContrast(tile)
+    var sum = 0.0
+    for (offset in lights.indices) {
+      val light = offset.toDouble() / 255 + 0.05
+      sum += lights[offset].toDouble() * min(1.0, (max(light, ground) / min(light, ground) - 1) / (contrast - 1))
+    }
+    return sum / max(1, opaque).toDouble()
+  }
+
   private inline fun readHues(weights: LongArray, counts: IntArray, color: (Int) -> Int) {
     val hues = DoubleArray(counts.size)
     var main = -1
     var x = 0.0
     var y = 0.0
+    var lineX = 0.0
+    var lineY = 0.0
     for (group in counts.indices) {
       if (counts[group] == 0) continue
       if (weights[group] > (if (main < 0) 0L else weights[main])) main = group
@@ -161,11 +183,15 @@ internal class LogoTally(canvas: LogoCanvas) {
       // hues are angles and add up as directions: 359 and 1 are both red.
       x += cos(hue * PI / 180) * counts[group].toDouble()
       y += sin(hue * PI / 180) * counts[group].toDouble()
+      // twice the angle puts opposite hues in one place.
+      lineX += cos(hue * PI / 90) * counts[group].toDouble()
+      lineY += sin(hue * PI / 90) * counts[group].toDouble()
     }
     if (main < 0) return
     accent = color(main)
     for (group in counts.indices) if (counts[group] > 0 && LogoColor.turn(hues[group], hues[main]) <= nearHue) likeAccent += counts[group]
     spread = 1 - hypot(x, y) / colored.toDouble()
+    if (hypot(x, y) < colored.toDouble() * oneSide && hypot(lineX, lineY) < colored.toDouble() * oneLine) return
     if (likeAccent * 2 >= colored) {
       this.main = accent
       return
@@ -196,6 +222,13 @@ internal class LogoTally(canvas: LogoCanvas) {
 
     /** A red and navy crest has 59% in one family, and a peacock at most 30%. */
     const val mainShare = 0.4
+
+    /**
+     * How much the hues of a logo with a main color agree at least, on a side of the color circle or on a
+     * line through it. Blue beside orange is on one line, and the feathers of a peacock point every way.
+     */
+    const val oneSide = 0.3
+    const val oneLine = 0.6
   }
 }
 

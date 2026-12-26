@@ -40,9 +40,11 @@ public class LiveListings internal constructor(
     val listings = if (source == ChannelLogoSource.iptvEPG) directory.listings(channels.map { it.identity }) else emptyMap()
     return channels.map { channel ->
       val listing = listings[channel.identity]
-      val name = listing?.name ?: if (source == ChannelLogoSource.server) channel.serverName else channel.plainName
-      // the server's program would give way to the listing's a moment later.
-      val current = channel.current?.takeIf { listing == null || it.isListed }
+      // the provider's name is as good as one that a machine wrote.
+      val listed = listing?.takeIf { it.isCurated }?.name
+      val name = listed ?: if (source == ChannelLogoSource.server) channel.serverName else channel.plainName
+      // the program of the guide that the row gets, so it does not change a moment later.
+      val current = if (listing != null && schedules.has(listing)) schedules.airing(listing, Instant.now())?.on(channel.id) else channel.current
       channel.copy(listing = listing, name = name, current = current)
     }
   }

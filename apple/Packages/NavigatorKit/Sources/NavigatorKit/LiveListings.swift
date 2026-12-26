@@ -50,14 +50,21 @@ public final class LiveListings: LiveTVSource {
     public func named(_ channels: [LiveChannel]) async -> [LiveChannel] {
         let source = source
         let listings = source == .iptvEPG ? await directory.listings(for: channels.map(\.identity)) : [:]
-        return channels.map { channel in
-            var channel = channel
+        var named: [LiveChannel] = []
+        for var channel in channels {
             channel.listing = listings[channel.identity]
-            channel.name = channel.listing?.name ?? (source == .server ? channel.serverName : channel.plainName)
-            // the server's program would give way to the listing's a moment later.
-            if let program = channel.current, channel.listing != nil, !program.isListed { channel.current = nil }
-            return channel
+            // the provider's name is as good as one that a machine wrote.
+            let listed = channel.listing.flatMap { $0.isCurated ? $0.name : nil }
+            channel.name = listed ?? (source == .server ? channel.serverName : channel.plainName)
+            // the program of the guide that the row gets, so it does not change a moment later.
+            if let listing = channel.listing, await schedules.has(listing) {
+                let airs = channel.airs
+                channel.current = await schedules.airing(on: listing, at: .now)?.on(channel.id)
+                channel.airs = airs
+            }
+            named.append(channel)
         }
+        return named
     }
 
     public func livePrograms(for channels: [LiveChannel], from: Date, to: Date) async throws -> [LiveProgram] {

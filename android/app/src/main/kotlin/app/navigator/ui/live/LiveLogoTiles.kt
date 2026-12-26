@@ -10,10 +10,12 @@ import app.navigator.core.ArtworkSize
 import app.navigator.core.ChannelLogoCatalog
 import app.navigator.core.ChannelLogoSource
 import app.navigator.core.EPGDirectory
+import app.navigator.core.EPGListing
 import app.navigator.core.ImageRef
 import app.navigator.core.JellyfinService
 import app.navigator.core.LiveChannel
 import app.navigator.core.LogoTile
+import app.navigator.core.logos
 import app.navigator.core.runCatchingCancellable
 import app.navigator.ui.components.ImagePipeline
 import coil3.request.CachePolicy
@@ -33,6 +35,7 @@ import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -50,7 +53,6 @@ class LiveLogoTile(
   /** Where the logo came from. */
   val url: String?,
 ) {
-  val background = tile.background
   val image: ImageBitmap = bitmap.asImageBitmap()
 
   // Reuse the colors after a scroll. Only the guide needs them.
@@ -62,18 +64,14 @@ class LiveLogoTile(
 
 // parity: browse.live-tv
 /**
- * Finds the best logo for each channel, measures it once and keeps the
- * finished tile, in memory and on disk ([LiveLogoFiles]). Port of
- * `LiveLogoTiles.swift`. The server's own logo wins while it is sharp
- * enough, because an owner may have chosen it. A small or missing one gives
- * way to [ChannelLogoCatalog]. Settings can put IPTV-EPG first, or keep to
- * the server.
+ * Finds the best logo for each channel ([ChannelLogoSource.logos]), measures
+ * it once and keeps the finished tile, in memory and on disk
+ * ([LiveLogoFiles]). A tile on screen never changes to another logo: what a
+ * later look finds is for the next launch. Port of `LiveLogoTiles.swift`.
  *
  * Every call happens on the main thread; the slow work does not.
  */
 class LiveLogoTiles private constructor(private val context: Context) {
-  private class Found(val image: Bitmap, val width: Int)
-
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   // by size and not count: a tile is about 200 kB, so this keeps some 300. less on a phone with a small heap.
@@ -88,6 +86,9 @@ class LiveLogoTiles private constructor(private val context: Context) {
   private val upcoming = ArrayDeque<Pending>()
   private var workers = 0
   private var source = ChannelLogoSource.automatic
+
+  /** The last of the old tiles in line for a new look. */
+  private var renewal: Job? = null
 
   /**
    * One address for each logo file. A channel and its SD copy have the same
@@ -140,118 +141,105 @@ class LiveLogoTiles private constructor(private val context: Context) {
 
   private suspend fun find(channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?): LiveLogoTile? {
     val key = key(channel, source)
-    files.read(key)?.let {
-      cache.put(key, it)
-      return it
+    files.read(key)?.let { (saved, isDue) ->
+      cache.put(key, saved)
+      if (isDue) renew(channel, source, service)
+      return saved
     }
-    val server = serverURL(channel, service)
-    // Automatic compares both sources. IPTV-EPG only needs the server for
-    // a missing mark or a white mark that can borrow the banner's color.
-    val automatic = if (source == ChannelLogoSource.automatic) scope.async { load(server) } else null
-    val prefersPublic = source == ChannelLogoSource.iptvEPG
-    val guide = if (prefersPublic) EPGDirectory.shared.logo(channel.serverName) else null
-    val primary = guide?.let { publicTile(it) }
-    val match = if (primary == null && source != ChannelLogoSource.server) {
-      withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel.serverName) }?.takeUnless { it.url == guide }
-    } else null
-    val exact = match?.takeUnless { it.isSeries }?.url
-    val sharp = primary ?: exact?.let { publicTile(it) }
-    val missed = (guide != null && primary == null) || (exact != null && sharp == null)
-    if (sharp != null && (!sharp.tile.isWhite || server == null)) {
-      if (automatic != null) {
-        cache.put(key, sharp)
-        scope.launch { settle(sharp, server, automatic, key) }
-      } else if (!missed) {
-        keep(sharp, key)
+    val found = look(channel, source, service) ?: return null
+    cache.put(key, found)
+    return found
+  }
+
+  /** Looks again for the logo of a tile that is old, for the next launch. */
+  private fun renew(channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) {
+    // one at a time: a month after the first launch, every tile is old.
+    val previous = renewal
+    renewal = scope.launch {
+      previous?.join()
+      runCatchingCancellable { look(channel, source, service) }
+    }
+  }
+
+  /** Finds the logo and saves its tile. */
+  private suspend fun look(channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?): LiveLogoTile? {
+    val key = key(channel, source)
+    val own = channel.logos.mapNotNull { serverURL(it, service) }
+    // an address that did not answer may have had a better logo.
+    var isSure = true
+    var listing: EPGListing? = null
+    if (source == ChannelLogoSource.iptvEPG) {
+      // the list of a country comes from the network once a week, and the site can be down.
+      val asked = scope.async { runCatchingCancellable { EPGDirectory.shared.listing(channel.identity) } }
+      val known = withTimeoutOrNull(LIST_WAIT_MILLIS) { asked.await() }
+      if (known != null && known.isSuccess) listing = known.getOrNull() else isSure = false
+    }
+    val match = if (source == ChannelLogoSource.server) null else withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel) }
+    var first: LiveLogoTile? = null
+    for (url in source.logos(own, match, listing)) {
+      first = tile(url)
+      if (first != null) break
+      isSure = false
+    }
+    val found = first ?: return null
+
+    val others = own.filter { it != found.url }
+    if (!found.tile.isWhite || others.isEmpty()) {
+      files.write(found, key, isSure)
+      return found
+    }
+    // white artwork takes the color of the server's picture. a host can need ten
+    // seconds for that, and an empty tile says nothing, so a late one is for the next launch.
+    val colored = scope.async {
+      val (tile, answered) = color(found, others)
+      files.write(tile, key, isSure && answered)
+      tile
+    }
+    return withTimeoutOrNull(COLOR_WAIT_MILLIS) { colored.await() } ?: found
+  }
+
+  private suspend fun tile(url: String): LiveLogoTile? = load(url)?.let { make(it) }?.from(url)
+
+  /** White artwork on the color of the first picture that has one, and whether every picture answered. */
+  private suspend fun color(white: LiveLogoTile, pictures: List<String>): Pair<LiveLogoTile, Boolean> {
+    var answered = true
+    for (url in pictures) {
+      val picture = tile(url)
+      if (picture == null) {
+        answered = false
+        continue
       }
-      return sharp
+      white.tile.recolored(like = picture.tile)?.let { return LiveLogoTile(it, white.bitmap, white.url) to true }
     }
-
-    val file = automatic ?: scope.async { load(server) }
-    val series = match?.takeIf { it.isSeries }?.url
-    val finished = scope.async { finish(prefersPublic, series, sharp, server, file, key, missed) }
-    if (sharp == null) return finished.await()
-    // a host can take ten seconds or more, and an empty tile says nothing.
-    // the tile with its color is for the next look.
-    val shown = withTimeoutOrNull(COLOR_WAIT_MILLIS) { finished.await() } ?: sharp
-    if (cache.get(key) == null) cache.put(key, shown)
-    return shown
-  }
-
-  private suspend fun publicTile(url: String): LiveLogoTile? = load(url)?.let { make(it) }?.from(url)
-
-  private suspend fun finish(
-    prefersPublic: Boolean,
-    series: String?,
-    sharp: LiveLogoTile?,
-    server: String?,
-    file: Deferred<Found?>,
-    key: String,
-    missed: Boolean,
-  ): LiveLogoTile? {
-    val own = file.await()
-    var made = own?.let { make(it) }?.from(server)
-    if (sharp != null && (made == null || (own?.width ?: 0) < ChannelLogoCatalog.sharpWidth || prefersPublic)) {
-      val color = made?.tile?.takeIf { it.route == LogoTile.Route.border }?.color
-      val tile = color?.let { sharp.tile.recolored(it) } ?: sharp.tile
-      made = LiveLogoTile(tile, sharp.bitmap, sharp.url)
-    } else if (made == null && series != null) {
-      made = publicTile(series)
-    }
-    // Never save a fallback after a failed request. The next look can retry.
-    if (made != null && !missed && (own != null || server == null)) keep(made, key)
-    return made
-  }
-
-  /**
-   * The server's own logo comes later than the one on screen. When it is
-   * sharp it is the owner's choice, and the next look shows it. A change
-   * under the viewer's eyes would only be a flash.
-   */
-  private suspend fun settle(shown: LiveLogoTile, server: String?, file: Deferred<Found?>, key: String) {
-    val own = file.await()
-    if (own == null) {
-      if (server == null) keep(shown, key)
-      return
-    }
-    val made = if (own.width >= ChannelLogoCatalog.sharpWidth) make(own)?.from(server) else null
-    keep(made ?: shown, key)
-  }
-
-  private fun keep(tile: LiveLogoTile, key: String) {
-    cache.put(key, tile)
-    scope.launch { files.write(tile, key) }
+    return white to answered
   }
 
   /** A picture for the loading screen and the lock screen, which draw a logo without its tile. */
   fun artworkURL(channel: LiveChannel, service: JellyfinService?): String? {
     // black lettering is lost there, so such a logo stays with the server's version.
     val known = cached(channel, source)?.takeUnless { it.tile.isLostOnDark }
-    return known?.url ?: serverURL(channel, service)
+    return known?.url ?: channel.logo?.let { serverURL(it, service) }
   }
 
   /** One size everywhere: large enough to see whether the file itself is sharp. */
-  private fun serverURL(channel: LiveChannel, service: JellyfinService?): String? {
-    val logo: ImageRef = channel.logo ?: return null
+  private fun serverURL(logo: ImageRef, service: JellyfinService?): String? {
     return addresses.getOrPut(logo.tag) { service?.imageURL(logo, maxWidth = ArtworkSize.tier(720.0)) }
   }
 
   /** The file's own pixels. They go into a tile and are not kept, so they never push a poster out of the image cache. */
-  private suspend fun load(url: String?): Found? {
+  private suspend fun load(url: String): Bitmap? {
     val loader = ImagePipeline.shared?.imageLoader ?: return null
     val request = ImageRequest.Builder(context)
-      .data(url ?: return null)
+      .data(url)
       .size(Size.ORIGINAL)
       .precision(Precision.INEXACT)
       .allowHardware(false)
       .memoryCachePolicy(CachePolicy.DISABLED)
       .build()
-    val image = (loader.execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null
-    return Found(image, image.width)
+    return (loader.execute(request) as? SuccessResult)?.image?.toBitmap()
   }
 
-  private suspend fun make(found: Found): LiveLogoTile? = withContext(Dispatchers.Default) {
-    val source = found.image
+  private suspend fun make(source: Bitmap): LiveLogoTile? = withContext(Dispatchers.Default) {
     if (source.width <= 0 || source.height <= 0) return@withContext null
     val scale = min(1.0, LogoTile.maxEdge.toDouble() / max(source.width, source.height))
     // the small copy even when nothing changed, so a large file is not
@@ -277,7 +265,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
 
   companion object {
     private const val WORKER_LIMIT = 10
-    private const val COLOR_WAIT_MILLIS = 200L
+    private const val LIST_WAIT_MILLIS = 3_000L
+    private const val COLOR_WAIT_MILLIS = 1_000L
 
     /** Set once by `AppContainer.create`. Null in previews and JVM tests. */
     var shared: LiveLogoTiles? = null
@@ -301,11 +290,11 @@ private class LiveLogoFiles(private val caches: File) {
   @Serializable
   private class Saved(val tile: LogoTile, val url: String? = null)
 
-  /** In the cache folder, which android empties when space is short. Old tiles go once per launch. */
+  /** In the cache folder, which android empties when space is short. Tiles that nobody saw for two months go once per launch. */
   private val folder: File by lazy {
     caches.listFiles { file -> file.name.startsWith("channel-tiles-") && file.name != NAME }?.forEach { it.deleteRecursively() }
     val folder = File(caches, NAME).apply { mkdirs() }
-    val oldest = System.currentTimeMillis() - LIFE_MILLIS
+    val oldest = System.currentTimeMillis() - LIFE_MILLIS * 2
     folder.listFiles().orEmpty().map { it to it.lastModified() }.sortedByDescending { it.second }
       .forEachIndexed { index, (file, time) -> if (index >= LIMIT || time < oldest) file.delete() }
     folder
@@ -315,7 +304,8 @@ private class LiveLogoFiles(private val caches: File) {
   private fun file(key: String): File =
     File(folder, MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
 
-  suspend fun read(key: String): LiveLogoTile? = withContext(Dispatchers.IO) {
+  /** A saved tile, and whether to look for its logo again. */
+  suspend fun read(key: String): Pair<LiveLogoTile, Boolean>? = withContext(Dispatchers.IO) {
     runCatchingCancellable {
       val file = file(key)
       if (!file.exists()) return@runCatchingCancellable null
@@ -323,12 +313,12 @@ private class LiveLogoFiles(private val caches: File) {
         val saved = json.decodeFromString<Saved>(input.readUTF())
         val bitmap = BitmapFactory.decodeStream(input) ?: return@use null
         bitmap.prepareToDraw()
-        LiveLogoTile(saved.tile, bitmap, saved.url)
+        LiveLogoTile(saved.tile, bitmap, saved.url) to (file.lastModified() < System.currentTimeMillis() - LIFE_MILLIS)
       }
     }.getOrNull()
   }
 
-  suspend fun write(tile: LiveLogoTile, key: String) {
+  suspend fun write(tile: LiveLogoTile, key: String, isSure: Boolean) {
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
         val file = file(key)
@@ -338,17 +328,25 @@ private class LiveLogoFiles(private val caches: File) {
           output.writeUTF(json.encodeToString(Saved(tile.tile, tile.url)))
           tile.bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
         }
-        if (!part.renameTo(file)) part.delete()
+        if (!part.renameTo(file)) {
+          part.delete()
+        } else if (!isSure) {
+          // an earlier date, so its month ends a day from now.
+          file.setLastModified(System.currentTimeMillis() + SHORT_LIFE_MILLIS - LIFE_MILLIS)
+        }
       }
     }
   }
 
   private companion object {
-    /** Change the number when a rule in `LogoTile`, [LiveLogoTiles] or `ChannelName` changes. */
-    const val NAME = "channel-tiles-8"
+    /** Change the number when a rule in `LogoTile`, [LiveLogoTiles], `ChannelIdentity` or `ChannelLogoCatalog` changes. */
+    const val NAME = "channel-tiles-9"
 
-    /** A channel can change its logo, so a tile is made again after a month. */
+    /** A channel can change its logo, so the app looks again after a month. */
     const val LIFE_MILLIS = 30L * 24 * 60 * 60 * 1000
+
+    /** The same for a tile that a better logo may replace. */
+    const val SHORT_LIFE_MILLIS = 24L * 60 * 60 * 1000
     const val LIMIT = 4000
     val json = Json { ignoreUnknownKeys = true }
   }

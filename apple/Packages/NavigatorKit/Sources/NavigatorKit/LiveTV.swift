@@ -66,6 +66,12 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
         versions.enumerated().sorted { ($1.element.quality.rank, $0.offset) < ($0.element.quality.rank, $1.offset) }.map(\.element)
     }
 
+    /// The server's pictures of it, one for each file. A copy can have one where the first is dead.
+    public var logos: [ImageRef] {
+        var seen: Set<String> = []
+        return Array(versions.compactMap(\.logo).filter { seen.insert($0.tag).inserted }.prefix(3))
+    }
+
     /// The viewer marked this one or a copy.
     public var hasFavorite: Bool { isFavorite || copies.contains(where: \.isFavorite) }
 

@@ -11,7 +11,6 @@ struct LiveLogoTile: Sendable {
     /// Where the logo came from.
     var url: URL?
 
-    let background: LogoTile.Background?
     let darkTint: LogoTile.RGB?
     let lightTint: LogoTile.RGB?
 
@@ -19,7 +18,6 @@ struct LiveLogoTile: Sendable {
         self.tile = tile
         self.image = image
         self.url = url
-        background = tile.background
         darkTint = tile.guideTint(dark: true)
         lightTint = tile.guideTint(dark: false)
     }
@@ -28,11 +26,10 @@ struct LiveLogoTile: Sendable {
 }
 
 // parity: browse.live-tv
-/// Finds the best logo for each channel, measures it once and keeps the
-/// finished tile, in memory and on disk (`LiveLogoFiles`). The server's own logo wins while it is sharp enough,
-/// because an owner may have chosen it. A small or missing one gives way to
-/// `ChannelLogoCatalog`. Settings can put IPTV-EPG first, or keep to the
-/// server.
+/// Finds the best logo for each channel (`ChannelLogoSource.logos`), measures
+/// it once and keeps the finished tile, in memory and on disk
+/// (`LiveLogoFiles`). A tile on screen never changes to another logo: what a
+/// later look finds is for the next launch.
 @MainActor
 final class LiveLogoTiles {
     static let shared = LiveLogoTiles()
@@ -49,6 +46,8 @@ final class LiveLogoTiles {
     private var workers = 0
     private static let workerLimit = 10
     private var source = ChannelLogoSource.automatic
+    /// The last of the old tiles in line for a new look.
+    private var renewal: Task<Void, Never>?
     /// One address for each logo file. A channel and its SD copy have the same
     /// file, and a server gives it another address for each.
     private var addresses: [String: URL] = [:]
@@ -95,121 +94,108 @@ final class LiveLogoTiles {
 
     private func find(_ channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) async -> LiveLogoTile? {
         let key = Self.key(channel, source)
-        if let saved = await LiveLogoFiles.read(key as String) {
-            cache.setObject(Box(saved), forKey: key, cost: saved.cost)
+        if let (saved, isDue) = await LiveLogoFiles.read(key as String) {
+            hold(saved, key)
+            if isDue { renew(channel, source: source, service: service) }
             return saved
         }
-        let server = serverURL(channel, service: service)
-        // Automatic compares both sources. IPTV-EPG only needs the server for
-        // a missing mark or a white mark that can borrow the banner's color.
-        let automatic = source == .automatic ? Task { await Self.image(server) } : nil
-        let guide = source == .iptvEPG ? await EPGDirectory.shared.logo(for: channel.serverName) : nil
-        var sharp = await publicTile(guide)
-        var missed = guide != nil && sharp == nil
-        var series: URL?
-        if sharp == nil, source != .server, let match = await Self.match(channel.serverName), match.url != guide {
-            if match.isSeries {
-                series = match.url
-            } else {
-                sharp = await publicTile(match.url)
-                if sharp == nil { missed = true }
-            }
-        }
-        if let sharp, !sharp.tile.isWhite || server == nil {
-            if let automatic {
-                cache.setObject(Box(sharp), forKey: key, cost: sharp.cost)
-                Task { await settle(sharp, server: server, file: automatic, key: key) }
-            } else if !missed {
-                keep(sharp, key)
-            }
-            return sharp
-        }
-
-        let file = automatic ?? Task { await Self.image(server) }
-        let finished = Task {
-            await finish(prefersPublic: source == .iptvEPG, series: series, sharp: sharp, server: server, file: file, key: key, missed: missed)
-        }
-        guard let sharp else { return await finished.value }
-        // a host can take ten seconds or more, and an empty tile says nothing.
-        // the tile with its color is for the next look.
-        let (results, result) = AsyncStream<LiveLogoTile>.makeStream()
-        Task { result.yield(await finished.value ?? sharp); result.finish() }
-        Task {
-            try? await Task.sleep(for: Self.colorWait)
-            result.yield(sharp)
-            result.finish()
-        }
-        var iterator = results.makeAsyncIterator()
-        let shown = await iterator.next() ?? sharp
-        if cache.object(forKey: key) == nil { cache.setObject(Box(shown), forKey: key, cost: shown.cost) }
-        return shown
+        guard let found = await look(for: channel, source: source, service: service) else { return nil }
+        hold(found, key)
+        return found
     }
 
-    private static let colorWait: Duration = .milliseconds(200)
+    private func hold(_ tile: LiveLogoTile, _ key: NSString) { cache.setObject(Box(tile), forKey: key, cost: tile.cost) }
 
-    private func publicTile(_ url: URL?) async -> LiveLogoTile? {
-        guard let image = await Self.image(url), var tile = await Self.make(image) else { return nil }
+    /// Looks again for the logo of a tile that is old, for the next launch.
+    private func renew(_ channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) {
+        // one at a time: a month after the first launch, every tile is old.
+        renewal = Task(priority: .utility) { [previous = renewal] in
+            await previous?.value
+            _ = await look(for: channel, source: source, service: service)
+        }
+    }
+
+    /// Finds the logo and saves its tile.
+    private func look(for channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) async -> LiveLogoTile? {
+        let key = Self.key(channel, source) as String
+        let own = channel.logos.compactMap { serverURL($0, service: service) }
+        // an address that did not answer may have had a better logo.
+        var isSure = true
+        var listing: EPGListing?
+        if source == .iptvEPG {
+            // the list of a country comes from the network once a week, and the site can be down.
+            let asked = Task { try? Result<EPGListing?, any Error>.success(await EPGDirectory.shared.listing(of: channel.identity)) }
+            if case .success(let known)?? = await Self.answer(asked, within: Self.listWait) { listing = known } else { isSure = false }
+        }
+        let match = source == .server ? nil : await Self.match(channel)
+        var found: LiveLogoTile?
+        for url in source.logos(server: own, match: match, listing: listing) {
+            found = await tile(at: url)
+            if found != nil { break }
+            isSure = false
+        }
+        guard let found else { return nil }
+
+        let others = own.filter { $0 != found.url }
+        guard found.tile.isWhite, !others.isEmpty else {
+            await LiveLogoFiles.write(found, key, isSure: isSure)
+            return found
+        }
+        // white artwork takes the color of the server's picture. a host can need ten
+        // seconds for that, and an empty tile says nothing, so a late one is for the next launch.
+        let colored = Task { [isSure] in
+            let (tile, answered) = await color(found, like: others)
+            await LiveLogoFiles.write(tile, key, isSure: isSure && answered)
+            return tile
+        }
+        return await Self.answer(colored, within: Self.colorWait) ?? found
+    }
+
+    private static let listWait: Duration = .seconds(3)
+    private static let colorWait: Duration = .seconds(1)
+
+    /// The value of a task, or nil when it takes longer than `time`. The task goes on.
+    private static func answer<Value: Sendable>(_ task: Task<Value, Never>, within time: Duration) async -> Value? {
+        let (answers, answer) = AsyncStream<Value?>.makeStream()
+        let wait = Task {
+            guard (try? await Task.sleep(for: time)) != nil else { return }
+            answer.yield(nil)
+        }
+        Task { answer.yield(await task.value) }
+        defer { wait.cancel() }
+        var iterator = answers.makeAsyncIterator()
+        return await iterator.next() ?? nil
+    }
+
+    private func tile(at url: URL) async -> LiveLogoTile? {
+        guard let image = await ImagePipeline.shared.image(for: url), var tile = await Self.make(image) else { return nil }
         tile.url = url
         return tile
     }
 
-    private func finish(prefersPublic: Bool, series: URL?, sharp: LiveLogoTile?, server: URL?, file: Task<UIImage?, Never>,
-                        key: NSString, missed: Bool) async -> LiveLogoTile? {
-        let own = await file.value
-        var made = if let own { await Self.make(own) } else { LiveLogoTile?.none }
-        made?.url = server
-        if var sharp, made == nil || (own?.cgImage?.width ?? 0) < ChannelLogoCatalog.sharpWidth || prefersPublic {
-            if made?.tile.route == .border, let color = made?.tile.color, let tile = sharp.tile.recolored(color) {
-                sharp = LiveLogoTile(tile: tile, image: sharp.image, url: sharp.url)
-            }
-            made = sharp
-        } else if made == nil, let series {
-            made = await publicTile(series)
+    /// White artwork on the color of the first picture that has one.
+    private func color(_ white: LiveLogoTile, like pictures: [URL]) async -> (tile: LiveLogoTile, answered: Bool) {
+        var answered = true
+        for url in pictures {
+            guard let picture = await tile(at: url) else { answered = false; continue }
+            if let tile = white.tile.recolored(like: picture.tile) { return (LiveLogoTile(tile: tile, image: white.image, url: white.url), true) }
         }
-        // Never save a fallback after a failed request. The next look can retry.
-        if let made, !missed, own != nil || server == nil { keep(made, key) }
-        return made
-    }
-
-    /// The server's own logo comes later than the one on screen. When it is
-    /// sharp it is the owner's choice, and the next look shows it. A change
-    /// under the viewer's eyes would only be a flash.
-    private func settle(_ shown: LiveLogoTile, server: URL?, file: Task<UIImage?, Never>, key: NSString) async {
-        guard let own = await file.value else {
-            if server == nil { keep(shown, key) }
-            return
-        }
-        guard (own.cgImage?.width ?? 0) >= ChannelLogoCatalog.sharpWidth, var made = await Self.make(own) else { return keep(shown, key) }
-        made.url = server
-        keep(made, key)
-    }
-
-    private func keep(_ tile: LiveLogoTile, _ key: NSString) {
-        cache.setObject(Box(tile), forKey: key, cost: tile.cost)
-        Task { await LiveLogoFiles.write(tile, key as String) }
+        return (white, answered)
     }
 
     /// A picture for the loading screen and the lock screen, which draw a logo without its tile.
     func artworkURL(_ channel: LiveChannel, service: JellyfinService?) -> URL? {
         // black lettering is lost there, so such a logo stays with the server's version.
-        guard let known = cached(channel, source: source), !known.tile.isLostOnDark, let url = known.url else {
-            return serverURL(channel, service: service)
-        }
-        return url
+        if let known = cached(channel, source: source), !known.tile.isLostOnDark, let url = known.url { return url }
+        return channel.logo.flatMap { serverURL($0, service: service) }
     }
 
     static func key(_ channel: LiveChannel, _ source: ChannelLogoSource) -> NSString {
         "\(source.rawValue) \(channel.id) \(channel.logo?.tag ?? "")" as NSString
     }
 
-    private static func image(_ url: URL?) async -> UIImage? {
-        guard let url else { return nil }
-        return await ImagePipeline.shared.image(for: url)
-    }
-
     /// One size everywhere: large enough to see whether the file itself is sharp.
-    private func serverURL(_ channel: LiveChannel, service: JellyfinService?) -> URL? {
-        guard let logo = channel.logo else { return nil }
+    private func serverURL(_ logo: ImageRef, service: JellyfinService?) -> URL? {
         if let known = addresses[logo.tag] { return known }
         let url = service?.imageURL(logo, maxWidth: ArtworkSize.tier(forPixels: 720))
         addresses[logo.tag] = url
@@ -217,8 +203,8 @@ final class LiveLogoTiles {
     }
 
     @concurrent
-    private nonisolated static func match(_ name: String) async -> ChannelLogoCatalog.Match? {
-        ChannelLogoCatalog.shared.match(name)
+    private nonisolated static func match(_ channel: LiveChannel) async -> ChannelLogoCatalog.Match? {
+        ChannelLogoCatalog.shared.match(channel)
     }
 
     @concurrent
@@ -260,14 +246,16 @@ private enum LiveLogoFiles {
         let picture: Data
     }
 
-    /// Change the number when a rule in `LogoTile`, `LiveLogoTiles` or `ChannelName` changes.
-    private static let name = "channel-tiles-8"
-    /// A channel can change its logo, so a tile is made again after a month.
+    /// Change the number when a rule in `LogoTile`, `LiveLogoTiles`, `ChannelIdentity` or `ChannelLogoCatalog` changes.
+    private static let name = "channel-tiles-9"
+    /// A channel can change its logo, so the app looks again after a month.
     private static let life: TimeInterval = 30 * 24 * 60 * 60
+    /// The same for a tile that a better logo may replace.
+    private static let shortLife: TimeInterval = 24 * 60 * 60
     private static let limit = 4000
 
-    /// In the caches folder, which ios empties when space is short. Old tiles
-    /// go once per launch.
+    /// In the caches folder, which ios empties when space is short. Tiles that
+    /// nobody saw for two months go once per launch.
     private static let folder: URL? = {
         let files = FileManager.default
         guard let caches = files.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
@@ -279,7 +267,7 @@ private enum LiveLogoFiles {
         let tiles = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         let dated = tiles.map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
             .sorted { $0.1 > $1.1 }
-        for (index, tile) in dated.enumerated() where index >= limit || tile.1.timeIntervalSinceNow < -life { try? files.removeItem(at: tile.0) }
+        for (index, tile) in dated.enumerated() where index >= limit || tile.1.timeIntervalSinceNow < -life * 2 { try? files.removeItem(at: tile.0) }
         return folder
     }()
 
@@ -288,20 +276,26 @@ private enum LiveLogoFiles {
         folder?.appending(path: SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined())
     }
 
+    /// A saved tile, and whether to look for its logo again.
     @concurrent
-    static func read(_ key: String) async -> LiveLogoTile? {
+    static func read(_ key: String) async -> (tile: LiveLogoTile, isDue: Bool)? {
         guard let file = file(key), let data = try? Data(contentsOf: file),
               let saved = try? PropertyListDecoder().decode(Saved.self, from: data),
               let image = UIImage(data: saved.picture) else { return nil }
-        return LiveLogoTile(tile: saved.tile, image: await image.byPreparingForDisplay() ?? image, url: saved.url)
+        let made = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        return (LiveLogoTile(tile: saved.tile, image: await image.byPreparingForDisplay() ?? image, url: saved.url), made.timeIntervalSinceNow < -life)
     }
 
     @concurrent
-    static func write(_ tile: LiveLogoTile, _ key: String) async {
-        guard let file = file(key), let picture = tile.image.pngData() else { return }
+    static func write(_ tile: LiveLogoTile, _ key: String, isSure: Bool) async {
+        guard var file = file(key), let picture = tile.image.pngData() else { return }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        try? encoder.encode(Saved(tile: tile.tile, url: tile.url, picture: picture)).write(to: file, options: .atomic)
+        guard (try? encoder.encode(Saved(tile: tile.tile, url: tile.url, picture: picture)).write(to: file, options: .atomic)) != nil, !isSure else { return }
+        // an earlier date, so its month ends a day from now.
+        var values = URLResourceValues()
+        values.contentModificationDate = .now.addingTimeInterval(shortLife - life)
+        try? file.setResourceValues(values)
     }
 }
 #endif

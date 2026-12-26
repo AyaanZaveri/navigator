@@ -1,6 +1,5 @@
 package app.navigator.core
 
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.serialization.SerialName
@@ -44,20 +43,22 @@ data class LogoTile(
   /** The file itself has dark ink, so it needs this tile: without one, a dark page hides a part of it. */
   val isLostOnDark: Boolean = false,
   /**
-   * The logo's main color, for a tile that does not show it: a white or gray
-   * tile, or a picture that covers its tile. Null for black, white and rainbows.
+   * The logo's main color, for a tile that does not show it: a white, gray
+   * or dark tile, or a picture that covers its tile. Null for black, white and rainbows.
    */
-  private val accent: RGB? = null,
+  internal val accent: RGB? = null,
 ) {
   /**
-   * The current program's background. Keep the logo hue and leave enough
-   * contrast for the detail text, including under the 8% aired overlay.
+   * The background of the channel's programs, and a stronger one for the part that
+   * has aired. Both keep the logo's hue and leave enough contrast for the small text.
    */
-  fun guideTint(dark: Boolean): RGB? {
+  fun guideTint(dark: Boolean, aired: Boolean = false): RGB? {
     val source = accent ?: color ?: return null
     val brand = LogoColor.of(source.packed)
     if (brand.chroma < grayBelow) return null
-    return unpack(brand.copy(lightness = if (dark) 0.285 else 0.94, chroma = if (dark) 0.055 else 0.045).rgb)
+    // white or black on top would wash the hue out, so the aired part is a richer shade of it.
+    val (lightness, chroma) = if (dark) (if (aired) 0.36 to 0.085 else 0.285 to 0.055) else (if (aired) 0.9 to 0.08 else 0.94 to 0.045)
+    return unpack(LogoColor(lightness = lightness, chroma = chroma, hue = tileHue(brand)).rgb)
   }
 
   /** Channel values from 0 to 255. */
@@ -100,39 +101,6 @@ data class LogoTile(
     }
   }
 
-  /** A static background. Finished pictures and banners must meet the tile exactly. */
-  data class Background(val style: Style, val colors: List<RGB>) {
-    enum class Style { diagonal, corner, glow }
-  }
-
-  val background: Background?
-    get() {
-      val color = color ?: return null
-      if (route != Route.redrawn && (route != Route.plain || isWhite)) return null
-      val brand = LogoColor.of(color.packed)
-      val richness = brand.richness
-      fun shade(change: Double, strength: Double = 1.0): RGB {
-        val stop = brand.copy(lightness = (brand.lightness + change).coerceIn(0.0, 1.0))
-        return unpack(stop.copy(chroma = stop.mostChroma * min(1.0, richness * strength)).rgb)
-      }
-      if (route == Route.redrawn) {
-        // Move away from the ink, so neither end sacrifices contrast.
-        val whiteInk = LogoColor.whiteContrast(color.packed) >= contrast
-        val end = shade(if (whiteInk) -0.085 else 0.055)
-        return Background(Background.Style.diagonal, if (whiteInk) listOf(color, color, end) else listOf(end, color, color))
-      }
-      if (isCard && aspect >= 3) {
-        // Sample a Gaussian once instead of blurring the image during a scroll.
-        val colors = (-4..4).map { row ->
-          val weight = exp(-row * row / 7.0)
-          shade(0.07 + 0.09 * weight, 1.5 + 0.5 * weight)
-        }
-        return Background(Background.Style.glow, colors)
-      }
-      // Leave the middle dark for colored lettering and small channel numbers.
-      return Background(Background.Style.corner, listOf(shade(0.115, 1.9), color))
-    }
-
   /** Where the whole canvas goes, as [placement] answers it. */
   data class Placement(val x: Double, val y: Double, val width: Double, val height: Double)
 
@@ -140,13 +108,19 @@ data class LogoTile(
   val aspect: Double get() = width.toDouble() / height.toDouble()
 
   /**
-   * The tile in a color the logo does not have, such as the one behind an
-   * older version of it. Null when white is hard to read on it, or when it
+   * The tile in the brand color of another version of the logo, for white
+   * artwork that has none. Null when white is hard to read on it, or when it
    * is as gray as the neutral tile.
    */
-  fun recolored(color: RGB): LogoTile? {
-    if (!isWhite || chromaOf(color.packed) <= 40 || LogoColor.whiteContrast(color.packed) < contrast) return null
-    return copy(color = color)
+  fun recolored(like: LogoTile): LogoTile? {
+    // a picture can have any color, and paper has none.
+    val brand = when (like.route) {
+      Route.border, Route.redrawn -> like.accent ?: like.color
+      Route.plain -> if (like.isCard) like.accent else null
+      Route.picture, Route.paper, Route.whitened -> null
+    }
+    if (!isWhite || brand == null || chromaOf(brand.packed) <= 40 || LogoColor.whiteContrast(brand.packed) < contrast) return null
+    return copy(color = brand)
   }
 
   /**
@@ -223,6 +197,12 @@ data class LogoTile(
 
     /** The WCAG floor for a graphic. By APCA it is at least 61 on every hue, and 45 is enough for one. */
     private const val contrast = 3.0
+
+    /** The tiles for a logo in its own colors, the lightest and richest first. Lightness and chroma. */
+    private val grounds = listOf(0.37 to 0.105, 0.34 to 0.09, 0.31 to 0.075, 0.28 to 0.055)
+
+    /** How much harder to read than on the darkest one the logo may be. */
+    private const val readingLoss = 0.05
     private const val borderShare = 0.6
     private const val darkInkShare = 0.35
     private const val hiddenShare = 0.1
@@ -237,6 +217,10 @@ data class LogoTile(
     /** The hues that turn to olive and mustard in the dark: gold, yellow and lime. */
     private const val oliveFrom = 65.0
     private const val oliveBelow = 131.0
+
+    /** Yellow, and the hue of gold for a dark tile of it. */
+    private const val yellowFrom = 88.0
+    private const val yellowBelow = 118.0
 
     // MARK: Routes
 
@@ -261,7 +245,7 @@ data class LogoTile(
 
     /** A white or gray tile says nothing about the channel, so the guide needs the logo's own color. */
     private fun withAccent(tile: LogoTile?, canvas: LogoCanvas): LogoTile? {
-      if (tile == null || tile.color != null && LogoColor.of(tile.color.packed).chroma >= grayBelow) return tile
+      if (tile == null || tile.accent != null || tile.color != null && LogoColor.of(tile.color.packed).chroma >= grayBelow) return tile
       return tile.copy(accent = mainColor(LogoTally(canvas))?.let(::unpack))
     }
 
@@ -273,22 +257,26 @@ data class LogoTile(
       if (flat == null || canvas.seam(flat) >= seamShare) {
         source.picture(border)?.let { return drawn(Route.picture, null, it, WordmarkBounds.full) }
       }
-      var color = flat ?: border
-        ?: return original(Route.plain, bannerColor(source), source, source.ink() ?: WordmarkBounds.full).copy(isCard = true)
-      if (highOf(color) < 0x20) {
-        // Move the black edge and its glow together so the edge meets the tile.
-        val background = bannerColor(canvas) ?: base.packed
-        canvas.lift(color, background)
-        color = background
+      val color = flat ?: border
+      if (color == null) {
+        val tally = LogoTally(source)
+        val brand = bannerColor(tally)
+        val tile = original(Route.plain, brand?.let { ground(it, tally) }, source, source.ink() ?: WordmarkBounds.full)
+        return tile.copy(accent = brand?.let(::unpack), isCard = true)
       }
-      return canvas.ink(filled = true)?.let { drawn(Route.border, color, canvas, it) }
+      if (highOf(color) >= 0x20) return canvas.ink(filled = true)?.let { drawn(Route.border, color, canvas, it) }
+      // Move the black edge and its glow together so the edge meets the tile.
+      val tally = LogoTally(canvas)
+      val brand = bannerColor(tally)
+      val background = brand?.let { ground(it, tally) } ?: base.packed
+      canvas.lift(color, background)
+      return canvas.ink(filled = true)?.let { drawn(Route.border, background, canvas, it) }?.copy(accent = brand?.let(::unpack))
     }
 
-    /** A filled card or a banner on black can have one strong brand color. Keep its numbers and gradients. */
-    private fun bannerColor(canvas: LogoCanvas): Int? {
-      val tally = LogoTally(canvas)
+    /** A filled card or a banner on black can still have one strong brand color. */
+    private fun bannerColor(tally: LogoTally): Int? {
       if (tally.accent < 0 || tally.colored < tally.opaque * colorfulAbove || tally.likeAccent < tally.colored * accentShareBelow) return null
-      return tinted(tally.accent)
+      return tally.accent
     }
 
     /**
@@ -369,7 +357,7 @@ data class LogoTile(
         parts.swap(canvas, black.packed) { parts.isPaleLettering(it) }
         return drawn(Route.paper, paper.packed, canvas, bounds).copy(isLostOnDark = true)
       }
-      val tint = mainColor(tally)?.let(::tinted)
+      val tint = mainColor(tally)?.let { ground(it, tally) }
       if (!hasDarkLettering && !isCut) return original(Route.plain, tint, source, bounds)
       // black lettering turns white beside a colored sign, as brands do it themselves on black.
       val canvas = if (hasDarkLettering) source.copy() else source
@@ -412,16 +400,17 @@ data class LogoTile(
 
     private fun mark(accent: Int): Int = (if (isOlive(accent) || LogoColor.whiteContrast(accent) < 1.8) black else white).packed
 
-    /**
-     * The neutral tile with a little of the logo's color, and no lighter or
-     * darker. Every hue gives the same share of what it has at that lightness.
-     */
-    internal fun tinted(color: RGB): RGB = unpack(tinted(color.packed))
-
-    private fun tinted(rgb: Int): Int {
-      val color = LogoColor.of(rgb)
-      val tint = LogoColor(lightness = LogoColor.of(base.packed).lightness, chroma = 0.0, hue = color.hue)
-      return tint.copy(chroma = tint.mostChroma * min(0.4, color.richness * 0.5)).rgb
+    /** The tile for a logo that keeps its own colors: its hue, as light and as rich as the logo still reads on. */
+    private fun ground(brand: Int, tally: LogoTally): Int {
+      val color = LogoColor.of(brand)
+      // no richer than the logo itself, or a dusty beige would sit on orange.
+      val shades = grounds.map { (lightness, chroma) -> LogoColor(lightness, min(chroma, color.chroma * 0.8), tileHue(color)).rgb }
+      val darkest = shades.last()
+      val least = tally.reads(darkest, contrast) - readingLoss
+      return shades.firstOrNull { tally.reads(it, contrast) >= least } ?: darkest
     }
+
+    /** A dark or a pale yellow is olive to the eye, and nobody's logo is. Gold is the yellow of the dark. */
+    private fun tileHue(brand: LogoColor): Double = if (brand.hue >= yellowFrom && brand.hue < yellowBelow) yellowFrom else brand.hue
   }
 }

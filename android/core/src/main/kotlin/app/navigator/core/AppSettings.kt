@@ -128,7 +128,7 @@ public enum class AppearancePreference(public val rawValue: String) {
 /** Where channel logos come from. */
 // swift keeps this in EPGLogoDirectory.swift. it is here because the setting needs it.
 public enum class ChannelLogoSource(public val rawValue: String) {
-  /** The server's logos, with sharper ones for those that are small or missing. */
+  /** The server's guide, and the channel's own logo from public collections before the server's. */
   automatic("automatic"),
 
   /** iptv-epg.org first, then as `automatic`. */

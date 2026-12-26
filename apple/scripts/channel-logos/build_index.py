@@ -20,7 +20,10 @@ OUT = pathlib.Path(__file__).resolve().parents[2] / "Packages/NavigatorKit/Sourc
 ANDROID_OUT = pathlib.Path(__file__).resolve().parents[3] / "android/core/src/main/resources/ChannelLogos.tsv"
 # keep in step with ChannelLogoCatalog.tvLogosRevision. pinned, so a renamed file does not break the app.
 REVISION = "d32e347bb7c4c640dceec23957802ad9182f58a6"
-MIN_WIDTH = 300
+# a tile draws a logo about 200 pixels wide, so a smaller file looks soft. the
+# least is for a channel that has no better one: the right logo, a little soft,
+# still says more than the provider's.
+MIN_WIDTH, LEAST_WIDTH = 300, 200
 
 COUNTRIES = {
     "albania": "al", "argentina": "ar", "australia": "au", "austria": "at", "azerbaijan": "az", "belgium": "be",
@@ -99,22 +102,36 @@ def tv_logos():
     return {names: "t:" + entry[2].removeprefix("countries/").removesuffix(".png") for names, entry in best.items()}
 
 
+def place(logo):
+    """Where the app finds a logo, and how good the file is: less is better. None for a file it cannot use."""
+    # hosts that belong to other apps change files without notice.
+    imgur, commons = "https://i.imgur.com/", "https://upload.wikimedia.org/wikipedia/commons/"
+    width, form, url = logo["width"] or 0, logo["format"], logo["url"]
+    if url.startswith(commons) and form == "SVG" and "/thumb/" not in url:
+        # the host draws one as a picture.
+        path = url.removeprefix(commons)
+        return "w:thumb/" + path + "/960px-" + path.rsplit("/", 1)[-1] + ".png", 0
+    for prefix, short in ((imgur, "i:"), (commons, "w:")):
+        # a jpeg has a box around the logo.
+        if url.startswith(prefix) and form == "PNG" and width >= LEAST_WIDTH:
+            return short + url.removeprefix(prefix), 0 if width >= MIN_WIDTH else 1
+    return None
+
+
 def iptv_org():
     channels = {c["id"]: c for c in fetch("https://iptv-org.github.io/api/channels.json") if not c["is_nsfw"]}
     best = {}
     for logo in fetch("https://iptv-org.github.io/api/logos.json"):
         channel = channels.get(logo["channel"])
-        if not channel or logo["format"] != "PNG" or not logo["in_use"] or (logo["width"] or 0) < MIN_WIDTH:
-            continue
-        # hosts that belong to other apps change files without notice.
-        for prefix, short in (("https://i.imgur.com/", "i:"), ("https://upload.wikimedia.org/wikipedia/commons/", "w:")):
-            if logo["url"].startswith(prefix):
-                entry = (logo["feed"] is not None, short + logo["url"].removeprefix(prefix))
-                best[channel["id"]] = min(entry, best.get(channel["id"], entry))
+        found = place(logo) if channel and logo["in_use"] else None
+        if found:
+            address, grade = found
+            entry = (grade, logo["feed"] is not None, address)
+            best[channel["id"]] = min(entry, best.get(channel["id"], entry))
     rows = {}
     # a channel's own name wins over another channel's old name.
     for field in ("name", "alt_names"):
-        for identifier, (_, address) in best.items():
+        for identifier, (_, _, address) in best.items():
             channel = channels[identifier]
             country = {"GB": "uk", "INT": "int"}.get(channel["country"], channel["country"].lower())
             for name in [channel["name"]] if field == "name" else channel["alt_names"]:
@@ -132,4 +149,5 @@ def main():
     print(f"{len(lines)} names, {OUT.stat().st_size // 1024} KB")
 
 
-main()
+if __name__ == "__main__":
+    main()

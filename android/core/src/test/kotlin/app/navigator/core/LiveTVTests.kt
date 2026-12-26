@@ -628,12 +628,22 @@ class LiveRecoveryTests {
   }
 }
 
+/** The public logo for a provider's name, for a viewer in one country. */
+private fun logo(name: String, group: String? = null, region: String? = "US"): ChannelLogoCatalog.Match? {
+  val parsed = ChannelIdentity(name, group = group, region = region)
+  val channel = LiveChannel(
+    id = "1", name = name, serverName = name, plainName = parsed.title, identity = parsed.key ?: "id:1", quality = parsed.quality,
+    group = group, airs = false,
+  )
+  return ChannelLogoCatalog.shared.match(channel, region = region)
+}
+
 class ChannelInitialsTests {
   @Test
   fun `a note with the name's initials is a name`() {
     assertEquals("cp24", ChannelName("CA | Cable Pulse 24 (CP24)").keys.last())
     assertEquals("cp24", ChannelName("CA | Cable Pulse 24 (CP24) [HD]").keys.last())
-    assertTrue(assertNotNull(ChannelLogoCatalog.shared.match("CA | Cable Pulse 24 (CP24)", region = "US")).url.endsWith("/cp24-ca.png"))
+    assertTrue(assertNotNull(logo("CA | Cable Pulse 24 (CP24)")).url.endsWith("/cp24-ca.png"))
   }
 
   @Test
@@ -801,14 +811,20 @@ class LogoTileTests {
     assertEquals(LogoTile.Route.plain, tile.route)
   }
 
-  @Test fun `only white logos take another color`() {
+  @Test fun `a white logo takes the color of another version`() {
+    fun banner(red: Int, green: Int, blue: Int): LogoTile =
+      assertNotNull(logo { x, y -> if (inside(x, y, 10)) color(255, 255, 255) else color(red, green, blue) })
     val white = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(255, 255, 255) else clear })
-    assertEquals(LogoTile.RGB(0, 90, 170), white.recolored(LogoTile.RGB(0, 90, 170))?.color)
+    assertEquals(LogoTile.RGB(0, 90, 170), white.recolored(like = banner(0, 90, 170))?.color)
     // white does not read on yellow, and a gray banner has no color to give.
-    assertNull(white.recolored(LogoTile.RGB(250, 220, 0)))
-    assertNull(white.recolored(LogoTile.RGB(60, 60, 64)))
+    assertNull(white.recolored(like = banner(250, 220, 0)))
+    assertNull(white.recolored(like = banner(60, 60, 64)))
     val red = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(220, 0, 0) else clear })
-    assertNull(red.recolored(LogoTile.RGB(0, 90, 170)))
+    assertEquals(LogoTile.RGB(220, 0, 0), white.recolored(like = red)?.color)
+    assertNull(red.recolored(like = banner(0, 90, 170)))
+    // the tile of a card is a dark shade, and the card has the color itself.
+    val card = assertNotNull(logo { x, _ -> if (x % 6 < 3) color(200, 0, 0) else color(240, 240, 240) })
+    assertTrue(card.isCard && white.recolored(like = card)?.color == LogoTile.RGB(200, 0, 0))
   }
 
   private fun pixel(tile: LogoTile, x: Int, y: Int): List<Int>? =
@@ -828,17 +844,45 @@ class LogoTileTests {
     assertEquals(LogoTile.RGB(77, 94, 36) to LogoTile.white, LogoTile.tile(LogoTile.RGB(77, 94, 36)))
   }
 
-  @Test fun `a logo of many colors tints the neutral tile`() {
+  @Test fun `a logo of many colors sits on a dark tile of its hue`() {
     // three quarters red and one quarter green.
     val tile = assertNotNull(
       logo { x, y -> if (!inside(x, y, 6)) clear else if (x > 41) color(0, 200, 80) else color(230, 20, 20) },
     )
     assertEquals(LogoTile.Route.plain, tile.route)
-    val tint = assertNotNull(tile.color)
-    assertTrue(tint.red > tint.green && tint.red > tint.blue)
-    assertTrue(abs(LogoColor.of(tint.packed).lightness - LogoColor.of(LogoTile.base.packed).lightness) < 0.005)
+    val ground = assertNotNull(tile.color)
+    assertTrue(LogoColor.turn(LogoColor.of(ground.packed).hue, LogoColor.of(packRGB(230, 20, 20)).hue) < 3)
+    assertTrue(LogoColor.whiteContrast(ground.packed) > 7)
     val guide = assertNotNull(tile.guideTint(dark = false))
-    assertTrue(LogoColor.turn(LogoColor.of(guide.packed).hue, LogoColor.of(tint.packed).hue) < 3)
+    assertTrue(LogoColor.turn(LogoColor.of(guide.packed).hue, LogoColor.of(ground.packed).hue) < 3)
+  }
+
+  @Test fun `a tile is as light as the logo still reads on`() {
+    // white lettering, and a sign of one color beside it.
+    fun lightness(from: Int, sign: IntArray): Double {
+      val tile = assertNotNull(logo { x, y -> if (!inside(x, y, 6)) clear else if (x >= from) sign else color(255, 255, 255) })
+      assertEquals(LogoTile.Route.plain, tile.route)
+      return LogoColor.of(assertNotNull(tile.color).packed).lightness
+    }
+    // a small red sign reads on any red, and a large one only on a darker one.
+    assertTrue(abs(lightness(from = 48, color(228, 27, 35)) - 0.37) < 0.005)
+    assertTrue(abs(lightness(from = 26, color(228, 27, 35)) - 0.31) < 0.005)
+    // a yellow one is so light that the size makes no difference.
+    assertTrue(abs(lightness(from = 26, color(255, 214, 0)) - 0.37) < 0.005)
+  }
+
+  @Test fun `a dark yellow is gold and not olive`() {
+    val tile = assertNotNull(
+      logo { x, y -> if (!inside(x, y, 6)) clear else if (x > 34) color(255, 240, 0) else color(255, 255, 255) },
+    )
+    val ground = LogoColor.of(assertNotNull(tile.color).packed)
+    val guide = LogoColor.of(assertNotNull(tile.guideTint(dark = true)).packed)
+    assertTrue(LogoColor.turn(ground.hue, 88.0) < 3 && LogoColor.turn(guide.hue, 88.0) < 3)
+    // a dusty color stays dusty.
+    val dusty = assertNotNull(
+      logo { x, y -> if (!inside(x, y, 6)) clear else if (x > 34) color(170, 120, 90) else color(255, 255, 255) },
+    )
+    assertTrue(LogoColor.of(assertNotNull(dusty.color).packed).chroma < 0.07)
   }
 
   @Test fun `dark lettering beside a colored sign turns white`() {
@@ -911,9 +955,18 @@ class LogoTileTests {
   }
 
   @Test fun `a rainbow leaves the guide unchanged`() {
-    val feathers = listOf(color(230, 30, 40), color(250, 180, 0), color(60, 180, 60), color(0, 170, 180), color(30, 80, 220), color(150, 50, 180))
-    val tile = assertNotNull(logo { x, y -> if (inside(x, y, 6)) feathers[(x - 6) / 8] else clear })
-    assertNull(tile.guideTint(dark = true))
+    val rainbow = listOf(color(230, 30, 40), color(250, 180, 0), color(60, 180, 60), color(0, 170, 180), color(30, 80, 220), color(150, 50, 180))
+    // half of a peacock is warm, and it is not an orange logo.
+    val peacock = listOf(color(252, 204, 18), color(243, 112, 33), color(238, 28, 79), color(100, 96, 170), color(0, 137, 208), color(13, 177, 75))
+    for (feathers in listOf(rainbow, peacock)) {
+      val tile = assertNotNull(logo { x, y -> if (inside(x, y, 6)) feathers[(x - 6) / 8] else clear })
+      assertTrue(tile.color == null && tile.guideTint(dark = true) == null)
+    }
+  }
+
+  @Test fun `two opposite colors are not a rainbow`() {
+    val tile = assertNotNull(logo { x, y -> if (!inside(x, y, 6)) clear else if (x < 32) color(30, 80, 220) else color(245, 150, 20) })
+    assertNotNull(tile.guideTint(dark = true))
   }
 
   @Test fun `a white tile gives the guide the logo's color`() {
@@ -944,9 +997,10 @@ class LogoTileTests {
     }
   }
 
-  @Test fun `guide tints keep the hue and detail contrast`() {
+  @Test fun `guide tints keep the hue and the contrast of the words`() {
     for (dark in listOf(false, true)) {
       val foreground = if (dark) 250 else 10
+      val page = if (dark) 10 else 255
       val detail = if (dark) 161 else 99
       for (hue in 0 until 360) {
         val brand = LogoColor(lightness = 0.6, chroma = 0.13, hue = hue.toDouble()).rgb
@@ -954,18 +1008,28 @@ class LogoTileTests {
         val tile = LogoTile(LogoTile.Route.redrawn, color, width = 60, height = 30, ink = WordmarkBounds.full)
         val tint = assertNotNull(tile.guideTint(dark))
         val shown = LogoColor.of(tint.packed)
-        assertTrue(LogoColor.turn(shown.hue, LogoColor.of(brand).hue) < 5)
+        // a pale or a dark yellow is olive, so it moves to gold.
+        val original = LogoColor.of(brand).hue
+        assertTrue(LogoColor.turn(shown.hue, if (original >= 88 && original < 118) 88.0 else original) < 5)
         assertTrue(abs(shown.lightness - (if (dark) 0.285 else 0.94)) < 0.005)
         assertTrue(shown.chroma > 0.02 && shown.chroma < (if (dark) 0.058 else 0.048))
-        // The aired fill covers the words as well as the background.
-        for (alpha in listOf(0.0, 0.08)) {
-          fun blend(value: Int) = (value * (1 - alpha) + foreground * alpha).roundToInt()
-          val fill = packRGB(blend(tint.red), blend(tint.green), blend(tint.blue))
-          for (text in listOf(blend(detail), foreground)) {
-            val ratio = LogoColor.whiteContrast(fill) / LogoColor.whiteContrast(packRGB(text, text, text))
-            assertTrue(maxOf(ratio, 1 / ratio) >= 4.5)
-          }
+        fun mix(color: LogoTile.RGB, over: Int, share: Double): LogoTile.RGB {
+          fun one(value: Int) = (value * (1 - share) + over * share).roundToInt()
+          return LogoTile.RGB(one(color.red), one(color.green), one(color.blue))
         }
+        fun reads(text: LogoTile.RGB, fill: LogoTile.RGB): Boolean {
+          val ratio = LogoColor.whiteContrast(fill.packed) / LogoColor.whiteContrast(text.packed)
+          return maxOf(ratio, 1 / ratio) >= 4.5
+        }
+        // what has aired is a clear step richer, in the same hue.
+        val aired = assertNotNull(tile.guideTint(dark, aired = true))
+        val richer = LogoColor.of(aired.packed)
+        assertTrue(LogoColor.turn(richer.hue, shown.hue) < 5 && richer.chroma > shown.chroma)
+        assertTrue(abs(richer.lightness - shown.lightness) > 0.035)
+        // what is on now: the channel's name is a little see-through.
+        for (fill in listOf(tint, aired)) assertTrue(reads(mix(fill, foreground, 0.72), fill))
+        // what comes later: about half of the tint, and quieter words.
+        assertTrue(reads(LogoTile.RGB(detail, detail, detail), mix(tint, page, 0.45)))
       }
     }
   }
@@ -996,9 +1060,10 @@ class LogoTileTests {
         }
       },
     )
-    val tint = LogoTile.tinted(LogoTile.RGB(95, 30, 145))
+    val tint = assertNotNull(tile.color)
     assertEquals(LogoTile.Route.border, tile.route)
-    assertEquals(tint, tile.color)
+    assertEquals(LogoTile.RGB(95, 30, 145), tile.accent)
+    assertTrue(LogoColor.turn(LogoColor.of(tint.packed).hue, LogoColor.of(packRGB(95, 30, 145)).hue) < 3)
     assertEquals(listOf(tint.red, tint.green, tint.blue, 255), pixel(tile, 2, 2))
     assertEquals(listOf(255, 255, 255, 255), pixel(tile, 30, 15))
     assertTrue(LogoColor.whiteContrast(tint.packed) >= 3)
@@ -1007,7 +1072,8 @@ class LogoTileTests {
   @Test fun `a finished card can give its color without losing detail`() {
     val tile = assertNotNull(logo { x, _ -> if (x % 6 < 3) color(95, 30, 145) else color(210, 210, 210) })
     assertTrue(tile.isCard && tile.pixels == null)
-    assertEquals(LogoTile.tinted(LogoTile.RGB(95, 30, 145)), tile.color)
+    assertEquals(LogoTile.RGB(95, 30, 145), tile.accent)
+    assertTrue(LogoColor.whiteContrast(assertNotNull(tile.color).packed) > 7)
   }
 
   @Test fun `a soft shadow is not part of the logo`() {
@@ -1058,29 +1124,6 @@ class LogoTileTests {
     assertNull(tile.pixels)
   }
 
-  @Test fun `lighting follows the mark and preserves contrast`() {
-    val tile = LogoTile(LogoTile.Route.plain, LogoTile.RGB(42, 32, 57), width = 360, height = 60, ink = WordmarkBounds.full)
-    assertEquals(LogoTile.Background.Style.corner, tile.background?.style)
-    val card = tile.copy(isCard = true)
-    val glow = assertNotNull(card.background)
-    assertEquals(LogoTile.Background.Style.glow, glow.style)
-    assertEquals(glow.colors, glow.colors.reversed())
-    assertTrue(LogoColor.of(glow.colors[4].packed).lightness > LogoColor.of(glow.colors[0].packed).lightness)
-    assertTrue(abs(card.placement(72.0, 44.0).width - 86.4) < 0.001)
-    for (brand in listOf(LogoTile.RGB(237, 27, 36), LogoTile.RGB(92, 45, 142), LogoTile.RGB(255, 220, 0))) {
-      val (ground, ink) = LogoTile.tile(brand)
-      val light = assertNotNull(tile.copy(route = LogoTile.Route.redrawn, color = ground).background)
-      assertEquals(LogoTile.Background.Style.diagonal, light.style)
-      for (stop in light.colors) {
-        val ratio = LogoColor.whiteContrast(stop.packed) / LogoColor.whiteContrast(ink.packed)
-        assertTrue(maxOf(ratio, 1 / ratio) >= 3)
-      }
-    }
-    for (route in listOf(LogoTile.Route.picture, LogoTile.Route.paper, LogoTile.Route.border, LogoTile.Route.whitened)) {
-      assertNull(tile.copy(route = route).background)
-    }
-  }
-
   @Test fun `a long name may be wider`() {
     fun width(height: Double) = LogoTile(
       route = LogoTile.Route.plain,
@@ -1089,6 +1132,8 @@ class LogoTileTests {
       ink = WordmarkBounds(left = 0.0, top = 0.0, width = 1.0, height = height),
     ).placement(width = 72.0, height = 44.0).width
     assertTrue(abs(width(0.1) - 79.2) < 0.001)
+    val card = LogoTile(route = LogoTile.Route.plain, width = 360, height = 60, ink = WordmarkBounds.full, isCard = true)
+    assertTrue(abs(card.placement(width = 72.0, height = 44.0).width - 86.4) < 0.001)
     assertTrue(abs(width(0.7) - 44 / 0.7) < 0.001)
   }
 }
@@ -1130,16 +1175,6 @@ class LogoColorTests {
     assertTrue(LogoColor.turn(LogoColor.of(moved).hue, LogoColor.of(brand.toInt(16)).hue) < 2)
   }
 
-  // the brand color, and the neutral tile with a share of it.
-  @ParameterizedTest
-  @CsvSource("E4002B, 391D1B", "FFD300, 2A2619", "00C853, 1B2A1D", "0000FF, 13244A", "7B2CBF, 2C1E3D")
-  fun `a tint has the same share of every hue`(brand: String, tile: String) {
-    val color = brand.toInt(16)
-    val tint = LogoTile.tinted(LogoTile.RGB(redOf(color), greenOf(color), blueOf(color))).packed
-    assertEquals(tile.toInt(16), tint)
-    assertTrue(abs(LogoColor.of(tint).richness - 0.4) < 0.05)
-  }
-
   @Test fun `two shades of one color do not differ`() {
     assertFalse(LogoColor.differs(0x0A3A8C, 0x5B9BF0))
     assertTrue(LogoColor.differs(0x004800, 0xD8F070))
@@ -1150,8 +1185,7 @@ class LogoColorTests {
 }
 
 class ChannelLogoCatalogTests {
-  private fun path(name: String, region: String? = "US"): String? =
-    ChannelLogoCatalog.shared.match(name, region = region)?.url?.toHttpUrl()?.pathSegments?.last()
+  private fun path(name: String, region: String? = "US"): String? = logo(name, region = region)?.url?.toHttpUrl()?.pathSegments?.last()
 
   @ParameterizedTest
   @CsvSource(
@@ -1204,19 +1238,46 @@ class ChannelLogoCatalogTests {
   }
 
   @Test fun `a numbered feed is only a match for its series`() {
-    val match = assertNotNull(ChannelLogoCatalog.shared.match("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET", region = "US"))
+    val match = assertNotNull(logo("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET"))
     assertTrue(match.isSeries)
     assertEquals("espn-plus-us.png", match.url.toHttpUrl().pathSegments.last())
   }
 
   @Test fun `a name of one far country must be rare`() {
     assertEquals("tsn-1-ca.png", path("TSN 1"))
-    assertEquals("sportsnet-ca.png", path("Sportsnet (East)"))
+    assertEquals("sportsnet-east-ca.png", path("Sportsnet (East)"))
     // a series, a number and a short name. each is a channel in one other country.
     assertNull(path("Alice"))
     assertNull(path("Triller TV | 24/7"))
     assertNull(path("MX | Fe"))
     assertEquals("eurosport-1-uk.png", path("IT | Eurosport 1"))
+  }
+
+  // each of these had another channel's logo, or none.
+  @ParameterizedTest
+  @CsvSource(
+    delimiter = ';',
+    value = [
+      "CA: CP 24;cp24-ca.png", "US | FS1;fox-sports-1-us.png", "DE | RTL II;rtl-zwei-de.png",
+      "US | Disney (WEST);disney-channel-us.png", "UK| ITV 2 +1;itv-2-uk.png", "US | The Weather Channel;weather-channel-us.png",
+      "CA: NBA TV CANADA;nba-tv-ca.png", "AT | Sky Cinema Family;sky-cinema-family-de.png",
+    ],
+  )
+  fun `finds a channel by every name it has`(name: String, file: String) {
+    assertEquals(file, path(name))
+  }
+
+  @Test fun `a regional feed takes the logo of its channel`() {
+    val match = assertNotNull(logo("UK | BBC One Yorkshire"))
+    assertTrue(match.isSeries && match.url.toHttpUrl().pathSegments.last() == "bbc-one-uk.png")
+    // the game is not from the channel of its first team.
+    assertNull(logo("US | Fox vs. Hound"))
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["US: SEN TV", "RO | RTL II", "PRIME| THE BRIDGE", "UK | Sky Drama"])
+  fun `a name that only looks like another finds nothing`(name: String) {
+    assertNull(path(name))
   }
 
   @Test
@@ -1252,7 +1313,7 @@ class ChannelLogoCatalogTests {
   }
 
   @Test fun `a feed number in the tag names its service`() {
-    val match = assertNotNull(ChannelLogoCatalog.shared.match("US (ESPN+ 012) | Alabama vs. Marquette", region = "US"))
+    val match = assertNotNull(logo("US (ESPN+ 012) | Alabama vs. Marquette"))
     assertTrue(match.isSeries)
     assertEquals("espn-plus-us.png", match.url.toHttpUrl().pathSegments.last())
   }
@@ -1260,7 +1321,7 @@ class ChannelLogoCatalogTests {
   @ParameterizedTest
   @ValueSource(strings = ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
   fun `an unknown name finds nothing`(name: String) {
-    assertNotEquals(false, ChannelLogoCatalog.shared.match(name, region = "US")?.isSeries)
+    assertNotEquals(false, logo(name)?.isSeries)
   }
 
   @Test fun `searches past both ends of the index`() {
@@ -1285,6 +1346,17 @@ class ChannelIdentityTests {
       listOf("CA | City TV Toronto", "CA: CITY TORONTO"),
       listOf("UK: DAVE | VIP", "UK| U&DAVE FHD"),
       listOf("AK | FAIRBANKS | ABC - KATN", "ABC (KATN) Fairbanks AK"),
+      // a note, a country at the end, and an old name.
+      listOf("CA | Sportsnet East", "Sportsnet (East)"),
+      listOf("CA | NBA TV Canada", "CA: NBA TV HD"),
+      listOf("US | Chicago Sports Network (CHSN)", "US: CHSN"),
+      listOf("US | NBC Sports Boston", "US: NBCSN BOSTON"),
+      listOf("CA | CityNews 24/7 Toronto", "CA: CITY NEWS TORONTO"),
+      listOf("US: MSNBC - MS NOW", "US | MS NOW", "US: MSNBC"),
+      listOf("UK | Sky Sports Main Event", "UK| SKY SPORTS MAIN EVENTS FHD"),
+      // most lists put ireland's channels with the ones of the uk.
+      listOf("UK | RTE 1 [UHD]", "UK: RTE ONE", "IE: RTÉ One"),
+      listOf("UK | Virgin 1", "IRE: Virgin One", "IE | Virgin Media One HD"),
     )
     for (names in tables) {
       assertEquals(1, names.map { key(it) }.toSet().size, names.toString())
@@ -1299,6 +1371,25 @@ class ChannelIdentityTests {
       "US | CNN" to "UK | CNN", "OH | COLUMBUS | ABC - WSYX" to "OH | COLUMBUS | FOX - WSYX", "UK | ITV 2" to "UK | ITV 2 +1",
     )
     for ((one, other) in pairs) assertNotEquals(key(one), key(other), "$one and $other")
+  }
+
+  @Test
+  fun `a key knows every way to write its name`() {
+    fun names(key: String): List<String>? = ChannelIdentity.names(key)?.names
+    assertEquals("us", ChannelIdentity.names("us/foxsports1+backup")?.country)
+    assertEquals(listOf("foxsports1", "fs1"), names("us/foxsports1+backup"))
+    // the station's own logo, and then its network's.
+    assertEquals(listOf("wabc", "abcwabc", "abc"), names("us/=wabc-abc"))
+    assertEquals(listOf("hbo"), names("us/hbo-west"))
+    assertTrue("itv2" in assertNotNull(names("uk/itv2plus1")))
+    assertNull(names("id:42"))
+  }
+
+  @Test
+  fun `a station is not a country and ireland is not iran`() {
+    assertEquals("us/=kbcw-cw", key("CW (KBCW) San Francisco"))
+    assertEquals("ie/rteone", key("IR| RTE ONE HD", group = "IR| IRELAND"))
+    assertEquals(true, key("IR| IRIB 1", group = "IR| IRAN")?.startsWith("ir/"))
   }
 
   @Test
@@ -1525,12 +1616,11 @@ class LiveVersionTests {
 // parity: settings.channel-logos
 class LiveListingsTests {
   /** The files of one country as they are on the device, made just now, so nothing loads from the network. */
-  private fun listings(choice: ChannelLogoSource, server: FakeLiveTV): LiveListings {
+  private fun listings(choice: ChannelLogoSource, server: FakeLiveTV, start: Instant = at(0.0)): LiveListings {
     val folder = Files.createTempDirectory("listings").toFile()
-    val from = at(0.0).epochSecond
-    val to = at(1.0).epochSecond
-    val text = "$from\t$to\tCP24 Breakfast\t\tNews.\n"
-    File(folder, "ca.tsv").writeText("L\tcp24\thttps://e.org/a\nC\tca/cp24\tCP24.ca\tCP 24\nC\tca/ytv\tYTV.ca\tYTV\n")
+    val from = start.epochSecond
+    val text = "$from\t${from + 3600}\tCP24 Breakfast\t\tNews.\n"
+    File(folder, "ca.tsv").writeText("ca/cp24\tCP24.ca\tCP 24\thttps://e.org/a\nca/ytv\tytvcanada.ca\tCANADA YTV\t\n")
     val books = File(folder, "books").also { it.mkdirs() }
     File(books, "ca.txt").writeText(text)
     File(books, "ca.tsv").writeText("CP24.ca\t0\t${text.encodeToByteArray().size}\n")
@@ -1546,6 +1636,19 @@ class LiveListingsTests {
     assertEquals(listOf("CP 24", "YTV"), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.name })
     assertEquals(listOf("CP24", "YTV"), listings(ChannelLogoSource.automatic, server).named(channels).map { it.name })
     assertEquals(listOf("CA | Cable Pulse 24 (CP24)", "CA: YTV HD"), listings(ChannelLogoSource.server, server).named(channels).map { it.name })
+  }
+
+  @Test
+  fun `a channel comes with the program of its listing`() = runTest {
+    val start = Instant.now().minusSeconds(600)
+    suspend fun named(choice: ChannelLogoSource): List<String?> {
+      val programs = channels.map { LiveProgram(id = "s${it.id}", channelID = it.id, name = "Server", start = start, end = start.plusSeconds(3600)) }
+      val known = channels.zip(programs).map { (channel, program) -> LiveChannel(id = channel.id, name = channel.serverName, current = program) }
+      return listings(choice, FakeLiveTV(), start = start).named(known).map { it.current?.name }
+    }
+    // the second channel is in the list, but the guide has no programs for it.
+    assertEquals(listOf("CP24 Breakfast", "Server"), named(ChannelLogoSource.iptvEPG))
+    assertEquals(listOf("Server", "Server"), named(ChannelLogoSource.automatic))
   }
 
   @Test
@@ -1583,11 +1686,22 @@ class LiveListingsTests {
   }
 
   @Test
+  fun `counts the sites own channels since the last one that people made`() {
+    fun program(id: String) =
+      "<programme start=\"20270115080000 +0000\" stop=\"20270115090000 +0000\" channel=\"$id\"><title>A</title></programme>"
+    val scanner = ProgramScanner(emptySet(), at(-3.0).epochSecond.toDouble()..at(75.0).epochSecond.toDouble(), java.io.ByteArrayOutputStream())
+    scanner.add("<tv>${program("cnn(hd).us")}${program("cnn(hd).us")}${program("tnt.us")}".encodeToByteArray())
+    assertEquals(2, scanner.strangers)
+    scanner.add(program("CNN.us").encodeToByteArray())
+    assertEquals(0, scanner.strangers)
+  }
+
+  @Test
   fun `a name in capitals takes the ones of its id`() {
     assertEquals("Golf Channel", EPGDirectory.cased("GOLF CHANNEL", like = "GolfChannel.ca"))
     assertEquals("CTV DRAMA", EPGDirectory.cased("CTV DRAMA", like = "CTVDramaChannel.ca"))
     assertEquals("TSN 1", EPGDirectory.cased("TSN 1", like = "TSN1.ca"))
-    val found = EPGDirectory.listings(listOf("ABCEast_WABC.us" to "US - ABC East WABC", "X.us" to "DKO - ESPN+ 058"), country = "us")
+    val found = EPGDirectory.listings(listOf(Triple("ABCEast_WABC.us", "US - ABC East WABC", null), Triple("X.us", "DKO - ESPN+ 058", null)), country = "us")
     assertEquals("ABC East", found["us/abc"]?.name)
     assertEquals("ABCEast_WABC.us", found["us/=wabc-abc"]?.id)
     assertEquals(2, found.size)
@@ -1603,27 +1717,68 @@ class EPGDirectoryTests {
     for (start in file.indices step pieceSize) head.add(file, start, minOf(file.size - start, pieceSize))
     assertTrue(head.isComplete)
 
-    val logos = EPGDirectory.guide(head.xml, country = "us").logos
+    val guide = EPGDirectory.guide(head.xml, country = "us")
     // not the one with "4K" drawn on.
-    assertEquals("https://e.org/cnn", logos["cnn"])
-    assertEquals("https://e.org/ae", logos["aande"])
-    assertEquals("https://e.org/wabc", logos["wabc"])
-    assertNull(logos["nologo"])
+    assertEquals("https://e.org/cnn", guide["us/cnn"]?.logo)
+    assertEquals("https://e.org/ae", guide["us/aande"]?.logo)
+    assertEquals("https://e.org/wabc", guide["us/=wabc-abc"]?.logo)
+    assertNull(guide["us/nologo"]?.logo)
   }
 
-  @Test fun `plain logos win regardless of guide order`() {
+  @Test fun `a plain name wins regardless of guide order`() {
     val names = listOf(
       "US - One HD", "US - One", "US - Two", "US - Two (West)", "US - Solo HD", "US - Solo SD",
       "US - TV UHD", "US - 4Kids", "US - New East", "US - ABC WABC",
     )
     val xml = names.mapIndexed { index, name ->
-      """<channel><display-name>$name</display-name><icon src="https://e.org/$index"/></channel>"""
+      """<channel id="C$index.us"><display-name>$name</display-name><icon src="https://e.org/$index"/></channel>"""
     }.joinToString("")
-    val logos = EPGDirectory.guide("<tv>$xml".encodeToByteArray(), country = "us").logos
+    val guide = EPGDirectory.guide("<tv>$xml".encodeToByteArray(), country = "us")
     assertEquals(
-      mapOf("one" to "1", "two" to "2", "solo" to "4", "4kids" to "7", "new" to "8", "abcwabc" to "9", "wabc" to "9"),
-      logos.mapValues { it.value.substringAfterLast('/') },
+      mapOf(
+        "us/one" to "1", "us/two" to "2", "us/two-west" to "3", "us/solo" to "4", "us/tv" to "6", "us/4kids" to "7", "us/new" to "8",
+        "us/=wabc-abc" to "9",
+      ),
+      guide.mapValues { it.value.logo?.substringAfterLast('/') },
     )
+  }
+
+  @Test fun `what people made wins over a machines entry`() {
+    val pulse = "https://e.org/pulse"
+    val cp24 = "https://e.org/cp24"
+    val found = EPGDirectory.listings(
+      listOf(
+        Triple("cablepulse24(cp24).ca", "CA - Cable Pulse 24 (CP24)", pulse),
+        Triple("CP24.ca", "CA - CP 24 HD", cp24),
+        Triple("lonely.ca", "CA - Lonely", null),
+      ),
+      country = "ca",
+    )
+    assertTrue(found["ca/cp24"]?.logo == cp24 && found["ca/cp24"]?.isCurated == true)
+    assertEquals(false, found["ca/lonely"]?.isCurated)
+  }
+
+  @Test fun `the logo of the channel itself comes first`() {
+    fun url(name: String) = "https://e.org/$name"
+    fun listing(id: String) = EPGListing(country = "ca", id = id, name = "CP24", logo = url("guide"))
+    fun order(source: ChannelLogoSource, isSeries: Boolean = false, listing: EPGListing? = null): List<String> =
+      source.logos(listOf(url("one"), url("two")), ChannelLogoCatalog.Match(url("public"), isSeries), listing).map { it.substringAfterLast('/') }
+    assertEquals(listOf("public", "one", "two"), order(ChannelLogoSource.automatic))
+    assertEquals(listOf("one", "two", "public"), order(ChannelLogoSource.automatic, isSeries = true))
+    assertEquals(listOf("one", "two"), order(ChannelLogoSource.server))
+    assertEquals(listOf("guide", "public", "one", "two"), order(ChannelLogoSource.iptvEPG, listing = listing("CP24.ca")))
+    // a machine gave this one the logo of a channel called pulse.
+    assertEquals(listOf("public", "one", "two", "guide"), order(ChannelLogoSource.iptvEPG, listing = listing("cablepulse24(cp24).ca")))
+    assertTrue(ChannelLogoSource.iptvEPG.logos(emptyList(), match = null, listing = null).isEmpty())
+  }
+
+  @Test fun `a copy can have the logo`() {
+    fun channel(id: String, tag: String?): LiveChannel =
+      LiveChannel(id = id, name = "CA: CP24", logo = tag?.let { ImageRef(itemID = id, kind = ImageRef.Kind.primary, tag = it) })
+    val merger = LiveChannelMerger()
+    for ((id, tag) in listOf("1" to null, "2" to "a", "3" to "a", "4" to "b", "5" to "c", "6" to "d")) merger.add(channel(id, tag))
+    // the first row took the picture of the second.
+    assertEquals(listOf(listOf("2", "4", "5")), merger.rows.map { row -> row.logos.map { it.itemID } })
   }
 
   @Test fun `refuses a file that is not gzip`() {

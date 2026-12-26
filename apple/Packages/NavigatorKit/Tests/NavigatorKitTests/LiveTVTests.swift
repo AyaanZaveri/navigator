@@ -391,6 +391,16 @@ struct ChannelIdentityTests {
         ["CA | City TV Toronto", "CA: CITY TORONTO"],
         ["UK: DAVE | VIP", "UK| U&DAVE FHD"],
         ["AK | FAIRBANKS | ABC - KATN", "ABC (KATN) Fairbanks AK"],
+        // a note, a country at the end, and an old name.
+        ["CA | Sportsnet East", "Sportsnet (East)"],
+        ["CA | NBA TV Canada", "CA: NBA TV HD"],
+        ["US | Chicago Sports Network (CHSN)", "US: CHSN"],
+        ["US | NBC Sports Boston", "US: NBCSN BOSTON"],
+        ["CA | CityNews 24/7 Toronto", "CA: CITY NEWS TORONTO"],
+        ["US: MSNBC - MS NOW", "US | MS NOW", "US: MSNBC"],
+        ["UK | Sky Sports Main Event", "UK| SKY SPORTS MAIN EVENTS FHD"],
+        // most lists put ireland's channels with the ones of the uk.
+        ["UK | RTE 1 [UHD]", "UK: RTE ONE", "IE: RTÉ One"], ["UK | Virgin 1", "IRE: Virgin One", "IE | Virgin Media One HD"],
     ])
     func copiesAreOneChannel(names: [String]) {
         #expect(Set(names.map { key($0) }).count == 1)
@@ -403,6 +413,23 @@ struct ChannelIdentityTests {
     ])
     func otherChannelsStayApart(one: String, other: String) {
         #expect(key(one) != key(other))
+    }
+
+    @Test func aKeyKnowsEveryWayToWriteItsName() throws {
+        func names(_ key: String) -> [String]? { ChannelIdentity.names(of: key)?.names }
+        #expect(ChannelIdentity.names(of: "us/foxsports1+backup")?.country == "us")
+        #expect(names("us/foxsports1+backup") == ["foxsports1", "fs1"])
+        // the station's own logo, and then its network's.
+        #expect(names("us/=wabc-abc") == ["wabc", "abcwabc", "abc"])
+        #expect(names("us/hbo-west") == ["hbo"])
+        #expect(try #require(names("uk/itv2plus1")).contains("itv2"))
+        #expect(names("id:42") == nil)
+    }
+
+    @Test func aStationIsNotACountryAndIrelandIsNotIran() {
+        #expect(key("CW (KBCW) San Francisco") == "us/=kbcw-cw")
+        #expect(key("IR| RTE ONE HD", group: "IR| IRELAND") == "ie/rteone")
+        #expect(key("IR| IRIB 1", group: "IR| IRAN")?.hasPrefix("ir/") == true)
     }
 
     @Test func anEventFeedIsNeverACopy() {
@@ -609,12 +636,12 @@ struct LiveVersionTests {
 // parity: settings.channel-logos
 struct LiveListingsTests {
     /// The files of one country as they are on the device, made just now, so nothing loads from the network.
-    private func listings(_ choice: ChannelLogoSource, server: FakeLiveTV) throws -> LiveListings {
+    private func listings(_ choice: ChannelLogoSource, server: FakeLiveTV, start: Date = at(0)) throws -> LiveListings {
         let folder = FileManager.default.temporaryDirectory.appending(path: "listings-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let places = (Int(at(0).timeIntervalSince1970), Int(at(1).timeIntervalSince1970))
-        let text = "\(places.0)\t\(places.1)\tCP24 Breakfast\t\tNews.\n"
-        try Data("L\tcp24\thttps://e.org/a\nC\tca/cp24\tCP24.ca\tCP 24\nC\tca/ytv\tYTV.ca\tYTV\n".utf8).write(to: folder.appending(path: "ca.tsv"))
+        let from = Int(start.timeIntervalSince1970)
+        let text = "\(from)\t\(from + 3600)\tCP24 Breakfast\t\tNews.\n"
+        try Data("ca/cp24\tCP24.ca\tCP 24\thttps://e.org/a\nca/ytv\tytvcanada.ca\tCANADA YTV\t\n".utf8).write(to: folder.appending(path: "ca.tsv"))
         let books = folder.appending(path: "books")
         try FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
         try Data(text.utf8).write(to: books.appending(path: "ca.txt"))
@@ -630,6 +657,18 @@ struct LiveListingsTests {
         #expect(await (try listings(.iptvEPG, server: server)).named(channels).map(\.name) == ["CP 24", "YTV"])
         #expect(await (try listings(.automatic, server: server)).named(channels).map(\.name) == ["CP24", "YTV"])
         #expect(await (try listings(.server, server: server)).named(channels).map(\.name) == ["CA | Cable Pulse 24 (CP24)", "CA: YTV HD"])
+    }
+
+    @Test func aChannelComesWithTheProgramOfItsListing() async throws {
+        let start = Date.now.addingTimeInterval(-600)
+        func named(_ choice: ChannelLogoSource) async throws -> [String?] {
+            let programs = channels.map { LiveProgram(id: "s\($0.id)", channelID: $0.id, name: "Server", start: start, end: start.addingTimeInterval(3600)) }
+            let known = zip(channels, programs).map { LiveChannel(id: $0.id, name: $0.serverName, current: $1) }
+            return await (try listings(choice, server: FakeLiveTV(), start: start)).named(known).map(\.current?.name)
+        }
+        // the second channel is in the list, but the guide has no programs for it.
+        #expect(try await named(.iptvEPG) == ["CP24 Breakfast", "Server"])
+        #expect(try await named(.automatic) == ["Server", "Server"])
     }
 
     @Test func theServerHasTheGuideForWhatTheListingLacks() async throws {
@@ -666,11 +705,22 @@ struct LiveListingsTests {
         #expect(scanner.places == ["CP24.ca": 0..<scanner.kept.count])
     }
 
+    @Test func countsTheSitesOwnChannelsSinceTheLastOneThatPeopleMade() {
+        func program(_ id: String) -> String {
+            #"<programme start="20270115080000 +0000" stop="20270115090000 +0000" channel="\#(id)"><title>A</title></programme>"#
+        }
+        let scanner = ProgramScanner(ids: [], window: at(-3)...at(75))
+        scanner.add(Data("<tv>\(program("cnn(hd).us"))\(program("cnn(hd).us"))\(program("tnt.us"))".utf8))
+        #expect(scanner.strangers == 2)
+        scanner.add(Data(program("CNN.us").utf8))
+        #expect(scanner.strangers == 0)
+    }
+
     @Test func aNameInCapitalsTakesTheOnesOfItsID() {
         #expect(EPGDirectory.cased("GOLF CHANNEL", like: "GolfChannel.ca") == "Golf Channel")
         #expect(EPGDirectory.cased("CTV DRAMA", like: "CTVDramaChannel.ca") == "CTV DRAMA")
         #expect(EPGDirectory.cased("TSN 1", like: "TSN1.ca") == "TSN 1")
-        let found = EPGDirectory.listings([("ABCEast_WABC.us", "US - ABC East WABC"), ("X.us", "DKO - ESPN+ 058")], country: "us")
+        let found = EPGDirectory.listings([("ABCEast_WABC.us", "US - ABC East WABC", nil), ("X.us", "DKO - ESPN+ 058", nil)], country: "us")
         #expect(found["us/abc"]?.name == "ABC East")
         #expect(found["us/=wabc-abc"]?.id == "ABCEast_WABC.us")
         #expect(found.count == 2)
@@ -902,11 +952,19 @@ struct LiveEdgeTests {
     }
 }
 
+/// The public logo for a provider's name, for a viewer in one country.
+private func logo(of name: String, group: String? = nil, region: String? = "US") -> ChannelLogoCatalog.Match? {
+    let parsed = ChannelIdentity(name, group: group, region: region)
+    let channel = LiveChannel(id: "1", serverName: name, plainName: parsed.title, identity: parsed.key ?? "id:1", quality: parsed.quality,
+                              number: nil, logo: nil, isFavorite: false, group: group, airs: false)
+    return ChannelLogoCatalog.shared.match(channel, region: region)
+}
+
 struct ChannelInitialsTests {
     @Test func aNoteWithTheNamesInitialsIsAName() {
         #expect(ChannelName("CA | Cable Pulse 24 (CP24)").keys.last == "cp24")
         #expect(ChannelName("CA | Cable Pulse 24 (CP24) [HD]").keys.last == "cp24")
-        #expect(ChannelLogoCatalog.shared.match("CA | Cable Pulse 24 (CP24)", region: "US")?.url.lastPathComponent == "cp24-ca.png")
+        #expect(logo(of: "CA | Cable Pulse 24 (CP24)")?.url.lastPathComponent == "cp24-ca.png")
     }
 
     @Test(arguments: ["US | Bravo (EAST)", "Telemundo (KOREAN)", "ESPN (2)", "Fox News (FOX)", "BBC One (BO)"])
@@ -984,14 +1042,21 @@ struct LogoTileTests {
         #expect(tile.route == .plain)
     }
 
-    @Test func onlyWhiteLogosTakeAnotherColor() throws {
+    @Test func aWhiteLogoTakesTheColorOfAnotherVersion() throws {
+        func banner(_ red: UInt8, _ green: UInt8, _ blue: UInt8) throws -> LogoTile {
+            try #require(logo { x, y in inside(x, y, 10) ? (255, 255, 255, 255) : (red, green, blue, 255) })
+        }
         let white = try #require(logo { x, y in inside(x, y, 8) ? (255, 255, 255, 255) : (0, 0, 0, 0) })
-        #expect(white.recolored(.init(0, 90, 170))?.color == .init(0, 90, 170))
+        #expect(white.recolored(like: try banner(0, 90, 170))?.color == .init(0, 90, 170))
         // white does not read on yellow, and a gray banner has no color to give.
-        #expect(white.recolored(.init(250, 220, 0)) == nil)
-        #expect(white.recolored(.init(60, 60, 64)) == nil)
+        #expect(white.recolored(like: try banner(250, 220, 0)) == nil)
+        #expect(white.recolored(like: try banner(60, 60, 64)) == nil)
         let red = try #require(logo { x, y in inside(x, y, 8) ? (220, 0, 0, 255) : (0, 0, 0, 0) })
-        #expect(red.recolored(.init(0, 90, 170)) == nil)
+        #expect(white.recolored(like: red)?.color == .init(220, 0, 0))
+        #expect(red.recolored(like: try banner(0, 90, 170)) == nil)
+        // the tile of a card is a dark shade, and the card has the color itself.
+        let card = try #require(logo { x, _ in x % 6 < 3 ? (200, 0, 0, 255) : (240, 240, 240, 255) })
+        #expect(card.isCard && white.recolored(like: card)?.color == .init(200, 0, 0))
     }
 
     private func pixel(_ tile: LogoTile, _ x: Int, _ y: Int) -> [UInt8]? {
@@ -1012,18 +1077,50 @@ struct LogoTileTests {
         #expect(LogoTile.tile(for: .init(77, 94, 36)) == (.init(77, 94, 36), LogoTile.white))
     }
 
-    @Test func aLogoOfManyColorsTintsTheNeutralTile() throws {
+    @Test func aLogoOfManyColorsSitsOnADarkTileOfItsHue() throws {
         // three quarters red and one quarter green.
         let tile = try #require(logo { x, y in
             guard inside(x, y, 6) else { return (0, 0, 0, 0) }
             return x > 41 ? (0, 200, 80, 255) : (230, 20, 20, 255)
         })
         #expect(tile.route == .plain)
-        let tint = try #require(tile.color)
-        #expect(tint.red > tint.green && tint.red > tint.blue)
-        #expect(abs(LogoColor(tint).lightness - LogoColor(LogoTile.base).lightness) < 0.005)
+        let ground = try #require(tile.color)
+        #expect(LogoColor.turn(LogoColor(ground).hue, LogoColor(.init(230, 20, 20)).hue) < 3)
+        #expect(LogoColor.whiteContrast(ground) > 7)
         let guide = try #require(tile.guideTint(dark: false))
-        #expect(LogoColor.turn(LogoColor(guide).hue, LogoColor(tint).hue) < 3)
+        #expect(LogoColor.turn(LogoColor(guide).hue, LogoColor(ground).hue) < 3)
+    }
+
+    @Test func aTileIsAsLightAsTheLogoStillReadsOn() throws {
+        // white lettering, and a sign of one color beside it.
+        func lightness(from sign: Int, _ color: (UInt8, UInt8, UInt8)) throws -> Double {
+            let tile = try #require(logo { x, y in
+                guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+                return x >= sign ? (color.0, color.1, color.2, 255) : (255, 255, 255, 255)
+            })
+            #expect(tile.route == .plain)
+            return LogoColor(try #require(tile.color)).lightness
+        }
+        // a small red sign reads on any red, and a large one only on a darker one.
+        #expect(abs(try lightness(from: 48, (228, 27, 35)) - 0.37) < 0.005)
+        #expect(abs(try lightness(from: 26, (228, 27, 35)) - 0.31) < 0.005)
+        // a yellow one is so light that the size makes no difference.
+        #expect(abs(try lightness(from: 26, (255, 214, 0)) - 0.37) < 0.005)
+    }
+
+    @Test func aDarkYellowIsGoldAndNotOlive() throws {
+        let tile = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x > 34 ? (255, 240, 0, 255) : (255, 255, 255, 255)
+        })
+        let ground = LogoColor(try #require(tile.color)), guide = LogoColor(try #require(tile.guideTint(dark: true)))
+        #expect(LogoColor.turn(ground.hue, 88) < 3 && LogoColor.turn(guide.hue, 88) < 3)
+        // a dusty color stays dusty.
+        let dusty = try #require(logo { x, y in
+            guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+            return x > 34 ? (170, 120, 90, 255) : (255, 255, 255, 255)
+        })
+        #expect(LogoColor(try #require(dusty.color)).chroma < 0.07)
     }
 
     @Test func darkLetteringBesideAColoredSignTurnsWhite() throws {
@@ -1089,13 +1186,25 @@ struct LogoTileTests {
     }
 
     @Test func aRainbowLeavesTheGuideUnchanged() throws {
-        let feathers: [(UInt8, UInt8, UInt8)] = [(230, 30, 40), (250, 180, 0), (60, 180, 60), (0, 170, 180), (30, 80, 220), (150, 50, 180)]
+        let rainbow: [(UInt8, UInt8, UInt8)] = [(230, 30, 40), (250, 180, 0), (60, 180, 60), (0, 170, 180), (30, 80, 220), (150, 50, 180)]
+        // half of a peacock is warm, and it is not an orange logo.
+        let peacock: [(UInt8, UInt8, UInt8)] = [(252, 204, 18), (243, 112, 33), (238, 28, 79), (100, 96, 170), (0, 137, 208), (13, 177, 75)]
+        for feathers in [rainbow, peacock] {
+            let tile = try #require(logo { x, y in
+                guard inside(x, y, 6) else { return (0, 0, 0, 0) }
+                let color = feathers[(x - 6) / 8]
+                return (color.0, color.1, color.2, 255)
+            })
+            #expect(tile.color == nil && tile.guideTint(dark: true) == nil)
+        }
+    }
+
+    @Test func twoOppositeColorsAreNotARainbow() throws {
         let tile = try #require(logo { x, y in
             guard inside(x, y, 6) else { return (0, 0, 0, 0) }
-            let color = feathers[(x - 6) / 8]
-            return (color.0, color.1, color.2, 255)
+            return x < 32 ? (30, 80, 220, 255) : (245, 150, 20, 255)
         })
-        #expect(tile.guideTint(dark: true) == nil)
+        #expect(tile.guideTint(dark: true) != nil)
     }
 
     @Test func aWhiteTileGivesTheGuideTheLogosColor() throws {
@@ -1119,27 +1228,36 @@ struct LogoTileTests {
         }
     }
 
-    @Test func guideTintsKeepTheHueAndDetailContrast() throws {
+    @Test func guideTintsKeepTheHueAndTheContrastOfTheWords() throws {
         for dark in [false, true] {
-            let foreground = dark ? 250.0 : 10.0
-            let detail: UInt8 = dark ? 161 : 99
+            let foreground = dark ? 250.0 : 10.0, page = dark ? 10.0 : 255.0
+            let detail = dark ? 161.0 : 99.0
             for hue in 0..<360 {
                 let brand = LogoColor(lightness: 0.6, chroma: 0.13, hue: Double(hue)).rgb
                 let tile = LogoTile(route: .redrawn, color: brand, width: 60, height: 30, ink: .full)
                 let tint = try #require(tile.guideTint(dark: dark))
                 let shown = LogoColor(tint)
-                #expect(LogoColor.turn(shown.hue, LogoColor(brand).hue) < 5)
+                // a pale or a dark yellow is olive, so it moves to gold.
+                #expect(LogoColor.turn(shown.hue, (88..<118).contains(LogoColor(brand).hue) ? 88 : LogoColor(brand).hue) < 5)
                 #expect(abs(shown.lightness - (dark ? 0.285 : 0.94)) < 0.005)
                 #expect(shown.chroma > 0.02 && shown.chroma < (dark ? 0.058 : 0.048))
-                // The aired fill covers the words as well as the background.
-                for alpha in [0.0, 0.08] {
-                    func blend(_ value: UInt8) -> UInt8 { UInt8((Double(value) * (1 - alpha) + foreground * alpha).rounded()) }
-                    let fill = LogoTile.RGB(blend(tint.red), blend(tint.green), blend(tint.blue))
-                    for text in [blend(detail), UInt8(foreground)] {
-                        let ratio = LogoColor.whiteContrast(fill) / LogoColor.whiteContrast(.init(text, text, text))
-                        #expect(max(ratio, 1 / ratio) >= 4.5)
-                    }
+                func mix(_ color: LogoTile.RGB, _ over: Double, _ share: Double) -> LogoTile.RGB {
+                    func one(_ value: UInt8) -> UInt8 { UInt8((Double(value) * (1 - share) + over * share).rounded()) }
+                    return .init(one(color.red), one(color.green), one(color.blue))
                 }
+                func reads(_ text: LogoTile.RGB, on fill: LogoTile.RGB) -> Bool {
+                    let ratio = LogoColor.whiteContrast(fill) / LogoColor.whiteContrast(text)
+                    return max(ratio, 1 / ratio) >= 4.5
+                }
+                // what has aired is a clear step richer, in the same hue.
+                let aired = try #require(tile.guideTint(dark: dark, aired: true)), richer = LogoColor(aired)
+                #expect(LogoColor.turn(richer.hue, shown.hue) < 5 && richer.chroma > shown.chroma)
+                #expect(abs(richer.lightness - shown.lightness) > 0.035)
+                // what is on now: the channel's name is a little see-through.
+                for fill in [tint, aired] { #expect(reads(mix(fill, foreground, 0.72), on: fill)) }
+                // what comes later: about half of the tint, and quieter words.
+                let gray = UInt8(detail)
+                #expect(reads(.init(gray, gray, gray), on: mix(tint, page, 0.45)))
             }
         }
     }
@@ -1164,8 +1282,9 @@ struct LogoTileTests {
         let tile = try #require(logo { x, y in
             inside(x, y, 12) ? (255, 255, 255, 255) : inside(x, y, 6) ? (95, 30, 145, 255) : (0, 0, 0, 255)
         })
-        let tint = LogoTile.tinted(.init(95, 30, 145))
-        #expect(tile.route == .border && tile.color == tint)
+        let tint = try #require(tile.color)
+        #expect(tile.route == .border && tile.accent == .init(95, 30, 145))
+        #expect(LogoColor.turn(LogoColor(tint).hue, LogoColor(.init(95, 30, 145)).hue) < 3)
         #expect(pixel(tile, 2, 2) == [tint.red, tint.green, tint.blue, 255])
         #expect(pixel(tile, 30, 15) == [255, 255, 255, 255])
         #expect(LogoColor.whiteContrast(tint) >= 3)
@@ -1174,7 +1293,8 @@ struct LogoTileTests {
     @Test func aFinishedCardCanGiveItsColorWithoutLosingDetail() throws {
         let tile = try #require(logo { x, _ in x % 6 < 3 ? (95, 30, 145, 255) : (210, 210, 210, 255) })
         #expect(tile.isCard && tile.pixels == nil)
-        #expect(tile.color == LogoTile.tinted(.init(95, 30, 145)))
+        #expect(tile.accent == .init(95, 30, 145))
+        #expect(LogoColor.whiteContrast(try #require(tile.color)) > 7)
     }
 
     @Test func aSoftShadowIsNotPartOfTheLogo() throws {
@@ -1215,38 +1335,14 @@ struct LogoTileTests {
         #expect(tile.pixels == nil)
     }
 
-    @Test func lightingFollowsTheMarkAndPreservesContrast() throws {
-        var tile = LogoTile(route: .plain, color: .init(42, 32, 57), width: 360, height: 60, ink: .full)
-        #expect(tile.background?.style == .corner)
-        tile.isCard = true
-        let glow = try #require(tile.background)
-        #expect(glow.style == .glow)
-        #expect(glow.colors == Array(glow.colors.reversed()))
-        #expect(LogoColor(glow.colors[4]).lightness > LogoColor(glow.colors[0]).lightness)
-        #expect(abs(tile.placement(width: 72, height: 44).width - 86.4) < 0.001)
-        tile.isCard = false
-        tile.route = .redrawn
-        for brand in [LogoTile.RGB(237, 27, 36), .init(92, 45, 142), .init(255, 220, 0)] {
-            let (ground, ink) = LogoTile.tile(for: brand)
-            tile.color = ground
-            let light = try #require(tile.background)
-            #expect(light.style == .diagonal)
-            for stop in light.colors {
-                let ratio = LogoColor.whiteContrast(stop) / LogoColor.whiteContrast(ink)
-                #expect(max(ratio, 1 / ratio) >= 3)
-            }
-        }
-        for route in [LogoTile.Route.picture, .paper, .border, .whitened] {
-            tile.route = route
-            #expect(tile.background == nil)
-        }
-    }
-
     @Test func aLongNameMayBeWider() {
         func width(_ height: Double) -> Double {
             LogoTile(route: .plain, width: 60, height: 60, ink: .init(left: 0, top: 0, width: 1, height: height)).placement(width: 72, height: 44).width
         }
         #expect(abs(width(0.1) - 79.2) < 0.001)
+        var card = LogoTile(route: .plain, width: 360, height: 60, ink: .full)
+        card.isCard = true
+        #expect(abs(card.placement(width: 72, height: 44).width - 86.4) < 0.001)
         #expect(abs(width(0.7) - 44 / 0.7) < 0.001)
     }
 }
@@ -1286,14 +1382,6 @@ struct LogoColorTests {
         #expect(LogoColor.turn(LogoColor(moved).hue, LogoColor(color(brand)).hue) < 2)
     }
 
-    // the brand color, and the neutral tile with a share of it.
-    @Test(arguments: [(0xE4002B, 0x391D1B), (0xFFD300, 0x2A2619), (0x00C853, 0x1B2A1D), (0x0000FF, 0x13244A), (0x7B2CBF, 0x2C1E3D)])
-    func aTintHasTheSameShareOfEveryHue(brand: Int, tile: Int) {
-        let tint = LogoTile.tinted(color(brand))
-        #expect(tint == color(tile))
-        #expect(abs(LogoColor(tint).richness - 0.4) < 0.05)
-    }
-
     @Test func twoShadesOfOneColorDoNotDiffer() {
         #expect(!LogoColor.differs(color(0x0A3A8C), color(0x5B9BF0)))
         #expect(LogoColor.differs(color(0x004800), color(0xD8F070)))
@@ -1304,9 +1392,7 @@ struct LogoColorTests {
 }
 
 struct ChannelLogoCatalogTests {
-    private func path(_ name: String, region: String? = "US") -> String? {
-        ChannelLogoCatalog.shared.match(name, region: region)?.url.lastPathComponent
-    }
+    private func path(_ name: String, region: String? = "US") -> String? { logo(of: name, region: region)?.url.lastPathComponent }
 
     @Test(arguments: [
         ("CNN", "cnn-us.png"), ("CNN (SD)", "cnn-us.png"), ("HBO (WEST)", "hbo-us.png"), ("US | A&E (West)", "a-and-e-us.png"),
@@ -1355,14 +1441,14 @@ struct ChannelLogoCatalogTests {
     }
 
     @Test func aNumberedFeedIsOnlyAMatchForItsSeries() throws {
-        let match = try #require(ChannelLogoCatalog.shared.match("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET", region: "US"))
+        let match = try #require(logo(of: "ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET"))
         #expect(match.isSeries)
         #expect(match.url.lastPathComponent == "espn-plus-us.png")
     }
 
     @Test func aNameOfOneFarCountryMustBeRare() {
         #expect(path("TSN 1") == "tsn-1-ca.png")
-        #expect(path("Sportsnet (East)") == "sportsnet-ca.png")
+        #expect(path("Sportsnet (East)") == "sportsnet-east-ca.png")
         // a series, a number and a short name. each is a channel in one other country.
         #expect(path("Alice") == nil)
         #expect(path("Triller TV | 24/7") == nil)
@@ -1378,6 +1464,28 @@ struct ChannelLogoCatalogTests {
     ])
     func aFourKFeedMayUseALooserName(name: String, file: String) {
         #expect(path(name) == file)
+    }
+
+    // each of these had another channel's logo, or none.
+    @Test(arguments: [
+        ("CA: CP 24", "cp24-ca.png"), ("US | FS1", "fox-sports-1-us.png"), ("DE | RTL II", "rtl-zwei-de.png"),
+        ("US | Disney (WEST)", "disney-channel-us.png"), ("UK| ITV 2 +1", "itv-2-uk.png"), ("US | The Weather Channel", "weather-channel-us.png"),
+        ("CA: NBA TV CANADA", "nba-tv-ca.png"), ("AT | Sky Cinema Family", "sky-cinema-family-de.png"),
+    ])
+    func findsAChannelByEveryNameItHas(name: String, file: String) {
+        #expect(path(name) == file)
+    }
+
+    @Test func aRegionalFeedTakesTheLogoOfItsChannel() throws {
+        let match = try #require(logo(of: "UK | BBC One Yorkshire"))
+        #expect(match.isSeries && match.url.lastPathComponent == "bbc-one-uk.png")
+        // the game is not from the channel of its first team.
+        #expect(logo(of: "US | Fox vs. Hound") == nil)
+    }
+
+    @Test(arguments: ["US: SEN TV", "RO | RTL II", "PRIME| THE BRIDGE", "UK | Sky Drama"])
+    func aNameThatOnlyLooksLikeAnotherFindsNothing(name: String) {
+        #expect(path(name) == nil)
     }
 
     @Test func onlyAFourKFeedUsesALooserName() {
@@ -1402,14 +1510,14 @@ struct ChannelLogoCatalogTests {
     }
 
     @Test func aFeedNumberInTheTagNamesItsService() throws {
-        let match = try #require(ChannelLogoCatalog.shared.match("US (ESPN+ 012) | Alabama vs. Marquette", region: "US"))
+        let match = try #require(logo(of: "US (ESPN+ 012) | Alabama vs. Marquette"))
         #expect(match.isSeries)
         #expect(match.url.lastPathComponent == "espn-plus-us.png")
     }
 
     @Test(arguments: ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
     func anUnknownNameFindsNothing(name: String) {
-        #expect(ChannelLogoCatalog.shared.match(name, region: "US").map { !$0.isSeries } != true)
+        #expect(logo(of: name).map { !$0.isSeries } != true)
     }
 
     @Test func searchesPastBothEndsOfTheIndex() {
@@ -1430,24 +1538,58 @@ struct EPGDirectoryTests {
         for start in stride(from: 0, to: file.count, by: pieceSize) { try head.add(file[start..<min(file.count, start + pieceSize)]) }
         #expect(head.isComplete)
 
-        let logos = EPGDirectory.guide(in: head.xml, country: "us").logos
+        let guide = EPGDirectory.guide(in: head.xml, country: "us")
         // not the one with "4K" drawn on.
-        #expect(logos["cnn"]?.absoluteString == "https://e.org/cnn")
-        #expect(logos["aande"]?.absoluteString == "https://e.org/ae")
-        #expect(logos["wabc"]?.absoluteString == "https://e.org/wabc")
-        #expect(logos["nologo"] == nil)
+        #expect(guide["us/cnn"]?.logo?.absoluteString == "https://e.org/cnn")
+        #expect(guide["us/aande"]?.logo?.absoluteString == "https://e.org/ae")
+        #expect(guide["us/=wabc-abc"]?.logo?.absoluteString == "https://e.org/wabc")
+        #expect(guide["us/nologo"]?.logo == nil)
     }
 
-    @Test func plainLogosWinRegardlessOfGuideOrder() {
+    @Test func aPlainNameWinsRegardlessOfGuideOrder() {
         let names = ["US - One HD", "US - One", "US - Two", "US - Two (West)", "US - Solo HD", "US - Solo SD",
                      "US - TV UHD", "US - 4Kids", "US - New East", "US - ABC WABC"]
         let xml = names.enumerated().map { index, name in
-            #"<channel><display-name>\#(name)</display-name><icon src="https://e.org/\#(index)"/></channel>"#
+            #"<channel id="C\#(index).us"><display-name>\#(name)</display-name><icon src="https://e.org/\#(index)"/></channel>"#
         }.joined()
-        let logos = EPGDirectory.guide(in: Data(("<tv>" + xml).utf8), country: "us").logos
-        #expect(logos.mapValues(\.lastPathComponent) == [
-            "one": "1", "two": "2", "solo": "4", "4kids": "7", "new": "8", "abcwabc": "9", "wabc": "9",
+        let guide = EPGDirectory.guide(in: Data(("<tv>" + xml).utf8), country: "us")
+        #expect(guide.compactMapValues { $0.logo?.lastPathComponent } == [
+            "us/one": "1", "us/two": "2", "us/two-west": "3", "us/solo": "4", "us/tv": "6", "us/4kids": "7", "us/new": "8", "us/=wabc-abc": "9",
         ])
+    }
+
+    @Test func whatPeopleMadeWinsOverAMachinesEntry() {
+        let pulse = URL(string: "https://e.org/pulse"), cp24 = URL(string: "https://e.org/cp24")
+        let found = EPGDirectory.listings([
+            ("cablepulse24(cp24).ca", "CA - Cable Pulse 24 (CP24)", pulse), ("CP24.ca", "CA - CP 24 HD", cp24), ("lonely.ca", "CA - Lonely", nil),
+        ], country: "ca")
+        #expect(found["ca/cp24"]?.logo == cp24 && found["ca/cp24"]?.isCurated == true)
+        #expect(found["ca/lonely"]?.isCurated == false)
+    }
+
+    @Test func theLogoOfTheChannelItselfComesFirst() {
+        func url(_ name: String) -> URL { URL(string: "https://e.org/\(name)")! }
+        func listing(_ id: String) -> EPGListing { EPGListing(country: "ca", id: id, name: "CP24", logo: url("guide")) }
+        func order(_ source: ChannelLogoSource, isSeries: Bool = false, _ listing: EPGListing? = nil) -> [String] {
+            source.logos(server: [url("one"), url("two")], match: .init(url: url("public"), isSeries: isSeries), listing: listing).map(\.lastPathComponent)
+        }
+        #expect(order(.automatic) == ["public", "one", "two"])
+        #expect(order(.automatic, isSeries: true) == ["one", "two", "public"])
+        #expect(order(.server) == ["one", "two"])
+        #expect(order(.iptvEPG, listing("CP24.ca")) == ["guide", "public", "one", "two"])
+        // a machine gave this one the logo of a channel called pulse.
+        #expect(order(.iptvEPG, listing("cablepulse24(cp24).ca")) == ["public", "one", "two", "guide"])
+        #expect(ChannelLogoSource.iptvEPG.logos(server: [], match: nil, listing: nil).isEmpty)
+    }
+
+    @Test func aCopyCanHaveTheLogo() {
+        func channel(_ id: String, _ tag: String?) -> LiveChannel {
+            LiveChannel(id: id, name: "CA: CP24", logo: tag.map { ImageRef(itemID: id, kind: .primary, tag: $0) })
+        }
+        var merger = LiveChannelMerger()
+        for (id, tag) in [("1", nil), ("2", "a"), ("3", "a"), ("4", "b"), ("5", "c"), ("6", "d")] { merger.add(channel(id, tag)) }
+        // the first row took the picture of the second.
+        #expect(merger.rows.map { $0.logos.map(\.itemID) } == [["2", "4", "5"]])
     }
 
     @Test func refusesAFileThatIsNotGzip() {

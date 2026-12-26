@@ -17,9 +17,6 @@ public struct ChannelLogoCatalog: Sendable {
 
     public static let shared = ChannelLogoCatalog()
 
-    /// Under this width a server's logo looks soft on the guide's tile.
-    public static let sharpWidth = 400
-
     // keep in step with build_index.py.
     private static let tvLogosRevision = "d32e347bb7c4c640dceec23957802ad9182f58a6"
 
@@ -32,14 +29,21 @@ public struct ChannelLogoCatalog: Sendable {
             .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) } ?? Data()
     }
 
-    /// `region` is the viewer's own country, for a name that does not say its own.
-    public func match(_ name: String, region: String? = Locale.current.region?.identifier) -> Match? {
-        let parsed = ChannelName(name)
-        for key in parsed.keys {
-            if let url = address(key, country: parsed.country, region: region, abroad: parsed.travels(key)) { return Match(url: url, isSeries: false) }
+    /// The logo of a channel, by every name that lists give it. `region` is
+    /// the viewer's own country, for a feed whose name does not say one.
+    public func match(_ channel: LiveChannel, region: String? = Locale.current.region?.identifier) -> Match? {
+        let known = ChannelIdentity.names(of: channel.identity)
+        let words = known == nil ? [] : ChannelIdentity(channel.serverName, group: channel.group).words
+        if let known, let url = address(known.names, in: known.country, as: words) { return Match(url: url, isSeries: false) }
+        // one event's feed has no identity, but its name can say whose it is.
+        let parsed = ChannelName(channel.serverName)
+        if known == nil {
+            for key in parsed.keys {
+                if let url = address(key, country: parsed.country, region: region, abroad: parsed.travels(key)) { return Match(url: url, isSeries: false) }
+            }
         }
         // "LAT" and "CARIB" are many countries.
-        if [nil, "lam", "car"].contains(parsed.country), let url = parsed.rareKeys.lazy.compactMap(onlyAddress).first { return Match(url: url, isSeries: false) }
+        if ["lam", "car"].contains(known?.country ?? parsed.country), let url = parsed.rareKeys.lazy.compactMap(onlyAddress).first { return Match(url: url, isSeries: false) }
         for (key, country) in parsed.fallbacks {
             let url = country.map { lookup(key)[$0].flatMap(Self.url) } ?? address(key, country: nil, region: region, abroad: false) ?? onlyAddress(key)
             if let url { return Match(url: url, isSeries: false) }
@@ -47,8 +51,77 @@ public struct ChannelLogoCatalog: Sendable {
         for key in parsed.seriesKeys {
             if let url = address(key, country: parsed.country, region: region, abroad: true) { return Match(url: url, isSeries: true) }
         }
+        return known.flatMap { family(words, in: $0.country) }.map { Match(url: $0, isSeries: true) }
+    }
+
+    /// The channel a longer name starts with: BBC One for "BBC One East".
+    private func family(_ words: [String], in country: String) -> URL? {
+        // a game is not from the channel of its first team.
+        guard words.count > 1, !words.contains(where: { ["vs", "vs.", "v", "at", "@", "-"].contains($0.lowercased()) }) else { return nil }
+        for count in (1..<words.count).reversed() {
+            let name = Self.key(for: words[..<count].joined())
+            // one word alone is a family only when it has local stations or numbers: "Premiere 2".
+            guard count > 1 || Self.networks.contains(name) || (name.count > 3 && !Self.isGeneric(name) && words[1...].allSatisfy { $0.allSatisfy(\.isNumber) }) else {
+                return nil
+            }
+            for country in Self.near(country) { if let found = best(name, in: country) { return Self.url(found) } }
+        }
         return nil
     }
+
+    private static let networks: Set<String> = ["abc", "cbs", "nbc", "fox", "pbs", "cw", "metv", "telemundo", "univision", "unimas", "cbc", "ctv", "city", "global", "itv", "wwe"]
+
+    private static let endings = ["channel", "network", "tv", ""]
+
+    /// The best address for one of a channel's names: from its own country,
+    /// from one that gets the same channels, or from abroad.
+    private func address(_ names: [String], in country: String, as words: [String]) -> URL? {
+        let written = Self.key(for: words.joined())
+        for country in Self.near(country) {
+            for name in names { if let found = best(name, in: country) { return Self.url(found) } }
+            // "NBA TV Canada", when its own country writes it out.
+            if let found = lookup(written)[country] { return Self.url(found) }
+        }
+        for name in names {
+            for country in ["int", "us", "uk"] { if let found = best(name, in: country, abroad: written) { return Self.url(found) } }
+        }
+        // "Mediaset Italia" is one brand, wherever it is from. "Next TV" and "RTL II" are not.
+        let long = words.map { Self.key(for: $0) }.filter { $0.count > 2 && $0 != "the" && !Self.endings.contains($0) }
+        guard long.count > 1 || long.contains(where: { $0.count > 7 }), written.allSatisfy(\.isLetter),
+              !["sky", "rtl"].contains(where: written.hasPrefix), Self.travels(written, as: written) else { return nil }
+        let found = lookup(written).sorted { $0.key < $1.key }.map(\.value)
+        return (found.first { $0.hasPrefix("t:") } ?? found.first).flatMap(Self.url)
+    }
+
+    /// One country's address for a name with any ending. `abroad` is the whole name of a channel from elsewhere.
+    private func best(_ name: String, in country: String, abroad: String? = nil) -> String? {
+        // the ending first: "CBS Sports" alone is a brand, and "NFL" is the league.
+        let found = Self.endings.flatMap { ending in
+            ["", "the"].compactMap { the -> String? in
+                let key = the + name + ending
+                if let abroad, !Self.travels(key, as: abroad, ending, isInternational: country == "int") { return nil }
+                return lookup(key)[country]
+            }
+        }
+        // this collection has one hand and one size, so its logos look alike.
+        return found.first { $0.hasPrefix("t:") } ?? found.first
+    }
+
+    /// The country itself, and those that get the same channels.
+    static func near(_ country: String) -> [String] {
+        if ChannelName.latin.contains(country) { return [country, "lam"] }
+        return [country] + (["uk": ["ie"], "ie": ["uk"], "us": ["ca"], "ca": ["us"], "at": ["de"], "ch": ["de"], "be": ["nl", "fr"]][country] ?? [])
+    }
+
+    /// Whether a channel of another country with this key is likely the same one.
+    private static func travels(_ key: String, as written: String, _ ending: String = "", isInternational: Bool = false) -> Bool {
+        // "Fe" of Mexico is not FETV, and "Anime TV" is not Anime Network.
+        guard written.hasPrefix(key) || (key.count > 6 && !endings.contains { !$0.isEmpty && $0 != ending && written.hasSuffix($0) }) else { return false }
+        // a brand such as MTV or Eurosport 1 looks the same abroad. "Canal 5" and "RTL 4" do not.
+        return (isInternational || key.allSatisfy(\.isLetter) || key.filter(\.isLetter).count > 7) && !isGeneric(key)
+    }
+
+    private static func isGeneric(_ key: String) -> Bool { ["canal", "channel", "kanal", "television"].contains(where: key.hasPrefix) }
 
     private func address(_ key: String, country: String?, region: String?, abroad: Bool) -> URL? {
         // "24/7" and "100" are hardly channels without their country.
@@ -60,7 +133,7 @@ public struct ChannelLogoCatalog: Sendable {
             order = [country]
             if ChannelName.latin.contains(country) { order.append("lam") }
             // a brand such as MTV or Eurosport 1 looks the same abroad. "Canal 5" and "RTL 4" do not.
-            if abroad, key.allSatisfy(\.isLetter) || key.filter(\.isLetter).count > 7, !["canal", "channel", "kanal", "television"].contains(where: key.hasPrefix) {
+            if abroad, key.allSatisfy(\.isLetter) || key.filter(\.isLetter).count > 7, !Self.isGeneric(key) {
                 order += ["int", "us", "uk"]
             }
         } else {
@@ -207,8 +280,7 @@ struct ChannelName {
         let bare = Self.withoutTags(name), key = ChannelLogoCatalog.key(for: bare)
         guard key.count > 1 else { return }
         fullKeys.append(key)
-        let words = bare.split(separator: " ").filter { $0.contains(where: \.isLetter) && $0.lowercased() != "the" }
-        if words.count > 1 || (words.count == 1 && !Self.isPlainLive(key) && (key.count > 7 || bare.contains { $0.isNumber || $0 == "+" })) { rareKeys.append(key) }
+        if Self.isRare(bare.split(separator: " ").map(String.init)) { rareKeys.append(key) }
         var found = [key]
         // Providers spell beIN SPORTS 1 as "Bee n Sport 1". Keep the exact feed number.
         if let feed = key.wholeMatch(of: /(?:beensports?|beinsport)([0-9]+)/) {
@@ -262,8 +334,18 @@ struct ChannelName {
     /// "Peacock 12" is one of many numbered feeds of Peacock.
     private mutating func addSeries(_ name: String) {
         let key = ChannelLogoCatalog.key(for: Self.withoutTags(name).replacing(/\s*\d+\s*$/, with: ""))
-        guard key.count > 2 else { return }
+        // "PRIME| BBC EARTH" is a provider's best copy.
+        guard key.count > 2, key != "prime" else { return }
+        // the network has no numbered feeds, and the service does.
+        if key == "paramount" { seriesKeys.append("paramountplus") }
         seriesKeys += [key, key + "tv", key + "network"]
+    }
+
+    /// Two words, a long word, or a number or a plus: few channels share such a name.
+    static func isRare(_ words: [String]) -> Bool {
+        let words = words.filter { $0.lowercased() != "the" }, key = ChannelLogoCatalog.key(for: words.joined())
+        let named = words.count { $0.contains(where: \.isLetter) }
+        return named > 1 || (named == 1 && !isPlainLive(key) && (key.count > 7 || words.joined().contains { $0.isNumber || $0 == "+" }))
     }
 
     /// "4K Live 2" is any provider's feed, not Live 2 of Singapore.
@@ -295,7 +377,7 @@ struct ChannelName {
         // small letters are words: "Die Welt in HD" is not from India.
         return [words[words.count - 1], words[0]].lazy.filter { $0 == $0.uppercased() }.compactMap { word in
             let code = word.lowercased()
-            return tags[code] ?? (EPGDirectory.countries.contains(code) || code == "uk" ? code : nil)
+            return tags[code] ?? (EPGDirectory.countries.contains(code) ? code : nil)
         }.first
     }
 
@@ -304,7 +386,8 @@ struct ChannelName {
     /// The tags that are not a country's own two letters.
     private static let tags = [
         "usa": "us", "gb": "uk", "sp-uk": "uk", "can": "ca", "ca-fr": "ca", "aus": "au", "arg": "ar", "mex": "mx", "ecu": "ec",
-        "nic": "ni", "r.do": "do", "lat": "lam", "latam": "lam", "car": "car", "cur": "car", "carib-amp": "car", "carib-hub": "car", "carib": "car", "ire": "ie",
+        "nic": "ni", "r.do": "do", "lat": "lam", "latam": "lam", "car": "car", "cur": "car", "carib-amp": "car", "carib-hub": "car", "carib": "car", "caribbean": "car", "ire": "ie",
         "ger": "de", "ita": "it", "esp": "es", "fra": "fr", "por": "pt", "bra": "br", "ind": "in", "tur": "tr", "pol": "pl",
+        "australia": "au", "canada": "ca", "mexico": "mx",
     ]
 }

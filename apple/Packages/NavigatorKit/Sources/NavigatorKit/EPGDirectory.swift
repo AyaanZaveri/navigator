@@ -4,12 +4,23 @@ import Foundation
 // it began as the source of the logos only, and the saved choice keeps its key.
 /// Where channel names, logos and guide data come from.
 public enum ChannelLogoSource: String, CaseIterable, Sendable {
-    /// The server's logos and guide, with sharper logos for those that are small or missing.
+    /// The server's guide, and the channel's own logo from public collections before the server's.
     case automatic
     /// iptv-epg.org first, then as `automatic`.
     case iptvEPG = "iptv-epg"
     /// Only what the server has.
     case server
+
+    /// Every address that can have a channel's logo, the best first.
+    /// `server` is what the server has for it.
+    public func logos(server: [URL], match: ChannelLogoCatalog.Match?, listing: EPGListing?) -> [URL] {
+        guard self != .server else { return server }
+        let listing = self == .iptvEPG ? listing : nil
+        // the last ones are a guess: a machine picked the logo, or many channels share it.
+        let sure = [listing?.isCurated == true ? listing?.logo : nil, match?.isSeries == false ? match?.url : nil]
+        let rest = [listing?.isCurated == false ? listing?.logo : nil, match?.isSeries == true ? match?.url : nil]
+        return sure.compactMap { $0 } + server + rest.compactMap { $0 }
+    }
 }
 
 /// A channel in one of IPTV-EPG's guides.
@@ -19,9 +30,16 @@ public struct EPGListing: Hashable, Sendable {
     /// Its name in that guide's schedule, such as "CP24.ca".
     public let id: String
     public let name: String
+    public let logo: URL?
+
+    // the site adds thousands of channels by machine, with ids in small letters
+    // only, and picks a logo by a loose match: "cablepulse24(cp24).ca" had the
+    // one of a channel called pulse.
+    /// People made this entry, so its name and its logo are right.
+    public var isCurated: Bool { id.contains(where: \.isUppercase) }
 }
 
-// portal hop's guide source. its guide files are large, 60 MB for the US, but
+// portal hop's guide source. its guide files are large, 370 MB for the US, but
 // each one starts with its channel list, so a phone can stop after about 1 MB.
 /// The channels of iptv-epg.org, one country at a time: names and logos.
 /// `EPGSchedules` has what is on them.
@@ -30,22 +48,18 @@ public actor EPGDirectory {
 
     /// The countries that have a guide file.
     static let countries: Set<String> = Set("""
-        al ar am au at bs by be bo ba br bg ca cl co cr hr cw cz dk do eg sv fi fr ge de gh gr gt hn hk hu is in id il it jm lb lt lu \
-        mk my mt mx me nl nz ni ng no py pe ph pl pt ro ru rs sg si za kr es se ch tw th tt tr ug ua ae gb us uy ve zw
+        ae al am ar at au ba be bg bo br bs by ca ch cl cn co cr cw cy cz de dk do ec ee eg en es fi fr ge gh gr gt hk hn hr hu id ie il in is it \
+        jm jp ke kr kz lb lt lu lv ma md me mk mt mx my ng ni nl no nz pa pe ph pk pl pr pt py qa ro rs ru sa se sg si sk sv th tn tr tt tw tz ua \
+        ug uk us uy uz ve vn za zw
         """.split(separator: " ").map(String.init))
 
     private static let lifetime: TimeInterval = 7 * 24 * 3600
     private static let retryAfter: TimeInterval = 600
     /// Far more than the longest list. Ends the download if the file changes its order.
-    private static let maxListBytes = 12_000_000
+    private static let maxListBytes = 24_000_000
 
-    /// One country's list.
-    struct Guide: Sendable, Equatable {
-        /// By the letters and digits of the name.
-        var logos: [String: URL] = [:]
-        /// By `ChannelIdentity.key`.
-        var listings: [String: EPGListing] = [:]
-    }
+    /// One country's channels, by `ChannelIdentity.key`.
+    typealias Guide = [String: EPGListing]
 
     private var lists: [String: Task<Guide?, Never>] = [:]
     /// The lists that are in, for a caller that cannot wait.
@@ -61,40 +75,44 @@ public actor EPGDirectory {
     /// The guide file for a country as `ChannelIdentity` writes it.
     static func file(for country: String) -> String? {
         // most channels for all of Latin America are in the list of Mexico.
-        let code = country == "uk" ? "gb" : country == "lam" ? "mx" : country
+        let code = country == "lam" ? "mx" : country
         return countries.contains(code) ? code : nil
     }
 
-    public func logo(for name: String, region: String? = Locale.current.region?.identifier) async -> URL? {
-        let parsed = ChannelName(name)
-        let wanted = [parsed.country, parsed.country == nil ? region?.lowercased() : nil, "us"].compactMap { $0 }
-        var tried: Set<String> = []
-        for country in wanted.compactMap(Self.file) where tried.insert(country).inserted {
-            // a channel from abroad is often not the US one of the same name.
-            let isAbroad = country == "us" && parsed.country != nil && parsed.country != "us"
-            if isAbroad, !parsed.isCountryGuessed { break }
-            guard let list = await list(country)?.logos else { continue }
-            for key in parsed.keys where !isAbroad || parsed.travels(key) { if let url = list[key] { return url } }
-        }
-        return nil
+    /// Where a guide file is. The one of the UK has moved before.
+    static func addresses(_ country: String) -> [URL] {
+        (country == "uk" ? ["uk", "gb"] : [country]).compactMap { URL(string: "https://iptv-epg.org/files/epg-\($0).xml.gz") }
+    }
+
+    /// One channel by its identity, or nil when its country's list does not
+    /// have it. Waits for a list that must come from the network, and throws
+    /// when it does not come.
+    public func listing(of identity: String) async throws -> EPGListing? {
+        guard let (country, name) = Self.split(identity), let code = Self.file(for: country) else { return nil }
+        guard let guide = await list(code) else { throw URLError(.resourceUnavailable) }
+        return guide[code + name]
     }
 
     /// The channels the lists know, by identity. Does not wait for a list
     /// that must come from the network: `changes()` says when it is in.
     func listings(for identities: [String]) async -> [String: EPGListing] {
         var found: [String: EPGListing] = [:]
-        for (country, names) in Dictionary(grouping: identities, by: { $0.prefix { $0 != "/" } }) {
-            guard let code = Self.file(for: String(country)) else { continue }
+        for (country, names) in Dictionary(grouping: identities.compactMap(Self.split), by: { $0.country }) {
+            guard let code = Self.file(for: country) else { continue }
             if ready[code] == nil { await prepare(code) }
             guard let guide = ready[code] else { continue }
-            let own = code == "gb" ? "uk" : code
-            for name in names { found[name] = guide.listings[own + name.dropFirst(country.count)] }
+            for (_, name) in names { found[country + name] = guide[code + name] }
         }
         return found
     }
 
+    /// "ca/cp24" is "/cp24" of Canada.
+    private static func split(_ identity: String) -> (country: String, name: Substring)? {
+        identity.firstIndex(of: "/").map { (String(identity[..<$0]), identity[$0...]) }
+    }
+
     /// Every channel of one country's schedule that a listing can name.
-    func scheduleIDs(in code: String) -> Set<String> { Set((ready[code]?.listings ?? [:]).values.map(\.id)) }
+    func scheduleIDs(in code: String) -> Set<String> { Set((ready[code] ?? [:]).values.map(\.id)) }
 
     /// Says when a list arrives.
     func changes() -> AsyncStream<Void> {
@@ -141,29 +159,33 @@ public actor EPGDirectory {
     private static func load(_ country: String, file: URL) async -> Guide? {
         let saved = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         if let saved, Date.now.timeIntervalSince(saved) < lifetime, let list = read(file, country) { return list }
-        guard let xml = try? await download(country) else { return read(file, country) }
+        guard let xml = await download(country) else { return read(file, country) }
         let list = guide(in: xml, country: country)
-        guard !list.logos.isEmpty else { return read(file, country) }
+        guard !list.isEmpty else { return read(file, country) }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let rows = list.logos.map { "L\t\($0.key)\t\($0.value.absoluteString)\n" } + list.listings.map { "C\t\($0.key)\t\($0.value.id)\t\($0.value.name)\n" }
+        let rows = list.map { "\($0.key)\t\($0.value.id)\t\($0.value.name)\t\($0.value.logo?.absoluteString ?? "")\n" }
         try? Data(rows.joined().utf8).write(to: file, options: .atomic)
         return list
     }
 
     private static func read(_ file: URL, _ country: String) -> Guide? {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        var guide = Guide()
+        var guide: Guide = [:]
         for line in text.split(separator: "\n") {
-            let fields = line.split(separator: "\t").map(String.init)
-            if fields.count == 3, fields[0] == "L" { guide.logos[fields[1]] = URL(string: fields[2]) }
-            if fields.count == 4, fields[0] == "C" { guide.listings[fields[1]] = EPGListing(country: country, id: fields[2], name: fields[3]) }
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            // a file from an older version has other rows.
+            if fields.count == 4, fields[0].contains("/") { guide[fields[0]] = EPGListing(country: country, id: fields[1], name: fields[2], logo: URL(string: fields[3])) }
         }
-        return guide.logos.isEmpty ? nil : guide
+        return guide.isEmpty ? nil : guide
+    }
+
+    private static func download(_ country: String) async -> Data? {
+        for address in addresses(country) { if let found = try? await head(address) { return found } }
+        return nil
     }
 
     /// Reads the file until its first program, then drops the rest.
-    private static func download(_ country: String) async throws -> Data {
-        guard let url = URL(string: "https://iptv-epg.org/files/epg-\(country).xml.gz") else { throw URLError(.badURL) }
+    private static func head(_ url: URL) async throws -> Data {
         // its own connection: the rest of a file cut short holds up the next download on a shared one.
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
@@ -185,48 +207,43 @@ public actor EPGDirectory {
     static func guide(in xml: Data, country: String) -> Guide {
         let reader = ChannelReader()
         // the list is cut inside a program, so close it by hand.
-        guard let end = xml.range(of: Data("</channel>".utf8), options: .backwards)?.upperBound else { return Guide() }
+        guard let end = xml.range(of: Data("</channel>".utf8), options: .backwards)?.upperBound else { return [:] }
         let parser = XMLParser(data: xml[..<end] + Data("</tv>".utf8))
         parser.delegate = reader
         parser.parse()
-        return Guide(logos: logos(reader.found.compactMap { row in row.icon.map { (row.name, $0) } }),
-                     listings: listings(reader.found.map { ($0.id, $0.name) }, country: country))
+        return listings(reader.found, country: country)
     }
 
     /// Channels by identity. The names start with their country: "CA - CP 24".
     /// The others, such as "DKO - ESPN+ 058", are some provider's event feeds,
     /// and their numbers mean nothing to another provider.
-    static func listings(_ found: [(id: String, name: String)], country: String) -> [String: EPGListing] {
-        let own = country == "gb" ? "uk" : country
-        var listings: [String: EPGListing] = [:]
-        var tagged: [(String, EPGListing)] = []
-        for (id, name) in found where !id.isEmpty {
+    static func listings(_ found: [(id: String, name: String, logo: URL?)], country: String) -> Guide {
+        // what people made speaks for the channel, and then an entry without "4K" in
+        // its name, since a feed with it has a schedule of its own.
+        var ranks: [[(String, EPGListing)]] = [[], [], [], []]
+        for (id, name, logo) in found where !id.isEmpty {
             var name = name.trimmingCharacters(in: .whitespacesAndNewlines).replacing("\t", with: " ")
             if let tag = name.prefixMatch(of: #/([A-Z]{2,9}) - /#) {
-                guard ChannelName.country(String(tag.1)) == own else { continue }
+                guard ChannelName.country(String(tag.1)) == country else { continue }
                 name = String(name[tag.range.upperBound...])
             }
             var keys: [String] = []
             // "ABC East WABC" is the network and its station in New York.
-            if let sign = name.firstMatch(of: /^([A-Za-z]+)( East| West)? ([KW][A-Z]{2,3})\b(?!\.)/), !["KIDS", "WEST", "WILD"].contains(sign.3) {
+            if country == "us", let sign = name.firstMatch(of: /^([A-Za-z]+)( East| West)? ([KW][A-Z]{2,3})\b(?!\.)/), !["KIDS", "WEST", "WILD"].contains(sign.3) {
                 keys.append(ChannelIdentity.stationKey(String(sign.3), network: String(sign.1)))
                 if let coast = sign.2 { name = String(sign.1 + coast) }
             }
-            let parsed = ChannelIdentity(name)
-            if let key = ChannelIdentity.key(name, in: own) { keys.append(key) }
-            let listing = EPGListing(country: country, id: id, name: cased(name, like: id))
-            for key in keys where !key.hasPrefix("us/=") || own == "us" {
-                // a feed with "4K" in its name has a schedule of its own, so the plain one speaks for the channel.
-                if parsed.quality == ChannelQuality() { listings[key] = listings[key] ?? listing } else { tagged.append((key, listing)) }
-            }
+            if let key = ChannelIdentity.key(name, in: country) { keys.append(key) }
+            let listing = EPGListing(country: country, id: id, name: cased(name, like: id), logo: logo)
+            let isPlain = ChannelIdentity(name).quality == ChannelQuality()
+            for key in keys where !key.hasPrefix("us/=") || country == "us" { ranks[(listing.isCurated ? 0 : 2) + (isPlain ? 0 : 1)].append((key, listing)) }
         }
-        for (key, listing) in tagged where listings[key] == nil { listings[key] = listing }
-        return listings
+        return Dictionary(ranks.joined(), uniquingKeysWith: { first, _ in first })
     }
 
     /// "GOLF CHANNEL" with the ID "GolfChannel.ca" is Golf Channel.
     static func cased(_ name: String, like id: String) -> String {
-        guard name == name.uppercased(), name.contains(where: \.isLetter) else { return name }
+        guard name == name.uppercased(), name.contains(where: \.isLetter), id != id.lowercased() else { return name }
         var letters = id.prefix { $0 != "." }.filter { $0.isLetter || $0.isNumber }[...]
         var cased = ""
         for character in name {
@@ -237,49 +254,8 @@ public actor EPGDirectory {
         return letters.isEmpty ? cased : name
     }
 
-    /// Logos by channel key. A plain name wins over the same name with a tag.
-    static func logos(_ found: [(String, URL)]) -> [String: URL] {
-        var logos: [String: URL] = [:]
-        // Compile once per guide. Only possible tags need the full Unicode
-        // word-boundary rules. Keep the quick check in step with ChannelName.withoutTags.
-        let prefix = try! NSRegularExpression(pattern: #"^[A-Z]{2,4}\s-\s"#)
-        let note = try! NSRegularExpression(pattern: #"(?i)[(\[]|hd|sd|4k|8k|hevc|h\.?26[45]|raw|vip|720p|1080p|2160p|50fps|60fps|east|west"#)
-        let callSign = try! NSRegularExpression(pattern: #"\s([KW][A-Z]{2,3})$"#)
-        // Defer tagged names so a plain feed wins even when its HD copy comes first.
-        var tagged: [(String, String, URL)] = []
-        func add(_ key: String, _ bare: String, _ icon: URL) {
-            guard logos[key] == nil else { return }
-            logos[key] = icon
-            // a station by its call sign: "ABC East WABC".
-            if let match = callSign.firstMatch(in: bare, range: NSRange(bare.startIndex..., in: bare)),
-               let range = Range(match.range(at: 1), in: bare) {
-                let station = bare[range].lowercased()
-                if logos[station] == nil { logos[station] = icon }
-            }
-        }
-        for (name, icon) in found {
-            let plain = prefix.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: "")
-            let bare: String
-            if note.firstMatch(in: plain, range: NSRange(plain.startIndex..., in: plain)) != nil {
-                if plain.contains(/(?i)\b(?:4k|8k|uhd)\b/) { continue }
-                bare = ChannelName.withoutTags(plain)
-            } else {
-                bare = plain
-            }
-            let key = ChannelLogoCatalog.key(for: bare)
-            guard key.count > 1 else { continue }
-            if bare != plain, ChannelLogoCatalog.key(for: plain) != key {
-                tagged.append((key, bare, icon))
-            } else {
-                add(key, bare, icon)
-            }
-        }
-        for (key, bare, icon) in tagged { add(key, bare, icon) }
-        return logos
-    }
-
     private final class ChannelReader: NSObject, XMLParserDelegate {
-        var found: [(id: String, name: String, icon: URL?)] = []
+        var found: [(id: String, name: String, logo: URL?)] = []
         private var id = "", name = "", icon: URL?, isName = false
 
         func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {

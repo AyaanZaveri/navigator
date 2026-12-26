@@ -32,6 +32,19 @@ import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 
+/**
+ * Every address that can have a channel's logo, the best first.
+ * `server` is what the server has for it.
+ */
+public fun ChannelLogoSource.logos(server: List<String>, match: ChannelLogoCatalog.Match?, listing: EPGListing?): List<String> {
+  if (this == ChannelLogoSource.server) return server
+  val own = listing.takeIf { this == ChannelLogoSource.iptvEPG }
+  // the last ones are a guess: a machine picked the logo, or many channels share it.
+  val sure = listOfNotNull(own?.takeIf { it.isCurated }?.logo, match?.takeUnless { it.isSeries }?.url)
+  val rest = listOfNotNull(own?.takeUnless { it.isCurated }?.logo, match?.takeIf { it.isSeries }?.url)
+  return sure + server + rest
+}
+
 /** A channel in one of IPTV-EPG's guides. */
 public data class EPGListing(
   /** The guide it is in, such as "ca". */
@@ -39,10 +52,17 @@ public data class EPGListing(
   /** Its name in that guide's schedule, such as "CP24.ca". */
   val id: String,
   val name: String,
-)
+  val logo: String? = null,
+) {
+  // the site adds thousands of channels by machine, with ids in small letters
+  // only, and picks a logo by a loose match: "cablepulse24(cp24).ca" had the
+  // one of a channel called pulse.
+  /** People made this entry, so its name and its logo are right. */
+  public val isCurated: Boolean get() = id.any { it.isUpperCase() }
+}
 
 // it began as the source of the logos only, and the saved choice keeps its key.
-// portal hop's guide source. its guide files are large, 60 MB for the US, but
+// portal hop's guide source. its guide files are large, 370 MB for the US, but
 // each one starts with its channel list, so a phone can stop after about 1 MB.
 /**
  * The channels of iptv-epg.org, one country at a time: names and logos.
@@ -52,38 +72,26 @@ class EPGDirectory internal constructor(
   private val folder: File,
   private val session: OkHttpClient = NavigatorHttp.default,
 ) {
-  /** One country's list. */
-  internal data class Guide(
-    /** By the letters and digits of the name. */
-    val logos: Map<String, String> = emptyMap(),
-    /** By `ChannelIdentity.key`. */
-    val listings: Map<String, EPGListing> = emptyMap(),
-  )
-
   private val mutex = Mutex()
   // a download outlives the row that asked for it, so another row can use it.
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val lists = mutableMapOf<String, Deferred<Guide?>>()
+  private val lists = mutableMapOf<String, Deferred<Map<String, EPGListing>?>>()
 
-  /** The lists that are in, for a caller that cannot wait. */
-  private val ready = mutableMapOf<String, Guide>()
+  /** The lists that are in, for a caller that cannot wait. One country's channels, by `ChannelIdentity.key`. */
+  private val ready = mutableMapOf<String, Map<String, EPGListing>>()
   private val failed = mutableMapOf<String, Instant>()
   private val arrivals = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-  /** The logo's address, or null. */
-  suspend fun logo(name: String, region: String? = Locale.getDefault().country.ifEmpty { null }): String? {
-    val parsed = ChannelName(name)
-    val wanted = listOfNotNull(parsed.country, if (parsed.country == null) region?.lowercase(Locale.ROOT) else null, "us")
-    val tried = mutableSetOf<String>()
-    for (country in wanted.mapNotNull { file(it) }) {
-      if (!tried.add(country)) continue
-      // a channel from abroad is often not the US one of the same name.
-      val isAbroad = country == "us" && parsed.country != null && parsed.country != "us"
-      if (isAbroad && !parsed.isCountryGuessed) break
-      val list = list(country)?.logos ?: continue
-      for (key in parsed.keys) if (!isAbroad || parsed.travels(key)) list[key]?.let { return it }
-    }
-    return null
+  /**
+   * One channel by its identity, or null when its country's list does not
+   * have it. Waits for a list that must come from the network, and throws
+   * when it does not come.
+   */
+  public suspend fun listing(identity: String): EPGListing? {
+    val (country, name) = split(identity) ?: return null
+    val code = file(country) ?: return null
+    val guide = list(code) ?: throw IOException("the guide list is unavailable")
+    return guide[code + name]
   }
 
   /**
@@ -92,19 +100,24 @@ class EPGDirectory internal constructor(
    */
   internal suspend fun listings(identities: List<String>): Map<String, EPGListing> {
     val found = mutableMapOf<String, EPGListing>()
-    for ((country, names) in identities.groupBy { it.substringBefore('/') }) {
+    for ((country, names) in identities.mapNotNull { split(it) }.groupBy { it.first }) {
       val code = file(country) ?: continue
       if (mutex.withLock { ready[code] } == null) prepare(code)
       val guide = mutex.withLock { ready[code] } ?: continue
-      val own = if (code == "gb") "uk" else code
-      for (name in names) guide.listings[own + name.drop(country.length)]?.let { found[name] = it }
+      for ((_, name) in names) guide[code + name]?.let { found[country + name] = it }
     }
     return found
   }
 
+  /** "ca/cp24" is "/cp24" of Canada. */
+  private fun split(identity: String): Pair<String, String>? {
+    val slash = identity.indexOf('/')
+    return if (slash < 0) null else identity.substring(0, slash) to identity.substring(slash)
+  }
+
   /** Every channel of one country's schedule that a listing can name. */
   internal suspend fun scheduleIDs(code: String): Set<String> =
-    mutex.withLock { ready[code]?.listings?.values?.map { it.id }?.toSet() } ?: emptySet()
+    mutex.withLock { ready[code]?.values?.map { it.id }?.toSet() } ?: emptySet()
 
   /** Says when a list arrives. */
   internal fun changes(): Flow<Unit> = arrivals
@@ -119,7 +132,7 @@ class EPGDirectory internal constructor(
     if (mutex.withLock { lists[code] } == null) scope.launch { list(code) }
   }
 
-  private suspend fun list(country: String): Guide? {
+  private suspend fun list(country: String): Map<String, EPGListing>? {
     val task = mutex.withLock {
       lists[country] ?: run {
         val last = failed[country]
@@ -145,41 +158,42 @@ class EPGDirectory internal constructor(
     return task.await()
   }
 
-  private suspend fun load(country: String, file: File): Guide? {
+  private suspend fun load(country: String, file: File): Map<String, EPGListing>? {
     val saved = file.lastModified()
     if (saved > 0 && System.currentTimeMillis() - saved < lifetime.toMillis()) read(file, country)?.let { return it }
-    val xml = runCatchingCancellable { download(country) }.getOrNull() ?: return read(file, country)
+    val xml = download(country) ?: return read(file, country)
     val list = guide(xml, country)
-    if (list.logos.isEmpty()) return read(file, country)
+    if (list.isEmpty()) return read(file, country)
     runCatching {
       folder.mkdirs()
       // the prefix needs three letters, more than a country's code has.
       val temporary = File.createTempFile("guide-$country", ".tmp", folder)
-      temporary.writeText(
-        list.logos.entries.joinToString("") { "L\t${it.key}\t${it.value}\n" } +
-          list.listings.entries.joinToString("") { "C\t${it.key}\t${it.value.id}\t${it.value.name}\n" },
-      )
+      temporary.writeText(list.entries.joinToString("") { "${it.key}\t${it.value.id}\t${it.value.name}\t${it.value.logo.orEmpty()}\n" })
       Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
     return list
   }
 
-  private fun read(file: File, country: String): Guide? {
+  private fun read(file: File, country: String): Map<String, EPGListing>? {
     val text = runCatching { file.readText() }.getOrNull() ?: return null
-    val logos = LinkedHashMap<String, String>()
-    val listings = LinkedHashMap<String, EPGListing>()
+    val guide = LinkedHashMap<String, EPGListing>()
     for (line in text.split('\n')) {
-      val fields = line.split('\t').filter { it.isNotEmpty() }
-      if (fields.size == 3 && fields[0] == "L") logos[fields[1]] = fields[2]
-      if (fields.size == 4 && fields[0] == "C") listings[fields[1]] = EPGListing(country, fields[2], fields[3])
+      val fields = line.split('\t')
+      // a file from an older version has other rows.
+      if (fields.size == 4 && "/" in fields[0]) guide[fields[0]] = EPGListing(country, fields[1], fields[2], fields[3].ifEmpty { null })
     }
-    return if (logos.isEmpty()) null else Guide(logos, listings)
+    return guide.ifEmpty { null }
+  }
+
+  private suspend fun download(country: String): ByteArray? {
+    for (address in addresses(country)) runCatchingCancellable { head(address) }.getOrNull()?.let { return it }
+    return null
   }
 
   /** Reads the file until its first program, then drops the rest. */
-  private suspend fun download(country: String): ByteArray {
+  private suspend fun head(address: String): ByteArray {
     val client = session.newBuilder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
-    val response = client.send(Request.Builder().url("https://iptv-epg.org/files/epg-$country.xml.gz").build())
+    val response = client.send(Request.Builder().url(address).build())
     response.use {
       if (response.code != 200) throw IOException("bad server response ${response.code}")
       val stream = response.body.byteStream()
@@ -251,130 +265,99 @@ class EPGDirectory internal constructor(
     /** The guide file for a country as `ChannelIdentity` writes it. */
     internal fun file(country: String): String? {
       // most channels for all of Latin America are in the list of Mexico.
-      val code = if (country == "uk") "gb" else if (country == "lam") "mx" else country
+      val code = if (country == "lam") "mx" else country
       return code.takeIf { it in countries }
     }
 
+    /** Where a guide file is. The one of the UK has moved before. */
+    internal fun addresses(country: String): List<String> =
+      (if (country == "uk") listOf("uk", "gb") else listOf(country)).map { "https://iptv-epg.org/files/epg-$it.xml.gz" }
+
     /** The countries that have a guide file. */
     internal val countries: Set<String> = (
-      "al ar am au at bs by be bo ba br bg ca cl co cr hr cw cz dk do eg sv fi fr ge de gh gr gt hn hk hu is in id il it jm lb lt lu " +
-        "mk my mt mx me nl nz ni ng no py pe ph pl pt ro ru rs sg si za kr es se ch tw th tt tr ug ua ae gb us uy ve zw"
+      "ae al am ar at au ba be bg bo br bs by ca ch cl cn co cr cw cy cz de dk do ec ee eg en es fi fr ge gh gr gt hk hn hr hu id ie il in is it " +
+        "jm jp ke kr kz lb lt lu lv ma md me mk mt mx my ng ni nl no nz pa pe ph pk pl pr pt py qa ro rs ru sa se sg si sk sv th tn tr tt tw tz ua " +
+        "ug uk us uy uz ve vn za zw"
       ).split(" ").toSet()
 
     private val lifetime = Duration.ofDays(7)
     private val retryAfter = Duration.ofSeconds(600)
     /** Far more than the longest list. Ends the download if the file changes its order. */
-    private const val maxListBytes = 12_000_000
+    private const val maxListBytes = 24_000_000
 
-    private val countryPrefix = Regex("^[A-Z]{2,4}[\\s\\p{Z}]-[\\s\\p{Z}]")
-    private val largePicture = Regex("(?:4k|8k|uhd)", RegexOption.IGNORE_CASE)
-    private val trailingStation = Regex("[\\s\\p{Z}]([KW][A-Z]{2,3})$")
-
-    internal fun guide(xml: ByteArray, country: String): Guide {
+    internal fun guide(xml: ByteArray, country: String): Map<String, EPGListing> {
       val reader = ChannelReader()
       // the list is cut inside a program, so close it by hand.
       val end = lastEnd(xml, "</channel>".encodeToByteArray())
-      if (end < 0) return Guide()
+      if (end < 0) return emptyMap()
       val closed = ByteArrayOutputStream(end + 5).apply {
         write(xml, 0, end)
         write("</tv>".encodeToByteArray())
       }
       // a bad byte ends the parse, and the channels before it still count.
       runCatching { SAXParserFactory.newInstance().newSAXParser().parse(ByteArrayInputStream(closed.toByteArray()), reader) }
-      return Guide(
-        logos = logos(reader.found.mapNotNull { (_, name, icon) -> icon?.let { name to it } }),
-        listings = listings(reader.found.map { it.first to it.second }, country),
-      )
+      return listings(reader.found, country)
     }
 
     private val tagPrefix = Regex("([A-Z]{2,9}) - ")
-    private val stationName = Regex("^([A-Za-z]+)( East| West)? ([KW][A-Z]{2,3})\\b(?!\\.)")
+    // swift's \b after the sign breaks words the unicode way.
+    private val stationName = Regex("^([A-Za-z]+)( East| West)? ([KW][A-Z]{2,3})(?![\\p{L}\\p{M}\\p{Nd}_.]|[':’·](?=\\p{L}))")
+    private val notSigns = setOf("KIDS", "WEST", "WILD")
 
     /**
      * Channels by identity. The names start with their country: "CA - CP 24".
      * The others, such as "DKO - ESPN+ 058", are some provider's event feeds,
      * and their numbers mean nothing to another provider.
      */
-    internal fun listings(found: List<Pair<String, String>>, country: String): Map<String, EPGListing> {
-      val own = if (country == "gb") "uk" else country
-      val listings = LinkedHashMap<String, EPGListing>()
-      val tagged = mutableListOf<Pair<String, EPGListing>>()
-      for ((id, original) in found) {
+    internal fun listings(found: List<Triple<String, String, String?>>, country: String): Map<String, EPGListing> {
+      // what people made speaks for the channel, and then an entry without "4K" in
+      // its name, since a feed with it has a schedule of its own.
+      val ranks = List(4) { mutableListOf<Pair<String, EPGListing>>() }
+      for ((id, original, logo) in found) {
         if (id.isEmpty()) continue
-        var name = original.trim().replace("\t", " ")
+        var name = original.trim { it in '\u0009'..'\u000D' || it == '\u0085' || it == '\u2028' || it == '\u2029' || Character.isSpaceChar(it) }
+          .replace("\t", " ")
         val tag = tagPrefix.matchAt(name, 0)
         if (tag != null) {
-          if (ChannelName.country(tag.groupValues[1]) != own) continue
+          if (ChannelName.country(tag.groupValues[1]) != country) continue
           name = name.substring(tag.range.last + 1)
         }
         val keys = mutableListOf<String>()
         // "ABC East WABC" is the network and its station in New York.
-        val sign = stationName.find(name)
-        if (sign != null && sign.groupValues[3] !in listOf("KIDS", "WEST", "WILD")) {
+        val sign = if (country == "us") stationName.find(name) else null
+        if (sign != null && sign.groupValues[3] !in notSigns) {
           keys += ChannelIdentity.stationKey(sign.groupValues[3], network = sign.groupValues[1])
           sign.groups[2]?.let { name = sign.groupValues[1] + it.value }
         }
-        val parsed = ChannelIdentity(name)
-        ChannelIdentity.key(name, own)?.let { keys += it }
-        val listing = EPGListing(country, id, cased(name, like = id))
+        ChannelIdentity.key(name, country)?.let { keys += it }
+        val listing = EPGListing(country, id, cased(name, like = id), logo)
+        val isPlain = ChannelIdentity(name).quality == ChannelQuality()
         for (key in keys) {
-          if (key.startsWith("us/=") && own != "us") continue
-          // a feed with "4K" in its name has a schedule of its own, so the plain one speaks for the channel.
-          if (parsed.quality == ChannelQuality()) {
-            if (key !in listings) listings[key] = listing
-          } else {
-            tagged += key to listing
-          }
+          if (!key.startsWith("us/=") || country == "us") ranks[(if (listing.isCurated) 0 else 2) + (if (isPlain) 0 else 1)].add(key to listing)
         }
       }
-      for ((key, listing) in tagged) if (key !in listings) listings[key] = listing
+      val listings = LinkedHashMap<String, EPGListing>()
+      for (rank in ranks) for ((key, listing) in rank) if (key !in listings) listings[key] = listing
       return listings
     }
 
     /** "GOLF CHANNEL" with the ID "GolfChannel.ca" is Golf Channel. */
     internal fun cased(name: String, like: String): String {
-      if (name != name.uppercase(Locale.ROOT) || name.none { it.isLetter() }) return name
-      val letters = like.takeWhile { it != '.' }.filter { it.isLetterOrDigit() }
+      if (name != name.uppercase(Locale.ROOT) || name.codePoints().noneMatch { isLetter(it) } || like == like.lowercase(Locale.ROOT)) return name
+      val letters = like.substringBefore('.').filter { isLetter(it.code) || isNumber(it.code) }
       var place = 0
       val cased = StringBuilder()
       for (character in name) {
-        if (!character.isLetterOrDigit()) {
+        if (!isLetter(character.code) && !isNumber(character.code)) {
           cased.append(character)
           continue
         }
         if (place >= letters.length) return name
         val next = letters[place++]
-        if (next.uppercase() != character.uppercase()) return name
+        if (next.uppercase(Locale.ROOT) != character.uppercase(Locale.ROOT)) return name
         cased.append(next)
       }
       return if (place == letters.length) cased.toString() else name
-    }
-
-    /** Logos by channel key. A plain name wins over the same name with a tag. */
-    internal fun logos(found: List<Pair<String, String>>): Map<String, String> {
-      val logos = LinkedHashMap<String, String>()
-      // Normalize each channel once. Plain names win even when their HD copies come first.
-      val tagged = mutableListOf<Triple<String, String, String>>()
-      fun add(key: String, bare: String, icon: String) {
-        if (key in logos) return
-        logos[key] = icon
-        val station = trailingStation.find(bare)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
-        if (station != null && station !in logos) logos[station] = icon
-      }
-      for ((name, icon) in found) {
-        val plain = name.replaceFirst(countryPrefix, "")
-        if (containsWord(largePicture, plain)) continue
-        val bare = ChannelName.withoutTags(plain)
-        val key = ChannelLogoCatalog.key(bare)
-        if (key.length <= 1) continue
-        if (bare != plain && ChannelLogoCatalog.key(plain) != key) {
-          tagged += Triple(key, bare, icon)
-        } else {
-          add(key, bare, icon)
-        }
-      }
-      for ((key, bare, icon) in tagged) add(key, bare, icon)
-      return logos
     }
 
     /** Where the last `mark` in `bytes` ends, or -1. */

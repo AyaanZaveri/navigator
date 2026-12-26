@@ -31,7 +31,8 @@ public enum LiveGroupIcon: Hashable, Sendable {
     private static func named(_ name: String) -> LiveGroupIcon {
         let plain = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
         let words = plain.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        if let first = words.first, let code = codes[first] {
+        // one provider's "IR| IRELAND" is not Iran.
+        if let first = words.first, let code = codes[first], !(first == "ir" && words.contains("ireland")) {
             // "GR | SPORTS" is a code, but "IT" or "NO" before a space can be a word.
             let rest = plain.trimmingCharacters(in: .whitespaces).dropFirst(first.count).drop { $0 == " " }
             if clearCodes.contains(first) || rest.first.map({ "|:/>-•".contains($0) }) == true { return .flag(code) }

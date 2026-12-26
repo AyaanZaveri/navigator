@@ -29,19 +29,29 @@ class ChannelLogoCatalog private constructor() {
    */
   private val rows: ByteArray = NavigatorResources.bytes("ChannelLogos.tsv")
 
-  /** `region` is the viewer's own country, for a name that does not say its own. */
-  fun match(name: String, region: String? = currentRegion()): Match? {
-    val parsed = ChannelName(name)
-    for (key in parsed.keys) {
-      address(key, parsed.country, region, abroad = parsed.travels(key))?.let { return Match(it, isSeries = false) }
+  /**
+   * The logo of a channel, by every name that lists give it. `region` is
+   * the viewer's own country, for a feed whose name does not say one.
+   */
+  fun match(channel: LiveChannel, region: String? = currentRegion()): Match? {
+    val known = ChannelIdentity.names(channel.identity)
+    val words = if (known == null) emptyList() else ChannelIdentity(channel.serverName, group = channel.group).words
+    if (known != null) address(known.names, known.country, words)?.let { return Match(it, isSeries = false) }
+    // one event's feed has no identity, but its name can say whose it is.
+    val parsed = ChannelName(channel.serverName)
+    if (known == null) {
+      for (key in parsed.keys) {
+        address(key, parsed.country, region, abroad = parsed.travels(key))?.let { return Match(it, isSeries = false) }
+      }
     }
     // "LAT" and "CARIB" are many countries.
-    if (parsed.country == null || parsed.country == "lam" || parsed.country == "car") {
+    val country = known?.country ?: parsed.country
+    if (country == "lam" || country == "car") {
       parsed.rareKeys.firstNotNullOfOrNull { onlyAddress(it) }?.let { return Match(it, isSeries = false) }
     }
-    for ((key, country) in parsed.fallbacks) {
-      val url = if (country != null) {
-        lookup(key)[country]?.let { url(it) }
+    for ((key, only) in parsed.fallbacks) {
+      val url = if (only != null) {
+        lookup(key)[only]?.let { url(it) }
       } else {
         address(key, null, region, abroad = false) ?: onlyAddress(key)
       }
@@ -50,7 +60,64 @@ class ChannelLogoCatalog private constructor() {
     for (key in parsed.seriesKeys) {
       address(key, parsed.country, region, abroad = true)?.let { return Match(it, isSeries = true) }
     }
+    return known?.let { family(words, it.country) }?.let { Match(it, isSeries = true) }
+  }
+
+  /** The channel a longer name starts with: BBC One for "BBC One East". */
+  private fun family(words: List<String>, country: String): String? {
+    // a game is not from the channel of its first team.
+    if (words.size <= 1 || words.any { it.lowercase(Locale.ROOT) in games }) return null
+    for (count in words.size - 1 downTo 1) {
+      val name = key(words.subList(0, count).joinToString(""))
+      // one word alone is a family only when it has local stations or numbers: "Premiere 2".
+      val isFamily = count > 1 || name in networks ||
+        (name.length > 3 && !isGeneric(name) && words.drop(1).all { word -> word.codePoints().allMatch { isNumber(it) } })
+      if (!isFamily) return null
+      for (near in near(country)) best(name, near)?.let { return url(it) }
+    }
     return null
+  }
+
+  /**
+   * The best address for one of a channel's names: from its own country,
+   * from one that gets the same channels, or from abroad.
+   */
+  private fun address(names: List<String>, country: String, words: List<String>): String? {
+    val written = key(words.joinToString(""))
+    for (near in near(country)) {
+      for (name in names) best(name, near)?.let { return url(it) }
+      // "NBA TV Canada", when its own country writes it out.
+      lookup(written)[near]?.let { return url(it) }
+    }
+    for (name in names) {
+      for (other in elsewhere) best(name, other, abroad = written)?.let { return url(it) }
+    }
+    // "Mediaset Italia" is one brand, wherever it is from. "Next TV" and "RTL II" are not.
+    val long = words.map { key(it) }.filter { it.length > 2 && it != "the" && it !in endings }
+    if (!(long.size > 1 || long.any { it.length > 7 }) || !written.all { it.isLetter() } ||
+      written.startsWith("sky") || written.startsWith("rtl") || !travels(written, written)
+    ) {
+      return null
+    }
+    val found = lookup(written).entries.sortedBy { it.key }.map { it.value }
+    return (found.firstOrNull { it.startsWith("t:") } ?: found.firstOrNull())?.let { url(it) }
+  }
+
+  /** One country's address for a name with any ending. `abroad` is the whole name of a channel from elsewhere. */
+  private fun best(name: String, country: String, abroad: String? = null): String? {
+    var first: String? = null
+    // the ending first: "CBS Sports" alone is a brand, and "NFL" is the league.
+    for (ending in endings) {
+      for (the in articles) {
+        val key = the + name + ending
+        if (abroad != null && !travels(key, abroad, ending, isInternational = country == "int")) continue
+        val found = lookup(key)[country] ?: continue
+        // this collection has one hand and one size, so its logos look alike.
+        if (found.startsWith("t:")) return found
+        if (first == null) first = found
+      }
+    }
+    return first
   }
 
   private fun address(key: String, country: String?, region: String?, abroad: Boolean): String? {
@@ -63,11 +130,7 @@ class ChannelLogoCatalog private constructor() {
       order += country
       if (country in ChannelName.latin) order += "lam"
       // a brand such as MTV or Eurosport 1 looks the same abroad. "Canal 5" and "RTL 4" do not.
-      if (abroad && (key.all { it.isLetter() } || key.count { it.isLetter() } > 7) &&
-        listOf("canal", "channel", "kanal", "television").none { key.startsWith(it) }
-      ) {
-        order += listOf("int", "us", "uk")
-      }
+      if (abroad && (key.all { it.isLetter() } || key.count { it.isLetter() } > 7) && !isGeneric(key)) order += elsewhere
     } else {
       order += listOfNotNull(region?.let { code(it) }, "us", "uk", "int")
     }
@@ -131,13 +194,38 @@ class ChannelLogoCatalog private constructor() {
   companion object {
     val shared: ChannelLogoCatalog by lazy { ChannelLogoCatalog() }
 
-    /** Under this width a server's logo looks soft on the guide's tile. */
-    const val sharpWidth: Int = 400
-
     // keep in step with build_index.py.
     private const val tvLogosRevision = "d32e347bb7c4c640dceec23957802ad9182f58a6"
 
     private const val NEWLINE = '\n'.code.toByte()
+
+    private val networks = setOf("abc", "cbs", "nbc", "fox", "pbs", "cw", "metv", "telemundo", "univision", "unimas", "cbc", "ctv", "city", "global", "itv", "wwe")
+    private val endings = listOf("channel", "network", "tv", "")
+    private val articles = listOf("", "the")
+    private val elsewhere = listOf("int", "us", "uk")
+    private val games = setOf("vs", "vs.", "v", "at", "@", "-")
+    private val generic = listOf("canal", "channel", "kanal", "television")
+
+    /** The country itself, and those that get the same channels. */
+    internal fun near(country: String): List<String> {
+      if (country in ChannelName.latin) return listOf(country, "lam")
+      return listOf(country) + neighbors[country].orEmpty()
+    }
+
+    private val neighbors = mapOf(
+      "uk" to listOf("ie"), "ie" to listOf("uk"), "us" to listOf("ca"), "ca" to listOf("us"), "at" to listOf("de"), "ch" to listOf("de"),
+      "be" to listOf("nl", "fr"),
+    )
+
+    /** Whether a channel of another country with this key is likely the same one. */
+    private fun travels(key: String, written: String, ending: String = "", isInternational: Boolean = false): Boolean {
+      // "Fe" of Mexico is not FETV, and "Anime TV" is not Anime Network.
+      if (!(written.startsWith(key) || (key.length > 6 && endings.none { it.isNotEmpty() && it != ending && written.endsWith(it) }))) return false
+      // a brand such as MTV or Eurosport 1 looks the same abroad. "Canal 5" and "RTL 4" do not.
+      return (isInternational || key.all { it.isLetter() } || key.count { it.isLetter() } > 7) && !isGeneric(key)
+    }
+
+    private fun isGeneric(key: String): Boolean = generic.any { key.startsWith(it) }
 
     internal fun currentRegion(): String? = Locale.getDefault().country.ifEmpty { null }
 
@@ -155,7 +243,12 @@ class ChannelLogoCatalog private constructor() {
 
     /** The name with only its letters and digits. The same steps as `key` in build_index.py. */
     internal fun key(name: String): String {
-      val plain = Normalizer.normalize(name.replace("℠", " "), Normalizer.Form.NFKD).lowercase(Locale.ROOT)
+      // plain letters decompose to themselves, and most names are those.
+      val plain = if (name.all { it.code < 0x80 }) {
+        name.lowercase(Locale.ROOT)
+      } else {
+        Normalizer.normalize(name.replace("℠", " "), Normalizer.Form.NFKD).lowercase(Locale.ROOT)
+      }
       val key = StringBuilder()
       for (character in plain) {
         when (character) {
@@ -284,8 +377,7 @@ internal class ChannelName(name: String) {
     val key = ChannelLogoCatalog.key(bare)
     if (key.length <= 1) return
     whole += key
-    val words = bare.split(' ').filter { word -> word.any { it.isLetter() } && word.lowercase(Locale.ROOT) != "the" }
-    if (words.size > 1 || words.size == 1 && !isPlainLive(key) && (key.length > 7 || bare.any { it.isDigit() || it == '+' })) rare += key
+    if (isRare(bare.split(' ').filter { it.isNotEmpty() })) rare += key
     val found = mutableListOf(key)
     // Providers spell beIN SPORTS 1 as "Bee n Sport 1". Keep the exact feed number.
     beinFeed.matchEntire(key)?.let { found += "beinsports${it.groupValues[1]}" }
@@ -337,7 +429,10 @@ internal class ChannelName(name: String) {
   /** "Peacock 12" is one of many numbered feeds of Peacock. */
   private fun addSeries(name: String) {
     val key = ChannelLogoCatalog.key(withoutTags(name).replace(feedNumber, ""))
-    if (key.length <= 2) return
+    // "PRIME| BBC EARTH" is a provider's best copy.
+    if (key.length <= 2 || key == "prime") return
+    // the network has no numbered feeds, and the service does.
+    if (key == "paramount") series += "paramountplus"
     series += listOf(key, key + "tv", key + "network")
   }
 
@@ -359,6 +454,16 @@ internal class ChannelName(name: String) {
     private val beinFeed = Regex("(?:beensports?|beinsport)([0-9]+)")
     // the word boundary before the sign is given: a dash, a space or a bracket.
     private val callSign = Regex("(?:- *|\\()([KW][A-Z]{2,3})")
+
+    /** Two words, a long word, or a number or a plus: few channels share such a name. */
+    fun isRare(all: List<String>): Boolean {
+      val words = all.filter { it.lowercase(Locale.ROOT) != "the" }
+      val joined = words.joinToString("")
+      val key = ChannelLogoCatalog.key(joined)
+      val named = words.count { word -> word.codePoints().anyMatch { isLetter(it) } }
+      return named > 1 ||
+        (named == 1 && !isPlainLive(key) && (key.length > 7 || joined.codePoints().anyMatch { isNumber(it) || it == '+'.code }))
+    }
 
     /** "4K Live 2" is any provider's feed, not Live 2 of Singapore. */
     private fun isPlainLive(key: String): Boolean = key.filter { it.isLetter() } == "live"
@@ -389,7 +494,7 @@ internal class ChannelName(name: String) {
       // small letters are words: "Die Welt in HD" is not from India.
       return listOf(words.last(), words.first()).filter { it == it.uppercase(Locale.ROOT) }.firstNotNullOfOrNull { word ->
         val code = word.lowercase(Locale.ROOT)
-        tags[code] ?: code.takeIf { it in EPGDirectory.countries || it == "uk" }
+        tags[code] ?: code.takeIf { it in EPGDirectory.countries }
       }
     }
 
@@ -403,6 +508,7 @@ internal class ChannelName(name: String) {
       "ecu" to "ec", "nic" to "ni", "r.do" to "do", "lat" to "lam", "latam" to "lam", "car" to "car", "cur" to "car",
       "carib-amp" to "car", "carib-hub" to "car", "carib" to "car", "ire" to "ie", "ger" to "de", "ita" to "it", "esp" to "es", "fra" to "fr", "por" to "pt",
       "bra" to "br", "ind" to "in", "tur" to "tr", "pol" to "pl",
+      "australia" to "au", "canada" to "ca", "mexico" to "mx", "caribbean" to "car",
     )
   }
 }

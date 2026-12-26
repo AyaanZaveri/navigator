@@ -47,7 +47,8 @@ sealed interface LiveGroupIcon {
       val words = words(plain)
       val first = words.firstOrNull()
       val code = first?.let { codes[it] }
-      if (first != null && code != null) {
+      // one provider's "IR| IRELAND" is not Iran.
+      if (first != null && code != null && !(first == "ir" && "ireland" in words)) {
         // "GR | SPORTS" is a code, but "IT" or "NO" before a space can be a word.
         val trimmed = plain.trim { it == '\t' || Character.getType(it) == Character.SPACE_SEPARATOR.toInt() }
         val rest = dropCharacters(trimmed, first.length).trimStart(' ')

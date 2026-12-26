@@ -64,12 +64,19 @@ public data class LiveChannel(
     get() = versions.withIndex().sortedWith(compareByDescending<IndexedValue<LiveChannel>> { it.value.quality.rank }.thenBy { it.index })
       .map { it.value }
 
+  /** The server's pictures of it, one for each file. A copy can have one where the first is dead. */
+  public val logos: List<ImageRef>
+    get() = versions.mapNotNull { it.logo }.distinctBy { it.tag }.take(3)
+
   /** The viewer marked this one or a copy. */
   public val hasFavorite: Boolean get() = isFavorite || copies.any { it.isFavorite }
 
   /** The server's channel to read the schedule of: some copies have none. */
-  // a program set on a copy of the channel counts as guide data, as in swift's didSet.
-  internal val scheduleID: String get() = if (airs || current != null) id else copies.firstOrNull { it.airs || it.current != null }?.id ?: id
+  // a program of the server's set on a copy of the channel counts as guide data, as in swift's didSet.
+  // one from iptv-epg says nothing about the server.
+  internal val scheduleID: String get() = if (hasGuide) id else copies.firstOrNull { it.hasGuide }?.id ?: id
+
+  private val hasGuide: Boolean get() = airs || current?.isListed == false
 
   internal fun isIn(groups: Set<String>): Boolean = group != null && group in groups
 }

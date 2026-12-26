@@ -141,8 +141,10 @@ internal data class LogoColor(
       if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
     }
 
+    /** How much light a color gives off, from 0 to 1. */
+    fun luminance(rgb: Int): Double = 0.2126 * linear[redOf(rgb)] + 0.7152 * linear[greenOf(rgb)] + 0.0722 * linear[blueOf(rgb)]
+
     /** The contrast of white on a color, as WCAG counts it. */
-    fun whiteContrast(rgb: Int): Double =
-      1.05 / (0.2126 * linear[redOf(rgb)] + 0.7152 * linear[greenOf(rgb)] + 0.0722 * linear[blueOf(rgb)] + 0.05)
+    fun whiteContrast(rgb: Int): Double = 1.05 / (luminance(rgb) + 0.05)
   }
 }

@@ -2,7 +2,9 @@ package app.navigator.core
 
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -25,7 +27,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-// a country's whole file is up to 65 MB, 520 MB unpacked, and there is no way
+// a country's whole file is 5 to 35 MB packed, and 370 MB unpacked for the US, and there is no way
 // to ask for one channel. so it loads on an unmetered network only, every other day, and only
 // the next days of the channels a listing can name stay on the device. the file is
 // never held: it goes through the scanner a piece at a time into a file of its own.
@@ -66,6 +68,15 @@ class EPGSchedules internal constructor(
     synchronized(lock) { books[listing.country]?.places?.get(listing.id) != null }
   }
 
+  /** The program on a channel at one time. */
+  internal suspend fun airing(listing: EPGListing, at: Instant): LiveProgram? = withContext(Dispatchers.IO) {
+    val book = synchronized(lock) { books[listing.country] }
+    val place = book?.places?.get(listing.id)
+    if (book == null || place == null) return@withContext null
+    // the two times take in every program that can be on.
+    programs(read(book.data, place), listing, at, at).firstOrNull { it.isAiring(at) }
+  }
+
   /** Says when a country's programs arrive. */
   internal fun changes(): Flow<Unit> = arrivals
 
@@ -93,7 +104,13 @@ class EPGSchedules internal constructor(
     try {
       val ids = directory.scheduleIDs(country)
       val window = Instant.now().minus(behind).epochSecond.toDouble()..Instant.now().plus(ahead).epochSecond.toDouble()
-      val book = if (ids.isEmpty() || !canDownload()) null else runCatchingCancellable { download(country, ids, window, base) }.getOrNull()
+      var book: Book? = null
+      if (ids.isNotEmpty() && canDownload()) {
+        for (address in EPGDirectory.addresses(country)) {
+          book = runCatchingCancellable { download(address, ids, window, base) }.getOrNull()
+          if (book != null) break
+        }
+      }
       if (book == null || book.places.isEmpty()) {
         synchronized(lock) { rests[country] = Instant.now().plus(retryAfter) }
         return
@@ -108,10 +125,20 @@ class EPGSchedules internal constructor(
     }
   }
 
+  /** Counts the bytes of the file as they come in, packed. */
+  private class Counter(input: InputStream) : FilterInputStream(input) {
+    var count = 0L
+      private set
+
+    override fun read(): Int = super.read().also { if (it >= 0) count += 1 }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also { if (it > 0) count += it }
+  }
+
   /** Streams the file through the scanner. Neither the packed nor the unpacked file is ever whole in memory. */
-  private suspend fun download(country: String, ids: Set<String>, window: ClosedFloatingPointRange<Double>, base: File): Book? {
+  private suspend fun download(address: String, ids: Set<String>, window: ClosedFloatingPointRange<Double>, base: File): Book? {
     val client = session.newBuilder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-    val call = client.newCall(Request.Builder().url("https://iptv-epg.org/files/epg-$country.xml.gz").build())
+    val call = client.newCall(Request.Builder().url(address).build())
     base.parentFile?.mkdirs()
     val data = File(base.parentFile, "${base.name}.txt")
     val index = File(base.parentFile, "${base.name}.tsv")
@@ -122,13 +149,16 @@ class EPGSchedules internal constructor(
           if (response.code != 200) throw IOException("bad server response ${response.code}")
           val scanner = BufferedOutputStream(partial.outputStream(), 1 shl 16).use { output ->
             val scanner = ProgramScanner(ids, window, output)
-            GZIPInputStream(response.body.byteStream(), 1 shl 16).use { unpacked ->
+            val packed = Counter(response.body.byteStream())
+            GZIPInputStream(packed, 1 shl 16).use { unpacked ->
               val piece = ByteArray(1 shl 18)
               while (true) {
                 currentCoroutineContext().ensureActive()
                 val count = unpacked.read(piece)
                 if (count < 0) break
                 scanner.add(piece, count)
+                // the rest of the file has nothing that is worth its size.
+                if (packed.count > wholeBytes && scanner.strangers >= strangerLimit) break
               }
             }
             scanner
@@ -190,6 +220,12 @@ class EPGSchedules internal constructor(
     internal val behind: Duration = Duration.ofHours(3)
     internal val ahead: Duration = Duration.ofHours(75)
 
+    // the channels people made come first in a file, with the site's own among
+    // them. the longest run of its own before the last of the others was 40.
+    /** A file is read whole up to this size, and then only while it still has channels that people made. */
+    internal const val wholeBytes = 40_000_000L
+    internal const val strangerLimit = 100
+
     internal fun programs(text: ByteArray, listing: EPGListing, from: Instant, to: Instant): List<LiveProgram> =
       text.decodeToString().split('\n').mapNotNull { line ->
         val fields = line.split('\t')
@@ -227,6 +263,11 @@ internal class ProgramScanner(
     private set
   val places = LinkedHashMap<String, LongRange>()
 
+  /** The different channels of the site's own since the last one that people made. */
+  var strangers = 0
+    private set
+  private var last: String? = null
+
   private var buffer = ByteArray(1 shl 19)
   private var count = 0
 
@@ -258,10 +299,19 @@ internal class ProgramScanner(
   private fun read(from: Int, to: Int) {
     val head = find(">", from, to)
     if (head < 0) return
+    val channel = attribute(" channel=\"", from, head)
+    if (channel != null) {
+      // one byte each, so the same bytes and no others give the same text.
+      val written = String(buffer, channel.first, channel.last + 1 - channel.first, Charsets.ISO_8859_1)
+      if (written != last) {
+        last = written
+        strangers = if (written.any { it in 'A'..'Z' }) 0 else strangers + 1
+      }
+    }
     val start = attribute(" start=\"", from, head)?.let { time(it.first, it.last + 1) } ?: return
     val end = attribute(" stop=\"", from, head)?.let { time(it.first, it.last + 1) } ?: return
     if (end <= start || end < window.start || start > window.endInclusive) return
-    val id = attribute(" channel=\"", from, head)?.let { text(it.first, it.last + 1) } ?: return
+    val id = channel?.let { text(it.first, it.last + 1) } ?: return
     if (id !in ids) return
     val name = element("title", head, to)?.takeIf { it.isNotEmpty() } ?: return
     // the file lists a channel's programs together. one that comes back later keeps its first run.
