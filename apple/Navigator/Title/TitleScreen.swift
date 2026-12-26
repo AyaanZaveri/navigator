@@ -28,8 +28,9 @@ struct TitleScreen: View {
     /// The art the tapped hero or card already shows. It wins over the
     /// details' art, so the page never redraws it.
     var artwork: TitleArtwork?
-    /// Reports the logo the page shows, so a page that replaces it can keep it.
-    var onLogo: ((URL?) -> Void)?
+    /// Reports the logo and backdrop the page shows, so a page that replaces
+    /// it can keep them.
+    var onArtwork: ((_ logo: URL?, _ backdrop: URL?) -> Void)?
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
@@ -79,11 +80,11 @@ struct TitleScreen: View {
 
     /// A catalog title's page.
     init(catalog: CatalogEntry, access: CatalogAccess, artwork: TitleArtwork? = nil,
-         onLogo: ((URL?) -> Void)? = nil, retry: @escaping () -> Void) {
+         onArtwork: ((_ logo: URL?, _ backdrop: URL?) -> Void)? = nil, retry: @escaping () -> Void) {
         item = catalog.title.mediaSummary
         self.access = access
         self.artwork = artwork
-        self.onLogo = onLogo
+        self.onArtwork = onArtwork
         self.retry = retry
         _model = State(initialValue: TitleModel(summary: catalog.title.mediaSummary, catalog: catalog))
     }
@@ -262,7 +263,7 @@ struct TitleScreen: View {
         .onAppear {
             if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }
         }
-        .onChange(of: logoURL, initial: true) { onLogo?(logoURL) }
+        .onChange(of: [logoURL, shownBackdrop], initial: true) { onArtwork?(logoURL, shownBackdrop) }
         .task(id: logoURL) {
             guard let logoURL else { return }
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
@@ -291,8 +292,39 @@ struct TitleScreen: View {
     /// as Settings chooses), then the server's, as mobile merges the
     /// provider's title over the library summary.
     private var logoURL: URL? {
-        Self.logoURL(artwork: handedArtwork, details: model.details, item: model.item, service: app.service)
+        var item = model.item
+        // the server's logo would give way to the metadata source's.
+        if waitsForText { item.logo = nil }
+        return Self.logoURL(artwork: handedArtwork, details: model.details, item: item, service: app.service)
     }
+
+    /// The first backdrop the page tries, without the server's own.
+    private var shownBackdrop: URL? { handedArtwork?.backdrop ?? model.details?.metadata?.backdrop }
+
+    // MARK: Loading states
+
+    /// The text at hand is from another source than the text this page ends
+    /// up with, so the page waits instead of showing one and then the other:
+    /// - a library page whose Cinemeta or TMDB details are not here yet;
+    /// - a catalog page still checking a library that supplies its own text.
+    private var waitsForText: Bool {
+        guard app.service != nil else { return false }
+        if let access { return access == .checking && metadata.usesLibraryMetadata }
+        return model.isLoadingDetails && !metadata.usesLibraryMetadata
+    }
+
+    /// The page does not know yet what Play starts. The buttons take their
+    /// final places at once and ignore taps until then.
+    private var isSettling: Bool {
+        guard app.service != nil else { return false }
+        return access == .checking || (access == nil && model.isSeries && !model.seriesLoaded)
+    }
+
+    /// The episode rail and all under it wait for the text above them, so
+    /// nothing is pushed down after it shows.
+    private var showsSections: Bool { !waitsForText && (model.isCatalog || !model.isLoadingDetails) }
+    /// The rails under the episodes also wait for the episodes.
+    private var showsLowerSections: Bool { showsSections && (access != nil || !isSettling) }
 
     /// The hero's or card's artwork while the metadata source is the one the
     /// page opened with. After Settings changes it, the page draws the new
@@ -394,7 +426,10 @@ struct TitleScreen: View {
                     MetadataLine(parts: identityLine, role: roomy ? .metadataWide : .metadata,
                                  alignment: roomy ? .leading : .center)
                         .padding(.top, metrics.heroIdentityGap - page.identityGap)
-                    TitleFacts(content: .init(model: model), centered: !roomy)
+                    TitleFacts(content: facts, centered: !roomy)
+                        // keeps its row, so the buttons do not move.
+                        .opacity(waitsForText ? 0 : 1)
+                        .accessibilityHidden(waitsForText)
                 }
                 .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
                 actions
@@ -404,16 +439,16 @@ struct TitleScreen: View {
                         .navigatorFont(.notice)
                         .foregroundStyle(Palette.destructive)
                 }
-                if let overview = model.details?.overview ?? model.item.overview, !overview.isEmpty {
+                if waitsForText {
+                    SynopsisPlaceholder()
+                } else if let overview = model.details?.overview ?? model.item.overview, !overview.isEmpty {
                     Synopsis(text: overview)
                 } else if model.isLoadingDetails {
-                    ProgressView()
-                        .tint(Palette.mutedForeground)
-                        .accessibilityLabel("Loading title details")
+                    SynopsisPlaceholder()
                 } else {
                     Synopsis(text: "No description is available.")
                 }
-                credits(width: page.bodyWidth)
+                if !waitsForText { credits(width: page.bodyWidth) }
             }
             .frame(maxWidth: TitleLayout.contentMaxWidth(roomy: roomy).map { CGFloat($0) }, alignment: roomy ? .leading : .center)
             .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
@@ -421,31 +456,44 @@ struct TitleScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("title-content")
 
-            if model.isSeries, !model.seasons.isEmpty {
+            if showsSections, model.isSeries, !model.seasons.isEmpty {
                 episodeRail(metrics: metrics)
             }
-            if let cast = model.details?.cast, !cast.isEmpty {
-                CastRail(people: cast, metrics: metrics)
-            }
-            // the movie's collection, then titles like it, as on the web app.
-            if let collection = model.collection {
-                CollectionRail(collection: collection, metrics: metrics)
-            }
-            if !model.related.isEmpty {
-                RelatedRail(items: model.related, metrics: metrics)
-            } else if !model.relatedCatalog.isEmpty {
-                RelatedRail(catalog: model.relatedCatalog, metrics: metrics)
-            }
-            if model.isSeries, let networks = model.details?.networks, !networks.isEmpty {
-                NetworkCredits(networks: networks, metrics: metrics)
-            }
+            if showsLowerSections { lowerSections(metrics: metrics) }
         }
+    }
+
+    @ViewBuilder
+    private func lowerSections(metrics: LayoutMetrics) -> some View {
+        if let cast = model.details?.cast, !cast.isEmpty {
+            CastRail(people: cast, metrics: metrics)
+        }
+        // the movie's collection, then titles like it, as on the web app.
+        if let collection = model.collection {
+            CollectionRail(collection: collection, metrics: metrics)
+        }
+        // a title the library turns out to have gets the library's own list.
+        if !model.related.isEmpty {
+            RelatedRail(items: model.related, metrics: metrics)
+        } else if !model.relatedCatalog.isEmpty, access != .checking {
+            RelatedRail(catalog: model.relatedCatalog, metrics: metrics)
+        }
+        if model.isSeries, let networks = model.details?.networks, !networks.isEmpty {
+            NetworkCredits(networks: networks, metrics: metrics)
+        }
+    }
+
+    /// The facts, or one unseen chip that holds their row while they load.
+    private var facts: TitleFacts.Content {
+        let content = TitleFacts.Content(model: model)
+        return waitsForText && content == .init() ? .init(release: " ") : content
     }
 
     /// The media type and up to two genres, as on the Home hero.
     private var identityLine: [String] {
         var item = model.item
-        if let genres = model.details?.genres, !genres.isEmpty { item.genres = genres }
+        if waitsForText { item.genres = [] }
+        else if let genres = model.details?.genres, !genres.isEmpty { item.genres = genres }
         return HeroPresentation.metadata(for: item, rating: false)
     }
 
@@ -470,12 +518,14 @@ struct TitleScreen: View {
     }
 
     private var actions: some View {
-        let episode = model.playEpisode
-        let resume = model.resumeSeconds
+        // the provider's first episode is not where this person stopped, so
+        // the button names none until the library answers.
+        let episode = isSettling ? nil : model.playEpisode
+        let resume = isSettling ? nil : model.resumeSeconds
         let verb = resume == nil ? "Play" : "Resume"
         // A started title shows its progress and time left instead of the
         // resume time.
-        let progress = access == .unknown ? nil : model.resumeProgress
+        let progress = access == .unknown || isSettling ? nil : model.resumeProgress
         let detail: String? = if let episode, progress != nil {
             // The button shows only the bar and time; VoiceOver reads this.
             "S\(episode.coordinates.season) E\(episode.coordinates.episode)"
@@ -487,24 +537,29 @@ struct TitleScreen: View {
         return TitleActions(
             verb: access == .unknown ? "Try again" : verb,
             detail: access == .unknown ? nil : detail,
-            isLoading: (resolving && resolvingSource != StreamZoom.play) || access == .checking,
-            canPlay: model.playTarget != nil || access == .signedOut || access == .unknown,
+            isLoading: (resolving && resolvingSource != StreamZoom.play) || isSettling,
+            canPlay: isSettling || model.playTarget != nil || access == .signedOut || access == .unknown,
             showsShuffle: model.isSeries,
-            canShuffle: !model.seasonEpisodes.isEmpty,
+            canShuffle: isSettling || !model.seasonEpisodes.isEmpty,
             liked: model.liked,
             progress: progress,
-            watched: model.canMarkWatched ? model.isWatched : nil,
+            watched: showsWatched ? model.isWatched : nil,
             missing: access == .missing,
             play: { request(model.playTarget, from: StreamZoom.play, intent: access == nil ? .playDefault : .automatic) },
             shuffle: shuffle,
             like: model.toggleLike,
             toggleWatched: toggleWatched,
-            chooseStream: access == nil ? { request(model.playTarget, from: StreamZoom.play, intent: .choose) } : nil,
+            chooseStream: access == nil || access == .checking ? { request(model.playTarget, from: StreamZoom.play, intent: .choose) } : nil,
             isChoosing: resolving && resolvingSource == StreamZoom.play,
             secondary: downloadAction,
             // a missing title's pill; a library show asks for more seasons from the season header
             request: access == .missing ? requestAction : nil
         )
+    }
+
+    /// Watched has its place before the details say what it shows.
+    private var showsWatched: Bool {
+        model.canMarkWatched || isSettling || (access == nil && app.service != nil && model.isLoadingDetails)
     }
 
     #if os(iOS)
@@ -547,6 +602,7 @@ struct TitleScreen: View {
     /// Download, in the row under Play.
     private var downloadAction: AnyView? {
         #if os(iOS)
+        if isSettling { return AnyView(TitleDownloadPlaceholder(isEpisode: model.isSeries)) }
         guard access == nil, app.service != nil, let target = model.playTarget else { return nil }
         return AnyView(
             TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download,
@@ -584,7 +640,7 @@ struct TitleScreen: View {
     }
 
     private func toggleWatched() {
-        guard let service = app.service else { return }
+        guard let service = app.service, model.canMarkWatched else { return }
         let watched = !model.isWatched
         Task {
             do {

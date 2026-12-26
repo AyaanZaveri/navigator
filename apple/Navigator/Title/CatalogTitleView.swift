@@ -17,23 +17,22 @@ struct CatalogTitleView: View {
     /// it, so the backdrop and logo do not go blank and load again.
     let artwork: TitleArtwork
 
-    @State private var availability: LibraryAvailability?
-    @State private var libraryItem: MediaItem?
-    @State private var failed = false
+    /// The library's answer. Nil while it is looked up.
+    @State private var lookup: TitlePrefetch.LibraryLookup?
     @State private var attempt = 0
-    /// The logo the catalog page shows, often the provider's, which arrives
-    /// after the card's art.
-    @State private var shownLogo: URL?
+    /// The logo and backdrop the catalog page shows, often the provider's,
+    /// which arrive after the card's art.
+    @State private var shown: (logo: URL?, backdrop: URL?) = (nil, nil)
 
     var body: some View {
         // A title prefetching already found in the library opens as the
         // library page from the first frame.
-        if let libraryItem = libraryItem ?? TitlePrefetch.shared.libraryItem(for: entry.title, service: model.service) {
-            // The library page keeps the logo on screen instead of starting
-            // over from the server's logo, which would blink and resize.
+        if let libraryItem = foundItem ?? TitlePrefetch.shared.libraryItem(for: entry.title, service: model.service) {
+            // The library page is loaded before it takes over, and keeps the
+            // art on screen instead of starting over from the server's.
             TitleScreen(item: libraryItem, artwork: handoff)
         } else {
-            TitleScreen(catalog: entry, access: access, artwork: artwork, onLogo: { shownLogo = $0 }) { attempt += 1 }
+            TitleScreen(catalog: entry, access: access, artwork: artwork, onArtwork: { shown = ($0, $1) }) { attempt += 1 }
                 .task(id: "\(model.service.map { ObjectIdentifier($0).hashValue } ?? 0)-\(attempt)") {
                     await resolveLibraryItem()
                 }
@@ -42,40 +41,31 @@ struct CatalogTitleView: View {
 
     private var handoff: TitleArtwork {
         var handoff = artwork
-        if let shownLogo { handoff.logo = shownLogo }
+        handoff.logo = shown.logo ?? handoff.logo
+        handoff.backdrop = shown.backdrop ?? handoff.backdrop
         return handoff
+    }
+
+    private var foundItem: MediaItem? {
+        if case let .found(item)? = lookup { item } else { nil }
     }
 
     private var access: CatalogAccess {
         guard model.service != nil else { return .signedOut }
-        if failed { return .unknown }
-        switch availability {
+        switch lookup {
         case .missing?: return .missing
-        case .unknown?: return .unknown
-        case .available?: return .checking
+        case .failed?: return .unknown
+        case .found?: return .checking
         // the card already found out, so the page does not start with a play button it then takes away
         case nil: return TitlePrefetch.shared.isMissing(entry.title, service: model.service) ? .missing : .checking
         }
     }
 
     private func resolveLibraryItem() async {
-        guard let service = model.service else {
-            availability = nil
-            failed = false
-            return
-        }
-        failed = false
-        availability = nil
-        do {
-            let found = try await service.libraryAvailability(for: entry)
-            try Task.checkCancellation()
-            availability = found
-            guard case let .available(id) = found else { return }
-            let item = try await service.loadItem(id: id)
-            try Task.checkCancellation()
-            libraryItem = item
-        } catch {
-            if !Task.isCancelled { failed = true }
-        }
+        lookup = nil
+        guard let service = model.service else { return }
+        let found = await TitlePrefetch.shared.lookUp(entry.title, itemID: entry.libraryItemID, service: service,
+                                                      metadata: model.metadataSettings.client)
+        if !Task.isCancelled { lookup = found }
     }
 }

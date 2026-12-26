@@ -29,6 +29,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -45,6 +46,13 @@ import kotlinx.coroutines.launch
 interface TitlePageWarmer {
   /** The library page's first load (details, seasons, episodes), kept in memory as its first frame. */
   suspend fun warm(item: MediaItem, service: JellyfinService, metadata: MetadataClient, revision: Int): TitleDetails? = null
+
+  /**
+   * Loads the library page for [title], found in the library as [id], and
+   * keeps it in memory, so the page is whole on its first frame. Returns the
+   * library item, or null when it could not load.
+   */
+  suspend fun prepare(id: String, title: CatalogTitle, service: JellyfinService, metadata: MetadataClient): MediaItem? = service.loadItem(id)
 
   /** The backdrop the page draws, at least [pixels] wide. */
   fun backdropURL(
@@ -69,6 +77,17 @@ interface TitlePageWarmer {
   fun estimatedBackdropSize(window: DpSize): DpSize = DpSize(window.width, window.height * 0.62f)
 
   companion object Default : TitlePageWarmer
+}
+
+/** What the library said about a catalog title. */
+sealed interface LibraryLookup {
+  /** The library has it, and its page is loaded and in memory. */
+  data class Found(val item: MediaItem) : LibraryLookup
+
+  data object Missing : LibraryLookup
+
+  /** The library or the page could not be read. */
+  data object Failed : LibraryLookup
 }
 
 /**
@@ -132,6 +151,9 @@ class TitlePrefetch {
   private val queue = ArrayDeque<Request>()
   private var running = 0
   private val finished = HashSet<String>()
+
+  /** Lookups under way, so a page opened while its card still looks joins that lookup instead of starting over. */
+  private val lookups = HashMap<String, Deferred<LibraryLookup>>()
 
   /** Library items found for catalog titles, per server. */
   private val libraryItems = HashMap<String, MediaItem>()
@@ -205,7 +227,7 @@ class TitlePrefetch {
     val found = async {
       request.item ?: run {
         val service = request.service ?: return@async null
-        catalog?.let { findLibraryItem(it, service) }
+        catalog?.let { lookUp(it, service, request.metadata) as? LibraryLookup.Found }?.item
       }
     }
 
@@ -241,17 +263,42 @@ class TitlePrefetch {
     plain.await()
   }
 
-  private suspend fun findLibraryItem(catalog: CatalogTitle, service: JellyfinService): MediaItem? {
-    val key = libraryKey(catalog, service)
-    libraryItems[key]?.let { return it }
-    val availability = runCatchingCancellable { service.libraryAvailability(catalog) }.getOrNull()
-    if (missing.size > 500) missing.clear()
-    if (availability == LibraryAvailability.Missing) missing.add(key) else missing.remove(key)
-    val id = (availability as? LibraryAvailability.Available)?.itemID ?: return null
-    val item = runCatchingCancellable { service.loadItem(id) }.getOrNull() ?: return null
+  /**
+   * Looks a catalog title up in the library and loads its library page.
+   * [itemID] is the library item, when the card already knows it.
+   */
+  suspend fun lookUp(title: CatalogTitle, service: JellyfinService, metadata: MetadataClient, itemID: String? = null): LibraryLookup {
+    val key = libraryKey(title, service)
+    libraryItems[key]?.let { return LibraryLookup.Found(it) }
+    // its own scope: a page that closes does not end the lookup for the next one.
+    val lookup = lookups.getOrPut(key) {
+      scope.async { runCatchingCancellable { search(title, itemID, key, service, metadata) }.getOrDefault(LibraryLookup.Failed) }
+        .also { started -> started.invokeOnCompletion { scope.launch { if (lookups[key] === started) lookups.remove(key) } } }
+    }
+    return lookup.await()
+  }
+
+  private suspend fun search(
+    title: CatalogTitle,
+    itemID: String?,
+    key: String,
+    service: JellyfinService,
+    metadata: MetadataClient,
+  ): LibraryLookup {
+    val id = itemID ?: run {
+      val availability = service.libraryAvailability(title)
+      if (missing.size > 500) missing.clear()
+      if (availability == LibraryAvailability.Missing) missing.add(key) else missing.remove(key)
+      when (availability) {
+        is LibraryAvailability.Available -> availability.itemID
+        LibraryAvailability.Missing -> return LibraryLookup.Missing
+        LibraryAvailability.Unknown -> return LibraryLookup.Failed
+      }
+    }
+    val item = page.prepare(id, title, service, metadata) ?: return LibraryLookup.Failed
     if (libraryItems.size > 200) libraryItems.clear()
     libraryItems[key] = item
-    return item
+    return LibraryLookup.Found(item)
   }
 
   /**

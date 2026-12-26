@@ -107,6 +107,30 @@ struct TitleBatchOptions {
     var seasonName: String?
 }
 
+/// The Download pill's place while the page finds out what Play starts. It
+/// looks like the pill that takes over, so the row does not change, and it
+/// ignores taps: disabled native glass turns grey for the moment it loads.
+struct TitleDownloadPlaceholder: View {
+    /// A show's pill downloads the episode on the Play button.
+    let isEpisode: Bool
+
+    var body: some View {
+        Button {} label: {
+            HStack(spacing: Spacing.s) {
+                DownloadRing(phase: .none, diameter: ControlMetrics.iconSize + 2)
+                ViewThatFits(in: .horizontal) {
+                    if isEpisode { Text("Download episode") }
+                    Text("Download")
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .pillButton(.secondary)
+        .accessibilityValue("Loading")
+        .accessibilityIdentifier("title-download")
+    }
+}
+
 /// The Download pill under Play. The pill you press becomes the progress:
 /// its ring fills and the label counts up, then it closes into a check.
 /// Once a file exists, the pill opens a menu to play, pause, resume or

@@ -217,6 +217,92 @@ class TitleStateTest {
     assertEquals(CatalogAccess.checking, CatalogAccess.of(signedIn = true, failed = false, availability = null))
   }
 
+  // MARK: loading states
+
+  private fun hold(state: TitleState, access: CatalogAccess? = null, signedIn: Boolean = true, usesLibrary: Boolean = false) =
+    TitleHold.of(state, access, signedIn = signedIn, usesLibraryMetadata = usesLibrary)
+
+  @Test
+  fun `a library page waits for text from the metadata source only`() {
+    val opened = TitleState(summary = show)
+    assertTrue(hold(opened).text)
+    // the server's own text is the final text when jellyfin is the source.
+    assertFalse(hold(opened, usesLibrary = true).text)
+    assertFalse(hold(series().copy(seriesLoaded = true)).text)
+    // a failed load shows what there is.
+    assertFalse(hold(opened.copy(loadFailed = true)).text)
+    assertEquals(TitleHold(), hold(opened, signedIn = false))
+  }
+
+  @Test
+  fun `a page checking the library waits when the library has its own text`() {
+    val title = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Movie")
+    val state = TitleState.initial(movie, null, CatalogEntry(title), liked = false)
+    assertTrue(hold(state, CatalogAccess.checking, usesLibrary = true).text)
+    assertFalse(hold(state, CatalogAccess.checking).text)
+    assertFalse(hold(state, CatalogAccess.missing, usesLibrary = true).text)
+  }
+
+  @Test
+  fun `the buttons keep their places until the page knows what play starts`() {
+    val opened = TitleState(summary = show)
+    val early = PlayAction.of(opened, access = null, hold = hold(opened))
+    assertTrue(early.isLoading && early.canPlay && early.showsShuffle && early.canShuffle)
+    assertEquals(false, early.watched)
+    assertNull(early.episodeCode)
+    val loaded = series().copy(seriesLoaded = true)
+    val settled = PlayAction.of(loaded, access = null, hold = hold(loaded))
+    assertFalse(settled.isLoading)
+    assertEquals("S01E01", settled.episodeCode)
+    assertEquals(early.watched, settled.watched)
+    // a movie can play before its details arrive.
+    val film = TitleState(summary = movie)
+    assertFalse(PlayAction.of(film, access = null, hold = hold(film)).isLoading)
+    // a show whose episodes could not load says so.
+    val failed = opened.copy(seriesLoaded = true, loadFailed = true)
+    assertFalse(PlayAction.of(failed, access = null, hold = hold(failed)).canPlay)
+  }
+
+  @Test
+  fun `the provider's first episode is not offered while the library is checked`() {
+    val state = series(resume = episode(2, 1))
+    val action = PlayAction.of(state, CatalogAccess.checking, hold(state, CatalogAccess.checking))
+    assertEquals(PlayVerb.play, action.verb)
+    assertNull(action.episodeCode)
+  }
+
+  @Test
+  fun `sections wait for the ones above them`() {
+    val opened = TitleState(summary = show)
+    assertTrue(hold(opened).sections && hold(opened).lowerSections)
+    // details first: the episode rail can show, the cast waits for it.
+    val detailed = opened.copy(details = details(show))
+    assertFalse(hold(detailed).sections)
+    assertTrue(hold(detailed).lowerSections)
+    assertFalse(hold(detailed.copy(seriesLoaded = true)).lowerSections)
+  }
+
+  @Test
+  fun `related titles keep their order on screen`() {
+    val a = movie.copy(id = "a")
+    val b = movie.copy(id = "b")
+    val c = movie.copy(id = "c")
+    val shown = TitleState(summary = movie).showingRelated(listOf(a, b))
+    assertEquals(listOf("a", "b"), shown.showingRelated(listOf(b, a)).related.map { it.id })
+    assertEquals(listOf("b", "c"), shown.showingRelated(listOf(b, c)).related.map { it.id })
+  }
+
+  @Test
+  fun `a saved page counts as loaded when it has the episodes it shows`() {
+    val saved = assertNotNull(series().copy(related = listOf(movie)).snapshot())
+    val opened = TitleState(summary = show).restoring(saved)
+    assertTrue(opened.seriesLoaded)
+    assertEquals(listOf(movie), opened.related)
+    // an episode route to a season that was not saved.
+    val other = TitleState.initial(show, EpisodeCoordinates(2, 1), catalog = null, liked = false)
+    assertFalse(other.restoring(saved.copy(episodesBySeason = mapOf(1 to listOf(episode(1, 1))))).seriesLoaded)
+  }
+
   @Test
   fun `a watched change shows before the server copy reloads`() {
     val state = TitleState(summary = movie, details = details(movie, played = false))

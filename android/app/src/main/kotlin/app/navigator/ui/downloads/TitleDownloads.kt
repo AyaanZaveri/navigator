@@ -305,13 +305,14 @@ data class TitleBatchOptions(
 
 /**
  * The Download pill for the row under Play on a library title page, or
- * null when the page has none: on catalog pages, while signed out, before
- * the page knows what Play starts, and in previews. It also hosts the
+ * null when the page has none: on catalog pages, while signed out, and in
+ * previews. While [settling], a pill that ignores taps keeps its place, so
+ * the row does not change when the page knows what Play starts. It also hosts the
  * version sheet and the error alert the pill leads to, so call it on every
  * composition. As `downloadAction` in `TitleScreen.swift`.
  */
 @Composable
-internal fun titleDownloadAction(state: TitleState, access: CatalogAccess?): (@Composable (Modifier) -> Unit)? {
+internal fun titleDownloadAction(state: TitleState, access: CatalogAccess?, settling: Boolean = false): (@Composable (Modifier) -> Unit)? {
   if (LocalInspectionMode.current) return null
   val container = LocalAppContainer.current
   val service by container.appModel.service.collectAsStateWithLifecycle()
@@ -323,6 +324,8 @@ internal fun titleDownloadAction(state: TitleState, access: CatalogAccess?): (@C
   val manager = rememberDownloadManager()
   // the title page chooses versions on the Streams page, not in the sheet.
   if (manager != null) DownloadStateHost(downloads, manager, current, showsVersionSheet = false)
+  // the pill has its place before the page knows what Play starts.
+  if (settling && manager != null) return { modifier -> TitleDownloadPlaceholder(isEpisode = state.isSeries, modifier = modifier) }
   if (!enabled || target == null || current == null || manager == null) return null
   val batch = if (state.isSeries && target.kind == MediaKind.episode) {
     TitleBatchOptions(next = state.playEpisode?.coordinates, season = state.season, seasonName = state.seasonName())
@@ -504,6 +507,31 @@ internal fun TitleDownloadButton(
       },
       onDismiss = { removal = null },
     )
+  }
+}
+
+/** The Download pill's place while the page finds out what Play starts. */
+@Composable
+private fun TitleDownloadPlaceholder(isEpisode: Boolean, modifier: Modifier = Modifier) {
+  val title = stringResource(if (isEpisode) R.string.downloads_download_episode else R.string.downloads_phase_none)
+  val loading = stringResource(R.string.title_loading)
+  Box(modifier) {
+    DownloadPill(
+      enabled = true,
+      onClick = {},
+      onLongClick = null,
+      onLongClickLabel = null,
+      onClickLabel = null,
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("title-download")
+        .semantics {
+          contentDescription = title
+          stateDescription = loading
+        },
+    ) {
+      PillLabel(DownloadPhase.None, title, findingVersions = false)
+    }
   }
 }
 

@@ -60,6 +60,18 @@ final class TitlePrefetch {
     private var queue: [Request] = []
     private var running = 0
     private var finished: Set<String> = []
+    /// What the library said about a catalog title.
+    enum LibraryLookup {
+        /// The library has it, and its page is loaded and in memory.
+        case found(MediaItem)
+        case missing
+        /// The library or the page could not be read.
+        case failed
+    }
+
+    /// Lookups under way, so a page opened while its card still looks joins
+    /// that lookup instead of starting over.
+    private var lookups: [String: Task<LibraryLookup, Never>] = [:]
     /// Library items found for catalog titles, per server.
     private var libraryItems: [String: MediaItem] = [:]
     /// Catalog titles the library did not have when their card was on screen.
@@ -136,7 +148,8 @@ final class TitlePrefetch {
         let found = Task { () -> MediaItem? in
             if let item = request.item { return item }
             guard let catalog, let service = request.service else { return nil }
-            return await self.findLibraryItem(catalog, service: service)
+            guard case let .found(item) = await self.lookUp(catalog, service: service, metadata: request.metadata) else { return nil }
+            return item
         }
 
         // A title the library lacks opens as the catalog page: its art.
@@ -173,16 +186,35 @@ final class TitlePrefetch {
         await plain.value
     }
 
-    private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService) async -> MediaItem? {
-        let key = Self.libraryKey(catalog, service: service)
-        if let item = libraryItems[key] { return item }
-        let availability = try? await service.libraryAvailability(for: catalog)
-        if missing.count > 500 { missing.removeAll() }
-        if availability == .missing { missing.insert(key) } else { missing.remove(key) }
-        guard case let .available(id)? = availability, let item = try? await service.loadItem(id: id) else { return nil }
+    /// Looks a catalog title up in the library and loads its library page.
+    /// `itemID` is the library item, when the card already knows it.
+    func lookUp(_ title: CatalogTitle, itemID: String? = nil, service: JellyfinService, metadata: MetadataClient) async -> LibraryLookup {
+        let key = Self.libraryKey(title, service: service)
+        if let item = libraryItems[key] { return .found(item) }
+        if let running = lookups[key] { return await running.value }
+        let task = Task { await search(title, itemID: itemID, key: key, service: service, metadata: metadata) }
+        lookups[key] = task
+        let result = await task.value
+        lookups[key] = nil
+        return result
+    }
+
+    private func search(_ title: CatalogTitle, itemID: String?, key: String, service: JellyfinService,
+                        metadata: MetadataClient) async -> LibraryLookup {
+        let id: String
+        if let itemID {
+            id = itemID
+        } else {
+            let availability = try? await service.libraryAvailability(for: title)
+            if missing.count > 500 { missing.removeAll() }
+            if availability == .missing { missing.insert(key) } else { missing.remove(key) }
+            guard case let .available(found)? = availability else { return availability == .missing ? .missing : .failed }
+            id = found
+        }
+        guard let item = await TitleModel.prepare(id: id, for: title, service: service, metadata: metadata) else { return .failed }
         if libraryItems.count > 200 { libraryItems.removeAll() }
         libraryItems[key] = item
-        return item
+        return .found(item)
     }
 
     /// Decodes the page's logo, and downloads its backdrop without decoding

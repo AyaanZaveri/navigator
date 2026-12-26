@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -184,15 +184,15 @@ internal fun LibraryTitleView(item: MediaItem, episode: EpisodeCoordinates?, art
 /**
  * Connects a [TitleModel] to the page: the server, the metadata source,
  * playback and sign in. [access] is null for a library title. [retry]
- * checks the library again after a failed check. [onLogo] reports the logo
- * the page shows, so a page that replaces it can keep it.
+ * checks the library again after a failed check. [onArtwork] reports the
+ * logo and backdrop the page shows, so a page that replaces it can keep them.
  */
 @Composable
 internal fun TitlePage(
   model: TitleModel,
   access: CatalogAccess?,
   artwork: TitleArtwork?,
-  onLogo: ((String?) -> Unit)? = null,
+  onArtwork: ((logo: String?, backdrop: String?) -> Unit)? = null,
   retry: () -> Unit = {},
 ) {
   val container = LocalAppContainer.current
@@ -227,8 +227,11 @@ internal fun TitlePage(
   // the hero's or card's art came from the source the page opened with; a later settings change drops it.
   val openedRevision = remember { revision }
   val handed = if (openedRevision == revision) artwork else null
-  val logoURL = TitleArtworkRules.logoURL(handed, state.details, state.item, service)
-  if (onLogo != null) SideEffect { onLogo(logoURL) }
+  val hold = TitleHold.of(state, access, signedIn = service != null, usesLibraryMetadata = metadata.usesLibraryMetadata)
+  // the server's logo would give way to the metadata source's, so it waits with the text.
+  val logoItem = if (hold.text) state.item.copy(logo = null) else state.item
+  val logoURL = TitleArtworkRules.logoURL(handed, state.details, logoItem, service)
+  if (onArtwork != null) SideEffect { onArtwork(logoURL, handed?.backdrop ?: state.details?.metadata?.backdrop) }
 
   // the stream page this title shows over itself, and whether a version lookup is under way.
   var streams by remember { mutableStateOf<StreamRequest?>(null) }
@@ -362,6 +365,7 @@ internal fun TitlePage(
     TitlePageContent(
       state = state,
       access = access,
+      hold = hold,
       notice = notice,
       logoURL = logoURL,
       backdropSources = { pixels -> TitleArtworkRules.backdropSources(handed, state.details, state.item, service, pixels) },
@@ -381,7 +385,7 @@ internal fun TitlePage(
       },
       onSelectSeason = { model.selectSeason(it, service, metadata) },
       // only a library title chooses versions; a catalog page offers sign in or checks again.
-      onChooseStream = if (access == null) ({ request(state.playTarget, StreamIntent.choose, fromPlay = true) }) else null,
+      onChooseStream = if (access == null || access == CatalogAccess.checking) ({ request(state.playTarget, StreamIntent.choose, fromPlay = true) }) else null,
       onChooseVersion = if (access == null) ({ episode ->
         model.clearRailFocus()
         request(episode.item, StreamIntent.choose)
@@ -449,6 +453,7 @@ internal fun TitlePageContent(
   onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
   isChoosing: Boolean = false,
   elasticEnabled: Boolean = true,
+  hold: TitleHold = TitleHold(),
 ) {
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
@@ -505,6 +510,7 @@ internal fun TitlePageContent(
       TitleDetailsSection(
         state = state,
         access = access,
+        hold = hold,
         notice = notice,
         page = page,
         fallbackStill = fallbackStill,
@@ -846,6 +852,7 @@ private fun TitleToolbar(
 private fun TitleDetailsSection(
   state: TitleState,
   access: CatalogAccess?,
+  hold: TitleHold,
   notice: TitleNotice?,
   page: TitlePageGeometry,
   fallbackStill: String?,
@@ -867,7 +874,7 @@ private fun TitleDetailsSection(
   val roomy = page.roomy
   val palette = NavigatorTheme.palette
   val horizontal = if (roomy) Alignment.Start else Alignment.CenterHorizontally
-  val action = PlayAction.of(state, access)
+  val action = PlayAction.of(state, access, hold)
   // seerr (title/SeerrRequest.kt): the Request pill in place of "Not in your Jellyfin library", or for a
   // library show missing seasons, "Request seasons" in the season header. one call, so both share its state.
   val seerrRequest = titleSeerrRequest(state, missing = action.missing)
@@ -887,12 +894,22 @@ private fun TitleDetailsSection(
       // it sits the hero's gap under the logo, closer than the facts, so it reads with the logo.
       Column(Modifier.fillMaxWidth(), horizontalAlignment = horizontal, verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
         MetadataLine(
-          facts = state.identityLine.map { MetadataFact(it) },
+          facts = (if (hold.text) state.typeLine else state.identityLine).map { MetadataFact(it) },
           role = if (roomy) TypeRole.metadataWide else TypeRole.metadata,
           textAlign = if (roomy) TextAlign.Start else TextAlign.Center,
           modifier = Modifier.raise(page.identityGap - metrics.heroIdentityGap),
         )
-        TitleFacts(badges = TitleBadges.of(state), centered = !roomy)
+        val badges = TitleBadges.of(state)
+        if (hold.text) {
+          // unseen, but it keeps its row, so the buttons do not move.
+          TitleFacts(
+            badges = badges.ifEmpty { listOf(TitleBadge.Release(" ")) },
+            centered = !roomy,
+            modifier = Modifier.alpha(0f).clearAndSetSemantics { },
+          )
+        } else {
+          TitleFacts(badges = badges, centered = !roomy)
+        }
       }
       TitleActions(
         action = action,
@@ -904,7 +921,7 @@ private fun TitleDetailsSection(
         onChooseStream = onChooseStream,
         isChoosing = isChoosing,
         // downloads: the Download pill leads the row under Play on a library title (ui/downloads/TitleDownloads.kt).
-        secondary = titleDownloadAction(state, access),
+        secondary = titleDownloadAction(state, access, settling = hold.buttons),
         request = if (action.missing) seerrRequest else null,
         modifier = Modifier
           .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
@@ -919,29 +936,20 @@ private fun TitleDetailsSection(
           color = palette.destructive,
         )
       }
-      val overview = state.overview
+      val overview = state.overview.takeUnless { hold.text }
       when {
         overview != null -> Synopsis(overview)
-        state.isLoadingDetails -> {
-          val label = stringResource(R.string.title_loading_details)
-          CircularProgressIndicator(
-            Modifier
-              .size(24.dp)
-              .semantics { contentDescription = label },
-            color = palette.mutedForeground,
-            strokeWidth = 2.dp,
-          )
-        }
+        hold.text || state.isLoadingDetails -> SynopsisPlaceholder()
         else -> Synopsis(stringResource(R.string.title_no_description))
       }
-      val credits = TitleCredits.rows(state.details?.crew.orEmpty())
+      val credits = if (hold.text) emptyList() else TitleCredits.rows(state.details?.crew.orEmpty())
       if (credits.isNotEmpty()) {
         // a short credits block reads with the synopsis above it, so it sits 12dp under it, not 20.
         TitleCreditsBlock(credits, width = page.bodyWidth, modifier = Modifier.raise(Spacing.s))
       }
     }
 
-    if (state.isSeries && state.seasons.isNotEmpty()) {
+    if (!hold.sections && state.isSeries && state.seasons.isNotEmpty()) {
       EpisodeRail(
         state = state,
         metrics = metrics,
@@ -954,13 +962,16 @@ private fun TitleDetailsSection(
         seasonAction = if (action.missing) null else seerrRequest?.let { request -> { request(Modifier) } },
       )
     }
-    val cast = state.details?.cast.orEmpty()
-    if (cast.isNotEmpty()) CastRail(people = cast, metrics = metrics, imageURL = castImageURL)
-    // RelatedRail sits below the fold; wait for the push slide to finish so its poster cards
-    // do not compose and stall the middle of the opening animation.
-    if (!LocalPageTransitioning.current) {
-      CollectionRail(state, metrics)
-      RelatedRail(state, metrics)
+    if (!hold.lowerSections) {
+      val cast = state.details?.cast.orEmpty()
+      if (cast.isNotEmpty()) CastRail(people = cast, metrics = metrics, imageURL = castImageURL)
+      // RelatedRail sits below the fold; wait for the push slide to finish so its poster cards
+      // do not compose and stall the middle of the opening animation.
+      if (!LocalPageTransitioning.current) {
+        CollectionRail(state, metrics)
+        // a title the library turns out to have gets the library's own list.
+        if (access != CatalogAccess.checking) RelatedRail(state, metrics)
+      }
     }
     // TODO(networks): Swift ends a show's page with its credited networks (NetworkCredits),
     // drawn from bundled SVG marks. Port it with the MeasuredNetworkMark drawing.
