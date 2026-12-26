@@ -14,7 +14,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
@@ -461,6 +463,53 @@ class LiveTVStoreTests {
     next.applyHidden()
     until { next.guide.value.total.value == 150 }
     assertEquals(150, next.guide.value.total.value)
+  }
+
+  @Test
+  fun `going back to a group shows its channels at once`() = runTest {
+    val server = FakeLiveTV()
+    val model = LiveTVModel(server, "a", defaults(), backgroundScope)
+    model.start()
+    until { model.guide.value.total.value == 150 }
+    val every = model.guide.value
+    for (group in listOf("NEWS", "SPORTS", "MOVIES", "KIDS", "LOCALS", "EVENTS")) {
+      model.select(LiveChannelGroup.Named(group))
+      until { model.guide.value.total.value == 150 }
+    }
+    val events = model.guide.value
+    val asked = server.channelRequests.size
+    // a favorite changes in all of them.
+    model.setFavorite(true, assertNotNull(events.channel(at = 2)))
+    model.select(LiveChannelGroup.All)
+    assertSame(every, model.guide.value)
+    assertEquals(true, model.guide.value.channel(at = 2)?.isFavorite)
+    model.select(LiveChannelGroup.Named("EVENTS"))
+    assertSame(events, model.guide.value)
+    delay(50)
+    // reading the favorites is the only request since then.
+    assertEquals(asked + 1, server.channelRequests.size)
+    // the oldest group is gone, and a refresh forgets the rest.
+    model.select(LiveChannelGroup.Named("NEWS"))
+    assertNull(model.guide.value.total.value)
+    model.refresh()
+    model.select(LiveChannelGroup.All)
+    assertNotSame(every, model.guide.value)
+  }
+
+  @Test
+  fun `a group starts with the schedules of the one before`() = runTest {
+    val server = FakeLiveTV()
+    val model = LiveTVModel(server, "a", defaults(), backgroundScope)
+    model.start()
+    model.guide.value.show(rows = 0 until 10, from = at(0.0))
+    until { model.guide.value.program(on = "c5", at = at(0.5)) != null }
+    val asked = server.scheduleRequests.size
+    model.select(LiveChannelGroup.Named("NEWS"))
+    until { model.guide.value.total.value != null }
+    assertNotNull(model.guide.value.program(on = "c5", at = at(0.5)))
+    model.guide.value.show(rows = 0 until 10, from = at(0.0))
+    delay(30)
+    assertEquals(asked, server.scheduleRequests.size)
   }
 
   @Test

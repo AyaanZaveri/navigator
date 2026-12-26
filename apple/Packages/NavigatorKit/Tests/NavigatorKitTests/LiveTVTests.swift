@@ -380,6 +380,49 @@ struct LiveTVStoreTests {
         #expect(model.choices == [.all, .favorites, .named("NEWS"), .named("SPORTS")])
     }
 
+    @Test func goingBackToAGroupShowsItsChannelsAtOnce() async throws {
+        let server = FakeLiveTV()
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
+        await model.start()
+        await until { model.guide.total == 150 }
+        let every = model.guide
+        for group in ["NEWS", "SPORTS", "MOVIES", "KIDS", "LOCALS", "EVENTS"] {
+            model.select(.named(group))
+            await until { model.guide.total == 150 }
+        }
+        let events = model.guide, asked = await server.channelRequests.count
+        // a favorite changes in all of them.
+        try await model.setFavorite(true, #require(events.channel(at: 2)))
+        model.select(.all)
+        #expect(model.guide === every)
+        #expect(model.guide.channel(at: 2)?.isFavorite == true)
+        model.select(.named("EVENTS"))
+        #expect(model.guide === events)
+        // reading the favorites is the only request since then.
+        #expect(await server.channelRequests.count == asked + 1)
+        // the oldest group is gone, and a refresh forgets the rest.
+        model.select(.named("NEWS"))
+        #expect(model.guide.total == nil)
+        await model.refresh()
+        model.select(.all)
+        #expect(model.guide !== every)
+    }
+
+    @Test func aGroupStartsWithTheSchedulesOfTheOneBefore() async {
+        let server = FakeLiveTV()
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
+        await model.start()
+        model.guide.show(rows: 0..<10, from: at(0))
+        await until { model.guide.program(on: "c5", at: at(0.5)) != nil }
+        let asked = await server.scheduleRequests.count
+        model.select(.named("NEWS"))
+        await until { model.guide.total != nil }
+        #expect(model.guide.program(on: "c5", at: at(0.5)) != nil)
+        model.guide.show(rows: 0..<10, from: at(0))
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(await server.scheduleRequests.count == asked)
+    }
+
     @Test func aGroupTheProviderDroppedFallsBackToEveryChannel() async {
         let defaults = defaults()
         defaults.set("group:GONE", forKey: "livetv.group.a")

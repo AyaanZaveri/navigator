@@ -37,6 +37,9 @@ public final class LiveTVModel {
     @ObservationIgnored private let closingTime: Duration
     /// What the guide on screen leaves out.
     @ObservationIgnored private var guideHides: Set<String>
+    /// The guides of other groups, the last one first, so going back to one shows it at once.
+    @ObservationIgnored private var kept: [LiveGuideStore] = []
+    private static let keptLimit = 4
 
     /// Enough for a Home rail and for channel up and down.
     static let favoriteLimit = 100
@@ -140,12 +143,20 @@ public final class LiveTVModel {
     private func openGuide(_ group: LiveChannelGroup) {
         guideHides = hiddenGroups
         // a group on its own has nothing to leave out, and favorites always show.
-        guide = LiveGuideStore(group: group, source: source, hidden: group == .all ? hiddenGroups : [])
+        let hides = group == .all ? hiddenGroups : []
+        let last = guide
+        guide = kept.first { $0.group == group && $0.hidden == hides }
+            ?? LiveGuideStore(group: group, source: source, hidden: hides, after: last)
+        kept.removeAll { $0.group == group || $0.group == last.group }
+        if last.group != group, last.phase != .failed { kept.insert(last, at: 0) }
+        // the list of every channel can take a minute to read, so it stays the longest.
+        if kept.count > Self.keptLimit, let oldest = kept.lastIndex(where: { $0.group != .all }) { kept.remove(at: oldest) }
         let guide = guide
         Task { await guide.start() }
     }
 
     public func refresh() async {
+        kept = []
         async let favorites: Void = refreshFavorites()
         if needsGroups, let found = try? await source.liveGroups() { take(found) }
         await guide.reload()
@@ -345,6 +356,7 @@ public final class LiveTVModel {
 
     /// The names or the guide data of the channels changed.
     public func relist() async {
+        kept = []
         async let favorites: Void = refreshFavorites()
         await guide.relist()
         await favorites
@@ -367,16 +379,21 @@ public final class LiveTVModel {
             for id in ids { try await source.setLiveFavorite(favorite, channelID: id) }
         } catch {
             favorites = before
-            for id in ids { guide.setFavorite(!favorite, channelID: id) }
+            mark(!favorite, ids)
             throw error
         }
         // the favorites guide lists by the server's order, so it loads again.
+        kept.removeAll { $0.group == .favorites }
         if selected == .favorites { await guide.reload() }
         if favorite { await refreshFavorites() }
     }
 
+    private func mark(_ favorite: Bool, _ ids: [String]) {
+        for guide in [guide] + kept { for id in ids { guide.setFavorite(favorite, channelID: id) } }
+    }
+
     private func apply(_ favorite: Bool, _ channel: LiveChannel, _ ids: [String]) {
-        for id in ids { guide.setFavorite(favorite, channelID: id) }
+        mark(favorite, ids)
         if favorite {
             guard !isFavorite(channel) else { return }
             var added = channel

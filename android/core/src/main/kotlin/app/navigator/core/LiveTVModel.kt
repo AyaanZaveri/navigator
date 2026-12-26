@@ -105,6 +105,9 @@ public class LiveTVModel(
   private val _guide = MutableStateFlow(makeGuide(_selected.value))
   public val guide: StateFlow<LiveGuideStore> = _guide.asStateFlow()
 
+  /** The guides of other groups, the last one first, so going back to one shows it at once. */
+  private val kept = ArrayList<LiveGuideStore>()
+
   private val _favorites = MutableStateFlow<List<LiveChannel>>(emptyList())
 
   /** The favorite channels, each with what is on now. */
@@ -186,22 +189,31 @@ public class LiveTVModel(
 
   private fun openGuide(group: LiveChannelGroup) {
     guideHides = _hiddenGroups.value
-    _guide.value.retire()
-    val guide = makeGuide(group)
+    val last = _guide.value
+    val guide = kept.firstOrNull { it.group == group && it.hidden == hides(group) } ?: makeGuide(group, after = last)
+    drop(except = guide) { it.group == group || it.group == last.group }
+    if (last.group == group || last.phase.value == LiveGuideStore.Phase.failed) last.retire() else kept.add(0, last)
+    // the list of every channel can take a minute to read, so it stays the longest.
+    if (kept.size > keptLimit) kept.removeAt(kept.indexOfLast { it.group != LiveChannelGroup.All }).retire()
     _guide.value = guide
     scope.launch { guide.start() }
   }
 
+  /** Forgets the kept guides that match, and stops their loads. */
+  private fun drop(except: LiveGuideStore? = null, matches: (LiveGuideStore) -> Boolean = { true }) {
+    val gone = kept.filter(matches)
+    kept.removeAll(gone.toSet())
+    for (guide in gone) if (guide !== except) guide.retire()
+  }
+
   // a group on its own has nothing to leave out, and favorites always show.
-  private fun makeGuide(group: LiveChannelGroup): LiveGuideStore =
-    LiveGuideStore(
-      group = group,
-      source = source,
-      scope = scope,
-      hidden = if (group == LiveChannelGroup.All) _hiddenGroups.value else emptySet(),
-    )
+  private fun hides(group: LiveChannelGroup): Set<String> = if (group == LiveChannelGroup.All) _hiddenGroups.value else emptySet()
+
+  private fun makeGuide(group: LiveChannelGroup, after: LiveGuideStore? = null): LiveGuideStore =
+    LiveGuideStore(group = group, source = source, scope = scope, hidden = hides(group), after = after)
 
   public suspend fun refresh(): Unit = coroutineScope {
+    drop()
     val favorites = async { refreshFavorites() }
     if (needsGroups) runCatchingCancellable { source.liveGroups() }.getOrNull()?.let { take(it) }
     _guide.value.reload()
@@ -382,6 +394,7 @@ public class LiveTVModel(
 
   /** The names or the guide data of the channels changed. */
   public suspend fun relist(): Unit = coroutineScope {
+    drop()
     val favorites = async { refreshFavorites() }
     _guide.value.relist()
     favorites.await()
@@ -402,16 +415,21 @@ public class LiveTVModel(
       for (id in ids) source.setLiveFavorite(favorite, channelID = id)
     } catch (error: Throwable) {
       _favorites.value = before
-      for (id in ids) _guide.value.setFavorite(!favorite, channelID = id)
+      mark(!favorite, ids)
       throw error
     }
     // the favorites guide lists by the server's order, so it loads again.
+    drop { it.group == LiveChannelGroup.Favorites }
     if (_selected.value == LiveChannelGroup.Favorites) _guide.value.reload()
     if (favorite) refreshFavorites()
   }
 
+  private fun mark(favorite: Boolean, ids: List<String>) {
+    for (guide in kept + _guide.value) for (id in ids) guide.setFavorite(favorite, channelID = id)
+  }
+
   private fun apply(favorite: Boolean, channel: LiveChannel, ids: List<String>) {
-    for (id in ids) _guide.value.setFavorite(favorite, channelID = id)
+    mark(favorite, ids)
     if (favorite) {
       if (!isFavorite(channel)) _favorites.value = _favorites.value + channel.copy(isFavorite = true)
     } else {
@@ -458,6 +476,7 @@ public class LiveTVModel(
 
     /** Enough for a Home rail and for channel up and down. */
     internal const val favoriteLimit = 100
+    private const val keptLimit = 4
 
     internal fun savedGroup(id: String?): LiveChannelGroup {
       if (id == null) return LiveChannelGroup.All

@@ -40,9 +40,10 @@ public class LiveGuideStore(
   private val source: LiveTVSource,
   scope: CoroutineScope,
   /** Groups left out of the list. No server can leave out a group. */
-  private val hidden: Set<String> = emptySet(),
+  internal val hidden: Set<String> = emptySet(),
   opening: Int = LiveGuideStore.opening,
   private val pageSize: Int = LiveGuideStore.pageSize,
+  after: LiveGuideStore? = null,
 ) {
   public enum class Phase {
     loading,
@@ -147,7 +148,14 @@ public class LiveGuideStore(
 
   /** A reload makes the answer to the one before it stale. */
   private var generation = 0
+
+  /** What the guide before this one knew. A channel in both groups has its programs at once. */
+  private var earlier: Earlier? = after?.let { last ->
+    Earlier(HashMap(last.programs), last.loadedChunks.filterKeys { it !in last.isStale })
+  }
   private var shown: Shown? = null
+
+  private class Earlier(val programs: Map<String, List<LiveProgram>>, val chunks: Map<String, Set<Int>>)
 
   private data class Shown(val rows: IntRange, val from: Instant)
 
@@ -441,6 +449,7 @@ public class LiveGuideStore(
     isStale.clear()
     isStale.addAll(programs.keys)
     isStale.addAll(loadedChunks.keys)
+    earlier = null
   }
 
   /** Forgets the pages on their way and reads on from here. */
@@ -515,6 +524,11 @@ public class LiveGuideStore(
       val current = channel.current
       val place = list.add(channel.copy(isFavorite = changedFavorites[channel.id] ?: channel.isFavorite, current = null))
       val id = list.rows[place].id
+      val old = earlier?.chunks?.get(id)
+      if (old != null && id !in loadedChunks) {
+        loadedChunks[id] = old
+        programs[id] = earlier?.programs?.get(id).orEmpty()
+      }
       if (current == null) continue
       // a row with a schedule keeps it until the new one is in.
       val isUnloaded = id !in loadedChunks
@@ -530,6 +544,7 @@ public class LiveGuideStore(
       }
     }
     val isDone = taken >= listed
+    if (isDone) earlier = null
     val known = _total.value
     if (known != null && isReloading && !isDone && list.rows.size < known) {
       changed()

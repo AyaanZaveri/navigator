@@ -100,7 +100,9 @@ public final class LiveGuideStore {
     /// A reload makes the answer to the one before it stale.
     @ObservationIgnored private var generation = 0
     /// Groups left out of the list. No server can leave out a group.
-    @ObservationIgnored private let hidden: Set<String>
+    @ObservationIgnored let hidden: Set<String>
+    /// What the guide before this one knew. A channel in both groups has its programs at once.
+    @ObservationIgnored private var earlier: (programs: [String: [LiveProgram]], chunks: [String: Set<Int>])?
     @ObservationIgnored private var shown: (rows: Range<Int>, from: Date)?
 
     private struct ScheduleRequest {
@@ -112,12 +114,13 @@ public final class LiveGuideStore {
     }
 
     public init(group: LiveChannelGroup, source: any LiveTVSource, hidden: Set<String> = [], opening: Int = LiveGuideStore.opening,
-                pageSize: Int = LiveGuideStore.pageSize) {
+                pageSize: Int = LiveGuideStore.pageSize, after last: LiveGuideStore? = nil) {
         self.group = group
         self.hidden = hidden
         self.source = source
         self.opening = min(opening, pageSize)
         self.pageSize = pageSize
+        earlier = last.map { last in (last.programs, last.loadedChunks.filter { !last.isStale.contains($0.key) }) }
     }
 
     public func channel(at index: Int) -> LiveChannel? {
@@ -372,6 +375,7 @@ public final class LiveGuideStore {
         for request in requests.values { request.task?.cancel() }
         requests = [:]
         isStale = Set(programs.keys).union(loadedChunks.keys)
+        earlier = nil
     }
 
     /// Forgets the pages on their way and reads on from here.
@@ -436,16 +440,20 @@ public final class LiveGuideStore {
         // one owner at a time, or adding a row would copy them all.
         if isReloading { incoming = LiveChannelMerger() } else { rows = LiveChannelMerger() }
         // the reply often says what is on now, so a row has its program at once.
-        var known = programs
+        var known = programs, chunks = loadedChunks
         for var channel in answer.channels where !channel.isIn(hidden) {
             if let favorite = changedFavorites[channel.id] { channel.isFavorite = favorite }
             let current = channel.current
             channel.current = nil
             let place = list.add(channel)
             let id = list.rows[place].id
+            if chunks[id] == nil, let old = earlier?.chunks[id] {
+                chunks[id] = old
+                known[id] = earlier?.programs[id]
+            }
             guard let current else { continue }
             // a row with a schedule keeps it until the new one is in.
-            let isUnloaded = loadedChunks[id] == nil
+            let isUnloaded = chunks[id] == nil
             if known[id]?.isEmpty != false || (isUnloaded && isStale.contains(id)) {
                 known[id] = [current.on(id)]
                 if isUnloaded { isStale.remove(id) }
@@ -458,7 +466,9 @@ public final class LiveGuideStore {
             }
         }
         programs = known
+        if chunks.count != loadedChunks.count { loadedChunks = chunks }
         let isDone = taken >= listed
+        if isDone { earlier = nil }
         if let total, isReloading, !isDone, list.rows.count < total { incoming = list } else {
             rows = list
             isReloading = false

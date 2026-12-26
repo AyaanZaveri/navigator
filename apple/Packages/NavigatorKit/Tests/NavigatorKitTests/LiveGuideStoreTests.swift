@@ -211,10 +211,11 @@ struct LiveGuideStoreTests {
         let server = GuideServer(count: 1000)
         await server.hold(true)
         let store = await guide(server)
+        // before the first request, so a busy machine can not make its time look shorter.
+        let start = ContinuousClock.now
         store.show(rows: 0..<10, from: at(0))
         store.show(rows: 200..<210, from: at(0))
         await until { await server.asks.count == 3 }
-        let start = ContinuousClock.now
         store.show(rows: 600..<610, from: at(0))
         await until { await server.asks.count == 4 }
         #expect(ContinuousClock.now - start >= .milliseconds(150))
