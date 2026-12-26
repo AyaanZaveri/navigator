@@ -47,9 +47,15 @@ public class LiveTVModel(
   /** The server has live TV, so the app shows its tab. */
   public val isAvailable: StateFlow<Boolean> = _isAvailable.asStateFlow()
 
-  private val _groups = MutableStateFlow<List<LiveChannelGroup>?>(null)
+  private val _groups = MutableStateFlow(defaults.getStringList("livetv.groups.$accountKey")?.map { savedGroup(it) })
 
-  /** The provider's groups or the kinds of program. Null while they load. */
+  /** The server has not named its groups since the app started. */
+  private var needsGroups = true
+
+  /**
+   * The provider's groups or the kinds of program: those of the last launch
+   * until the server answers, and null while the first answer loads.
+   */
   public val groups: StateFlow<List<LiveChannelGroup>?> = _groups.asStateFlow()
 
   private val _selected = MutableStateFlow(savedGroup(defaults.getString("livetv.group.$accountKey")))
@@ -152,16 +158,23 @@ public class LiveTVModel(
    * server that has just started can have its channels before its groups.
    */
   private suspend fun loadGroups() {
-    if (!_groups.value.isNullOrEmpty()) return
+    if (!needsGroups) return
     // one failed request must not hide the groups until the app starts again.
     for (wait in listOf(Duration.ZERO) + groupRetries) {
       delay(wait)
       val found = runCatchingCancellable { source.liveGroups() }.getOrNull() ?: continue
-      _groups.value = found
+      take(found)
       // a saved group the provider no longer has.
       if (_selected.value !in choices) select(LiveChannelGroup.All)
       return
     }
+  }
+
+  private fun take(found: List<LiveChannelGroup>) {
+    needsGroups = found.isEmpty()
+    if (found == _groups.value) return
+    _groups.value = found
+    defaults.setStringList("livetv.groups.$accountKey", found.map { it.id })
   }
 
   public fun select(group: LiveChannelGroup) {
@@ -190,7 +203,7 @@ public class LiveTVModel(
 
   public suspend fun refresh(): Unit = coroutineScope {
     val favorites = async { refreshFavorites() }
-    if (_groups.value.isNullOrEmpty()) runCatchingCancellable { source.liveGroups() }.getOrNull()?.let { _groups.value = it }
+    if (needsGroups) runCatchingCancellable { source.liveGroups() }.getOrNull()?.let { take(it) }
     _guide.value.reload()
     favorites.await()
   }

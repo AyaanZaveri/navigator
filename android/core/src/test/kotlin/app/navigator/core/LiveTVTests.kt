@@ -412,6 +412,22 @@ class LiveTVStoreTests {
   }
 
   @Test
+  fun `the groups come back on the next launch`() = runTest {
+    val defaults = defaults()
+    LiveTVModel(FakeLiveTV(), "a", defaults, backgroundScope).start()
+    val server = FakeLiveTV()
+    server.groupReplies.add(listOf(LiveChannelGroup.Named("MOVIES")))
+    val model = LiveTVModel(server, "a", defaults, backgroundScope)
+    assertEquals(
+      listOf(LiveChannelGroup.All, LiveChannelGroup.Favorites, LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("SPORTS")),
+      model.choices,
+    )
+    // and the server still has the last word.
+    model.start()
+    assertEquals(listOf(LiveChannelGroup.All, LiveChannelGroup.Favorites, LiveChannelGroup.Named("MOVIES")), model.choices)
+  }
+
+  @Test
   fun `an empty list of groups is asked for again`() = runTest {
     val server = FakeLiveTV()
     server.groupReplies.add(emptyList())

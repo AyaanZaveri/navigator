@@ -8,7 +8,8 @@ import Observation
 public final class LiveTVModel {
     /// The server has live TV, so the app shows its tab.
     public private(set) var isAvailable: Bool
-    /// The provider's groups or the kinds of program. Nil while they load.
+    /// The provider's groups or the kinds of program: those of the last launch
+    /// until the server answers, and nil while the first answer loads.
     public private(set) var groups: [LiveChannelGroup]?
     public private(set) var selected: LiveChannelGroup
     /// The names of the provider's groups the viewer does not want to see.
@@ -42,6 +43,8 @@ public final class LiveTVModel {
 
     /// The waits before the groups are asked for again after a failure.
     @ObservationIgnored private let groupRetries: [Duration]
+    /// The server has not named its groups since the app started.
+    @ObservationIgnored private var needsGroups = true
 
     public init(source: any LiveTVSource, accountKey: String, defaults: UserDefaults = .standard,
                 groupRetries: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], closingTime: Duration = .seconds(2)) {
@@ -53,6 +56,7 @@ public final class LiveTVModel {
         self.accountKey = accountKey
         // the last answer, so the tab does not pop into the bar on every launch.
         isAvailable = defaults.bool(forKey: "livetv.available.\(accountKey)")
+        groups = defaults.stringArray(forKey: "livetv.groups.\(accountKey)")?.map(Self.savedGroup)
         let group = Self.savedGroup(defaults.string(forKey: "livetv.group.\(accountKey)"))
         selected = group
         let hidden = Set(defaults.stringArray(forKey: "livetv.hidden.\(accountKey)") ?? [])
@@ -106,17 +110,24 @@ public final class LiveTVModel {
     /// An empty answer is asked for again the next time the tab opens: a
     /// server that has just started can have its channels before its groups.
     private func loadGroups() async {
-        guard groups?.isEmpty ?? true else { return }
+        guard needsGroups else { return }
         // one failed request must not hide the groups until the app starts again.
         for wait in [.zero] + groupRetries {
             if wait > .zero { try? await Task.sleep(for: wait) }
             guard !Task.isCancelled else { return }
             guard let found = try? await source.liveGroups() else { continue }
-            groups = found
+            take(found)
             // a saved group the provider no longer has.
             if !choices.contains(selected) { select(.all) }
             return
         }
+    }
+
+    private func take(_ found: [LiveChannelGroup]) {
+        needsGroups = found.isEmpty
+        guard groups != found else { return }
+        groups = found
+        defaults.set(found.map(\.id), forKey: "livetv.groups.\(accountKey)")
     }
 
     public func select(_ group: LiveChannelGroup) {
@@ -136,7 +147,7 @@ public final class LiveTVModel {
 
     public func refresh() async {
         async let favorites: Void = refreshFavorites()
-        if groups?.isEmpty ?? true, let found = try? await source.liveGroups() { groups = found }
+        if needsGroups, let found = try? await source.liveGroups() { take(found) }
         await guide.reload()
         await favorites
     }

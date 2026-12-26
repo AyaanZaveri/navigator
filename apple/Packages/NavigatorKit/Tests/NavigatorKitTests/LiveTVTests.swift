@@ -357,6 +357,18 @@ struct LiveTVStoreTests {
         #expect(model.choices == [.all, .favorites, .named("NEWS"), .named("SPORTS")])
     }
 
+    @Test func theGroupsComeBackOnTheNextLaunch() async {
+        let defaults = defaults()
+        await LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults).start()
+        let server = FakeLiveTV()
+        await server.replyToGroups([[.named("MOVIES")]])
+        let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults)
+        #expect(model.choices == [.all, .favorites, .named("NEWS"), .named("SPORTS")])
+        // and the server still has the last word.
+        await model.start()
+        #expect(model.choices == [.all, .favorites, .named("MOVIES")])
+    }
+
     @Test func anEmptyListOfGroupsIsAskedForAgain() async {
         let server = FakeLiveTV()
         await server.replyToGroups([[]])
