@@ -434,13 +434,13 @@ internal fun SearchContent(
         }
       }
     }
-    // the hard edge, as on library: an even blur with 16dp of room under the controls and a hairline at its foot.
+    // Keep the transition inside the space between the controls and the first result.
     HeaderSurface(
       modifier = Modifier.fillMaxWidth().height(headerHeight + Spacing.l),
       progress = scrolled,
       fade = Spacing.l,
       target = headerBlur,
-      edge = HeaderEdge.hard,
+      edge = HeaderEdge.pinned,
     )
     SearchHeader(
       layout = layout,

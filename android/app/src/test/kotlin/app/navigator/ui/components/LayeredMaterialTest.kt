@@ -1,7 +1,9 @@
 package app.navigator.ui.components
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.Palette
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -9,6 +11,27 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class LayeredMaterialTest {
+  @Test
+  fun `the light time strip keeps muted labels readable over black logos`() {
+    val palette = Palette.light
+    val frost = HeaderFrost.of(palette.isDark, HeaderEdge.pinned)
+    val strip = palette.background.copy(alpha = frost.controlsAlpha).compositeOver(Color.Black)
+    assertTrue(contrast(palette.mutedForeground, strip) >= 4.5f)
+    assertTrue(frost.controlsAlpha < 1f)
+  }
+
+  @Test
+  fun `light headers share a tighter blur and only pinned controls get extra cover`() {
+    val hard = HeaderFrost.of(false, HeaderEdge.hard)
+    val pinned = HeaderFrost.of(false, HeaderEdge.pinned)
+    assertEquals(hard.radius, pinned.radius)
+    assertTrue(hard.radius > 0.dp && hard.radius < HeaderFrost.dark.radius)
+    assertTrue(pinned.controlsAlpha > hard.controlsAlpha)
+    for (edge in HeaderEdge.entries) {
+      assertEquals(HeaderFrost.dark, HeaderFrost.of(true, edge))
+    }
+  }
+
   @Test
   fun `the white Navigator mark stays legible over bright artwork`() {
     // Solid white is the brightest possible backdrop, even after blur.

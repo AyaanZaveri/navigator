@@ -220,13 +220,13 @@ internal fun Modifier.backdropMaterial(target: BlurTarget, tint: Color): Modifie
  * with a mask and draws its own veil, so this adds no tint and no gradient.
  * Draw it only where [blurAvailable].
  */
-internal fun Modifier.headerMaterial(target: BlurTarget, background: Color): Modifier =
+internal fun Modifier.headerMaterial(target: BlurTarget, background: Color, radius: Dp): Modifier =
   hazeBlur(
     // the header usually sits inside another blur target (a sheet's, the tab shell's), and the
     // default selection then skips same-level sources. its own target only holds the page under it.
     input = HazeInput.Sources(target.state, selection = HazeSourceSelection.All),
     style = HazeBlurStyle {
-      blurRadius(HeaderBlurRadius)
+      blurRadius(radius)
       // scroll content often has no fill of its own (the page color sits on a parent), so text
       // blurred over nothing came out faint and the sharp text under it showed through.
       backgroundColor(background)
@@ -327,9 +327,6 @@ internal val SheetScrimBlurRadius: Dp = 16.dp
 
 /** expo-blur intensity 100 behind a held card menu, the heaviest blur in the app. */
 internal val BackdropBlurRadius: Dp = 32.dp
-
-/** The scroll edge blur under a page header: text under it reads as frost, not as words. */
-internal val HeaderBlurRadius: Dp = 24.dp
 
 /** Glass controls: the artwork under Back reads as color, not as shapes. */
 internal val ControlBlurRadius: Dp = 16.dp

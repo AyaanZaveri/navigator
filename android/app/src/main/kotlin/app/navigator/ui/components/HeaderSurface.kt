@@ -45,10 +45,27 @@ enum class HeaderEdge {
    */
   hard,
 
-  /** The tab pages' status bar: the blur eases out over the fade, following [HeaderSurface]'s progress. */
-  soft,
+  /** Live TV and Search let the light surface soften within the gap below their controls. */
+  pinned,
 }
 
+// Light artwork keeps its outline under the bar. The time labels need more cover than the title.
+internal enum class HeaderFrost(val radius: Dp, val controlsAlpha: Float) {
+  dark(24.dp, 0.62f),
+  light(8.dp, 0.78f),
+  lightPinned(8.dp, 0.95f),
+  ;
+
+  companion object {
+    fun of(isDark: Boolean, edge: HeaderEdge): HeaderFrost = when {
+      isDark -> dark
+      edge == HeaderEdge.pinned -> lightPinned
+      else -> light
+    }
+  }
+}
+
+// parity: platform.page-headers
 /**
  * The surface behind a floating page header (title, stream and download
  * pages, and the status bar on tab pages), ported from `HeaderSurface.swift`.
@@ -75,11 +92,12 @@ fun HeaderSurface(
   color: Color = NavigatorTheme.palette.background,
   fade: Dp = 24.dp,
   target: BlurTarget? = null,
-  edge: HeaderEdge = HeaderEdge.soft,
+  edge: HeaderEdge = HeaderEdge.hard,
 ) {
   val current by rememberUpdatedState(progress)
   val frosted = target != null && blurAvailable
-  val hard = frosted && edge == HeaderEdge.hard
+  val frost = HeaderFrost.of(NavigatorTheme.palette.isDark, edge)
+  val hard = frosted && frost != HeaderFrost.lightPinned
   // the hard edge switches on whole, so it waits for full progress: the large title has slid
   // under the header and the compact one is coming in. earlier it showed an empty, blurred band
   // over the artwork. the solid and soft paths fade in from the first scroll, as before.
@@ -100,7 +118,7 @@ fun HeaderSurface(
     val height = maxHeight
     val fadeStart = if (height > fade) ((height - fade) / height) else 0f
     if (hard) {
-      val veil = remember(color) { hardVeil(color) }
+      val veil = remember(color, frost) { headerVeil(color, frost, fadeStart = 1f) }
       Box(
         Modifier
           .fillMaxSize()
@@ -111,10 +129,10 @@ fun HeaderSurface(
             val line = HairlineWidth.toPx()
             drawRect(separator, topLeft = Offset(0f, size.height - line), size = Size(size.width, line))
           }
-          .headerMaterial(target!!, background = color.copy(alpha = 1f)),
+          .headerMaterial(target, background = color.copy(alpha = 1f), radius = frost.radius),
       )
     } else if (frosted) {
-      val veil = remember(color, fadeStart) { headerVeil(color, fadeStart) }
+      val veil = remember(color, frost, fadeStart) { headerVeil(color, frost, fadeStart) }
       val foot = remember(fadeStart) { headerFoot(fadeStart) }
       Box(
         Modifier
@@ -127,7 +145,7 @@ fun HeaderSurface(
             // an even blur that ends outright leaves a line; its foot fades into the page instead.
             drawRect(foot, blendMode = BlendMode.DstIn)
           }
-          .headerMaterial(target!!, background = color.copy(alpha = 1f)),
+          .headerMaterial(target, background = color.copy(alpha = 1f), radius = frost.radius),
       )
     } else {
       Column(Modifier.fillMaxSize()) {
@@ -166,31 +184,16 @@ fun HeaderSurface(
   }
 }
 
-/**
- * The hard edge's dim: near-opaque like the ios hard style, a little
- * stronger behind the status bar icons than behind the controls.
- */
-private fun hardVeil(color: Color): Brush {
-  val base = color.alpha
+/** Keep a light title translucent, then shield the bottom row before the mask starts. */
+private fun headerVeil(color: Color, frost: HeaderFrost, fadeStart: Float): Brush {
+  val top = color.copy(alpha = color.alpha * 0.74f)
+  val controls = color.copy(alpha = color.alpha * frost.controlsAlpha)
+  if (frost != HeaderFrost.lightPinned) return Brush.verticalGradient(0f to top, 1f to controls)
   return Brush.verticalGradient(
-    0f to color.copy(alpha = base * 0.74f),
-    1f to color.copy(alpha = base * 0.62f),
-  )
-}
-
-/**
- * The veil over the header blur: strong at the top where the status bar
- * icons sit, lighter where the controls sit; the foot mask fades it out
- * with the blur. The blur alone left white icons unreadable over bright
- * artwork.
- */
-private fun headerVeil(color: Color, fadeStart: Float): Brush {
-  val base = color.alpha
-  fun at(alpha: Float) = color.copy(alpha = base * alpha)
-  return Brush.verticalGradient(
-    0f to at(0.72f),
-    fadeStart to at(0.5f),
-    1f to at(0.3f),
+    0f to top,
+    fadeStart * 0.55f to top,
+    fadeStart * 0.84f to controls,
+    1f to controls,
   )
 }
 

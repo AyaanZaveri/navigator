@@ -481,7 +481,7 @@ fun LiveGuide(
       progress = under,
       fade = LiveGuideLayout.gap,
       target = headerBlur,
-      edge = HeaderEdge.hard,
+      edge = HeaderEdge.pinned,
     )
     LiveGuideHeader(
       layout,
