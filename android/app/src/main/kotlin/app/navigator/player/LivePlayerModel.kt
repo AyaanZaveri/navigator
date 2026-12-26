@@ -534,6 +534,8 @@ class LivePlayerModel(
         _state.update { it.copy(knowsProgram = true) }
         return@launch
       }
+      // no answer is no schedule, and a title that stays empty looks broken.
+      _state.update { it.copy(knowsProgram = true) }
     }
   }
 

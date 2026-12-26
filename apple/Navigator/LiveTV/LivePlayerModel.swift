@@ -209,6 +209,7 @@ final class LivePlayerModel {
     }
 
     private func open() {
+        guard !isClosing else { return }
         openTask?.cancel()
         failed = false
         reconnecting = false
@@ -340,6 +341,8 @@ final class LivePlayerModel {
         let outcome = LoadOutcome()
         // an open that never answers must not hold up the next stream.
         let load = Task {
+            // the viewer can close the player before this begins.
+            guard !isClosing else { throw CancellationError() }
             outcome.began = true
             try await engine.load(PlayerLoadRequest(url: stream.url, headers: stream.headers, nowPlaying: nowPlaying, isLive: true))
         }
@@ -388,7 +391,11 @@ final class LivePlayerModel {
     /// The sound goes at once. The picture stays until the player has faded out.
     func leave() {
         isClosing = true
-        engine?.pause()
+        // a channel that is on its way, or that the clock finds broken, would start the sound again.
+        loop?.cancel()
+        openTask?.cancel()
+        waitTask?.cancel()
+        if pictureUp { engine?.pause() } else { engine?.stop() }
     }
 
     func close() {
@@ -426,6 +433,8 @@ final class LivePlayerModel {
                 knowsProgram = true
                 return
             }
+            // no answer is no schedule, and a title that stays empty looks broken.
+            self?.knowsProgram = true
         }
     }
 

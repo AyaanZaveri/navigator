@@ -577,6 +577,18 @@ class LivePlayerModelTests {
   }
 
   @Test
+  fun `a schedule that never answers is no schedule`() = runTest {
+    source.scheduleFailures = Int.MAX_VALUE
+    val model = model(FakeLiveEngine(broken = emptySet()))
+    model.start()
+    advanceTimeBy(20_000)
+    assertFalse(model.state.value.knowsProgram)
+    advanceTimeBy(1_000)
+    assertEquals(3, source.scheduleRequests)
+    assertTrue(model.state.value.knowsProgram)
+  }
+
+  @Test
   fun `the engine loads only once the screen has settled`() = runTest {
     val engine = FakeLiveEngine(broken = emptySet())
     val model = model(engine, settled = false)
