@@ -35,11 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -88,6 +86,7 @@ import app.navigator.ui.theme.Palette
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import app.navigator.ui.theme.textShadow
 import java.time.Instant
 import kotlin.math.max
 import kotlin.math.min
@@ -495,7 +494,7 @@ private fun BandLabel(title: DownloadTitle, phase: DownloadPhase, holdsRing: Boo
   }
   val density = LocalDensity.current
   val style = TypeRole.chip.style.copy(
-    shadow = Shadow(Color.Black.copy(alpha = 0.4f), offset = Offset(0f, density.density), blurRadius = 4 * density.density),
+    shadow = textShadow(alpha = 0.4f, radius = 4.dp, offsetY = 1.dp),
     fontFeatureSettings = "tnum",
   )
   val color = Color.White.copy(alpha = 0.8f)

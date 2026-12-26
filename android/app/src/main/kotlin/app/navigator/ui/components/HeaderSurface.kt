@@ -88,7 +88,7 @@ fun HeaderSurface(
   // ios animates its edge effect in and out over 0.2s once content reaches the header.
   val reveal = remember { Animatable(if (shown) 1f else 0f) }
   LaunchedEffect(shown, hard) {
-    if (hard) reveal.animateTo(if (shown) 1f else 0f, Motion.easeOut(200)) else reveal.snapTo(if (shown) 1f else 0f)
+    if (hard) reveal.animateTo(if (shown) 1f else 0f, Motion.systemEaseOut(200)) else reveal.snapTo(if (shown) 1f else 0f)
   }
   if (!shown && !(hard && reveal.value > 0f)) return
   val separator = NavigatorTheme.palette.border

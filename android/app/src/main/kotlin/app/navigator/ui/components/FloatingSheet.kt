@@ -244,8 +244,8 @@ class FloatingSheetState internal constructor() {
       animate(visibility, 0f, animationSpec = Motion.easeOut(150)) { value, _ -> visibility = value }
       return
     }
-    // leave at the finger's speed; a tap on the backdrop starts from rest.
-    animate(offset, hiddenOffset, initialVelocity = velocity, animationSpec = Motion.spring(0.3f)) { value, _ ->
+    // leave at the finger's speed; a tap on the backdrop starts from rest. the last part is only the shadow's room.
+    animate(offset, hiddenOffset, initialVelocity = velocity, animationSpec = Motion.panelClose(slack = shadowAllowance / 2f)) { value, _ ->
       offset = value
     }
   }

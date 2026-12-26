@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,7 +92,9 @@ import app.navigator.core.SkipSegment
 import app.navigator.core.player.PlayerClockFormat
 import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.textShadow
 import kotlinx.coroutines.delay
 
 /** Sizes of the pill timeline, from `PlayerTimelineView.swift`. */
@@ -172,7 +173,7 @@ fun PlayerTimeline(
   )
   val previewAlpha by animateFloatAsState(
     targetValue = if (holding && widthPx > 0) 1f else 0f,
-    animationSpec = PlayerMotion.ease(if (holding) 150 else 100),
+    animationSpec = Motion.systemEaseOut(if (holding) 150 else 100),
     label = "scrub preview alpha",
   )
   val previewScale = remember { Animatable(1f) }
@@ -181,7 +182,7 @@ fun PlayerTimeline(
       previewScale.snapTo(1f)
     } else if (holding) {
       previewScale.snapTo(0.92f)
-      previewScale.animateTo(1f, PlayerMotion.ease(150))
+      previewScale.animateTo(1f, Motion.systemEaseOut(150))
     }
     // exit is opacity-only: keep scale at 1f while previewAlpha fades out.
   }
@@ -347,15 +348,13 @@ fun PlayerTimeline(
               }
             Crossfade(
               targetState = chapterTitle,
-              animationSpec = if (reduceMotion) snap() else PlayerMotion.ease(120),
+              animationSpec = if (reduceMotion) snap() else Motion.systemEaseOut(120),
               label = "scrub chapter title",
             ) { title ->
               if (title != null) {
                 Text(
                   text = title,
-                  style = PlayerType.status.copy(
-                    shadow = Shadow(color = Color.Black.copy(alpha = 0.72f), blurRadius = 6f),
-                  ),
+                  style = PlayerType.status.copy(shadow = textShadow(alpha = 0.65f, radius = 3.dp, offsetY = 1.dp)),
                   color = Color.White,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,

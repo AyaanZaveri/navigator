@@ -1,12 +1,20 @@
 package app.navigator.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.navigator.R
@@ -235,3 +243,15 @@ internal val NavigatorMaterialTypography: Typography = Typography(
   labelMedium = TypeRole.chip.style,
   labelSmall = TypeRole.chip.style,
 )
+
+/**
+ * The soft black shadow behind text that sits on artwork or video, in SwiftUI's numbers: [radius] is the sigma of its
+ * blur. Android takes a radius in px, about 1.7 times the sigma, so a number copied from iOS drew the shadow half as
+ * soft and the text looked outlined.
+ */
+@Composable
+@ReadOnlyComposable
+fun textShadow(alpha: Float, radius: Dp, offsetY: Dp = 0.dp): Shadow = with(LocalDensity.current) {
+  // skia draws 0.57735 of the radius and half a px more.
+  Shadow(Color.Black.copy(alpha = alpha), Offset(0f, offsetY.toPx()), blurRadius = ((radius.toPx() - 0.5f) / 0.57735f).coerceAtLeast(0f))
+}

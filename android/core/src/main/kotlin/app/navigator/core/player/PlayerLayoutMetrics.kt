@@ -104,39 +104,41 @@ public data class PlayerDrawerSizes(
     )
 
     /**
-     * A tablet is held at arm's length, so everything is about a quarter
-     * larger, and pictures grow more than text.
+     * A tablet is held a little farther away than a phone. Rows use Apple's
+     * 17-point body size, two points over the phone's, and pictures are a
+     * fifth larger. The width fits a release name and its format on one line
+     * and leaves about two thirds of a landscape screen to the video.
      */
     public val roomy: PlayerDrawerSizes = PlayerDrawerSizes(
       roomy = true,
-      widthLimit = 560.0,
-      titleFont = 22.0,
-      sectionFont = 15.0,
-      rowFont = 19.0,
-      detailFont = 16.0,
-      emptyFont = 17.0,
-      titleHeight = 52.0,
-      rowHeight = 64.0,
-      rowPaddingVertical = 10.0,
+      widthLimit = 480.0,
+      titleFont = 20.0,
+      sectionFont = 13.0,
+      rowFont = 17.0,
+      detailFont = 14.0,
+      emptyFont = 15.0,
+      titleHeight = 48.0,
+      rowHeight = 54.0,
+      rowPaddingVertical = 8.0,
       rowPadding = 12.0,
       rowPicturePadding = 8.0,
-      rowSpacing = 14.0,
-      rowPictureSpacing = 16.0,
-      leadingWidth = 26.0,
-      iconSize = 23.0,
-      flagSize = 26.0,
-      checkSize = 22.0,
-      channelLogoWidth = 90.0,
-      channelLogoHeight = 60.0,
+      rowSpacing = 12.0,
+      rowPictureSpacing = 14.0,
+      leadingWidth = 22.0,
+      iconSize = 20.0,
+      flagSize = 22.0,
+      checkSize = 19.0,
+      channelLogoWidth = 72.0,
+      channelLogoHeight = 48.0,
       chapterMinWidth = 96.0,
-      chapterMaxWidth = 144.0,
-      chapterIconSize = 22.0,
-      progressWidth = 48.0,
-      progressHeight = 5.0,
-      stepCircleSize = 44.0,
-      stepTargetSize = 52.0,
-      stepIconSize = 20.0,
-      stepValueWidth = 68.0,
+      chapterMaxWidth = 120.0,
+      chapterIconSize = 18.0,
+      progressWidth = 40.0,
+      progressHeight = 4.0,
+      stepCircleSize = 40.0,
+      stepTargetSize = 48.0,
+      stepIconSize = 18.0,
+      stepValueWidth = 60.0,
     )
 
     /**

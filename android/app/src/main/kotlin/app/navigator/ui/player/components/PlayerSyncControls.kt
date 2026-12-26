@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -113,9 +114,14 @@ fun PlayerTimingSection(
         color = PlayerColors.drawerSection,
       )
       Spacer(Modifier.weight(1f))
-      // a 48dp target around the small label; it stays laid out so the header never jumps.
+      // a 48dp target around the small label. it takes no height in this line, so the header sits as close to
+      // its rows as every other section's does. it stays laid out, so the header never jumps.
       Box(
         Modifier
+          .layout { measurable, constraints ->
+            val target = measurable.measure(constraints)
+            layout(target.width, 0) { target.place(0, -target.height / 2) }
+          }
           .heightIn(min = 48.dp)
           .graphicsLayer { alpha = resetAlpha }
           .then(

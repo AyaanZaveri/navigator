@@ -73,7 +73,7 @@ internal class LiveWindow(private val activity: Activity?, private val view: Vie
   suspend fun turn() {
     val activity = activity ?: return
     val configuration = activity.resources.configuration
-    if (configuration.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP) return
+    if (!turnsForPlayer(configuration)) return
     turned = configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
     activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     if (turned) awaitShape(landscape = true)
@@ -121,7 +121,6 @@ internal class LiveWindow(private val activity: Activity?, private val view: Vie
   }
 
   private companion object {
-    const val TABLET_SMALLEST_WIDTH_DP = 600
     const val TURN_LIMIT_MILLIS = 700L
     // the system slides its bars in over about 275 ms, and the page's insets follow.
     const val BARS_MILLIS = 300L

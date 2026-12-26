@@ -42,10 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -109,6 +107,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import app.navigator.ui.theme.textShadow
 import java.time.Instant
 
 // MARK: rail
@@ -502,7 +501,7 @@ private fun EpisodeCopy(
   download: EpisodeDownload? = null,
 ) {
   // the veil carries contrast. a light lift on the eyebrow and title keeps the copy crisp.
-  val lift = Shadow(Color.Black.copy(alpha = 0.26f), offset = Offset(0f, 1f), blurRadius = 1f)
+  val lift = textShadow(alpha = 0.26f, radius = 1.dp, offsetY = 1.dp)
   // the card's label reads the copy, so the copy itself stays out of talkback.
   Column(
     Modifier

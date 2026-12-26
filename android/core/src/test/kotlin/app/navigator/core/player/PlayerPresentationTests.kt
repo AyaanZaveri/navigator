@@ -190,9 +190,9 @@ class PlayerDrawerSizesTests {
   fun `tablet drawer contents are larger`() {
     val tablet = PlayerLayoutMetrics(1376.0, 1032.0, PlayerInsets(bottom = 20.0))
     assertEquals(PlayerDrawerSizes.roomy, tablet.drawerSizes)
-    assertEquals(560.0, tablet.drawerWidth)
+    assertEquals(480.0, tablet.drawerWidth)
     assertTrue(tablet.drawerSizes.rowFont > PlayerDrawerSizes.compact.rowFont)
-    assertEquals(140.0, tablet.drawerSizes.chapterWidth(tablet.drawerWidth))
+    assertEquals(120.0, tablet.drawerSizes.chapterWidth(tablet.drawerWidth))
     // a phone keeps its sizes in both orientations.
     assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(956.0, 440.0, PlayerInsets(bottom = 21.0, leading = 62.0, trailing = 62.0)).drawerSizes)
     assertEquals(PlayerDrawerSizes.compact, PlayerLayoutMetrics(440.0, 956.0, PlayerInsets(top = 62.0, bottom = 34.0)).drawerSizes)

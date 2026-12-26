@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,21 +23,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -51,6 +52,7 @@ import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.MenuDrag
 import app.navigator.ui.components.MenuDragColumn
+import app.navigator.ui.components.glassShadow
 import app.navigator.ui.components.menuDragOnHold
 import app.navigator.ui.components.menuDragRow
 import app.navigator.ui.theme.NavigatorTheme
@@ -143,6 +145,9 @@ object PlayerSpeedMenuMetrics {
   /** The menu keeps this margin from the window edges. */
   val margin: Dp = 8.dp
 
+  /** Clear room around the menu inside its popup, whose window would cut the shadow off at the menu's edge. */
+  val shadowRoom: Dp = 40.dp
+
   /**
    * Where the menu goes: centered on the anchor, above it when it fits,
    * else below it, else pinned inside the window. Kept apart from the
@@ -179,11 +184,13 @@ private fun PlayerSpeedMenuPopup(
 
   val title = stringResource(R.string.player_speed)
   val provider = rememberSpeedMenuPosition()
+  val dismiss by rememberUpdatedState(onDismiss)
   Popup(
     popupPositionProvider = provider,
     onDismissRequest = onDismiss,
     // The button owns the original touch until release. A regular tap opens a focusable menu.
-    properties = PopupProperties(focusable = !drag.isTracking),
+    // the shadow's room reaches past the screen's edge, so the window must not be pushed back inside it.
+    properties = PopupProperties(focusable = !drag.isTracking, clippingEnabled = false),
   ) {
     // grows from the button below it over 190ms from 0.94 and closes in 130ms, the
     // expo android anchored menu; a fade alone with reduce motion.
@@ -197,8 +204,11 @@ private fun PlayerSpeedMenuPopup(
       val rowShape = RoundedCornerShape(PlayerSpeedMenuMetrics.rowRadius)
       Box(
         Modifier
+          // a tap in the shadow's room lands in this popup, so it closes the menu here, as a tap outside does.
+          .pointerInput(Unit) { detectTapGestures { dismiss() } }
+          .padding(PlayerSpeedMenuMetrics.shadowRoom)
           .width(PlayerSpeedMenuMetrics.width)
-          .dropShadow(shape, Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.24f), offset = DpOffset(0.dp, 6.dp)))
+          .glassShadow(PlayerSpeedMenuMetrics.radius)
           .clip(shape)
           // the popup is its own window; the glass maps by screen position, so it still lines up.
           .videoGlass(veil = PlayerColors.menuGlass, fallback = PlayerColors.menuFill)
@@ -256,9 +266,13 @@ private fun rememberSpeedMenuPosition(): PopupPositionProvider {
   return remember(density) {
     val gap = with(density) { PlayerSpeedMenuMetrics.gap.roundToPx() }
     val margin = with(density) { PlayerSpeedMenuMetrics.margin.roundToPx() }
+    val room = with(density) { PlayerSpeedMenuMetrics.shadowRoom.roundToPx() }
     object : PopupPositionProvider {
-      override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
-        PlayerSpeedMenuMetrics.position(anchorBounds, windowSize, popupContentSize, gap, margin)
+      override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        // the menu finds its place by the button without the room around it.
+        val menu = IntSize(popupContentSize.width - room * 2, popupContentSize.height - room * 2)
+        return PlayerSpeedMenuMetrics.position(anchorBounds, windowSize, menu, gap, margin) - IntOffset(room, room)
+      }
     }
   }
 }

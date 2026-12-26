@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,10 +48,11 @@ import kotlin.math.min
  * A [compact] one is for the row under a tab's title ([filterChipRow]),
  * where the page is the content: 36dp, inside a 48dp touch target.
  *
- * Each part keeps the mobile timing: the slot opens over 240ms on the
- * filter ease-out curve, the check fades and moves 4dp over 180ms and the
- * fill cross-fades in 250ms. Reduce motion snaps all three. Chips keep
- * their own selection feedback and the card press scale, with no ripple.
+ * Each part keeps the swift timing: the slot opens on a 0.35s spring, the
+ * check fades and moves 4dp in 200ms (out in 150ms, before the label
+ * slides back over it) and the fill cross-fades in 250ms. Reduce motion
+ * snaps all three. Chips keep their own selection feedback and the card
+ * press scale, with no ripple.
  * [content] draws the label in the ink color it is given.
  *
  *     FilterChip(selected = on, onToggle = ::toggle) { ink -> Text("Drama", color = ink) }
@@ -72,12 +72,12 @@ internal fun FilterChip(
   val reduceMotion = NavigatorTheme.reduceMotion
   val fill by animateColorAsState(
     if (selected) palette.action.fill else palette.muted,
-    if (reduceMotion) snap() else tween(250, easing = Motion.standardCurve),
+    if (reduceMotion) snap() else Motion.systemEaseInOut(250),
     label = "chip fill",
   )
   val ink by animateColorAsState(
     if (selected) palette.action.label else palette.foreground,
-    if (reduceMotion) snap() else tween(250, easing = Motion.standardCurve),
+    if (reduceMotion) snap() else Motion.systemEaseInOut(250),
     label = "chip ink",
   )
   // the touch target around what is drawn, which is less tall in a compact chip.
@@ -102,7 +102,7 @@ internal fun FilterChip(
         // quiet, since many share one: the names and the flags are what people look for.
         val markInk by animateColorAsState(
           if (selected) palette.action.label else palette.glassMutedForeground,
-          if (reduceMotion) snap() else tween(250, easing = Motion.standardCurve),
+          if (reduceMotion) snap() else Motion.systemEaseInOut(250),
           label = "chip mark",
         )
         mark(markInk)
@@ -118,8 +118,8 @@ internal fun FilterChip(
 @Composable
 private fun FilterChipCheck(open: Boolean, ink: Color) {
   val reduceMotion = NavigatorTheme.reduceMotion
-  val slot by animateDpAsState(if (open) 22.dp else 0.dp, if (reduceMotion) snap() else Motion.easeOut(240), label = "chip slot")
-  val check by animateFloatAsState(if (open) 1f else 0f, if (reduceMotion) snap() else Motion.easeOut(180), label = "chip check")
+  val slot by animateDpAsState(if (open) 22.dp else 0.dp, if (reduceMotion) snap() else Motion.spring(0.35f), label = "chip slot")
+  val check by animateFloatAsState(if (open) 1f else 0f, if (reduceMotion) snap() else Motion.systemEaseOut(if (open) 200 else 150), label = "chip check")
   val shift = with(LocalDensity.current) { 4.dp.toPx() }
   Box(
     Modifier

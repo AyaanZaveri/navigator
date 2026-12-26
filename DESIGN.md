@@ -244,7 +244,7 @@ Use a left chevron for Back navigation. Keep arrow icons for keyboard key labels
 | Playback | Compose the shared player from `@components/ui/media-player.tsx`, `@components/player-control-bar.tsx`, and the selection and settings controls in `@components/player-selection-controls.tsx` and `@components/player-settings-menu.tsx`. Reuse scrollable menus and the responsive selection drawer. Keep subtitle text centered and outlined via `@components/subtitle-text.module.css` and keep timing editing in `@components/subtitle-timing-popover.tsx`. Preserve the shared browser and native player paths. |
 | Ask Navigator | Extend the launcher, focus panel, and composer in `@components/navigator/launcher.tsx`, `@components/navigator/focus.tsx`, and `@components/navigator/composer-input.tsx`. Use `ResultCard` from `@components/navigator/result-card.tsx` for tools that return destinations or actions. Pair compact leading artwork or an icon with a title, muted metadata, and a semantic link or button. Use the existing activity and retry UI. |
 
-On native iOS and Android, use the same width for the Chapters, Channels, Versions, and Audio & subtitles drawers. Target 46% of the safe window width in landscape and 86% in portrait. Use a 260-point minimum and cap the width at 400 points on phones or 460 on tablets. Allow narrower drawers when the safe area and edge margins require it. Use dp on Android.
+On native iOS and Android, use the same width for the Chapters, Channels, Versions, and Audio & subtitles drawers. Target 46% of the safe window width in landscape and 86% in portrait. Use a 260-point minimum and cap the width at 400 points on phones or 480 on tablets. Allow narrower drawers when the safe area and edge margins require it. Use dp on Android.
 
 Native text subtitles default to white Sunghyun Sans Medium with a thin black outline and no background box. The viewer can add a translucent or solid black box in Settings. Use the same renderer for Navigator’s playback style and the Settings preview. Apply saved size, color, outline, and background choices to text subtitles and to TV captions. Keep picture subtitles in their authored style and position. Do not read the Android system caption style or scale. Navigator's own settings decide the look, so both apps match.
 
@@ -294,6 +294,15 @@ The Edit groups sheet is the reference: `LiveGroupSheet` in `LiveGroupSheet.kt` 
 - Change the shared material (`GlassSurface.kt`), not one sheet. Sheets, drawers, frosted menus, and Ask Navigator use it together.
 - Text that sits directly on glass uses `foreground`, `glassMutedForeground`, or `glassDestructive`. The ordinary muted gray and red are for solid surfaces. On Android, `ListHeader` and `ListFooter` choose the correct color in a sheet.
 - Keep that text at 4.5:1 or better over any page color. `LayeredMaterialTest` checks this on Android. Run it when you change the tint, the color share, or a glass text color.
+
+### Motion and shadow
+
+Both apps use these values. On Android they are in `Motion.kt` and `GlassShadow` in `GlassSurface.kt`. Use them, and do not write new numbers for one surface.
+
+- **Side drawers** open with a 0.45 s spring and close with a 0.3 s spring, both with no bounce. A drawer that is let go keeps the speed of the finger.
+- **The dim** behind a player drawer is 30% black. It fades in over 0.3 s and out over 0.2 s. The Library filters panel has no dim, so the page stays readable.
+- **Dark glass over video** has one soft shadow: black at 18.5%, 17 points of blur sigma, 8 points down. It is about 9% at the edge of the panel. Give it 40 points of clear room, because a popup or a fading layer cuts what is drawn outside it.
+- **The player** fades out over the page in 0.2 s when it closes. An Android phone turns back to portrait instead, and the system dissolves the picture into the page.
 
 ### Before you finish
 

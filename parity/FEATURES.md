@@ -89,7 +89,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | --- | --- | --- | --- | --- |
 | `player.engine` | Main engine | yes | yes | iOS: AetherEngine. Android: Media3 with the Jellyfin FFmpeg audio decoder. |
 | `player.engine-fallback` | One fallback to the server's HLS transcode | yes | yes | |
-| `player.tracks` | Audio and subtitle drawer | yes | yes || Full-size tablet windows (short side 700 or more) draw every player drawer (tracks, chapters, channels) larger: 560 wide, 19 row text, 64 rows, 90 by 60 channel logos, up to 144 chapter frames. Phones and split or narrow windows keep the compact sizes. Core: `PlayerDrawerSizes`. |
+| `player.tracks` | Audio and subtitle drawer | yes | yes || Full-size tablet windows (short side 700 or more) draw every player drawer (tracks, chapters, channels) a little larger: up to 480 wide, 17 row text, 54 rows, 72 by 48 channel logos, up to 120 chapter frames. Phones and split or narrow windows keep the compact sizes. Core: `PlayerDrawerSizes`. |
 | `player.remembered-tracks` | Remember track choices per series | yes | yes | |
 | `player.subtitle-text` | Text subtitles in the Navigator style | yes | yes | |
 | `player.subtitle-bitmap` | Picture subtitles (PGS, DVB) | yes | partial | Android lets Media3 draw them, so they do not use the Navigator placement rules. |
@@ -107,7 +107,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.auto-chapters` | Generate missing chapters and name numbered ones | yes | yes | Uses English subtitles on device with Apple Intelligence or Gemini Nano when available. Android ranks Nano's phrases and asks it to choose, since Nano orders them badly. A file that marks only its intro or credits counts as having none. A label is numbered when it is a chapter or scene word in a known language, a bare number or a timecode, or when most of the menu is one text that only counts up. |
 | `player.chapters` | Chapters drawer | yes | yes | Android reads Matroska chapters itself. |
 | `player.skip-segments` | Skip intro, recap and credits | yes | yes | |
-| `player.up-next` | Up Next card and autoplay | yes | yes | |
+| `player.up-next` | Up Next card and autoplay | yes | yes | A dismissed card keeps its label and ring while it fades out. |
 | `player.still-watching` | Ask if still watching | yes | yes | |
 | `player.prefetch` | Load before you press Play | yes | yes | |
 | `player.progress-report` | Resume point and progress reports | yes | yes | |

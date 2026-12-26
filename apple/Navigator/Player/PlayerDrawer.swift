@@ -410,8 +410,9 @@ struct DrawerRow: View {
                     if let format {
                         HStack(spacing: 6) {
                             // the same artwork as the stream filters, so a format reads the same everywhere.
-                            // a little brighter than the detail text; the thin atmos and truehd marks wash out at 0.58
-                            StreamFormatLogo(format: format, color: .white.opacity(0.72), lightInk: true, compact: !sizes.roomy)
+                            // a little brighter than the detail text; the thin atmos and truehd marks wash out at 0.58.
+                            // the full size is taller than the detail line, so it would push the row apart.
+                            StreamFormatLogo(format: format, color: .white.opacity(0.72), lightInk: true, compact: true)
                             // a blank line keeps the row as tall as a text detail when the logo stands alone
                             Text(formatDetail ?? " ")
                                 .playerFont(.drawerDetail(sizes.detailFont))
@@ -473,6 +474,9 @@ struct DrawerRow: View {
         }
     }
 
+    /// Concentric with the row: its corner minus the picture's inset.
+    private var pictureRadius: Double { DrawerRow.radius - sizes.rowPicturePadding }
+
     @ViewBuilder private var leadingView: some View {
         switch leading {
         case .none:
@@ -493,8 +497,7 @@ struct DrawerRow: View {
                     .frame(width: sizes.leadingWidth)
             }
         case .chapter(let image, let width):
-            // Concentric with the row: its corner minus the 6-point inset.
-            let shape = RoundedRectangle(cornerRadius: DrawerRow.radius - 6, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: pictureRadius, style: .continuous)
             ZStack {
                 shape.fill(Color.white.opacity(0.08))
                 if let image {
@@ -513,7 +516,7 @@ struct DrawerRow: View {
         case .channel(let channel):
             // the guide's tile in the guide's shape, with the chapter frame's corner.
             LiveChannelLogo(channel: channel, size: CGSize(width: sizes.channelLogoWidth, height: sizes.channelLogoHeight),
-                            cornerRadius: DrawerRow.radius - 6, hasEdge: false)
+                            cornerRadius: pictureRadius, hasEdge: false)
         #endif
         }
     }
