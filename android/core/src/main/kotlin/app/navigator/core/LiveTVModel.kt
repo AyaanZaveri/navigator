@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Live TV for one signed-in user: whether the server has it, its channel
@@ -393,6 +395,21 @@ public class LiveTVModel(
 
   private fun choices(key: String): Map<String, String> =
     defaults.getString("$key.$accountKey")?.let { runCatching { NavigatorJson.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty()
+
+  /** Reports names as they arrive. An unnamed provider is valid. Returns false if a lookup failed. */
+  public suspend fun loadProviders(versions: List<LiveChannel>, receive: (String, String?) -> Unit): Boolean = coroutineScope {
+    // Each request makes the server ask its provider.
+    val gate = Semaphore(3)
+    versions.map { version ->
+      async {
+        gate.withPermit {
+          val answer = runCatchingCancellable { origin(version)?.name }
+          ensureActive()
+          answer.onSuccess { receive(version.id, it) }.isSuccess
+        }
+      }
+    }.awaitAll().all { it }
+  }
 
   /** Where a version comes from, asked for once. */
   public suspend fun origin(version: LiveChannel): LiveOrigin? {

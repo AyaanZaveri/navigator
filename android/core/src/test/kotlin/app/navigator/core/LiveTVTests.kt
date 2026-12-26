@@ -169,8 +169,11 @@ private class FakeLiveTV : LiveTVSource {
     return LiveChannelPage(channels = listed.drop(startIndex).take(limit), total = listed.size)
   }
 
-  override suspend fun liveOrigin(channelID: String): LiveOrigin? =
-    providers[channelID]?.let { LiveOrigin(name = it, isProvider = it != "Tuner") }
+  var failedOrigins = emptySet<String>()
+  override suspend fun liveOrigin(channelID: String): LiveOrigin? {
+    if (channelID in failedOrigins) throw IOException("timed out")
+    return providers[channelID]?.let { LiveOrigin(name = it, isProvider = it != "Tuner") }
+  }
 
   override suspend fun searchLiveChannels(term: String): List<LiveChannel> = names.filter { it.serverName.contains(term, ignoreCase = true) }
 
@@ -1708,6 +1711,39 @@ class LiveVersionTests {
     assertEquals(listOf("hd", "pony", "4k"), model.versions(of = list[1]).map { it.id })
     model.choose("sd", of = list[1])
     assertEquals("sd", model.chosenVersion(of = list[3]))
+  }
+
+  @Test
+  fun `versions deliver every provider reply including unnamed sources`() = runTest {
+    val server = FakeLiveTV()
+    server.providers = mapOf("hd" to "A", "sd" to "A", "4k" to "C")
+    val live = model(server)
+    val versions = listOf(list[0], list[1], list[3], list[6])
+    val replies = mutableListOf<String>()
+    val complete = live.loadProviders(versions) { id, name ->
+      assertEquals(server.providers[id], name)
+      replies.add(id)
+    }
+    assertTrue(complete)
+    assertEquals(listOf("4k", "hd", "pony", "sd"), replies.sorted())
+  }
+
+  @Test
+  fun `failed provider requests allow retry and keep other names`() = runTest {
+    val server = FakeLiveTV()
+    server.providers = mapOf("sd" to "A", "pony" to "B", "4k" to "C")
+    server.failedOrigins = setOf("hd")
+    val live = model(server)
+    val versions = listOf(list[0], list[1], list[3], list[6])
+    val replies = mutableMapOf<String, String>()
+    val complete = live.loadProviders(versions) { id, name -> replies[id] = checkNotNull(name) }
+    assertFalse(complete)
+    assertEquals(server.providers, replies.toMap())
+    server.failedOrigins = emptySet()
+    server.providers = mapOf("hd" to "D")
+    val retried = live.loadProviders(listOf(list[1])) { id, name -> replies[id] = checkNotNull(name) }
+    assertTrue(retried)
+    assertEquals("D", replies["hd"])
   }
 
   @Test

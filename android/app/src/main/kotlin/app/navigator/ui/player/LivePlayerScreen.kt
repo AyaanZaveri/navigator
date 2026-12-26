@@ -1,14 +1,9 @@
 package app.navigator.ui.player
 
-import app.navigator.core.runCatchingCancellable
 import app.navigator.player.AndroidPrefetchNetwork
 import app.navigator.player.StreamMeter
 import java.io.File
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
@@ -506,20 +501,11 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
     // a server in trouble gets two more looks while the list is open.
     for (wait in listOf(0L, 3_000L, 10_000L)) {
       delay(wait)
-      var failed = false
-      // three at a time: each one makes the server ask its provider.
-      val gate = Semaphore(3)
-      coroutineScope {
-        for (version in state.versions.filter { it.id !in sources }) {
-          launch {
-            gate.withPermit {
-              val answer = runCatchingCancellable { live.origin(version)?.name }
-              if (answer.isSuccess) answer.getOrNull()?.let { sources[version.id] = it } else failed = true
-            }
-          }
-        }
+      val missing = state.versions.filter { it.id !in sources }
+      val complete = live.loadProviders(missing) { id, name ->
+        if (name != null) sources[id] = name
       }
-      if (!failed) return@LaunchedEffect
+      if (complete) return@LaunchedEffect
     }
   }
   val tile = DpSize(layout.drawerSizes.channelLogoWidth.dp, layout.drawerSizes.channelLogoHeight.dp)

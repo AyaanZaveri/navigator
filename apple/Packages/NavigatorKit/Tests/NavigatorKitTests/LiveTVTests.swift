@@ -116,8 +116,15 @@ private actor FakeLiveTV: LiveTVSource {
     func list(_ channels: [LiveChannel]) { names = channels }
     /// The provider of each version.
     var providers: [String: String] = [:]
-    func provide(_ providers: [String: String]) { self.providers = providers }
-    func liveOrigin(channelID: String) async throws -> LiveOrigin? { providers[channelID].map { LiveOrigin(name: $0, isProvider: $0 != "Tuner") } }
+    private var failedOrigins: Set<String> = []
+    func provide(_ providers: [String: String], failures: Set<String> = []) {
+        self.providers = providers
+        failedOrigins = failures
+    }
+    func liveOrigin(channelID: String) async throws -> LiveOrigin? {
+        if failedOrigins.contains(channelID) { throw URLError(.timedOut) }
+        return providers[channelID].map { LiveOrigin(name: $0, isProvider: $0 != "Tuner") }
+    }
     func searchLiveChannels(_ term: String) async throws -> [LiveChannel] { names.filter { $0.serverName.localizedCaseInsensitiveContains(term) } }
 
     func livePrograms(channelIDs: [String], from: Date, to: Date) async throws -> [LiveProgram] {
@@ -672,6 +679,37 @@ struct LiveVersionTests {
     private actor Asked {
         var ids: [String] = []
         func add(_ id: String) { ids.append(id) }
+    }
+
+    @Test func versionsDeliverEveryProviderReplyIncludingUnnamedSources() async {
+        let server = FakeLiveTV()
+        let names = ["hd": "A", "sd": "A", "4k": "C"]
+        await server.provide(names)
+        let live = model(server)
+        let versions = [list[0], list[1], list[3], list[6]]
+        var replies: [String] = []
+        let complete = await live.loadProviders(for: versions) { id, name in
+            #expect(name == names[id])
+            replies.append(id)
+        }
+        #expect(complete)
+        #expect(replies.sorted() == ["4k", "hd", "pony", "sd"])
+    }
+
+    @Test func failedProviderRequestsAllowRetryAndKeepOtherNames() async {
+        let server = FakeLiveTV()
+        let names = ["sd": "A", "pony": "B", "4k": "C"]
+        await server.provide(names, failures: ["hd"])
+        let live = model(server)
+        let versions = [list[0], list[1], list[3], list[6]]
+        var replies: [String: String] = [:]
+        let complete = await live.loadProviders(for: versions) { replies[$0] = $1 }
+        #expect(!complete)
+        #expect(replies == names)
+        await server.provide(["hd": "D"])
+        let retried = await live.loadProviders(for: [list[1]]) { replies[$0] = $1 }
+        #expect(retried)
+        #expect(replies["hd"] == "D")
     }
 
     @Test func theProviderThatPlaysIsLeftAlone() async {

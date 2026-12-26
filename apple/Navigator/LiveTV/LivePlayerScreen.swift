@@ -661,26 +661,11 @@ private struct LiveVersionList: View {
             // a server in trouble gets two more looks while the list is open.
             for wait in [0, 3, 10] {
                 guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
-                var failed = false
-                await withTaskGroup(of: (String, Result<String?, any Error>).self) { group in
-                    var waiting = model.versions.filter { sources[$0.id] == nil }[...]
-                    // three at a time: each one makes the server ask its provider.
-                    func next() {
-                        guard let version = waiting.popFirst() else { return }
-                        group.addTask {
-                            do { return (version.id, .success(try await live.origin(of: version)?.name)) } catch { return (version.id, .failure(error)) }
-                        }
-                    }
-                    for _ in 0..<3 { next() }
-                    for await (id, answer) in group {
-                        switch answer {
-                        case .success(let name): sources[id] = name
-                        case .failure: failed = true
-                        }
-                        next()
-                    }
+                let missing = model.versions.filter { sources[$0.id] == nil }
+                let complete = await live.loadProviders(for: missing) { id, name in
+                    sources[id] = name
                 }
-                if !failed { return }
+                if complete { return }
             }
         }
     }

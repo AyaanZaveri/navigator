@@ -356,6 +356,43 @@ public final class LiveTVModel {
         defaults.dictionary(forKey: "\(key).\(accountKey)") as? [String: String] ?? [:]
     }
 
+    // Keep a named result. Optimized Swift can lose tuple results or abort
+    // when a task finishes (swiftlang/swift#93208).
+    private enum ProviderReply: Sendable {
+        case found(String, String?)
+        case failed
+    }
+
+    /// Reports names as they arrive. An unnamed provider is valid.
+    /// Returns false if a lookup failed or the drawer closed.
+    public func loadProviders(for versions: [LiveChannel], receive: (String, String?) -> Void) async -> Bool {
+        await withTaskGroup(of: ProviderReply.self) { group in
+            var waiting = versions[...]
+            func next() {
+                guard !Task.isCancelled, let version = waiting.popFirst() else { return }
+                group.addTask { [self] in
+                    do {
+                        return .found(version.id, try await origin(of: version)?.name)
+                    } catch {
+                        return .failed
+                    }
+                }
+            }
+            // Each request makes the server ask its provider.
+            for _ in 0..<3 { next() }
+            var succeeded = true
+            for await reply in group {
+                guard !Task.isCancelled else { return false }
+                switch reply {
+                case let .found(id, name): receive(id, name)
+                case .failed: succeeded = false
+                }
+                next()
+            }
+            return succeeded && !Task.isCancelled
+        }
+    }
+
     /// Where a version comes from, asked for once.
     public func origin(of version: LiveChannel) async throws -> LiveOrigin? {
         if let known = origins[version.id] { return known }
