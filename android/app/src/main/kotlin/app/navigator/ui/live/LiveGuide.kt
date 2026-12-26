@@ -137,6 +137,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -336,6 +337,26 @@ fun LiveGuide(
   }
 
   val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val watching by router.playback.live.collectAsStateWithLifecycle()
+  val tab by router.tab.collectAsStateWithLifecycle()
+  // a channel that opens and the other tabs, which keep this one, need the network more.
+  val mayStock = watching == null && tab == AppTab.liveTV
+  LaunchedEffect(store, source, total, mayStock, lifecycle) {
+    val count = total ?: 0
+    if (count == 0 || !mayStock) return@LaunchedEffect
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      // while the guide rests, makes the logos of the rows below, then of those above. the rows can still be on their way.
+      combine(snapshotFlow { rows }, store.revision) { rows, _ ->
+        (rows.first / LOGO_STEP) to (store.channel(at = min(count, rows.last + 1 + LOGO_STOCK) - 1) != null)
+      }
+        .distinctUntilChanged()
+        .collectLatest {
+          delay(REST_MILLIS)
+          val rest = (rows.last + 1 until count).asSequence() + (rows.first - 1 downTo 0).asSequence()
+          LiveLogoTiles.shared?.stock(rest.take(LOGO_STOCK).mapNotNull { store.channel(at = it) }.toList(), source, container.appModel.service.value)
+        }
+    }
+  }
   LaunchedEffect(lifecycle) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
@@ -482,6 +503,10 @@ private const val LOADING_ROWS = 30
 private const val LOGO_STEP = 6
 private const val LOGOS_AHEAD = 60
 private const val LOGOS_BEHIND = 12
+
+/** How many rows get their logos while the guide rests, and how long it rests before that. */
+private const val LOGO_STOCK = 800
+private const val REST_MILLIS = 1_500L
 
 /** The half hours over the programs, and the day at the leading edge. Away from now, the day becomes the way back. */
 @Composable

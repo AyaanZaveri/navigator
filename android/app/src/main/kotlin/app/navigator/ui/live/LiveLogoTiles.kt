@@ -18,6 +18,7 @@ import app.navigator.core.LiveChannel
 import app.navigator.core.LogoTile
 import app.navigator.core.logos
 import app.navigator.core.runCatchingCancellable
+import app.navigator.player.AndroidPrefetchNetwork
 import app.navigator.ui.components.ImagePipeline
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -39,6 +40,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -76,8 +80,9 @@ class LiveLogoTile(
 /**
  * Finds the best logo for each channel ([ChannelLogoSource.logos]), measures
  * it once and keeps the finished tile, in memory and on disk
- * ([LiveLogoFiles]). A tile on screen never changes to another logo: what a
- * later look finds is for the next launch. Port of `LiveLogoTiles.swift`.
+ * ([LiveLogoFiles]). A tile on screen never changes: a late color is for the
+ * next time its row is drawn, and what a later look finds is for the next
+ * launch. Port of `LiveLogoTiles.swift`.
  *
  * Every call happens on the main thread; the slow work does not.
  */
@@ -90,6 +95,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
   }
   private val inFlight = HashMap<String, Deferred<LiveLogoTile?>>()
   private val files = LiveLogoFiles(context.cacheDir)
+  private val network = AndroidPrefetchNetwork(context)
 
   /** The channels a scroll reaches next, nearest first. */
   private class Pending(val channel: LiveChannel, val source: ChannelLogoSource, val service: JellyfinService?)
@@ -128,6 +134,56 @@ class LiveLogoTiles private constructor(private val context: Context) {
       }
     }
   }
+
+  /**
+   * Makes the tiles that no row needs yet, for disk only, so a scroll far
+   * down a new list finds them there. It ends with the job that asks.
+   */
+  suspend fun stock(channels: List<LiveChannel>, source: ChannelLogoSource, service: JellyfinService?) {
+    // iptv-epg.org asks robots to leave its pictures alone, and a server has to ask each provider for one.
+    if (source != ChannelLogoSource.automatic || network.isExpensive || network.isConstrained) return
+    val (onCDN, elsewhere) = missing(channels, source)
+    coroutineScope {
+      // a cdn is made for this. wikimedia wants two requests at a time at most, and imgur turns away those who hurry.
+      val quick = async { stock(onCDN, source, service, Coloring.no, atOnce = 6) }
+      val slow = async { stock(elsewhere, source, service, Coloring.no, atOnce = 2) }
+      // a white logo also needs a picture from the server, for its color, and that can take seconds.
+      stock(quick.await() + slow.await(), source, service, Coloring.patient, atOnce = 2)
+    }
+  }
+
+  /** Returns the channels that still have no tile. */
+  private suspend fun stock(
+    channels: List<LiveChannel>,
+    source: ChannelLogoSource,
+    service: JellyfinService?,
+    coloring: Coloring,
+    atOnce: Int,
+  ): List<LiveChannel> = coroutineScope {
+    val waiting = channels.iterator()
+    List(atOnce) {
+      async {
+        buildList {
+          while (waiting.hasNext()) {
+            val channel = waiting.next()
+            if (runCatchingCancellable { look(channel, source, service, coloring) }.getOrNull() == null) add(channel)
+          }
+        }
+      }
+    }.awaitAll().flatten()
+  }
+
+  /** The channels without a tile whose logo the collections have for sure, by where it is: on the CDN or elsewhere. */
+  private suspend fun missing(channels: List<LiveChannel>, source: ChannelLogoSource): Pair<List<LiveChannel>, List<LiveChannel>> =
+    withContext(Dispatchers.IO) {
+      val found = channels.mapNotNull { channel ->
+        ensureActive()
+        if (files.has(key(channel, source))) return@mapNotNull null
+        ChannelLogoCatalog.shared.match(channel)?.takeUnless { it.isSeries }?.let { channel to it.url }
+      }
+      val (onCDN, elsewhere) = found.partition { (_, url) -> url.startsWith("https://cdn.jsdelivr.net/") }
+      onCDN.map { it.first } to elsewhere.map { it.first }
+    }
 
   /**
    * The channel's logo. Callers for the same one share the work, and it goes
@@ -171,8 +227,16 @@ class LiveLogoTiles private constructor(private val context: Context) {
     }
   }
 
+  /** How long a white logo waits for the server's picture, which gives it a color. Without one it has no tile yet. */
+  private enum class Coloring { no, brief, patient }
+
   /** Finds the logo and saves its tile. */
-  private suspend fun look(channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?): LiveLogoTile? {
+  private suspend fun look(
+    channel: LiveChannel,
+    source: ChannelLogoSource,
+    service: JellyfinService?,
+    coloring: Coloring = Coloring.brief,
+  ): LiveLogoTile? {
     val key = key(channel, source)
     val own = channel.logos.mapNotNull { serverURL(it, service) }
     // an address that did not answer may have had a better logo.
@@ -198,14 +262,18 @@ class LiveLogoTiles private constructor(private val context: Context) {
       files.write(found, key, isSure)
       return found
     }
+    if (coloring == Coloring.no) return null
     // white artwork takes the color of the server's picture. a host can need ten
-    // seconds for that, and an empty tile says nothing, so a late one is for the next launch.
+    // seconds for that, and an empty tile says nothing, so a late one is for the next time.
     val colored = scope.async {
       val (tile, answered) = color(found, others)
       files.write(tile, key, isSure && answered)
       tile
     }
-    return withTimeoutOrNull(COLOR_WAIT_MILLIS) { colored.await() } ?: found
+    if (coloring == Coloring.patient) return colored.await()
+    withTimeoutOrNull(COLOR_WAIT_MILLIS) { colored.await() }?.let { return it }
+    scope.launch { runCatchingCancellable { colored.await() }.onSuccess { cache.put(key, it) } }
+    return found
   }
 
   private suspend fun tile(url: String): LiveLogoTile? = load(url)?.let { make(it) }?.from(url)
@@ -314,6 +382,8 @@ private class LiveLogoFiles(private val caches: File) {
   private fun file(key: String): File =
     File(folder, MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
 
+  fun has(key: String): Boolean = file(key).exists()
+
   /** A saved tile, and whether to look for its logo again. */
   suspend fun read(key: String): Pair<LiveLogoTile, Boolean>? = withContext(Dispatchers.IO) {
     runCatchingCancellable {
@@ -332,6 +402,8 @@ private class LiveLogoFiles(private val caches: File) {
     withContext(Dispatchers.IO) {
       runCatchingCancellable {
         val file = file(key)
+        // android can empty the cache folder while the app runs.
+        folder.mkdirs()
         // another name first, so a reader never finds half a file.
         val part = File.createTempFile("part-", null, folder)
         DataOutputStream(part.outputStream().buffered()).use { output ->
