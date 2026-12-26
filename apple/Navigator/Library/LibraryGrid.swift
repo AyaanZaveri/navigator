@@ -36,7 +36,6 @@ struct LibraryGrid: View {
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var chipPosition = ScrollPosition(idType: String.self)
     @State private var headerHeight: CGFloat = 0
@@ -132,12 +131,12 @@ struct LibraryGrid: View {
                 .fill(Palette.skeleton)
                 .frame(height: ControlMetrics.filterHeight)
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, TabRootBar.contentGap(sizeClass))
+                .padding(.top, TabRootBar.contentGap)
                 .padding(.bottom, chipsToGrid)
                 .accessibilityHidden(true)
         } else if model.views.count > 1 {
             libraryPicker
-                .padding(.top, TabRootBar.contentGap(sizeClass))
+                .padding(.top, TabRootBar.contentGap)
                 .padding(.bottom, chipsToGrid)
         } else {
             Color.clear.frame(height: Spacing.s)

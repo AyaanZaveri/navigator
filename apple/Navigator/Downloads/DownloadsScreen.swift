@@ -111,7 +111,7 @@ struct DownloadsScreen: View {
                 }
             }
             .padding(.horizontal, layout.gutter)
-            .padding(.top, sizeClass == .regular ? 0 : Spacing.s)
+            .padding(.top, sizeClass == .regular ? TabRootBar.contentGap : Spacing.s)
             .padding(.bottom, Spacing.xxl)
         }
         .scrollIndicators(.hidden)

@@ -65,9 +65,10 @@ struct TabRootTitleModifier: ViewModifier {
                         .frame(maxWidth: room, alignment: .leading)
                         .frame(height: TabRootBar.rowHeight)
                         .padding(.leading, gutter)
-                        // Give the large heading more room below the status bar.
-                        // The compact title centers on the tabs as the page scrolls.
-                        .padding(.top, TabBarRow.top + (collapsed ? 0 : Spacing.s))
+                        // one line with the tabs and the buttons, large or small: a
+                        // title a few points under it looks dropped, and it takes
+                        // the air over the page's first controls.
+                        .padding(.top, TabBarRow.top)
                         .allowsHitTesting(false)
                         // measured from the top of the screen, as the tab bar is.
                         .ignoresSafeArea(edges: .top)
@@ -150,11 +151,14 @@ enum TabRootBar {
         sizeClass == .regular ? regularMargin : compactMargin
     }
 
-    /// The air over a tab root's first row of controls. The iPad's tab bar
-    /// already keeps 20 points clear under it, so the page adds none.
-    static func contentGap(_ sizeClass: UserInterfaceSizeClass?) -> CGFloat {
-        sizeClass == .regular ? 0 : Spacing.m
-    }
+    /// The air over a tab root's first row. The iPad's tab bar keeps 20
+    /// points clear under it, so there this makes 32, the same as
+    /// `controlsGap` leaves under the controls.
+    static let contentGap: CGFloat = Spacing.m
+
+    /// The air between the controls at the top (chips or a field) and the
+    /// content they act on, on iPad.
+    static let controlsGap: CGFloat = Spacing.xxxl
 }
 
 extension View {

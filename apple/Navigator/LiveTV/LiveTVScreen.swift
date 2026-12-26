@@ -59,7 +59,7 @@ private struct LiveTVBrowser: View {
                 // way to another group are there on any of thousands of rows.
                 .modifier(PinnedOnTop {
                     groups(gutter: gutter)
-                        .padding(.top, TabRootBar.contentGap(sizeClass))
+                        .padding(.top, TabRootBar.contentGap)
                         .padding(.bottom, Spacing.s)
                 })
         }

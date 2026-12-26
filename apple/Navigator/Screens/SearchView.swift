@@ -113,7 +113,8 @@ struct SearchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, layout.gutter)
             #if os(iOS)
-            .padding(.top, Spacing.l)
+            // ipad: with the header's own 8, as far under the field as the grid is under library's chips.
+            .padding(.top, sizeClass == .regular ? TabRootBar.controlsGap - Spacing.s : Spacing.l)
             #endif
             .padding(.bottom, Spacing.xxl)
         }
@@ -144,12 +145,12 @@ struct SearchView: View {
                     typeChips(phase)
                 }
                 .padding(.horizontal, layout.gutter)
-                .padding(.top, TabRootBar.contentGap(sizeClass))
+                .padding(.top, TabRootBar.contentGap)
             } else {
                 field
                     .frame(maxWidth: layout.fieldWidth)
                     .padding(.horizontal, layout.gutter)
-                    .padding(.top, TabRootBar.contentGap(sizeClass))
+                    .padding(.top, TabRootBar.contentGap)
                 if showsFilters(phase) {
                     ScrollView(.horizontal) {
                         typeChips(phase).padding(.horizontal, layout.gutter)
