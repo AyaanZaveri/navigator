@@ -1,6 +1,8 @@
 package app.navigator.ui.live
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -264,6 +266,8 @@ fun LiveGuide(
   actions: LiveChannelActions,
   topPadding: Dp,
   bottomPadding: Dp,
+  /** Another group is on its way, so these rows step back until it is here. */
+  isLeaving: Boolean,
   onRefresh: suspend () -> Unit,
   onShowInfo: (LiveProgramInfo) -> Unit,
   modifier: Modifier = Modifier,
@@ -376,6 +380,7 @@ fun LiveGuide(
       }
     }
   }
+  val presence by animateFloatAsState(if (isLeaving) 0.4f else 1f, if (reduceMotion) snap() else Motion.easeOut(300), label = "leaving rows")
   val head = topPadding + layout.timesHeight
   val direction = LocalLayoutDirection.current
   Box(
@@ -422,6 +427,7 @@ fun LiveGuide(
         modifier = Modifier
           .fillMaxSize()
           .blurTarget(blur)
+          .graphicsLayer { alpha = presence }
           .onSizeChanged {
             stripWidth = it.width - with(density) { (layout.gutter + layout.tileWidth).toPx() }
             scroll.max = max(0f, with(density) { (layout.x(LiveGuideTimeline.length) + layout.gutter).toPx() } - stripWidth)

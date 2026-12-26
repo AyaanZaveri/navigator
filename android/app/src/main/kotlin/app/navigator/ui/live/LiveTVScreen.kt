@@ -1,6 +1,11 @@
 package app.navigator.ui.live
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -90,6 +95,7 @@ import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // parity: browse.live-tv
 /**
@@ -131,7 +137,7 @@ private fun LiveTVBrowser(live: LiveTVModel) {
     var headerHeight by remember {
       mutableStateOf(statusTop + TabRootHeader.top + ControlMetrics.minHeight + Spacing.m + ControlMetrics.filterHeight + Spacing.s)
     }
-    GuideContent(live, guide, selected, hidden.isNotEmpty(), layout, actions, headerHeight, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
+    GuideContent(live, guide, hidden.isNotEmpty(), layout, actions, headerHeight, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
     Column(
       Modifier
         .fillMaxWidth()
@@ -251,11 +257,21 @@ private fun GroupChips(
   }
 }
 
+/** A guide on screen, and how many were there before it. */
+private class GuideTurn(val guide: LiveGuideStore, val number: Int)
+
+/** How long the last group's guide waits for the next one. */
+private const val HOLD_MILLIS = 1_200L
+
+/**
+ * The chosen group's guide. That of the last group stays for the moment the
+ * new one needs for its channels, which then comes in over it, so the page is
+ * never empty between them.
+ */
 @Composable
 private fun GuideContent(
   live: LiveTVModel,
   guide: LiveGuideStore,
-  selected: LiveChannelGroup,
   hidesGroups: Boolean,
   layout: LiveGuideLayout,
   actions: LiveChannelActions,
@@ -264,42 +280,83 @@ private fun GuideContent(
   onEditGroups: () -> Unit,
   onShowInfo: (LiveProgramInfo) -> Unit,
 ) {
-  // another group starts at its top and at now.
-  key(guide) {
-    val phase by guide.phase.collectAsStateWithLifecycle()
-    val total by guide.total.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    val haptics = LocalHaptics.current
-    when {
-      phase == LiveGuideStore.Phase.failed -> GuideMessage(live, layout, headerHeight, R.string.live_failed_title, R.string.live_failed_hint) {
-        MessageButton(R.string.live_try_again, "live-retry") {
-          haptics.play(HapticFeedback.selection)
-          scope.launch { live.refresh() }
-        }
-      }
-      total != 0 || phase == LiveGuideStore.Phase.loading -> LiveGuide(
-        store = guide,
-        layout = layout,
-        actions = actions,
-        topPadding = headerHeight,
-        bottomPadding = LocalTabBarClearance.current + Spacing.xxl,
-        onRefresh = live::refresh,
-        onShowInfo = onShowInfo,
+  val background = NavigatorTheme.palette.background
+  val reduceMotion = NavigatorTheme.reduceMotion
+  var shown by remember { mutableStateOf(GuideTurn(guide, 0)) }
+  LaunchedEffect(guide) {
+    if (guide === shown.guide) return@LaunchedEffect
+    // most servers answer within a second, and loading rows for that long are only a flash.
+    withTimeoutOrNull(HOLD_MILLIS) { guide.phase.first { it != LiveGuideStore.Phase.loading } }
+    shown = GuideTurn(guide, shown.number + 1)
+  }
+  AnimatedContent(
+    targetState = shown,
+    transitionSpec = {
+      ContentTransform(
+        targetContentEnter = if (reduceMotion) EnterTransition.None else fadeIn(Motion.revealTile()),
+        initialContentExit = ExitTransition.KeepUntilTransitionsFinished,
+        targetContentZIndex = targetState.number.toFloat(),
+        sizeTransform = null,
       )
-      selected == LiveChannelGroup.Favorites -> GuideMessage(live, layout, headerHeight, R.string.live_no_favorites_title, R.string.live_no_favorites_hint) {
-        MessageButton(R.string.live_show_all, "live-show-all") {
-          haptics.play(HapticFeedback.selection)
-          live.select(LiveChannelGroup.All)
-        }
-      }
-      selected == LiveChannelGroup.All && hidesGroups -> GuideMessage(live, layout, headerHeight, R.string.live_all_hidden_title, R.string.live_all_hidden_hint) {
-        MessageButton(R.string.live_groups_edit_label, "live-show-groups") {
-          haptics.play(HapticFeedback.selection)
-          onEditGroups()
-        }
-      }
-      else -> GuideMessage(live, layout, headerHeight, R.string.live_no_channels_title, R.string.live_no_channels_hint) { }
+    },
+    modifier = Modifier.fillMaxSize(),
+    // another group starts at its top and at now.
+    contentKey = { it.guide },
+    label = "guide",
+  ) { turn ->
+    Box(Modifier.fillMaxSize().background(background)) {
+      GuidePage(live, turn.guide, turn.guide !== guide, hidesGroups, layout, actions, headerHeight, onEditGroups, onShowInfo)
     }
+  }
+}
+
+/** A group's channels, or why there are none. */
+@Composable
+private fun GuidePage(
+  live: LiveTVModel,
+  guide: LiveGuideStore,
+  isLeaving: Boolean,
+  hidesGroups: Boolean,
+  layout: LiveGuideLayout,
+  actions: LiveChannelActions,
+  headerHeight: Dp,
+  onEditGroups: () -> Unit,
+  onShowInfo: (LiveProgramInfo) -> Unit,
+) {
+  val phase by guide.phase.collectAsStateWithLifecycle()
+  val total by guide.total.collectAsStateWithLifecycle()
+  val scope = rememberCoroutineScope()
+  val haptics = LocalHaptics.current
+  when {
+    phase == LiveGuideStore.Phase.failed -> GuideMessage(live, layout, headerHeight, R.string.live_failed_title, R.string.live_failed_hint) {
+      MessageButton(R.string.live_try_again, "live-retry") {
+        haptics.play(HapticFeedback.selection)
+        scope.launch { live.refresh() }
+      }
+    }
+    total != 0 || phase == LiveGuideStore.Phase.loading -> LiveGuide(
+      store = guide,
+      layout = layout,
+      actions = actions,
+      topPadding = headerHeight,
+      bottomPadding = LocalTabBarClearance.current + Spacing.xxl,
+      isLeaving = isLeaving,
+      onRefresh = live::refresh,
+      onShowInfo = onShowInfo,
+    )
+    guide.group == LiveChannelGroup.Favorites -> GuideMessage(live, layout, headerHeight, R.string.live_no_favorites_title, R.string.live_no_favorites_hint) {
+      MessageButton(R.string.live_show_all, "live-show-all") {
+        haptics.play(HapticFeedback.selection)
+        live.select(LiveChannelGroup.All)
+      }
+    }
+    guide.group == LiveChannelGroup.All && hidesGroups -> GuideMessage(live, layout, headerHeight, R.string.live_all_hidden_title, R.string.live_all_hidden_hint) {
+      MessageButton(R.string.live_groups_edit_label, "live-show-groups") {
+        haptics.play(HapticFeedback.selection)
+        onEditGroups()
+      }
+    }
+    else -> GuideMessage(live, layout, headerHeight, R.string.live_no_channels_title, R.string.live_no_channels_hint) { }
   }
 }
 
