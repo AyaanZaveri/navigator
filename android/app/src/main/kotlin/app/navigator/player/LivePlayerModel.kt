@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -81,6 +82,8 @@ data class LivePlayerState(
   val channel: LiveChannel,
   /** What is on in the picture on screen. */
   val program: LiveProgram? = null,
+  /** The schedule has said what is on, or that nothing is. */
+  val knowsProgram: Boolean = false,
   /** How much of [program] has run, from 0 to 1, in steps a gauge can show. */
   val progress: Float = 0f,
   /** How much of [program] has been broadcast. More than [progress] when the viewer went back. */
@@ -96,6 +99,10 @@ data class LivePlayerState(
   val holdsPicture: Boolean = false,
   val reconnecting: Boolean = false,
   val chromeVisible: Boolean = true,
+  /** The screen has the shape it keeps. A phone turns when the player opens, and the controls would turn with it. */
+  val isSettled: Boolean = false,
+  /** The viewer closed the player, and it is on its way out. */
+  val isClosing: Boolean = false,
   val seekFeedback: SeekFeedback? = null,
   /** Behind the broadcast, so there is a way back to offer. */
   val isBehind: Boolean = false,
@@ -122,7 +129,7 @@ data class LivePlayerState(
   /** The picture is up, so the controls that act on it make sense. */
   val live: Boolean get() = firstFrame && !failed
   val loading: Boolean get() = !firstFrame && !failed
-  val controlsVisible: Boolean get() = !firstFrame || failed || chromeVisible
+  val controlsVisible: Boolean get() = isSettled && (!firstFrame || failed || chromeVisible)
 }
 
 // a model of its own, not a mode of `PlayerModel`: a channel has no resume
@@ -159,11 +166,22 @@ class LivePlayerModel(
   private val checksVersions: Boolean = true,
   /** The network is not cellular and the data saver is off, so a look at other streams is cheap. */
   private val mayMeasureAfterClose: () -> Boolean = { false },
+  /** Copies the picture on screen. It runs before that picture's stream ends, and the next one waits for it. */
+  private val keepPicture: suspend () -> Unit = {},
 ) {
   val lineup = LiveLineup(request.lineup, source?.let { it::programs })
 
-  private val _state = MutableStateFlow(LivePlayerState(channel = request.channel, program = request.channel.current))
+  // the first frame has the program already, or the channel's name would be the title for a moment.
+  private val _state = MutableStateFlow(LivePlayerState(channel = request.channel, program = known(request.channel)))
   val state: StateFlow<LivePlayerState> = _state.asStateFlow()
+
+  /**
+   * The screen has the shape it keeps. The engine waits for this, since its
+   * set-up drops frames and a phone may still be turning.
+   */
+  var isSettled: Boolean
+    get() = _state.value.isSettled
+    set(value) = _state.update { it.copy(isSettled = value) }
 
   private val _engine = MutableStateFlow<PlayerEngine?>(null)
   val engine: StateFlow<PlayerEngine?> = _engine.asStateFlow()
@@ -175,6 +193,7 @@ class LivePlayerModel(
   private var playback: LivePlayback? = null
   private var streamIndex = 0
   private var openJob: Job? = null
+  private var loadJob: Job? = null
   private var waitJob: Job? = null
   private var scheduleJob: Job? = null
   private var loop: Job? = null
@@ -200,10 +219,17 @@ class LivePlayerModel(
 
   /** When the stream on screen showed its first picture. */
   private var shownAt = 0.0
+
+  /** The video surface has a picture that no copy was made of yet. */
+  private var pictureUp = false
   private var closed = false
 
   private val channel: LiveChannel get() = _state.value.channel
   private val versionID: String get() = _state.value.versionID
+
+  /** What the app already knows is on a channel now. */
+  private fun known(channel: LiveChannel): LiveProgram? =
+    lineup.program(on = channel.id, at = clock()) ?: channel.current?.takeIf { it.isAiring(clock()) }
 
   /** The channel [step] places away in the list the player opened from. */
   fun neighbor(step: Int): LiveChannel? = lineup.neighbor(of = channel.id, step = step)
@@ -223,7 +249,7 @@ class LivePlayerModel(
 
   /** Changes the channel in place. */
   fun tune(next: LiveChannel) {
-    if (closed) return
+    if (closed || _state.value.isClosing) return
     val versions = next.bestFirst
     broken = emptySet()
     choice = null
@@ -233,7 +259,7 @@ class LivePlayerModel(
         versions = versions,
         versionID = live?.chosenVersion(next) ?: versions[0].id,
         // the list can be hours old by now, and an old program must not name the new channel.
-        program = lineup.program(on = next.id, at = clock()) ?: next.current?.takeIf { program -> program.isAiring(clock()) },
+        program = known(next), knowsProgram = false,
         firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
         rewind = null, drawer = null, unchecked = emptySet(),
         // several quick changes keep the first picture. a slow channel's has faded out, and must not come back.
@@ -244,11 +270,6 @@ class LivePlayerModel(
     schedule = emptyList()
     recovery = LiveRecovery()
     streamIndex = 0
-    // the old channel goes quiet at once, and its provider gets its connection back first:
-    // many plans allow only one.
-    openJob?.cancel()
-    _engine.value?.unload()
-    release()
     findVersions()
     loadSchedule()
     open()
@@ -281,27 +302,22 @@ class LivePlayerModel(
   }
 
   private fun change(id: String) {
-    if (closed) return
+    if (closed || _state.value.isClosing) return
     audioChoice = null
     recovery = LiveRecovery()
     streamIndex = 0
-    _state.update { it.copy(versionID = id, firstFrame = false) }
-    openJob?.cancel()
-    _engine.value?.unload()
-    release()
+    _state.update { it.copy(versionID = id, firstFrame = false, holdsPicture = it.live || (it.holdsPicture && !it.slow)) }
     open()
   }
 
   fun retry() {
-    if (closed) return
+    if (closed || _state.value.isClosing) return
     recovery = LiveRecovery()
     streamIndex = 0
     broken = emptySet()
     // a channel that played before starts over, with its loading state.
     _state.update { it.copy(firstFrame = false, holdsPicture = false) }
-    openJob?.cancel()
-    _engine.value?.unload()
-    release()
+    pictureUp = false
     open()
   }
 
@@ -314,8 +330,18 @@ class LivePlayerModel(
       delay(SLOW_AFTER_MILLIS)
       if (_state.value.loading) _state.update { it.copy(slow = true) }
     }
+    // the old channel goes quiet at once. a load still on its way would start it again.
+    loadJob?.cancel()
+    _engine.value?.pause()
     openJob = scope.launch {
+      // copied while its stream still holds it.
+      if (pictureUp) {
+        runCatchingCancellable { keepPicture() }
+        pictureUp = false
+      }
       // the provider gets its connection back before the next one opens: many plans allow only one.
+      _engine.value?.unload()
+      release()
       live?.stopMeasuring()
       play()
     }
@@ -335,6 +361,8 @@ class LivePlayerModel(
       if (found == null) return missed()
       playback = found
     }
+    // the server answers while a phone turns. the engine waits: its set-up would drop the turn's frames.
+    _state.first { it.isSettled }
     val streams = playback?.streams.orEmpty().inPlayOrder()
     for (index in streamIndex until streams.size) {
       if (show(streams[index])) {
@@ -405,6 +433,7 @@ class LivePlayerModel(
       began = true
       if (runCatchingCancellable { engine.load(request) }.isFailure) failed = true
     }
+    loadJob = load
     try {
       while (!closed) {
         val snapshot = engine.snapshot()
@@ -412,6 +441,7 @@ class LivePlayerModel(
         // and a picture that still buffers is a frozen one: the loading screen stays until it moves.
         if (began && snapshot.hasFirstFrame && !snapshot.isBuffering) {
           waitJob?.cancel()
+          pictureUp = true
           _state.update { it.copy(firstFrame = true, reconnecting = false, slow = false, holdsPicture = false) }
           live?.note(opened = true, versionID)
           shownAt = uptime()
@@ -445,6 +475,7 @@ class LivePlayerModel(
         drawer = it.drawer.takeIf { drawer -> drawer != LiveDrawer.tracks },
       )
     }
+    pictureUp = false
     _engine.value?.unload()
     release()
   }
@@ -455,6 +486,17 @@ class LivePlayerModel(
     val source = source ?: return
     playback = null
     backgroundScope.launch { runCatchingCancellable { source.close(held) } }
+  }
+
+  /** The sound goes at once. The picture stays until the player has faded out, and [close] ends the session. */
+  fun leave() {
+    if (closed || _state.value.isClosing) return
+    _state.update { it.copy(isClosing = true) }
+    openJob?.cancel()
+    // the engine plays when a load ends, so one that still runs ends here.
+    loadJob?.cancel()
+    waitJob?.cancel()
+    _engine.value?.pause()
   }
 
   fun close() {
@@ -480,12 +522,18 @@ class LivePlayerModel(
     val source = source ?: return
     val asked = channel
     scheduleJob = scope.launch {
-      val now = clock()
-      val found = runCatchingCancellable {
-        source.programs(listOf(asked), now.minusSeconds(1800), now.plusSeconds(LiveGuideTimeline.chunk.toLong()))
-      }.getOrNull() ?: return@launch
-      schedule = found
-      updateProgram()
+      // a server that opens a channel can be too busy to answer the first time.
+      for (wait in SCHEDULE_TRIES) {
+        delay(wait)
+        val now = clock()
+        val found = runCatchingCancellable {
+          source.programs(listOf(asked), now.minusSeconds(1800), now.plusSeconds(LiveGuideTimeline.chunk.toLong()))
+        }.getOrNull() ?: continue
+        schedule = found
+        updateProgram()
+        _state.update { it.copy(knowsProgram = true) }
+        return@launch
+      }
     }
   }
 
@@ -521,7 +569,7 @@ class LivePlayerModel(
     updateProgram()
     val state = _state.value
     val engine = _engine.value ?: return
-    if (!state.firstFrame || state.failed || state.reconnecting) return
+    if (!state.firstFrame || state.failed || state.reconnecting || state.isClosing) return
     val now = uptime()
     val snapshot = engine.snapshot()
     snapshot.videoFacts?.let { facts -> live?.remember(facts, of = versionID) }
@@ -558,7 +606,8 @@ class LivePlayerModel(
         subtitleTracks = if (snapshot.subtitleTracks == subtitleSource) it.subtitleTracks else snapshot.subtitleTracks.rows(),
         selectedAudioTrackID = snapshot.selectedAudioTrackID,
         selectedSubtitleTrackID = snapshot.selectedSubtitleTrackID,
-        isPlaying = snapshot.isPlaying,
+        // the player stops as it leaves, and its pause button must not flip on the way out.
+        isPlaying = if (it.isClosing) it.isPlaying else snapshot.isPlaying,
         isBuffering = snapshot.isBuffering,
         isBehind = edge.isBehind,
         canGoBack = snapshot.liveRange?.let { range -> snapshot.position - range.start > 3 } ?: false,
@@ -652,6 +701,7 @@ class LivePlayerModel(
   }
 
   fun togglePlay() {
+    if (_state.value.isClosing) return
     val engine = _engine.value ?: return
     if (engine.snapshot().isPlaying) engine.pause() else engine.play()
     setChrome(true)
@@ -660,6 +710,7 @@ class LivePlayerModel(
   }
 
   fun play(playing: Boolean) {
+    if (playing && _state.value.isClosing) return
     val engine = _engine.value ?: return
     if (playing) engine.play() else engine.pause()
     sync()
@@ -685,6 +736,7 @@ class LivePlayerModel(
   }
 
   fun goLive() {
+    if (_state.value.isClosing) return
     val engine = _engine.value ?: return
     bumpAutoHide()
     edge.returnedToLive()
@@ -823,6 +875,8 @@ class LivePlayerModel(
     private const val TICK_MILLIS = 250L
     private const val POLL_MILLIS = 100L
     private const val FEEDBACK_MILLIS = 750L
+    // at once, then 5 and 15 seconds after a failure.
+    private val SCHEDULE_TRIES = longArrayOf(0L, 5_000L, 15_000L)
   }
 }
 

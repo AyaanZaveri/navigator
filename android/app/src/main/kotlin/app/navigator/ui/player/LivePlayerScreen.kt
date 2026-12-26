@@ -12,12 +12,14 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,16 +52,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -70,11 +78,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -99,7 +110,9 @@ import app.navigator.player.LivePlayerState
 import app.navigator.player.LiveRequest
 import app.navigator.player.PlayerSessionBridge
 import app.navigator.ui.live.LiveChannelLogo
+import app.navigator.ui.live.LiveChannelLogoState
 import app.navigator.ui.live.LiveLogoTiles
+import app.navigator.ui.live.rememberLiveChannelLogo
 import app.navigator.ui.live.rememberLiveTime
 import app.navigator.ui.components.RefreshGlyph
 import app.navigator.ui.player.components.LocalPlayerBackdrop
@@ -138,7 +151,9 @@ import java.time.Instant
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 // parity: browse.live-tv
 /**
@@ -146,6 +161,10 @@ import kotlinx.coroutines.delay
  * looks and moves as the main player does, with what a channel needs in
  * place of a timeline: the program's own progress, channel up and down, and
  * the way back to live.
+ *
+ * It opens in steps, so that nothing is seen turning or blinking: the player
+ * fades in as one flat color, a phone turns under it, and then the light and
+ * the controls fade in. Closing goes through black the other way.
  */
 @Composable
 fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
@@ -153,7 +172,16 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
   val context = LocalContext.current
   val activity = remember(context) { context.findActivity() }
   val scope = rememberCoroutineScope()
-  val reduceMotion = NavigatorTheme.reduceMotion
+  val view = LocalView.current
+  // the controls blur a small live copy of the video.
+  val backdrop = rememberPlayerBackdrop()
+  val still = remember(request) { LiveStill(view) }
+  DisposableEffect(still) { onDispose { still.release() } }
+  val window = remember(request) { LiveWindow(activity, view) }
+  DisposableEffect(window) {
+    window.attach()
+    onDispose { window.restore() }
+  }
   val model = remember(request) {
     val environment = AppPlayerEnvironment(context, container)
     val service = container.appModel.service.value
@@ -175,23 +203,41 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
       artwork = { LiveLogoTiles.shared?.artworkURL(it, service) },
       wantsSubtitles = container.appSettings.liveSubtitlesEnabled.value,
       onSubtitlesChange = container.appSettings::setLiveSubtitlesEnabled,
+      keepPicture = { still.keep(window.size, isHdr = backdrop.hdr) },
     )
   }
   DisposableEffect(model) { onDispose { model.close() } }
-  fun close() {
-    model.close()
+  // the server's lookup need not wait for the screen. the engine does.
+  LaunchedEffect(model) { model.start() }
+
+  val state by model.state.collectAsStateWithLifecycle()
+  val shown = remember { Animatable(0f) }
+  val curtain = remember { Animatable(0f) }
+  // the video at the moment of closing, where nothing turns and no black covers it.
+  var leaving by remember { mutableStateOf<LivePicture?>(null) }
+  // one effect for both ways, so a close stops an opening that still runs.
+  LaunchedEffect(model, state.isClosing) {
+    if (!state.isClosing) {
+      shown.animateTo(1f, tween(FADE_MILLIS, easing = LiveEaseOut))
+      // the player covers the page now.
+      window.cover()
+      window.turn()
+      model.isSettled = true
+      return@LaunchedEffect
+    }
+    if (window.turned) {
+      curtain.animateTo(1f, tween(CURTAIN_MILLIS, easing = LiveEaseOut))
+      window.turnBack()
+    } else if (model.state.value.live) {
+      // a video surface cannot fade. a copy of it can, or else black goes over it.
+      still.keep(window.size, isHdr = backdrop.hdr)
+      leaving = still.picture
+      if (leaving == null) curtain.animateTo(1f, tween(CURTAIN_MILLIS, easing = LiveEaseOut))
+    }
+    window.uncover()
+    shown.animateTo(0f, tween(FADE_MILLIS, easing = LiveEaseOut))
     onDismiss()
   }
-
-  val fade = remember { Animatable(0f) }
-  LaunchedEffect(model) {
-    // the engine starts after the fade, as in the main player: its set-up drops frames.
-    fade.animateTo(1f, tween(if (reduceMotion) 0 else 250))
-    model.start()
-  }
-
-  PlayerWindowEffects(activity)
-  val state by model.state.collectAsStateWithLifecycle()
   val engine by model.engine.collectAsStateWithLifecycle()
   val player = (engine as? ExoPlayerEngine)?.player
   val adjustments = rememberPlayerAdjustments(activity, player)
@@ -202,7 +248,6 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
   }
 
   // on while the channel plays or loads; a paused or broken one lets the screen sleep.
-  val view = LocalView.current
   val keepsScreenOn = !state.failed && (state.isPlaying || !state.firstFrame || state.reconnecting)
   DisposableEffect(keepsScreenOn) {
     view.keepScreenOn = keepsScreenOn
@@ -220,20 +265,20 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
   val videoSize = rememberVideoSize(player)
   val pictureInPicture = rememberPlayerPictureInPicture(
     activity = activity as? ComponentActivity,
-    isPlaying = state.isPlaying,
+    isPlaying = state.isPlaying && !state.isClosing,
     videoWidth = videoSize.width,
     videoHeight = videoSize.height,
     onPlay = { model.play(true) },
     onPause = { model.play(false) },
   )
-  BackHandler { close() }
+  // a second close while one runs does nothing.
+  BackHandler { model.leave() }
 
   val haptics = LocalHaptics.current
   LaunchedEffect(model) { model.haptics.collect(haptics::play) }
   LaunchedEffect(state.failed) { if (state.failed) haptics.play(HapticFeedback.failure) }
 
-  // the controls blur a small live copy of the video; copy only while one of them shows.
-  val backdrop = rememberPlayerBackdrop()
+  // copy the video for the controls' blur only while one of them shows.
   PlayerBackdropCopier(
     backdrop,
     engine,
@@ -241,30 +286,49 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
       (state.controlsVisible || state.seekFeedback != null || state.isBuffering || state.reconnecting || adjustments.kind != null),
     covered = !state.live,
   )
+  // the guide's tile, which also gives the wait its color.
+  val logo = rememberLiveChannelLogo(state.channel)
 
   CompositionLocalProvider(LocalPlayerBackdrop provides backdrop) {
-    BoxWithConstraints(Modifier.fillMaxSize().alpha(fade.value).background(Color.Black).testTag("live-player")) {
-      val layout = rememberPlayerLayoutMetrics(maxWidth, maxHeight)
-      PlayerVideoSurface(
-        player = player,
-        backdrop = backdrop,
-        fit = state.videoFit,
-        layout = layout,
-        raiseSubtitles = state.live && state.controlsVisible && !pictureInPicture.active,
-        // the last picture stays while a broken channel reconnects.
-        keepsPicture = true,
-        showsSubtitles = state.selectedSubtitleTrackID != null,
-      )
-      val subtitles: @Composable () -> Unit = {
-        PlayerSubtitleLayer(
-          player,
-          layout,
-          raised = state.live && state.controlsVisible && !pictureInPicture.active,
+    Box(
+      Modifier
+        .fillMaxSize()
+        .onSizeChanged { window.size = it }
+        // a tap while the player fades must not reach the page under it.
+        .pointerInput(Unit) { }
+        .graphicsLayer { alpha = shown.value }
+        .background(Color.Black)
+        .testTag("live-player"),
+    ) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layout = rememberPlayerLayoutMetrics(maxWidth, maxHeight)
+        PlayerVideoSurface(
+          player = player,
+          backdrop = backdrop,
+          fit = state.videoFit,
+          layout = layout,
+          raiseSubtitles = state.live && state.controlsVisible && !pictureInPicture.active,
+          // the last picture stays while a broken channel reconnects.
+          keepsPicture = true,
           showsSubtitles = state.selectedSubtitleTrackID != null,
-          isLive = true,
         )
+        leaving?.let { LiveStillImage(it) }
+        val subtitles: @Composable () -> Unit = {
+          PlayerSubtitleLayer(
+            player,
+            layout,
+            raised = state.live && state.controlsVisible && !pictureInPicture.active,
+            showsSubtitles = state.selectedSubtitleTrackID != null,
+            isLive = true,
+          )
+        }
+        if (pictureInPicture.active) {
+          subtitles()
+        } else {
+          LiveOverlay(state, model, layout, pictureInPicture, adjustments, still, logo, subtitles, model::leave)
+        }
       }
-      if (pictureInPicture.active) subtitles() else LiveOverlay(state, model, layout, pictureInPicture, adjustments, subtitles, ::close)
+      Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = curtain.value) })
     }
   }
 }
@@ -276,13 +340,15 @@ private fun BoxScope.LiveOverlay(
   layout: PlayerLayoutMetrics,
   pictureInPicture: PlayerPictureInPictureState,
   adjustments: PlayerAdjustments,
+  still: LiveStill,
+  logo: LiveChannelLogoState,
   subtitles: @Composable () -> Unit,
   onClose: () -> Unit,
 ) {
   val haptics = LocalHaptics.current
   val reduceMotion = NavigatorTheme.reduceMotion
   val live = state.live
-  LiveHeldPicture(state)
+  LiveHeldPicture(state, still)
   // on through a channel change, for the controls over the held picture.
   val scrim by animateFloatAsState(
     if (state.controlsVisible) 1f else 0f,
@@ -290,6 +356,13 @@ private fun BoxScope.LiveOverlay(
     label = "live scrim",
   )
   PlayerScrim { scrim }
+  // over the video and under the controls, until the picture is up.
+  LiveLight(
+    tint = logo.logo?.dark,
+    shown = state.loading,
+    flat = !state.isSettled,
+    alone = rememberWhile(!state.live, !state.holdsPicture || state.slow),
+  )
   if (live) {
     PlayerGestureLayer(
       onTap = model::surfaceTap,
@@ -318,7 +391,8 @@ private fun BoxScope.LiveOverlay(
     modifier = Modifier.align(Alignment.Center).then(if (live) Modifier else Modifier.clearAndSetSemantics {}),
   )
 
-  if (state.failed) LiveError(state.channel, model.neighbor(1), layout, model)
+  // flat color only until the phone has turned.
+  if (state.failed && state.isSettled) LiveError(state.channel, model.neighbor(1), layout, model)
 
   // a stable reader, so a swipe redraws only the status pill.
   val adjustLevel = remember(adjustments) { { adjustments.current } }
@@ -348,7 +422,7 @@ private fun BoxScope.LiveOverlay(
     },
   )
   // stays through a channel change, so a viewer can keep moving through the list.
-  if (!state.failed) LiveBottomBar(state, model, layout, Modifier.align(Alignment.BottomCenter))
+  if (!state.failed) LiveBottomBar(state, model, layout, logo, Modifier.align(Alignment.BottomCenter))
   when (state.drawer) {
     LiveDrawer.tracks -> LiveTracksDrawer(state, model, layout)
     // also over a channel that loads or did not open.
@@ -522,7 +596,13 @@ private fun LiveTracksDrawer(state: LivePlayerState, model: LivePlayerModel, lay
 }
 
 @Composable
-private fun LiveBottomBar(state: LivePlayerState, model: LivePlayerModel, layout: PlayerLayoutMetrics, modifier: Modifier = Modifier) {
+private fun LiveBottomBar(
+  state: LivePlayerState,
+  model: LivePlayerModel,
+  layout: PlayerLayoutMetrics,
+  logo: LiveChannelLogoState,
+  modifier: Modifier = Modifier,
+) {
   val visible = state.controlsVisible
   val reduceMotion = NavigatorTheme.reduceMotion
   val shown by animateFloatAsState(
@@ -532,11 +612,11 @@ private fun LiveBottomBar(state: LivePlayerState, model: LivePlayerModel, layout
   )
   Column(modifier.fillMaxWidth().padding(horizontal = layout.horizontalInset.dp).padding(bottom = layout.chromeBottomPadding.dp)) {
     if (layout.stackTitleAndTools) {
-      LiveIdentity(state, layout, { shown }, Modifier.fillMaxWidth())
+      LiveIdentity(state, layout, logo, { shown }, Modifier.fillMaxWidth())
       Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { LiveUtilities(state, model, layout, visible) }
     } else {
       Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LiveIdentity(state, layout, { shown }, Modifier.weight(1f).padding(bottom = 6.dp))
+        LiveIdentity(state, layout, logo, { shown }, Modifier.weight(1f).padding(bottom = 6.dp))
         LiveUtilities(state, model, layout, visible)
       }
     }
@@ -544,35 +624,40 @@ private fun LiveBottomBar(state: LivePlayerState, model: LivePlayerModel, layout
   }
 }
 
-/** The name first, then the facts about it, as on the channel cards. */
+/**
+ * The channel's name over the program's title, as in the guide. The name is
+ * there from the first frame and keeps its place, so a late program only
+ * fades in under it.
+ */
 @Composable
-private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, alpha: () -> Float, modifier: Modifier = Modifier) {
+private fun LiveIdentity(
+  state: LivePlayerState,
+  layout: PlayerLayoutMetrics,
+  logo: LiveChannelLogoState,
+  alpha: () -> Float,
+  modifier: Modifier = Modifier,
+) {
   val fade = Modifier.graphicsLayer { this.alpha = alpha() }
   val titleStyle = PlayerType.title(layout.titleFontSize.toFloat(), layout.titleLineHeight.toFloat())
   val text = rememberLiveIdentityMetrics(titleStyle)
   val program = state.program
+  // the title is a program, so the channel's name has the line over it. nothing changes places
+  // later: a channel that no schedule knows has its name as the title.
+  val namesProgram = program != null || state.channel.hasSchedule
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
     // the guide's tile, so the channel looks the same in both places.
-    LiveChannelLogo(state.channel, text.tile, fade.alignBy { it.measuredHeight / 2 }, hasEdge = false)
-    // centered on the letters, from the top of the title's capitals to the last baseline: the line boxes have uneven air.
+    LiveChannelLogo(state.channel, text.tile, fade.alignBy { it.measuredHeight / 2 }, hasEdge = false, state = logo)
+    // centered on the letters, from the top of the name's capitals to the last baseline: the line boxes have uneven air.
     Column(
       Modifier.alignBy { (it[FirstBaseline] - text.capHeight + it[LastBaseline]) / 2 },
       verticalArrangement = Arrangement.spacedBy(IDENTITY_GAP),
     ) {
-      Text(
-        program?.name ?: state.channel.name,
-        fade.semantics { heading() }.testTag("player-title"),
-        style = titleStyle,
-        color = Color.White,
-        maxLines = layout.titleMaxLines,
-        overflow = TextOverflow.Ellipsis,
-      )
       Row(fade) {
-        if (program != null) {
+        if (namesProgram) {
           Text(
             state.channel.name,
-            Modifier.weight(1f, fill = false).testTag("live-player-channel"),
-            style = PlayerType.metadata,
+            Modifier.weight(1f, fill = false).alignByBaseline().testTag("live-player-channel"),
+            style = PlayerType.channel,
             color = PlayerColors.metadata,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -587,21 +672,64 @@ private fun LiveIdentity(state: LivePlayerState, layout: PlayerLayoutMetrics, al
             stringResource(R.string.live_player_connecting_spoken)
           },
           announces = quality == null,
-          joins = program != null,
+          joins = namesProgram,
+          modifier = Modifier.alignByBaseline(),
         )
+      }
+      val title = program?.name ?: when {
+        !namesProgram -> state.channel.name
+        state.knowsProgram -> stringResource(R.string.live_no_schedule)
+        else -> null
+      }
+      // another channel's words change at once, like its name.
+      key(state.channel.id) {
+        LiveTitle(LiveTitleWords(title, faint = program == null && namesProgram), titleStyle, layout.titleMaxLines, fade)
       }
     }
   }
 }
 
+private data class LiveTitleWords(
+  /** Null until the schedule has answered. */
+  val text: String?,
+  /** It stands in for a program. */
+  val faint: Boolean,
+)
+
+/** A title that changes for the same channel cross-fades in its place. */
+@Composable
+private fun LiveTitle(words: LiveTitleWords, style: TextStyle, maxLines: Int, modifier: Modifier) {
+  Crossfade(
+    words,
+    modifier
+      .clearAndSetSemantics {
+        val title = words.text ?: return@clearAndSetSemantics
+        heading()
+        text = AnnotatedString(title)
+      }
+      .testTag("player-title"),
+    animationSpec = PlayerMotion.ease(240),
+    label = "live title",
+  ) { shown ->
+    Text(
+      // a space holds the line until the schedule answers.
+      shown.text ?: " ",
+      style = style,
+      color = Color.White.copy(alpha = if (shown.faint) 0.6f else 1f),
+      maxLines = maxLines,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
 /**
- * The end of the line under the title: the picture's size and frame rate, or
+ * The end of the line over the title: the picture's size and frame rate, or
  * that a slow channel is still coming. Until there is a [text], a space holds
- * the line's height, so the title does not move. [joins] is true after a
+ * the line's height, so the tile does not move. [joins] is true after a
  * channel's name, and [announces] when TalkBack should say it by itself.
  */
 @Composable
-private fun LiveStatusText(text: String?, spoken: String, announces: Boolean, joins: Boolean) {
+private fun LiveStatusText(text: String?, spoken: String, announces: Boolean, joins: Boolean, modifier: Modifier = Modifier) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val shown by animateFloatAsState(
     if (text != null) 1f else 0f,
@@ -614,7 +742,7 @@ private fun LiveStatusText(text: String?, spoken: String, announces: Boolean, jo
       joins -> " · $text"
       else -> text
     },
-    Modifier
+    modifier
       .graphicsLayer { alpha = shown }
       .clearAndSetSemantics {
         if (text != null) contentDescription = spoken
@@ -633,11 +761,11 @@ private val IDENTITY_GAP = 3.dp
 
 /**
  * The size of the logo tile, from the text beside it: as tall as a title of
- * one line and the line under it.
+ * one line and the line over it.
  */
 private class LiveIdentityMetrics(
   val tile: DpSize,
-  /** The height of the title's capitals, in pixels. */
+  /** The height of the capitals on the first line, in pixels. */
   val capHeight: Int,
 )
 
@@ -647,10 +775,10 @@ private fun rememberLiveIdentityMetrics(title: TextStyle): LiveIdentityMetrics {
   val density = LocalDensity.current
   return remember(measurer, density, title) {
     with(density) {
-      val lines = measurer.measure("H", title, maxLines = 1).size.height + measurer.measure("H", PlayerType.metadata, maxLines = 1).size.height
+      val lines = measurer.measure("H", title, maxLines = 1).size.height + measurer.measure("H", PlayerType.channel, maxLines = 1).size.height
       // at the largest text sizes the title needs the width more than the logo does.
       val tile = (lines.toDp() + IDENTITY_GAP).coerceAtMost(64.dp)
-      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), (title.fontSize.toPx() * NavigatorFace.capHeight).roundToInt())
+      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), (PlayerType.channel.fontSize.toPx() * NavigatorFace.capHeight).roundToInt())
     }
   }
 }
@@ -880,24 +1008,69 @@ private val SWEEP_FRONT = CubicBezierEasing(0.38f, 0.1f, 0.38f, 1f)
 private val SWEEP_BACK = CubicBezierEasing(0.62f, 0f, 0.62f, 0.9f)
 
 /**
- * Dims the last channel's picture until the next one shows, so a channel
- * change does not flash black. Black when there is none, or when the wait
+ * What the video surface shows until the next picture: the last one, dimmed,
+ * so a channel change does not flash black. It melts from the middle down
+ * toward the new channel's color. Black when there is none, or when the wait
  * gets long enough for an old picture to mislead.
  */
 @Composable
-private fun LiveHeldPicture(state: LivePlayerState) {
-  val holds = state.loading && state.holdsPicture
-  val shade by animateFloatAsState(
-    when {
-      state.live -> 0f
-      holds && !state.slow -> 0.65f
-      else -> 1f
-    },
-    if (holds && state.slow) tween(600, easing = LinearOutSlowInEasing) else PlayerMotion.ease(240),
-    label = "live shade",
-  )
-  Box(Modifier.fillMaxSize().graphicsLayer { alpha = shade }.background(Color.Black))
+private fun LiveHeldPicture(state: LivePlayerState, still: LiveStill) {
+  // held once the picture is up: what leaves must not change on the way out.
+  val holds = rememberWhile(!state.live, state.holdsPicture)
+  val gone = rememberWhile(!state.live, !state.holdsPicture || state.slow)
+  val picture = still.picture.takeIf { holds }
+  // it takes over from the video between two frames, and gives way to the new one slowly.
+  val cover by animateFloatAsState(if (state.live) 0f else 1f, if (state.live) PlayerMotion.ease(240) else snap(), label = "live cover")
+  // an old picture goes slowly when the wait gets long. a newer one is there at once.
+  val old by animateFloatAsState(if (gone) 0f else 1f, if (gone) tween(600, easing = LiveEaseOut) else snap(), label = "live old picture")
+  val dim by animateFloatAsState(if (state.live) 0f else HELD_DIM, PlayerMotion.ease(240), label = "live dim")
+  // without a copy the surface itself shows the last picture, so no black lies under it.
+  val surfaceShows = holds && picture == null
+  var planes by remember(picture) { mutableStateOf<ImageBitmap?>(null) }
+  val melt = remember(picture) { Animatable(0f) }
+  LaunchedEffect(picture) {
+    if (picture == null) return@LaunchedEffect
+    planes = withContext(Dispatchers.Default) { meltPlanes(picture) }?.asImageBitmap() ?: return@LaunchedEffect
+    melt.animateTo(1f, PlayerMotion.ease(240))
+  }
+  // the new picture is up, or there will be none: the copy goes once it has faded.
+  LaunchedEffect(state.loading) {
+    if (state.loading) return@LaunchedEffect
+    delay(STILL_FADE_MILLIS)
+    still.clear()
+  }
+  // a snapped value lands a frame late, and that frame would flash. so what comes is read as it is.
+  val covered = { if (state.live) cover else 1f }
+  val kept = { if (gone) old else 1f }
+  Box(Modifier.fillMaxSize().graphicsLayer { alpha = covered() }) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (surfaceShows) 1f - kept() else 1f }.background(Color.Black))
+    if (picture != null) {
+      // one layer, so the sharp copy and the soft ones fade as one picture.
+      Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = kept() }) {
+        drawStill(picture)
+        planes?.let { drawImage(it, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), alpha = melt.value) }
+      }
+    }
+  }
+  Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Color.Black))
 }
+
+/** A copy of the video where the video was. */
+@Composable
+private fun LiveStillImage(picture: LivePicture) {
+  Canvas(Modifier.fillMaxSize()) { drawStill(picture) }
+}
+
+private fun DrawScope.drawStill(picture: LivePicture) {
+  // after a turn the video is somewhere else, and the old place would be wrong.
+  if (picture.screen != IntSize(size.width.roundToInt(), size.height.roundToInt())) return
+  drawImage(picture.image, dstOffset = picture.bounds.topLeft, dstSize = picture.bounds.size, filterQuality = FilterQuality.Medium)
+}
+
+private const val HELD_DIM = 0.4f
+private const val STILL_FADE_MILLIS = 300L
+private const val FADE_MILLIS = 200
+private const val CURTAIN_MILLIS = 160
 
 /** The channel does not play. It says which one, and offers the next. */
 @Composable

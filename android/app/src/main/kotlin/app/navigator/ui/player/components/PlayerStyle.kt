@@ -138,6 +138,9 @@ object PlayerType {
 
   /** The year or episode line above the title. */
   val metadata: TextStyle = TypeRole(NavigatorFace.medium, 14f).style
+
+  /** A live channel's name on that line, in the weight it has in the guide. */
+  val channel: TextStyle = TypeRole(NavigatorFace.semibold, 14f).style
   val time: TextStyle = TypeRole(NavigatorFace.semibold, 13f).style.copy(fontFeatureSettings = tabular)
   val status: TextStyle = TypeRole(NavigatorFace.semibold, 13f).style.copy(fontFeatureSettings = tabular)
   val speedBadge: TextStyle = TypeRole(NavigatorFace.semibold, 12f).style.copy(fontFeatureSettings = tabular)

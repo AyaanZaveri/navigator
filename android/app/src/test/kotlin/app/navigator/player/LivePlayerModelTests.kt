@@ -72,13 +72,21 @@ private class FakeLiveSource : LivePlayerSource {
   val closed = mutableListOf<String?>()
   var streams: (String) -> List<LiveStream> = { listOf(LiveStream("http://tv/$it.m3u8"), LiveStream("http://tv/$it.ts")) }
   var gate: CompletableDeferred<Unit>? = null
+  var schedule: List<LiveProgram> = emptyList()
+  /** How many schedule requests fail before one answers. */
+  var scheduleFailures = 0
+  var scheduleRequests = 0
 
   override suspend fun playback(channelID: String): LivePlayback {
     opened += channelID
     gate?.await()
     return LivePlayback(streams(channelID), liveStreamID = "tuner-$channelID-${opened.size}")
   }
-  override suspend fun programs(channels: List<LiveChannel>, from: Instant, to: Instant): List<LiveProgram> = emptyList()
+  override suspend fun programs(channels: List<LiveChannel>, from: Instant, to: Instant): List<LiveProgram> {
+    scheduleRequests += 1
+    if (scheduleRequests <= scheduleFailures) throw IOException("busy")
+    return schedule
+  }
   override suspend fun close(playback: LivePlayback) {
     closed += playback.liveStreamID
   }
@@ -92,8 +100,14 @@ class LivePlayerModelTests {
 
   private var subtitlesWanted = false
 
-  private fun TestScope.model(engine: FakeLiveEngine) = LivePlayerModel(
-    request = LiveRequest(one, listOf(one, two)),
+  // the screen has its shape, as after the player opened, unless a test says otherwise.
+  private fun TestScope.model(
+    engine: FakeLiveEngine,
+    channel: LiveChannel = one,
+    settled: Boolean = true,
+    keepPicture: suspend () -> Unit = {},
+  ) = LivePlayerModel(
+    request = LiveRequest(channel, listOf(channel, two)),
     source = source,
     scope = backgroundScope,
     backgroundScope = backgroundScope,
@@ -102,7 +116,13 @@ class LivePlayerModelTests {
     clock = { Instant.ofEpochMilli(1_800_000_000_000L + testScheduler.currentTime) },
     wantsSubtitles = subtitlesWanted,
     onSubtitlesChange = { subtitlesWanted = it },
-  )
+    keepPicture = keepPicture,
+  ).also { it.isSettled = settled }
+
+  private fun show(name: String, channelID: String = "1", from: Long = -40, to: Long = 60): LiveProgram {
+    val now = Instant.ofEpochMilli(1_800_000_000_000L)
+    return LiveProgram(id = name, channelID = channelID, name = name, start = now.plusSeconds(from), end = now.plusSeconds(to))
+  }
 
   private fun captions(id: Int, language: String? = null) = PlayerTrack(id, "Closed captions", language, PlayerTrack.CEA_608)
 
@@ -134,6 +154,7 @@ class LivePlayerModelTests {
       uptime = { testScheduler.currentTime / 1000.0 },
       clock = { Instant.ofEpochMilli(1_800_000_000_000L) },
     )
+    model.isSettled = true
     model.start()
     advanceTimeBy(1_000)
     assertEquals(0.4f to 0.4f, model.state.value.run { progress to broadcast })
@@ -287,6 +308,7 @@ class LivePlayerModelTests {
       uptime = { testScheduler.currentTime / 1000.0 },
       clock = { Instant.ofEpochMilli(1_800_000_000_000L + testScheduler.currentTime) },
     )
+    model.isSettled = true
     model.start()
     advanceTimeBy(1_000)
     assertEquals(listOf("1", "3"), source.opened)
@@ -319,6 +341,7 @@ class LivePlayerModelTests {
       checksVersions = false,
       mayMeasureAfterClose = { false },
     )
+    model.isSettled = true
     model.start()
     advanceTimeBy(1_000)
     model.openDrawer(LiveDrawer.versions)
@@ -355,6 +378,7 @@ class LivePlayerModelTests {
       uptime = { testScheduler.currentTime / 1000.0 },
       clock = { Instant.ofEpochMilli(1_800_000_000_000L + testScheduler.currentTime) },
     )
+    model.isSettled = true
     model.start()
     advanceTimeBy(5_000)
     // three tries and no more: the fourth is left alone.
@@ -506,6 +530,120 @@ class LivePlayerModelTests {
     advanceTimeBy(3_000)
     assertEquals("http://tv/1.m3u8", engine.loads.last())
     assertEquals(3, engine.loads.size)
+  }
+
+  @Test
+  fun `the first state already has the program`() = runTest {
+    val onNow = model(FakeLiveEngine(broken = emptySet()), channel = one.copy(current = show("News")))
+    assertEquals("News", onNow.state.value.program?.name)
+    assertFalse(onNow.state.value.knowsProgram)
+    // a program that has ended must not name the channel.
+    val over = model(FakeLiveEngine(broken = emptySet()), channel = one.copy(current = show("Old", from = -100, to = -10)))
+    assertNull(over.state.value.program)
+  }
+
+  @Test
+  fun `the schedule's answer says whether a program is known`() = runTest {
+    val model = model(FakeLiveEngine(broken = emptySet()))
+    source.schedule = listOf(show("News"))
+    model.start()
+    assertFalse(model.state.value.knowsProgram)
+    advanceTimeBy(100)
+    assertTrue(model.state.value.knowsProgram)
+    assertEquals("News", model.state.value.program?.name)
+    // the next channel is not answered yet.
+    source.scheduleFailures = Int.MAX_VALUE
+    model.tune(two)
+    assertFalse(model.state.value.knowsProgram)
+    assertNull(model.state.value.program)
+  }
+
+  @Test
+  fun `a schedule that fails is asked for again after 5 and 15 seconds`() = runTest {
+    source.scheduleFailures = 2
+    val model = model(FakeLiveEngine(broken = emptySet()))
+    model.start()
+    advanceTimeBy(100)
+    assertEquals(1, source.scheduleRequests)
+    assertFalse(model.state.value.knowsProgram)
+    advanceTimeBy(5_000)
+    assertEquals(2, source.scheduleRequests)
+    assertFalse(model.state.value.knowsProgram)
+    advanceTimeBy(15_000)
+    assertEquals(3, source.scheduleRequests)
+    // an empty answer is an answer too.
+    assertTrue(model.state.value.knowsProgram)
+    assertNull(model.state.value.program)
+  }
+
+  @Test
+  fun `the engine loads only once the screen has settled`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine, settled = false)
+    model.start()
+    advanceTimeBy(1_000)
+    // the server is asked at once. the engine waits, and so do the controls.
+    assertEquals(listOf("1"), source.opened)
+    assertTrue(engine.loads.isEmpty())
+    assertFalse(model.state.value.controlsVisible)
+    model.isSettled = true
+    assertTrue(model.state.value.controlsVisible)
+    advanceTimeBy(1_000)
+    assertEquals(listOf("http://tv/1.ts"), engine.loads)
+    assertTrue(model.state.value.live)
+  }
+
+  @Test
+  fun `leaving stops the sound and keeps the pause button as it was`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine)
+    model.start()
+    advanceTimeBy(1_000)
+    assertTrue(model.state.value.isPlaying)
+    model.leave()
+    assertTrue(model.state.value.isClosing)
+    assertEquals(PlayerStatus.Paused, engine.state.status)
+    model.leave()
+    model.togglePlay()
+    model.tune(two)
+    advanceTimeBy(1_000)
+    assertEquals(PlayerStatus.Paused, engine.state.status)
+    assertTrue(model.state.value.isPlaying)
+    assertEquals("1", model.state.value.channel.id)
+  }
+
+  @Test
+  fun `a player that leaves before it settled loads nothing`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val model = model(engine, settled = false)
+    model.start()
+    advanceTimeBy(1_000)
+    model.leave()
+    model.isSettled = true
+    advanceTimeBy(1_000)
+    assertTrue(engine.loads.isEmpty())
+    model.close()
+    advanceTimeBy(100)
+    assertEquals(listOf<String?>("tuner-1-1"), source.closed)
+  }
+
+  @Test
+  fun `the last picture is copied before its stream ends`() = runTest {
+    val engine = FakeLiveEngine(broken = emptySet())
+    val copies = mutableListOf<Boolean>()
+    // true when the stream still held the picture.
+    val model = model(engine, keepPicture = { copies += engine.state.hasFirstFrame })
+    model.start()
+    advanceTimeBy(1_000)
+    assertTrue(copies.isEmpty())
+    model.tune(two)
+    // a second quick change has no new picture to copy.
+    model.tune(one)
+    advanceTimeBy(1_000)
+    assertEquals(listOf(true), copies)
+    model.tune(two)
+    advanceTimeBy(1_000)
+    assertEquals(listOf(true, true), copies)
   }
 
   @Test
