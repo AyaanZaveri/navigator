@@ -115,10 +115,8 @@ import app.navigator.ui.components.CardMenuGeometry
 import app.navigator.ui.components.CardMenuLift
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.LucideIcon
-import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.cardMenuButton
-import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.LayoutMetrics
@@ -257,7 +255,7 @@ private val GuideCacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behin
  * stays put while the programs of every row move together.
  *
  * The times stay at [topPadding], under the page's title and groups. The rows
- * run under all of them and blur there.
+ * run under all of them and fade there.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -394,7 +392,6 @@ fun LiveGuide(
     onDispose { scroll.onMove = null }
   }
 
-  val blur = rememberBlurTarget()
   // how much of the first row is under the times. read while drawing, so a scroll composes nothing.
   val under = remember(listState, density) {
     {
@@ -451,7 +448,6 @@ fun LiveGuide(
         cacheWindow = GuideCacheWindow,
         modifier = Modifier
           .fillMaxSize()
-          .blurTarget(blur)
           .graphicsLayer { alpha = presence }
           .onSizeChanged {
             stripWidth = it.width - with(density) { (layout.gutter + layout.tileWidth).toPx() }
@@ -475,12 +471,11 @@ fun LiveGuide(
         }
       }
     }
-    // the rows dissolve under the title, groups and times, as search results do under their field.
+    // Fade the rows under the header without sampling the scrolling list for a blur each frame.
     HeaderSurface(
       modifier = Modifier.fillMaxWidth().height(head + Spacing.l),
       progress = under,
       fade = Spacing.xxxl,
-      target = blur,
     )
     LiveGuideHeader(
       layout,
