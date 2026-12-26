@@ -459,12 +459,47 @@ the viewer's favorite channels in one rail after Continue Watching.
 
 In the guide a logo and its programs are one strip: 3:2 tiles as in the
 player, no gap between a tile and its programs, and 4 points between programs
-and between rows. Programs slide under the tile. Emerald means selected, so
-the rows do not use it: time that has passed is `foreground` at 8% over
-`muted` (10% drops the second line under 4.5:1), and one emerald mark in the
-time header points at now. The loading state is the guide itself with empty
-tiles and bars for words, never a separate skeleton page, because the times
-are known before the channels are.
+and between rows. Programs slide under the tile. The strip has the channel's
+color from end to end (`LogoTile.guideTint`): the program that is on takes all
+of it, later programs about half, and the part that has aired a richer shade,
+so now is the first thing to see. A black, white or rainbow logo gives grays
+in the same three steps. Emerald means selected, so the rows do not use it:
+one emerald mark in the time header points at now.
+
+A logo keeps its own colors on a dark shade of its main hue, and all of it has
+to read there. A small word in that hue gets lighter, with the same hue and
+chroma, until it has 4.5:1 (DRAMA under HBO). A shape, large lettering or a
+word in another hue stops at 3:1. The tile gets darker only while a word is
+still lost, and its row gets darker with it, so the logo and the part that has
+aired stay one piece.
+
+The channel's name has the first line of its row, semibold at 72%, with the
+start time beside it. The program's title has the second. The name is in the
+column that does not scroll, so it keeps its place while programs load, scroll
+and change. The loading state is the guide itself with empty tiles and bars
+for words, never a separate skeleton page, because the times are known before
+the channels are. What arrives on screen fades in over the cell that stood for
+it (`Motion.revealTile`). What a scroll brings is there at once: schedules load
+160 rows ahead, and the logos of the next 800 rows wait on disk.
+
+A group never opens empty. The rows of the last group stay for up to 1.2
+seconds, stepped back to 40%, and the new ones dissolve in over them with their
+logos and colors. The last four groups are kept, so the way back is at once.
+
+The title, the groups and the times stay, and the rows run under them
+(`PinnedOnTop`). They dissolve there, as results do under Search's field, so
+the guide has no line under the times.
+
+The live player opens out of the row the viewer tapped. The guide fades to the
+channel's color, the phone turns out of sight, and the controls fade in with
+every word in its place. Closing is the same the other way, through black. The
+channel's name has the line over the title, with the picture's size and frame
+rate after it. While a channel opens, `LiveLight` gives the screen its color,
+strongest beside the logo. On a channel change the last picture stays, dimmed,
+and melts into the new channel's color from the middle down, with the three
+blur planes that a title page's art has. A slow channel loses that picture
+after 5 seconds and keeps the light. There is no spinner and no logo in the
+center: the bar is the loader.
 
 The live player has the film player's drawers. Channels takes the place of
 Chapters: the same button icon, a picture row (`DrawerRow` with

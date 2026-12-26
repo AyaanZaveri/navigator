@@ -51,8 +51,9 @@ final class ImagePipeline {
     }
 
     /// Loads and decodes one image. Concurrent requests for the same URL
-    /// share one download. Returns nil on any failure.
-    func load(_ url: URL) async -> LoadedImage? {
+    /// share one download. Returns nil on any failure. An image that only
+    /// becomes another one does not stay, so it pushes no poster out of memory.
+    func load(_ url: URL, keeps: Bool = true) async -> LoadedImage? {
         if let image = cached(url) { return LoadedImage(image: image, fromCache: true) }
         if let task = inFlight[url] { return await task.value }
         let task: Task<LoadedImage?, Never> = if let source = PosterCrop.source(of: url) {
@@ -63,7 +64,7 @@ final class ImagePipeline {
         inFlight[url] = task
         let loaded = await task.value
         inFlight[url] = nil
-        if let loaded { images.setObject(loaded.image, forKey: url as NSURL, cost: loaded.image.memoryCost) }
+        if keeps, let loaded { images.setObject(loaded.image, forKey: url as NSURL, cost: loaded.image.memoryCost) }
         return loaded
     }
 

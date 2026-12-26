@@ -73,7 +73,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The guide row shares one logo lookup and one fade with the program on now. */
+/** A guide row shares one logo lookup and one fade between its tile and the color of its cells. */
 @Stable
 internal class LiveChannelLogoState(cached: LiveLogoTile?) {
   var logo by mutableStateOf(cached)

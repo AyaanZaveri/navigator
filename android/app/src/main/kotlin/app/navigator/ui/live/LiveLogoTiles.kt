@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.navigator.core.ArtworkSize
@@ -55,9 +56,18 @@ class LiveLogoTile(
 ) {
   val image: ImageBitmap = bitmap.asImageBitmap()
 
+  /** A channel's colors for its row in the guide: its own, and a richer one for the part that has aired. */
+  internal class Tint(val color: Color, val aired: Color)
+
   // Reuse the colors after a scroll. Only the guide needs them.
-  internal val darkTint by lazy { tile.guideTint(dark = true)?.toColor() }
-  internal val lightTint by lazy { tile.guideTint(dark = false)?.toColor() }
+  internal val dark by lazy { tint(dark = true) }
+  internal val light by lazy { tint(dark = false) }
+
+  private fun tint(dark: Boolean): Tint? {
+    val color = tile.guideTint(dark) ?: return null
+    val aired = tile.guideTint(dark, aired = true) ?: return null
+    return Tint(color.toColor(), aired.toColor())
+  }
 
   fun from(url: String?): LiveLogoTile = LiveLogoTile(tile, bitmap, url)
 }

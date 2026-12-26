@@ -1,5 +1,6 @@
 package app.navigator.ui.live
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,12 +12,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,13 +43,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +79,7 @@ import app.navigator.ui.library.LibraryMessage
 import app.navigator.ui.library.centerItem
 import app.navigator.ui.navigation.LocalTabBarClearance
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
@@ -114,12 +122,32 @@ private fun LiveTVBrowser(live: LiveTVModel) {
     val textLines = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() + TypeRole.cardSubtitle.style.lineHeight.toDp() } + Spacing.xxs
     val layout = remember(metrics, gutter, textLines) { LiveGuideLayout.of(metrics, gutter, textLines) }
     // the title, groups and times stay put, so the hours and the way to another group are there on any of
-    // thousands of rows.
-    Column(Modifier.fillMaxSize()) {
+    // thousands of rows. the guide runs under them. its height is measured; the first frame uses its size at the
+    // default text size, so the rows start in place.
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var headerHeight by remember {
+      mutableStateOf(statusTop + TabRootHeader.top + ControlMetrics.minHeight + Spacing.m + ControlMetrics.compactHeight + Spacing.s)
+    }
+    GuideContent(live, guide, selected, hidden.isNotEmpty(), layout, actions, headerHeight, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
+    Column(
+      Modifier
+        .fillMaxWidth()
+        // measured outside the paddings, so the height takes in the status bar.
+        .onSizeChanged { size ->
+          val height = with(density) { size.height.toDp() }
+          if (height > 0.dp && height != headerHeight) headerHeight = height
+        }
+        .statusBarsPadding()
+        .padding(bottom = Spacing.s)
+        // the header draws over the guide, so talkback is told to read it first.
+        .semantics {
+          isTraversalGroup = true
+          traversalIndex = -1f
+        },
+    ) {
       Row(
         Modifier
           .fillMaxWidth()
-          .statusBarsPadding()
           .padding(start = gutter, end = gutter - Spacing.xs, top = TabRootHeader.top),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
@@ -128,12 +156,15 @@ private fun LiveTVBrowser(live: LiveTVModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           // a long row of chips is slow to search, so a provider with many groups gets a list too. it stays while
           // a group is hidden, since it is the way to get one back.
-          if (choices.size > 8 || hidden.isNotEmpty()) GroupListButton(selected) { showsGroups = true }
+          val listed = choices.size > 8 || hidden.isNotEmpty()
+          // the server's groups can arrive after the page, and nothing may pop in.
+          val arrival = remember { Animatable(if (listed) 1f else 0f) }
+          LaunchedEffect(listed) { if (listed) arrival.animateTo(1f, Motion.revealTile()) else arrival.snapTo(0f) }
+          if (listed) Box(Modifier.graphicsLayer { alpha = arrival.value }) { GroupListButton(selected) { showsGroups = true } }
           AccountPill()
         }
       }
-      GroupChips(choices, selected, gutter, live::select, Modifier.padding(top = Spacing.m, bottom = Spacing.s))
-      GuideContent(live, guide, selected, hidden.isNotEmpty(), layout, actions, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
+      GroupChips(choices, selected, gutter, live::select, Modifier.padding(top = Spacing.m))
     }
   }
 
@@ -207,7 +238,8 @@ private fun GroupChips(
         selected = group == selected,
         onToggle = { onSelect(group) },
         checks = false,
-        modifier = Modifier.testTag("live-group-${group.id}"),
+        // the server's groups come after the first two, and nothing may pop in.
+        modifier = Modifier.animateItem(fadeInSpec = Motion.revealTile(), placementSpec = null, fadeOutSpec = null).testTag("live-group-${group.id}"),
       ) { ink ->
         Text(group.label, style = TypeRole.control.face(NavigatorFace.semibold).style, color = ink, maxLines = 1, softWrap = false)
       }
@@ -223,6 +255,8 @@ private fun GuideContent(
   hidesGroups: Boolean,
   layout: LiveGuideLayout,
   actions: LiveChannelActions,
+  /** The room the title and groups take over the guide. */
+  headerHeight: Dp,
   onEditGroups: () -> Unit,
   onShowInfo: (LiveProgramInfo) -> Unit,
 ) {
@@ -233,7 +267,7 @@ private fun GuideContent(
     val scope = rememberCoroutineScope()
     val haptics = LocalHaptics.current
     when {
-      phase == LiveGuideStore.Phase.failed -> GuideMessage(live, layout, R.string.live_failed_title, R.string.live_failed_hint) {
+      phase == LiveGuideStore.Phase.failed -> GuideMessage(live, layout, headerHeight, R.string.live_failed_title, R.string.live_failed_hint) {
         MessageButton(R.string.live_try_again, "live-retry") {
           haptics.play(HapticFeedback.selection)
           scope.launch { live.refresh() }
@@ -243,23 +277,24 @@ private fun GuideContent(
         store = guide,
         layout = layout,
         actions = actions,
+        topPadding = headerHeight,
         bottomPadding = LocalTabBarClearance.current + Spacing.xxl,
         onRefresh = live::refresh,
         onShowInfo = onShowInfo,
       )
-      selected == LiveChannelGroup.Favorites -> GuideMessage(live, layout, R.string.live_no_favorites_title, R.string.live_no_favorites_hint) {
+      selected == LiveChannelGroup.Favorites -> GuideMessage(live, layout, headerHeight, R.string.live_no_favorites_title, R.string.live_no_favorites_hint) {
         MessageButton(R.string.live_show_all, "live-show-all") {
           haptics.play(HapticFeedback.selection)
           live.select(LiveChannelGroup.All)
         }
       }
-      selected == LiveChannelGroup.All && hidesGroups -> GuideMessage(live, layout, R.string.live_all_hidden_title, R.string.live_all_hidden_hint) {
+      selected == LiveChannelGroup.All && hidesGroups -> GuideMessage(live, layout, headerHeight, R.string.live_all_hidden_title, R.string.live_all_hidden_hint) {
         MessageButton(R.string.live_groups_edit_label, "live-show-groups") {
           haptics.play(HapticFeedback.selection)
           onEditGroups()
         }
       }
-      else -> GuideMessage(live, layout, R.string.live_no_channels_title, R.string.live_no_channels_hint) { }
+      else -> GuideMessage(live, layout, headerHeight, R.string.live_no_channels_title, R.string.live_no_channels_hint) { }
     }
   }
 }
@@ -271,7 +306,7 @@ private fun MessageButton(label: Int, tag: String, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GuideMessage(live: LiveTVModel, layout: LiveGuideLayout, title: Int, hint: Int, actions: @Composable () -> Unit) {
+private fun GuideMessage(live: LiveTVModel, layout: LiveGuideLayout, headerHeight: Dp, title: Int, hint: Int, actions: @Composable () -> Unit) {
   val scope = rememberCoroutineScope()
   var refreshing by remember { mutableStateOf(false) }
   PullToRefreshBox(
@@ -292,6 +327,7 @@ private fun GuideMessage(live: LiveTVModel, layout: LiveGuideLayout, title: Int,
       Modifier
         .fillMaxSize()
         .verticalScroll(rememberScrollState())
+        .padding(top = headerHeight)
         .padding(horizontal = layout.gutter)
         .padding(bottom = LocalTabBarClearance.current),
     ) {

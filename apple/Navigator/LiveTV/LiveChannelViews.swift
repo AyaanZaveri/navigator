@@ -16,13 +16,29 @@ final class LiveLogoDisplay {
     // Remember a first draw without a logo. If a prefetch finishes before
     // the reveal, an unrelated redraw must not put the color there early.
     @ObservationIgnored var emptyKey: String?
+    /// The logo from memory that is on screen. A better color can arrive for it, and waits until the row is drawn anew.
+    @ObservationIgnored private var held: Loaded?
+    /// The guide's row that was drawn before its channel arrived.
+    @ObservationIgnored private var emptyRow: Int?
+
+    /// Every draw of a row in the guide says whether its channel is there.
+    func draw(_ row: Int, hasChannel: Bool) {
+        if !hasChannel { emptyRow = row } else if emptyRow != row { emptyRow = nil }
+    }
 
     func shown(_ channel: LiveChannel, source: ChannelLogoSource) -> LiveLogoTile? {
         let key = LiveLogoTiles.key(channel, source) as String
         if let loaded, loaded.key == key, let logo = loaded.logo { return logo }
+        if let held, held.key == key { return held.logo }
         guard emptyKey != key else { return nil }
+        // the row was on screen without its channel, so even a logo from memory fades in.
+        if emptyRow != nil {
+            (emptyRow, emptyKey) = (nil, key)
+            return nil
+        }
         let known = LiveLogoTiles.shared.cached(channel, source: source)
         emptyKey = known == nil ? key : nil
+        held = known.map { Loaded(key: key, logo: $0) }
         return known
     }
 }
@@ -97,7 +113,7 @@ struct LiveChannelLogo: View {
         let source = settings.channelLogoSource, key = key
         guard display.emptyKey == key else { return }
         // a fling passes hundreds of rows; only the ones that stay load.
-        guard (try? await Task.sleep(for: .milliseconds(60))) != nil else { return }
+        if LiveLogoTiles.shared.cached(channel, source: source) == nil, (try? await Task.sleep(for: .milliseconds(60))) == nil { return }
         // the name stands in after the first try; a row still on screen gets two more.
         for wait in [Duration.seconds(4), .seconds(15), .zero] {
             let found = await LiveLogoTiles.shared.tile(for: channel, source: source, service: app.service)

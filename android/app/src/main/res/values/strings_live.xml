@@ -40,7 +40,6 @@
     <string name="live_tomorrow">Tomorrow</string>
     <string name="live_now">Now</string>
     <string name="live_back_to_now">Back to now</string>
-    <string name="live_no_information">No information</string>
     <string name="live_no_schedule">No schedule</string>
     <string name="live_no_schedule_named">%1$s, no schedule</string>
     <string name="live_on_now">on now</string>

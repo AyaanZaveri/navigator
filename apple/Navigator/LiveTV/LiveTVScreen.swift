@@ -33,7 +33,18 @@ private struct LiveTVBrowser: View {
     @ScaledMetric(relativeTo: .caption) private var detailLine: CGFloat = 16
     @State private var chipPosition = ScrollPosition(idType: String.self)
     @State private var showsGroups = false
+    /// `hasGroupList`, a moment later, so the button fades in with the groups.
+    @State private var showsListButton = false
     @State private var info: LiveProgramInfo?
+    /// The guide on screen: that of the last group, for the moment the next one needs for its channels.
+    @State private var shown: LiveGuideStore?
+    /// How many times the guide on screen has changed, so that a new one is over the old one.
+    @State private var turns = 0
+
+    /// What a change of the guide waits for.
+    private struct Turn: Hashable {
+        let guide: ObjectIdentifier, isLoading: Bool
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -41,22 +52,36 @@ private struct LiveTVBrowser: View {
             // the other tab roots' gutter, so the title and the guide share an edge.
             let gutter = PosterGridLayout(metrics: metrics, textScale: 1).gutter
             let layout = LiveGuideLayout(metrics: metrics, gutter: gutter, textLines: titleLine + detailLine + Spacing.xxs)
-            // the groups and times stay put, so the hours and the
-            // way to another group are there on any of thousands of rows.
-            VStack(alignment: .leading, spacing: 0) {
-                groups(gutter: gutter)
-                    .padding(.top, TabRootBar.contentGap(sizeClass))
-                    .padding(.bottom, Spacing.s)
-                content(layout: layout, bottomInset: proxy.safeAreaInsets.bottom)
-            }
-            // rows run under the floating tab bar, as on every tab.
-            .ignoresSafeArea(.container, edges: .bottom)
+            ZStack { content(shown ?? live.guide, layout: layout, bottomInset: proxy.safeAreaInsets.bottom) }
+                // rows run under the floating tab bar, as on every tab.
+                .ignoresSafeArea(.container, edges: .bottom)
+                // the groups and times stay put, so the hours and the
+                // way to another group are there on any of thousands of rows.
+                .modifier(PinnedOnTop {
+                    groups(gutter: gutter)
+                        .padding(.top, TabRootBar.contentGap(sizeClass))
+                        .padding(.bottom, Spacing.s)
+                })
         }
         .background(Palette.background)
         .task { await live.start() }
+        .task(id: Turn(guide: ObjectIdentifier(live.guide), isLoading: live.guide.phase == .loading)) {
+            let next = live.guide
+            guard let shown else { return shown = next }
+            guard shown !== next else { return }
+            // most servers answer within a second, and loading rows for that long are only a flash.
+            if next.phase == .loading, (try? await Task.sleep(for: .milliseconds(1200))) == nil { return }
+            withAnimation(Motion.revealTile) {
+                self.shown = next
+                turns += 1
+            }
+        }
+        .onChange(of: hasGroupList, initial: true) { before, has in
+            withAnimation(before == has ? nil : Motion.revealTile) { showsListButton = has }
+        }
         .toolbar {
             if sizeClass != .regular {
-                if hasGroupList {
+                if showsListButton {
                     ToolbarItem(placement: .topBarTrailing) { groupListButton }
                     if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
                 }
@@ -64,7 +89,7 @@ private struct LiveTVBrowser: View {
             }
         }
         .tabBarRowControls {
-            if hasGroupList { groupListButton.modifier(OwnGlassCircle(enabled: true)) }
+            if showsListButton { groupListButton.modifier(OwnGlassCircle(enabled: true)) }
             AccountPill()
         }
         .sheet(isPresented: $showsGroups) { LiveGroupSheet(live: live) }
@@ -95,22 +120,32 @@ private struct LiveTVBrowser: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: Spacing.s) {
                 ForEach(live.choices) { group in
-                    FilterChip(group.label, selected: group == live.selected, identifier: "live-group-\(group.id)") {
+                    let isOn = group == live.selected
+                    FilterChip(selected: isOn, accessibilityLabel: group.label, identifier: "live-group-\(group.id)", compact: true, checks: false) {
                         live.select(group)
+                    } label: { ink in
+                        HStack(spacing: 6) {
+                            // quiet, since many groups share one: the names and the flags are what people look for.
+                            LiveGroupMark(icon: LiveGroupIcon(group), size: 18, ink: isOn ? ink : Palette.glassMutedForeground)
+                            FilterChipText(title: group.label, ink: ink)
+                        }
+                        // a round flag is as far from the end as from the top.
+                        .padding(.leading, -Spacing.xs)
                     }
                     .id(group.id)
+                    .transition(.opacity)
                 }
             }
+            // the server's groups come after the first two, and nothing may pop in.
+            .animation(Motion.revealTile, value: live.groups)
             .scrollTargetLayout()
             .padding(.horizontal, gutter)
         }
-        .frame(height: ControlMetrics.minHeight)
         .scrollPosition($chipPosition)
         .onChange(of: live.selected) { _, group in reveal(group, animated: true) }
         // the saved group, once the row has it.
         .onChange(of: live.groups?.count, initial: true) { reveal(live.selected, animated: false) }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
+        .filterChipRow()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Channel groups")
         .accessibilityIdentifier("live-groups")
@@ -122,8 +157,7 @@ private struct LiveTVBrowser: View {
 
     // MARK: Guide
 
-    @ViewBuilder private func content(layout: LiveGuideLayout, bottomInset: CGFloat) -> some View {
-        let guide = live.guide
+    @ViewBuilder private func content(_ guide: LiveGuideStore, layout: LiveGuideLayout, bottomInset: CGFloat) -> some View {
         switch guide.phase {
         case .failed:
             message(title: "Could not load channels", hint: "Check your connection and try again.") {
@@ -136,7 +170,7 @@ private struct LiveTVBrowser: View {
             }
         default:
             if guide.total == 0, guide.phase != .loading {
-                if live.selected == .favorites {
+                if guide.group == .favorites {
                     message(title: "No favorite channels", hint: "Press and hold a channel, then choose Add to Favorites.") {
                         Button("Show all channels") {
                             haptics.play(.selection)
@@ -145,7 +179,7 @@ private struct LiveTVBrowser: View {
                         .navigatorButton(.secondary)
                         .accessibilityIdentifier("live-show-all")
                     }
-                } else if live.selected == .all, !live.hiddenGroups.isEmpty {
+                } else if guide.group == .all, !live.hiddenGroups.isEmpty {
                     message(title: "All groups are hidden", hint: "Show a group to see its channels.") {
                         Button("Edit groups") {
                             haptics.play(.selection)
@@ -158,10 +192,14 @@ private struct LiveTVBrowser: View {
                     message(title: "No channels", hint: "Add a tuner or a playlist on your Jellyfin server. Then pull down to refresh.") { EmptyView() }
                 }
             } else {
-                LiveGuide(store: guide, layout: layout, bottomInset: bottomInset + Spacing.xxl,
+                LiveGuide(store: guide, layout: layout, bottomInset: bottomInset + Spacing.xxl, isLeaving: guide !== live.guide,
                           refresh: { await live.refresh() }, watch: watch, showInfo: { info = $0 })
+                    .background(Palette.background)
                     // another group starts at its top and at now.
                     .id(ObjectIdentifier(guide))
+                    // it comes in over the old one, which stays until then, so the page does not get dark between them.
+                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.linear(duration: 0.01).delay(0.3))))
+                    .zIndex(Double(turns))
             }
         }
     }
@@ -350,8 +388,15 @@ private struct LiveGroupSheet: View {
 /// A country's flag, or a Lucide icon in the same space so the names line up.
 private struct LiveGroupMark: View {
     let icon: LiveGroupIcon
+    let ink: Color
+    @ScaledMetric private var size: CGFloat
 
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 22
+    // the sheet is glass over bright tiles, where gray is lost.
+    init(icon: LiveGroupIcon, size: CGFloat = 22, ink: Color = Palette.foreground) {
+        self.icon = icon
+        self.ink = ink
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
 
     var body: some View {
         Group {
@@ -364,8 +409,7 @@ private struct LiveGroupMark: View {
                     .overlay { Circle().strokeBorder(Palette.border, lineWidth: 1) }
             case let .symbol(symbol):
                 LucideIcon(symbol, size: size * 20 / 22)
-                    // the sheet is glass over bright tiles, where gray is lost.
-                    .foregroundStyle(Palette.foreground)
+                    .foregroundStyle(ink)
             }
         }
         .frame(width: size, height: size)

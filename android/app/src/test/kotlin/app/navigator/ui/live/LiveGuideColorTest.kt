@@ -1,63 +1,73 @@
 package app.navigator.ui.live
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import app.navigator.core.LiveGuideBlock
-import app.navigator.core.LiveProgram
 import app.navigator.core.LogoTile
 import app.navigator.core.WordmarkBounds
 import app.navigator.ui.theme.Palette
-import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 
 class LiveGuideColorTest {
-  private val start = Instant.EPOCH
-  private val end = start.plusSeconds(1800)
-  private val program = LiveProgram("1", "channel", "News", start = start, end = end)
-  private val block = LiveGuideBlock("1", LiveGuideBlock.Content.Program(program), start, end)
+  private val palettes = listOf(Palette.light, Palette.dark)
+  private val brands = listOf(LogoTile.RGB(255, 0, 0), LogoTile.RGB(0, 255, 0), LogoTile.RGB(0, 0, 255), LogoTile.RGB(255, 230, 0))
 
-  @Test
-  fun `only the cell on now reads the logo and only a color reads its fade`() {
-    val palette = Palette.dark
-    val unused = { error("Unexpected logo read") }
-    assertEquals(palette.muted, block.programColor(false, palette, unused, unused))
-    assertEquals(palette.muted, block.copy(content = LiveGuideBlock.Content.Loading).programColor(true, palette, unused, unused))
-    // a channel without a schedule is still on now.
-    val unknown = block.copy(content = LiveGuideBlock.Content.Unknown)
-    assertEquals(Color.Red, unknown.programColor(true, palette, { Color.Red }, { 1f }))
-    assertEquals(palette.muted, unknown.programColor(false, palette, unused, unused))
-    assertEquals(palette.muted, block.programColor(true, palette, { null }, unused))
+  private fun tint(brand: LogoTile.RGB, dark: Boolean): LiveLogoTile.Tint {
+    val tile = LogoTile(LogoTile.Route.redrawn, brand, width = 60, height = 30, ink = WordmarkBounds.full)
+    return LiveLogoTile.Tint(requireNotNull(tile.guideTint(dark)).toColor(), requireNotNull(tile.guideTint(dark, aired = true)).toColor())
   }
 
   @Test
-  fun `the channel name stays legible on both sides of the aired edge throughout the reveal`() {
-    val brands = listOf(LogoTile.RGB(255, 0, 0), LogoTile.RGB(0, 255, 0), LogoTile.RGB(0, 0, 255), LogoTile.RGB(255, 230, 0))
-    for (palette in listOf(Palette.light, Palette.dark)) {
-      for (brand in brands) {
-        val tile = LogoTile(LogoTile.Route.redrawn, brand, width = 60, height = 30, ink = WordmarkBounds.full)
-        val tint = requireNotNull(tile.guideTint(palette.isDark)).toColor()
+  fun `the program on now has the whole color and the rest of the row about half`() {
+    for (palette in palettes) {
+      val tint = tint(brands.first(), palette.isDark)
+      assertEquals(tint.color, guideColor(palette, tint, lit = true, aired = false))
+      assertEquals(tint.aired, guideColor(palette, tint, lit = true, aired = true))
+      assertNotEquals(tint.color, guideColor(palette, tint, lit = false, aired = false))
+      // a channel without a color is gray, and its part that has aired stands apart.
+      assertEquals(palette.muted, guideColor(palette, null, lit = true, aired = false))
+      assertNotEquals(palette.muted, guideColor(palette, null, lit = true, aired = true))
+    }
+  }
+
+  @Test
+  fun `a row starts gray as its logo arrives`() {
+    for (palette in palettes) {
+      val tint = tint(brands.first(), palette.isDark)
+      for (lit in listOf(true, false)) {
+        for (aired in listOf(true, false)) {
+          assertEquals(guideColor(palette, null, lit, aired), guideColor(palette, tint, lit, aired, reveal = 0f))
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `the words stay legible on every cell throughout the reveal`() {
+    for (palette in palettes) {
+      // the name and the time of what is on now.
+      val name = palette.foreground.copy(alpha = 0.72f)
+      for (tint in brands.map { tint(it, palette.isDark) } + null) {
         for (step in 0..20) {
-          val fill = block.programColor(true, palette, { tint }, { step / 20f })
-          if (step == 0) assertEquals(palette.muted, fill)
-          if (step == 20) assertEquals(tint, fill)
-          for (alpha in listOf(0f, AIRED_ALPHA)) {
-            val ratio = contrast(palette.mutedForeground, fill, palette.foreground.copy(alpha = alpha))
-            assertTrue(ratio >= 4.5f, "Contrast $ratio for $brand, dark ${palette.isDark}, step $step, overlay $alpha")
+          for (aired in listOf(true, false)) {
+            val on = guideColor(palette, tint, lit = true, aired = aired, reveal = step / 20f)
+            val later = guideColor(palette, tint, lit = false, aired = aired, reveal = step / 20f)
+            for ((ink, fill) in listOf(name to on, palette.foreground to on, name to later, palette.mutedForeground to later)) {
+              val ratio = contrast(ink, fill)
+              assertTrue(ratio >= 4.5f, "Contrast $ratio, dark ${palette.isDark}, tint ${tint?.color}, step $step, aired $aired")
+            }
           }
         }
       }
     }
   }
 
-  // The aired overlay covers the text and the fill.
-  private fun contrast(text: Color, fill: Color, overlay: Color): Float {
-    fun blend(ink: Float, base: Float) = ink * overlay.alpha + base * (1f - overlay.alpha)
-    fun light(base: Color) =
-      Color(blend(overlay.red, base.red), blend(overlay.green, base.green), blend(overlay.blue, base.blue)).luminance()
-    val a = light(text)
-    val b = light(fill)
+  private fun contrast(ink: Color, fill: Color): Float {
+    val a = ink.compositeOver(fill).luminance()
+    val b = fill.luminance()
     return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
   }
 }

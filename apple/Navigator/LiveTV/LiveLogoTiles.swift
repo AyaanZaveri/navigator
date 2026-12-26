@@ -1,7 +1,7 @@
 #if os(iOS)
 import CryptoKit
 import NavigatorKit
-import UIKit
+import SwiftUI
 
 /// A channel's logo, measured and ready to draw.
 struct LiveLogoTile: Sendable {
@@ -11,15 +11,25 @@ struct LiveLogoTile: Sendable {
     /// Where the logo came from.
     var url: URL?
 
-    let darkTint: LogoTile.RGB?
-    let lightTint: LogoTile.RGB?
+    /// The colors of the channel's row in the guide.
+    let dark: Tint?, light: Tint?
+
+    struct Tint {
+        let color: Color, aired: Color
+
+        init?(_ tile: LogoTile, dark: Bool) {
+            guard let color = tile.guideTint(dark: dark), let aired = tile.guideTint(dark: dark, aired: true) else { return nil }
+            self.color = Color(color)
+            self.aired = Color(aired)
+        }
+    }
 
     init(tile: LogoTile, image: UIImage, url: URL? = nil) {
         self.tile = tile
         self.image = image
         self.url = url
-        darkTint = tile.guideTint(dark: true)
-        lightTint = tile.guideTint(dark: false)
+        dark = Tint(tile, dark: true)
+        light = Tint(tile, dark: false)
     }
 
     var cost: Int { (image.cgImage?.bytesPerRow ?? 0) * (image.cgImage?.height ?? 0) }
@@ -28,8 +38,8 @@ struct LiveLogoTile: Sendable {
 // parity: browse.live-tv
 /// Finds the best logo for each channel (`ChannelLogoSource.logos`), measures
 /// it once and keeps the finished tile, in memory and on disk
-/// (`LiveLogoFiles`). A tile on screen never changes to another logo: what a
-/// later look finds is for the next launch.
+/// (`LiveLogoFiles`). A tile on screen never changes: a late color is for the
+/// next time its row is drawn, and what a later look finds is for the next launch.
 @MainActor
 final class LiveLogoTiles {
     static let shared = LiveLogoTiles()
@@ -78,6 +88,51 @@ final class LiveLogoTiles {
         }
     }
 
+    /// Makes the tiles that no row needs yet, for disk only, so a scroll far
+    /// down a new list finds them there. It ends with the task that asks.
+    func stock(_ channels: [LiveChannel], source: ChannelLogoSource, service: JellyfinService?) async {
+        let network = NetworkConditions.shared
+        // iptv-epg.org asks robots to leave its pictures alone, and a server has to ask each provider for one.
+        guard source == .automatic, !network.isExpensive, !network.isConstrained else { return }
+        let missing = await Self.missing(channels, source)
+        // a cdn is made for this. wikimedia wants two requests at a time at most, and imgur turns away those who hurry.
+        async let quick = stock(missing.onCDN, source: source, service: service, coloring: .no, atOnce: 6)
+        async let slow = stock(missing.elsewhere, source: source, service: service, coloring: .no, atOnce: 2)
+        // a white logo also needs a picture from the server, for its color, and that can take seconds.
+        let white = await quick + slow
+        _ = await stock(white, source: source, service: service, coloring: .patient, atOnce: 2)
+    }
+
+    /// Returns the channels that still have no tile.
+    private func stock(_ channels: [LiveChannel], source: ChannelLogoSource, service: JellyfinService?, coloring: Coloring,
+                       atOnce: Int) async -> [LiveChannel] {
+        await withTaskGroup(of: LiveChannel?.self) { group in
+            var waiting = channels[...], rest: [LiveChannel] = []
+            func next() {
+                guard !Task.isCancelled, let channel = waiting.popFirst() else { return }
+                group.addTask { await self.look(for: channel, source: source, service: service, coloring: coloring) == nil ? channel : nil }
+            }
+            for _ in 0..<atOnce { next() }
+            for await channel in group {
+                if let channel { rest.append(channel) }
+                next()
+            }
+            return rest
+        }
+    }
+
+    /// The channels without a tile whose logo the collections have for sure, by where it is.
+    @concurrent
+    private nonisolated static func missing(_ channels: [LiveChannel], _ source: ChannelLogoSource) async
+        -> (onCDN: [LiveChannel], elsewhere: [LiveChannel]) {
+        var onCDN: [LiveChannel] = [], elsewhere: [LiveChannel] = []
+        for channel in channels where !Task.isCancelled && !LiveLogoFiles.has(key(channel, source) as String) {
+            guard let match = ChannelLogoCatalog.shared.match(channel), !match.isSeries else { continue }
+            if match.url.host() == "cdn.jsdelivr.net" { onCDN.append(channel) } else { elsewhere.append(channel) }
+        }
+        return (onCDN, elsewhere)
+    }
+
     /// The channel's logo. Callers for the same one share the work, and it
     /// goes on when a row leaves the screen: the row is often back soon.
     func tile(for channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) async -> LiveLogoTile? {
@@ -115,8 +170,11 @@ final class LiveLogoTiles {
         }
     }
 
+    /// How long a white logo waits for the server's picture, which gives it a color. Without one it has no tile yet.
+    private enum Coloring { case no, brief, patient }
+
     /// Finds the logo and saves its tile.
-    private func look(for channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?) async -> LiveLogoTile? {
+    private func look(for channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?, coloring: Coloring = .brief) async -> LiveLogoTile? {
         let key = Self.key(channel, source) as String
         let own = channel.logos.compactMap { serverURL($0, service: service) }
         // an address that did not answer may have had a better logo.
@@ -141,14 +199,18 @@ final class LiveLogoTiles {
             await LiveLogoFiles.write(found, key, isSure: isSure)
             return found
         }
+        if coloring == .no { return nil }
         // white artwork takes the color of the server's picture. a host can need ten
-        // seconds for that, and an empty tile says nothing, so a late one is for the next launch.
+        // seconds for that, and an empty tile says nothing, so a late one is for the next time.
         let colored = Task { [isSure] in
             let (tile, answered) = await color(found, like: others)
             await LiveLogoFiles.write(tile, key, isSure: isSure && answered)
             return tile
         }
-        return await Self.answer(colored, within: Self.colorWait) ?? found
+        if coloring == .patient { return await colored.value }
+        if let tile = await Self.answer(colored, within: Self.colorWait) { return tile }
+        Task { hold(await colored.value, key as NSString) }
+        return found
     }
 
     private static let listWait: Duration = .seconds(3)
@@ -168,7 +230,7 @@ final class LiveLogoTiles {
     }
 
     private func tile(at url: URL) async -> LiveLogoTile? {
-        guard let image = await ImagePipeline.shared.image(for: url), var tile = await Self.make(image) else { return nil }
+        guard let image = await ImagePipeline.shared.load(url, keeps: false)?.image, var tile = await Self.make(image) else { return nil }
         tile.url = url
         return tile
     }
@@ -190,7 +252,7 @@ final class LiveLogoTiles {
         return channel.logo.flatMap { serverURL($0, service: service) }
     }
 
-    static func key(_ channel: LiveChannel, _ source: ChannelLogoSource) -> NSString {
+    nonisolated static func key(_ channel: LiveChannel, _ source: ChannelLogoSource) -> NSString {
         "\(source.rawValue) \(channel.id) \(channel.logo?.tag ?? "")" as NSString
     }
 
@@ -275,6 +337,8 @@ private enum LiveLogoFiles {
     private static func file(_ key: String) -> URL? {
         folder?.appending(path: SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined())
     }
+
+    static func has(_ key: String) -> Bool { file(key).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
     /// A saved tile, and whether to look for its logo again.
     @concurrent
