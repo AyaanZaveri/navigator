@@ -19,6 +19,7 @@ import app.navigator.core.LiveChannel
 import app.navigator.core.LogoTile
 import app.navigator.core.logos
 import app.navigator.core.runCatchingCancellable
+import app.navigator.core.tileKey
 import app.navigator.player.AndroidPrefetchNetwork
 import app.navigator.ui.components.ImagePipeline
 import coil3.request.CachePolicy
@@ -274,7 +275,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
     }
     val match = if (source == ChannelLogoSource.server) null else withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel) }
     // the stock takes only what the collections have: the server has to ask a provider for each of its own.
-    val urls = if (coloring == Coloring.brief) source.logos(own, match, listing) else listOfNotNull(match?.url)
+    val urls = if (coloring == Coloring.brief) source.logos(own, match, listing, channel.identity) else listOfNotNull(match?.url)
     var first: LiveLogoTile? = null
     for (url in urls) {
       // The first pass may have just failed, or another channel may share this file.
@@ -391,8 +392,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
       shared = LiveLogoTiles(context.applicationContext)
     }
 
-    private fun key(channel: LiveChannel, source: ChannelLogoSource): String =
-      "${source.rawValue} ${channel.id} ${channel.logo?.tag.orEmpty()}"
+    private fun key(channel: LiveChannel, source: ChannelLogoSource): String = source.tileKey(channel)
   }
 }
 

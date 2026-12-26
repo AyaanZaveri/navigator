@@ -207,7 +207,7 @@ final class LiveLogoTiles {
         }
         let match = source == .server ? nil : await Self.match(channel)
         // the stock takes only what the collections have: the server has to ask a provider for each of its own.
-        let urls = coloring == .brief ? source.logos(server: own, match: match, listing: listing) : match.map { [$0.url] } ?? []
+        let urls = coloring == .brief ? source.logos(server: own, match: match, listing: listing, identity: channel.identity) : match.map { [$0.url] } ?? []
         var first: LiveLogoTile?
         for url in urls {
             // The first pass may have just failed, or another channel may share this file.
@@ -283,7 +283,7 @@ final class LiveLogoTiles {
     }
 
     nonisolated static func key(_ channel: LiveChannel, _ source: ChannelLogoSource) -> NSString {
-        "\(source.rawValue) \(channel.id) \(channel.logo?.tag ?? "")" as NSString
+        source.tileKey(channel) as NSString
     }
 
     /// One size everywhere: large enough to see whether the file itself is sharp.

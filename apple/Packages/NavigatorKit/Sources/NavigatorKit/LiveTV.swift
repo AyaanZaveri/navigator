@@ -68,8 +68,15 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
 
     /// The server's pictures of it, one for each file. A copy can have one where the first is dead.
     public var logos: [ImageRef] {
-        var seen: Set<String> = []
-        return Array(versions.compactMap(\.logo).filter { seen.insert($0.tag).inserted }.prefix(3))
+        // The tile key needs these on every draw. Stop at the third file without copying the whole list.
+        var images: [ImageRef] = []
+        if let logo { images.append(logo) }
+        for copy in copies {
+            guard let image = copy.logo, !images.contains(where: { $0.tag == image.tag }) else { continue }
+            images.append(image)
+            if images.count == 3 { break }
+        }
+        return images
     }
 
     /// The viewer marked this one or a copy.

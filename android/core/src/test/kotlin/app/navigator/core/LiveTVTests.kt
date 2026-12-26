@@ -1981,21 +1981,54 @@ class EPGDirectoryTests {
     fun url(name: String) = "https://e.org/$name"
     fun listing(id: String) = EPGListing(country = "ca", id = id, name = "CP24", logo = url("guide"))
     fun order(source: ChannelLogoSource, isSeries: Boolean = false, listing: EPGListing? = null): List<String> =
-      source.logos(listOf(url("one"), url("two")), ChannelLogoCatalog.Match(url("public"), isSeries), listing).map { it.substringAfterLast('/') }
+      source.logos(listOf(url("one"), url("two")), ChannelLogoCatalog.Match(url("public"), isSeries), listing, identity = "ca/cp24").map { it.substringAfterLast('/') }
     assertEquals(listOf("public", "one", "two"), order(ChannelLogoSource.automatic))
     assertEquals(listOf("one", "two", "public"), order(ChannelLogoSource.automatic, isSeries = true))
     assertEquals(listOf("one", "two"), order(ChannelLogoSource.server))
     assertEquals(listOf("guide", "public", "one", "two"), order(ChannelLogoSource.iptvEPG, listing = listing("CP24.ca")))
     // a machine gave this one the logo of a channel called pulse.
     assertEquals(listOf("public", "one", "two", "guide"), order(ChannelLogoSource.iptvEPG, listing = listing("cablepulse24(cp24).ca")))
-    assertTrue(ChannelLogoSource.iptvEPG.logos(emptyList(), match = null, listing = null).isEmpty())
+    assertTrue(ChannelLogoSource.iptvEPG.logos(emptyList(), match = null, listing = null, identity = "ca/cp24").isEmpty())
+  }
+
+  @Test fun `a network keeps the stations schedule without its logo`() {
+    val station = "https://e.org/station"
+    val server = "https://e.org/server"
+    for ((network, east, west) in listOf(Triple("ABC", "WABC", "KABC"), Triple("CBS", "WCBS", "KCBS"), Triple("Fox", "WNYW", "KTTV"), Triple("NBC", "WNBC", "KNBC"))) {
+      for ((coast, sign) in listOf("East" to east, "West" to west)) {
+        val id = "$network${coast}_$sign.us"
+        val guide = EPGDirectory.listings(listOf(Triple(id, "US - $network $coast $sign", station)), country = "us")
+        val channel = LiveChannel(id = "1", name = "US: $network ($coast)")
+        val listing = assertNotNull(guide[channel.identity])
+        assertEquals(id, listing.id)
+        val match = assertNotNull(ChannelLogoCatalog.shared.match(channel))
+        val source = ChannelLogoSource.iptvEPG
+        assertEquals(listOf(match.url, server), source.logos(listOf(server), match, listing, channel.identity))
+        assertEquals(listOf(server), source.logos(listOf(server), null, listing, channel.identity))
+        val local = ChannelIdentity.stationKey(sign, network)
+        assertEquals(listOf(station, server), source.logos(listOf(server), null, guide[local], local))
+        assertNotEquals("iptv-epg 1 ", source.tileKey(channel))
+        assertEquals("automatic 1 ", ChannelLogoSource.automatic.tileKey(channel))
+      }
+    }
+    val network = EPGListing(country = "us", id = "ABCEast.us", name = "ABC East", logo = station)
+    assertEquals(listOf(station), ChannelLogoSource.iptvEPG.logos(emptyList(), null, network, "us/abc"))
   }
 
   @Test fun `a copy can have the logo`() {
     fun channel(id: String, tag: String?): LiveChannel =
       LiveChannel(id = id, name = "CA: CP24", logo = tag?.let { ImageRef(itemID = id, kind = ImageRef.Kind.primary, tag = it) })
     val merger = LiveChannelMerger()
-    for ((id, tag) in listOf("1" to null, "2" to "a", "3" to "a", "4" to "b", "5" to "c", "6" to "d")) merger.add(channel(id, tag))
+    val keys = mutableListOf<String>()
+    for ((id, tag) in listOf("1" to null, "2" to "a", "3" to "a", "4" to "b", "5" to "c", "6" to "d")) {
+      merger.add(channel(id, tag))
+      keys += ChannelLogoSource.automatic.tileKey(merger.rows.first())
+    }
+    assertEquals("automatic 1 a", keys[1])
+    assertEquals(keys[1], keys[2])
+    assertNotEquals(keys[2], keys[3])
+    assertNotEquals(keys[3], keys[4])
+    assertEquals(keys[4], keys[5])
     // the first row took the picture of the second.
     assertEquals(listOf(listOf("2", "4", "5")), merger.rows.map { row -> row.logos.map { it.itemID } })
   }

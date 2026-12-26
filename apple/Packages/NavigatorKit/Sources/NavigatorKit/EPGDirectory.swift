@@ -2,6 +2,7 @@ import Compression
 import Foundation
 
 // it began as the source of the logos only, and the saved choice keeps its key.
+// parity: settings.channel-logos
 /// Where channel names, logos and guide data come from.
 public enum ChannelLogoSource: String, CaseIterable, Sendable {
     /// The server's guide, and the channel's own logo from public collections before the server's.
@@ -11,11 +12,29 @@ public enum ChannelLogoSource: String, CaseIterable, Sendable {
     /// Only what the server has.
     case server
 
+    private static let networks: Set<String> = [
+        "us/abc", "us/abc-west", "us/cbs", "us/cbs-west", "us/fox", "us/fox-west", "us/nbc", "us/nbc-west",
+    ]
+
+    /// Keep existing tiles except when a station could have supplied a network's logo
+    /// or another copy supplies a new picture for the tile's color.
+    public func tileKey(_ channel: LiveChannel) -> String {
+        let source = self == .iptvEPG && Self.networks.contains(channel.identity) ? "iptv-epg-network" : rawValue
+        let key = "\(source) \(channel.id) \(channel.logo?.tag ?? "")"
+        guard !channel.copies.isEmpty else { return key }
+        var result = key
+        for logo in channel.logos.dropFirst() { result += "\0" + logo.tag }
+        return result
+    }
+
     /// Every address that can have a channel's logo, the best first.
     /// `server` is what the server has for it.
-    public func logos(server: [URL], match: ChannelLogoCatalog.Match?, listing: EPGListing?) -> [URL] {
+    public func logos(server: [URL], match: ChannelLogoCatalog.Match?, listing: EPGListing?, identity: String) -> [URL] {
         guard self != .server else { return server }
-        let listing = self == .iptvEPG ? listing : nil
+        // A network can share a schedule with a station such as WABC without carrying its logo.
+        let listing = self == .iptvEPG ? listing.flatMap { entry in
+            Self.networks.contains(identity) && entry.id.contains(/_[KW][A-Z]{2,3}\.us$/) ? nil : entry
+        } : nil
         // the last ones are a guess: a machine picked the logo, or many channels share it.
         let sure = [listing?.isCurated == true ? listing?.logo : nil, match?.isSeries == false ? match?.url : nil]
         let rest = [listing?.isCurated == false ? listing?.logo : nil, match?.isSeries == true ? match?.url : nil]

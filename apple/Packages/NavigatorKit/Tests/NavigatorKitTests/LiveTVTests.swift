@@ -1780,7 +1780,7 @@ struct EPGDirectoryTests {
         func url(_ name: String) -> URL { URL(string: "https://e.org/\(name)")! }
         func listing(_ id: String) -> EPGListing { EPGListing(country: "ca", id: id, name: "CP24", logo: url("guide")) }
         func order(_ source: ChannelLogoSource, isSeries: Bool = false, _ listing: EPGListing? = nil) -> [String] {
-            source.logos(server: [url("one"), url("two")], match: .init(url: url("public"), isSeries: isSeries), listing: listing).map(\.lastPathComponent)
+            source.logos(server: [url("one"), url("two")], match: .init(url: url("public"), isSeries: isSeries), listing: listing, identity: "ca/cp24").map(\.lastPathComponent)
         }
         #expect(order(.automatic) == ["public", "one", "two"])
         #expect(order(.automatic, isSeries: true) == ["one", "two", "public"])
@@ -1788,7 +1788,30 @@ struct EPGDirectoryTests {
         #expect(order(.iptvEPG, listing("CP24.ca")) == ["guide", "public", "one", "two"])
         // a machine gave this one the logo of a channel called pulse.
         #expect(order(.iptvEPG, listing("cablepulse24(cp24).ca")) == ["public", "one", "two", "guide"])
-        #expect(ChannelLogoSource.iptvEPG.logos(server: [], match: nil, listing: nil).isEmpty)
+        #expect(ChannelLogoSource.iptvEPG.logos(server: [], match: nil, listing: nil, identity: "ca/cp24").isEmpty)
+    }
+
+    @Test func aNetworkKeepsTheStationsScheduleWithoutItsLogo() throws {
+        let station = URL(string: "https://e.org/station")!, server = URL(string: "https://e.org/server")!
+        for (network, east, west) in [("ABC", "WABC", "KABC"), ("CBS", "WCBS", "KCBS"), ("Fox", "WNYW", "KTTV"), ("NBC", "WNBC", "KNBC")] {
+            for (coast, sign) in [("East", east), ("West", west)] {
+                let id = "\(network)\(coast)_\(sign).us"
+                let guide = EPGDirectory.listings([(id, "US - \(network) \(coast) \(sign)", station)], country: "us")
+                let channel = LiveChannel(id: "1", name: "US: \(network) (\(coast))")
+                let listing = try #require(guide[channel.identity])
+                #expect(listing.id == id)
+                let match = try #require(ChannelLogoCatalog.shared.match(channel))
+                let source = ChannelLogoSource.iptvEPG
+                #expect(source.logos(server: [server], match: match, listing: listing, identity: channel.identity) == [match.url, server])
+                #expect(source.logos(server: [server], match: nil, listing: listing, identity: channel.identity) == [server])
+                let local = ChannelIdentity.stationKey(sign, network: network)
+                #expect(source.logos(server: [server], match: nil, listing: guide[local], identity: local) == [station, server])
+                #expect(source.tileKey(channel) != "iptv-epg 1 ")
+                #expect(ChannelLogoSource.automatic.tileKey(channel) == "automatic 1 ")
+            }
+        }
+        let network = EPGListing(country: "us", id: "ABCEast.us", name: "ABC East", logo: station)
+        #expect(ChannelLogoSource.iptvEPG.logos(server: [], match: nil, listing: network, identity: "us/abc") == [station])
     }
 
     @Test func aCopyCanHaveTheLogo() {
@@ -1796,7 +1819,16 @@ struct EPGDirectoryTests {
             LiveChannel(id: id, name: "CA: CP24", logo: tag.map { ImageRef(itemID: id, kind: .primary, tag: $0) })
         }
         var merger = LiveChannelMerger()
-        for (id, tag) in [("1", nil), ("2", "a"), ("3", "a"), ("4", "b"), ("5", "c"), ("6", "d")] { merger.add(channel(id, tag)) }
+        var keys: [String] = []
+        for (id, tag) in [("1", nil), ("2", "a"), ("3", "a"), ("4", "b"), ("5", "c"), ("6", "d")] {
+            merger.add(channel(id, tag))
+            keys.append(ChannelLogoSource.automatic.tileKey(merger.rows[0]))
+        }
+        #expect(keys[1] == "automatic 1 a")
+        #expect(keys[1] == keys[2])
+        #expect(keys[2] != keys[3])
+        #expect(keys[3] != keys[4])
+        #expect(keys[4] == keys[5])
         // the first row took the picture of the second.
         #expect(merger.rows.map { $0.logos.map(\.itemID) } == [["2", "4", "5"]])
     }

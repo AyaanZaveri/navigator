@@ -32,13 +32,35 @@ import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 
+// parity: settings.channel-logos
+private val networks = setOf(
+  "us/abc", "us/abc-west", "us/cbs", "us/cbs-west", "us/fox", "us/fox-west", "us/nbc", "us/nbc-west",
+)
+private val stationID = Regex("""_[KW][A-Z]{2,3}\.us$""")
+
+/** Keep existing tiles except when a station could have supplied a network's logo
+ * or another copy supplies a new picture for the tile's color. */
+public fun ChannelLogoSource.tileKey(channel: LiveChannel): String {
+  val source = if (this == ChannelLogoSource.iptvEPG && channel.identity in networks) "iptv-epg-network" else rawValue
+  val key = "$source ${channel.id} ${channel.logo?.tag.orEmpty()}"
+  if (channel.copies.isEmpty()) return key
+  val logos = channel.logos
+  if (logos.size < 2) return key
+  return buildString {
+    append(key)
+    for (index in 1 until logos.size) append('\u0000').append(logos[index].tag)
+  }
+}
+
 /**
  * Every address that can have a channel's logo, the best first.
  * `server` is what the server has for it.
  */
-public fun ChannelLogoSource.logos(server: List<String>, match: ChannelLogoCatalog.Match?, listing: EPGListing?): List<String> {
+public fun ChannelLogoSource.logos(server: List<String>, match: ChannelLogoCatalog.Match?, listing: EPGListing?, identity: String): List<String> {
   if (this == ChannelLogoSource.server) return server
-  val own = listing.takeIf { this == ChannelLogoSource.iptvEPG }
+  // A network can share a schedule with a station such as WABC without carrying its logo.
+  val own = listing?.takeIf { this == ChannelLogoSource.iptvEPG }
+    ?.takeUnless { identity in networks && stationID.containsMatchIn(it.id) }
   // the last ones are a guess: a machine picked the logo, or many channels share it.
   val sure = listOfNotNull(own?.takeIf { it.isCurated }?.logo, match?.takeUnless { it.isSeries }?.url)
   val rest = listOfNotNull(own?.takeUnless { it.isCurated }?.logo, match?.takeIf { it.isSeries }?.url)

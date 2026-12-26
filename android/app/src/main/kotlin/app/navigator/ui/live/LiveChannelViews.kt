@@ -57,6 +57,7 @@ import app.navigator.core.LiveTVModel
 import app.navigator.core.LogoTile
 import app.navigator.core.Lucide
 import app.navigator.core.runCatchingCancellable
+import app.navigator.core.tileKey
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.MenuItem
@@ -88,7 +89,7 @@ internal fun rememberLiveChannelLogo(channel: LiveChannel): LiveChannelLogoState
   val tiles = LiveLogoTiles.shared
   val reduceMotion = NavigatorTheme.reduceMotion
   // a recycled row starts with its own cached logo on the first frame.
-  val state = remember(channel.id, channel.logo, source) { LiveChannelLogoState(tiles?.cached(channel, source)) }
+  val state = remember(source.tileKey(channel)) { LiveChannelLogoState(tiles?.cached(channel, source)) }
   LaunchedEffect(state) {
     if (state.logo != null || tiles == null) return@LaunchedEffect
     // a fling passes hundreds of rows; only the ones that stay load.

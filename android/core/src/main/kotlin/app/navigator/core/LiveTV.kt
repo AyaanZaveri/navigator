@@ -66,7 +66,18 @@ public data class LiveChannel(
 
   /** The server's pictures of it, one for each file. A copy can have one where the first is dead. */
   public val logos: List<ImageRef>
-    get() = versions.mapNotNull { it.logo }.distinctBy { it.tag }.take(3)
+    get() {
+      // The tile key needs these on every draw. Stop at the third file without copying the whole list.
+      val images = ArrayList<ImageRef>(3)
+      if (logo != null) images.add(logo)
+      for (copy in copies) {
+        val image = copy.logo ?: continue
+        if (images.any { it.tag == image.tag }) continue
+        images.add(image)
+        if (images.size == 3) break
+      }
+      return images
+    }
 
   /** The viewer marked this one or a copy. */
   public val hasFavorite: Boolean get() = isFavorite || copies.any { it.isFavorite }
