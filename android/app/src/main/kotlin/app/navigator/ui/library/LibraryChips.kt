@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import app.navigator.R
 import app.navigator.core.LibraryView
 import app.navigator.ui.components.FilterChip
+import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
@@ -65,7 +66,7 @@ internal fun LibraryChips(
   }
   LazyRow(
     state = state,
-    modifier = modifier.semantics { contentDescription = label }.selectableGroup().testTag("library-views"),
+    modifier = modifier.filterChipRow().semantics { contentDescription = label }.selectableGroup().testTag("library-views"),
     contentPadding = PaddingValues(horizontal = gutter),
     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
   ) {
@@ -73,6 +74,7 @@ internal fun LibraryChips(
       FilterChip(
         selected = view.id == selectedID,
         onToggle = { onSelect(view.id) },
+        compact = true,
         modifier = Modifier.testTag("library-view-${view.id}"),
       ) { ink ->
         Text(view.name, style = TypeRole.control.face(NavigatorFace.semibold).style, color = ink, maxLines = 1, softWrap = false)

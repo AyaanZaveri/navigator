@@ -115,6 +115,7 @@ import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.TabRootTitle
 import app.navigator.ui.components.TitleCardTarget
 import app.navigator.ui.components.catalogTitleArtwork
+import app.navigator.ui.components.filterChipHeight
 import app.navigator.ui.components.homeItem
 import app.navigator.ui.components.indicationFrom
 import app.navigator.ui.components.menuDragOnHold
@@ -757,10 +758,10 @@ private fun LibraryHeader(state: LibraryModel.State, rowSpacing: Dp, gap: Dp, gu
     when (val libraries = state.libraries) {
       is LibraryModel.Libraries.Loaded -> LibraryChips(libraries.views, state.selectedID, gutter, onSelect)
       else -> Row(
-        Modifier.padding(horizontal = gutter, vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).clearAndSetSemantics { },
+        Modifier.padding(horizontal = gutter).clearAndSetSemantics { },
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
       ) {
-        repeat(3) { Box(Modifier.size(88.dp, ControlMetrics.compactHeight).background(palette.skeleton, CircleShape)) }
+        repeat(3) { Box(Modifier.size(88.dp, filterChipHeight()).background(palette.skeleton, CircleShape)) }
       }
     }
   }

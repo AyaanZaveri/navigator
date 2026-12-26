@@ -56,11 +56,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannelGroup
+import app.navigator.core.LiveGroupIcon
 import app.navigator.core.LiveGuideStore
 import app.navigator.core.LiveTVModel
 import app.navigator.core.Lucide
@@ -74,6 +76,7 @@ import app.navigator.ui.components.PosterGridMath
 import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.TabRootTitle
 import app.navigator.ui.components.controlGlass
+import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.components.indicationFrom
 import app.navigator.ui.library.LibraryMessage
 import app.navigator.ui.library.centerItem
@@ -126,7 +129,7 @@ private fun LiveTVBrowser(live: LiveTVModel) {
     // default text size, so the rows start in place.
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var headerHeight by remember {
-      mutableStateOf(statusTop + TabRootHeader.top + ControlMetrics.minHeight + Spacing.m + ControlMetrics.compactHeight + Spacing.s)
+      mutableStateOf(statusTop + TabRootHeader.top + ControlMetrics.minHeight + Spacing.m + ControlMetrics.filterHeight + Spacing.s)
     }
     GuideContent(live, guide, selected, hidden.isNotEmpty(), layout, actions, headerHeight, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
     Column(
@@ -229,7 +232,7 @@ private fun GroupChips(
   }
   LazyRow(
     state = state,
-    modifier = modifier.semantics { contentDescription = label }.selectableGroup().testTag("live-groups"),
+    modifier = modifier.filterChipRow().semantics { contentDescription = label }.selectableGroup().testTag("live-groups"),
     contentPadding = PaddingValues(horizontal = gutter),
     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
   ) {
@@ -237,7 +240,8 @@ private fun GroupChips(
       FilterChip(
         selected = group == selected,
         onToggle = { onSelect(group) },
-        checks = false,
+        compact = true,
+        mark = { ink -> LiveGroupMark(LiveGroupIcon.of(group), ink, size = 18.sp) },
         // the server's groups come after the first two, and nothing may pop in.
         modifier = Modifier.animateItem(fadeInSpec = Motion.revealTile(), placementSpec = null, fadeOutSpec = null).testTag("live-group-${group.id}"),
       ) { ink ->

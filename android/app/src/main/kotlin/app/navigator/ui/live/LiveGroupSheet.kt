@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -288,7 +290,8 @@ private fun GroupRow(
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    GroupMark(icon, Modifier.alpha(if (dimmed) 0.5f else 1f))
+    // the sheet is glass over bright tiles, where gray is lost.
+    LiveGroupMark(icon, palette.foreground, Modifier.alpha(if (dimmed) 0.5f else 1f))
     Text(
       label,
       Modifier.weight(1f),
@@ -303,22 +306,20 @@ private fun GroupRow(
 
 /** A country's flag, or a Lucide icon in the same space so the names line up. */
 @Composable
-private fun GroupMark(icon: LiveGroupIcon, modifier: Modifier = Modifier) {
-  val palette = NavigatorTheme.palette
+internal fun LiveGroupMark(icon: LiveGroupIcon, ink: Color, modifier: Modifier = Modifier, size: TextUnit = 22.sp) {
   // grows with the label beside it.
-  val size: Dp = with(LocalDensity.current) { 22.sp.toDp() }
-  Box(modifier.size(size).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+  val edge: Dp = with(LocalDensity.current) { size.toDp() }
+  Box(modifier.size(edge).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
     val flag = (icon as? LiveGroupIcon.Flag)?.let { playerFlagDrawable(it.code) }
     if (flag != null) {
       Image(
         painterResource(flag),
         contentDescription = null,
-        // white flags need an edge on a light sheet.
-        modifier = Modifier.fillMaxSize().clip(CircleShape).border(1.dp, palette.border, CircleShape),
+        // white flags need an edge on a light row.
+        modifier = Modifier.fillMaxSize().clip(CircleShape).border(1.dp, NavigatorTheme.palette.border, CircleShape),
       )
     } else {
-      // the sheet is glass over bright tiles, where gray is lost.
-      LucideIcon((icon as? LiveGroupIcon.Symbol)?.icon ?: Lucide.tv, size = size * 20 / 22, tint = palette.foreground)
+      LucideIcon((icon as? LiveGroupIcon.Symbol)?.icon ?: Lucide.tv, size = edge * 20 / 22, tint = ink)
     }
   }
 }

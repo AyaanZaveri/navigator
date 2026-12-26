@@ -54,6 +54,9 @@ object ControlMetrics {
   /** Compact buttons (Back) draw 40dp inside a 48dp target. */
   val compactHeight: Dp = 40.dp
 
+  /** Filter chips in the row under a tab's title, inside a 48dp target. */
+  val filterHeight: Dp = 36.dp
+
   /** The hero dot rail keeps a 44dp touch height. */
   val railHeight: Dp = 44.dp
 

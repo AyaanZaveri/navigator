@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -55,7 +54,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -105,6 +103,7 @@ import app.navigator.core.SearchStore
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.FilterChip
+import app.navigator.ui.components.FilterChipPlaceholder
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
@@ -121,6 +120,7 @@ import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.TabRootTitle
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardButton
+import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.live.LiveChannelActionsHost
@@ -542,6 +542,7 @@ private fun TypeChips(
   val groupLabel = stringResource(R.string.search_filters_label)
   Row(
     modifier
+      .filterChipRow()
       .horizontalScroll(rememberScrollState())
       .padding(padding)
       .then(if (skeleton) Modifier.clearAndSetSemantics { } else Modifier.semantics { contentDescription = groupLabel }.selectableGroup().testTag("search-filters")),
@@ -551,20 +552,13 @@ private fun TypeChips(
       val text = stringResource(label.label)
       val style = TypeRole.control.face(NavigatorFace.semibold).style
       if (skeleton) {
-        Box(
-          Modifier
-            .height(ControlMetrics.minHeight)
-            .background(NavigatorTheme.palette.skeleton, CircleShape)
-            .padding(horizontal = Spacing.l),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(text, Modifier.alpha(0f), style = style, maxLines = 1, softWrap = false)
-        }
+        FilterChipPlaceholder(text)
       } else {
         val spoken = pluralStringResource(R.plurals.search_filter_spoken, label.count, text, label.count)
         FilterChip(
           selected = label.filter == selected,
           onToggle = { onSelect(label.filter) },
+          compact = true,
           // one is always on, as with live tv's groups, so its fill is enough and the row never moves.
           checks = false,
           modifier = Modifier.testTag("search-filter-${label.filter.rawValue}"),
