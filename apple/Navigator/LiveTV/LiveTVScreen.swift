@@ -405,8 +405,6 @@ private struct LiveGroupMark: View {
                 Image("flag-\(code)")
                     .resizable()
                     .clipShape(Circle())
-                    // white flags need an edge on a light row.
-                    .overlay { Circle().strokeBorder(Palette.border, lineWidth: 1) }
             case let .symbol(symbol):
                 LucideIcon(symbol, size: size * 20 / 22)
                     .foregroundStyle(ink)

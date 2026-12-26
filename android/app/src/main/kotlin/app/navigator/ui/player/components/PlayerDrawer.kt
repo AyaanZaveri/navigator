@@ -454,12 +454,7 @@ fun PlayerDrawerRow(
         is PlayerDrawerLeading.Language -> Box(Modifier.width(sizes.leadingWidth.dp), contentAlignment = Alignment.Center) {
           val flag = leading.flag
           if (flag != null && flagImage != null) {
-            Box(
-              Modifier
-                .size(sizes.flagSize.dp)
-                .clip(CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
-            ) { flagImage(flag) }
+            Box(Modifier.size(sizes.flagSize.dp).clip(CircleShape)) { flagImage(flag) }
           } else {
             PlayerIconView(if (leading.language == null) PlayerIcon.circleHelp else PlayerIcon.earth, size = sizes.iconSize.dp, color = PlayerColors.drawerIcon)
           }

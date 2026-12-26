@@ -489,7 +489,6 @@ struct DrawerRow: View {
                     .resizable()
                     .frame(width: sizes.flagSize, height: sizes.flagSize)
                     .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
                     .accessibilityHidden(true)
                     .frame(width: sizes.leadingWidth)
             } else {

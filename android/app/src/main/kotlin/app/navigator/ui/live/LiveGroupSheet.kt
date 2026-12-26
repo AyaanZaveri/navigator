@@ -1,7 +1,6 @@
 package app.navigator.ui.live
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -315,8 +314,7 @@ internal fun LiveGroupMark(icon: LiveGroupIcon, ink: Color, modifier: Modifier =
       Image(
         painterResource(flag),
         contentDescription = null,
-        // white flags need an edge on a light row.
-        modifier = Modifier.fillMaxSize().clip(CircleShape).border(1.dp, NavigatorTheme.palette.border, CircleShape),
+        modifier = Modifier.fillMaxSize().clip(CircleShape),
       )
     } else {
       LucideIcon((icon as? LiveGroupIcon.Symbol)?.icon ?: Lucide.tv, size = edge * 20 / 22, tint = ink)
