@@ -4,18 +4,20 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
@@ -130,6 +132,7 @@ import app.navigator.ui.player.components.rememberPlayerBackdrop
 import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
 import app.navigator.ui.player.components.skipLabel
 import app.navigator.ui.settings.label
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -161,7 +164,11 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   val fade = remember { Animatable(0f) }
   val reduceMotion = NavigatorTheme.reduceMotion
 
+  // RootView keeps a closed player for the 200ms that the page takes to fade in over it.
+  var closing by remember { mutableStateOf(false) }
   fun close() {
+    if (closing) return
+    closing = true
     model.close()
     onDismiss()
   }
@@ -188,12 +195,12 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   LaunchedEffect(owner) {
     if (generation == 0) {
       // start once the fade has finished; the loading view covers the wait.
-      fade.animateTo(1f, tween(if (reduceMotion) 0 else 250))
+      fade.animateTo(1f, Motion.systemEaseOut(if (reduceMotion) 0 else 250))
     }
     owner.model.start()
   }
 
-  PlayerWindowEffects(activity)
+  PlayerWindowEffects(activity, closing)
 
   val state by model.state.collectAsStateWithLifecycle()
   val engine by model.engine.collectAsStateWithLifecycle()
@@ -206,7 +213,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
     if (player != null) PlayerSessionBridge.attach(context, player)
     onDispose { }
   }
-  DisposableEffect(Unit) {
+  DisposableEffect(closing) {
     onDispose { PlayerSessionBridge.player?.let(PlayerSessionBridge::detach) }
   }
 
@@ -237,7 +244,8 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
     onPause = model::pause,
   )
 
-  BackHandler {
+  // off once it closes, so a second back reaches the page.
+  BackHandler(enabled = !closing) {
     when {
       state.speedMenuOpen -> model.setSpeedMenuOpen(false)
       state.drawer != null -> model.closeDrawer()
@@ -491,10 +499,11 @@ private fun BoxScope.PlayerOverlay(
             trailing = anchor.trailing.dp,
             centerFromBottom = PlayerContinuationPlacement.upNextCenter(layout, cardHeight).dp,
           ),
-      ) {
-        // the last card stays drawn while it fades out.
+      ) { opacity ->
+        // the last shown card stays drawn while it fades out. a dismissed card has no countdown, which would
+        // turn "Up next" into "Play next" and drop the ring on its way out.
         val kept = remember { arrayOfNulls<PlayerUpNextState>(1) }
-        if (upNext != null) kept[0] = upNext
+        if (state.upNextVisible && upNext != null) kept[0] = upNext
         kept[0]?.let { card ->
           PlayerUpNextCard(
             state = card,
@@ -504,6 +513,7 @@ private fun BoxScope.PlayerOverlay(
             onDismiss = model::dismissUpNext,
             onStop = model::stopWatching,
             modifier = Modifier.onSizeChanged { cardSize = it },
+            opacity = opacity,
           )
         }
       }
@@ -518,17 +528,26 @@ private fun BoxScope.PlayerOverlay(
   }
 }
 
-/** The Up Next card's entrance: a fade with a 0.98 scale from its trailing edge, a fade alone with reduce motion. */
+/**
+ * The Up Next card's entrance: a fade with a 0.98 scale from its trailing edge, a fade alone with reduce motion.
+ * [content] gets the fade as a value and applies it itself, because the card's shadow fades apart from the card.
+ */
 @Composable
-private fun PlayerUpNextVisibility(visible: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+private fun PlayerUpNextVisibility(visible: Boolean, modifier: Modifier, content: @Composable (opacity: () -> Float) -> Unit) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val origin = TransformOrigin(1f, 0.5f)
   AnimatedVisibility(
     visible = visible,
     modifier = modifier,
-    enter = if (reduceMotion) fadeIn(PlayerMotion.ease(240)) else fadeIn(PlayerMotion.ease(240)) + scaleIn(PlayerMotion.ease(240), initialScale = 0.98f, transformOrigin = origin),
-    exit = if (reduceMotion) fadeOut(PlayerMotion.ease(160)) else fadeOut(PlayerMotion.ease(160)) + scaleOut(PlayerMotion.ease(160), targetScale = 0.98f, transformOrigin = origin),
-  ) { content() }
+    enter = if (reduceMotion) EnterTransition.None else scaleIn(PlayerMotion.ease(240), initialScale = 0.98f, transformOrigin = origin),
+    exit = if (reduceMotion) ExitTransition.None else scaleOut(PlayerMotion.ease(160), targetScale = 0.98f, transformOrigin = origin),
+  ) {
+    // part of this transition, so the card stays until it has faded out.
+    val opacity = transition.animateFloat({ PlayerMotion.ease(if (targetState == EnterExitState.Visible) 240 else 160) }, label = "up next") { state ->
+      if (state == EnterExitState.Visible) 1f else 0f
+    }
+    content { opacity.value }
+  }
 }
 
 /** The open drawer: Audio & subtitles (with the quality picker and timing when the engine allows), or Chapters. */
@@ -610,17 +629,19 @@ private class PlayerModelOwner(
 
 /**
  * Landscape on phones, both system bars hidden, and a black window behind
- * the fade. Restores the app's rules on close. Tablets keep every
+ * the fade. Restores the app's rules as soon as the player is [closing], so
+ * the page is already in its place while it fades in. Tablets keep every
  * orientation, as the Swift `PlayerOrientation` does.
  */
 @Composable
-internal fun PlayerWindowEffects(activity: Activity?) {
+internal fun PlayerWindowEffects(activity: Activity?, closing: Boolean) {
   val view = LocalView.current
-  DisposableEffect(activity) {
+  DisposableEffect(activity, closing) {
+    if (closing) return@DisposableEffect onDispose { }
     val window = activity?.window
     // parity: player.orientation
     val previousOrientation = activity?.requestedOrientation
-    if (activity != null && activity.resources.configuration.smallestScreenWidthDp < TABLET_SMALLEST_WIDTH_DP) {
+    if (activity != null && turnsForPlayer(activity.resources.configuration)) {
       activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
     val controller = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -632,6 +653,10 @@ internal fun PlayerWindowEffects(activity: Activity?) {
     }
   }
 }
+
+/** Phones turn to landscape for the player, and back when it closes. */
+internal fun turnsForPlayer(configuration: Configuration): Boolean =
+  configuration.smallestScreenWidthDp < TABLET_SMALLEST_WIDTH_DP
 
 private const val TABLET_SMALLEST_WIDTH_DP = 600
 

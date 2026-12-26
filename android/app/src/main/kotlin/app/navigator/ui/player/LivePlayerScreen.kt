@@ -131,6 +131,7 @@ import app.navigator.ui.player.components.centerItem
 import app.navigator.ui.player.components.framingLabel
 import app.navigator.ui.player.components.rememberPlayerBackdrop
 import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
@@ -178,7 +179,11 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
     )
   }
   DisposableEffect(model) { onDispose { model.close() } }
+  // RootView keeps a closed player for the 200ms that the page takes to fade in over it.
+  var closing by remember { mutableStateOf(false) }
   fun close() {
+    if (closing) return
+    closing = true
     model.close()
     onDismiss()
   }
@@ -186,11 +191,11 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
   val fade = remember { Animatable(0f) }
   LaunchedEffect(model) {
     // the engine starts after the fade, as in the main player: its set-up drops frames.
-    fade.animateTo(1f, tween(if (reduceMotion) 0 else 250))
+    fade.animateTo(1f, Motion.systemEaseOut(if (reduceMotion) 0 else 250))
     model.start()
   }
 
-  PlayerWindowEffects(activity)
+  PlayerWindowEffects(activity, closing)
   val state by model.state.collectAsStateWithLifecycle()
   val engine by model.engine.collectAsStateWithLifecycle()
   val player = (engine as? ExoPlayerEngine)?.player
@@ -226,7 +231,8 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
     onPlay = { model.play(true) },
     onPause = { model.play(false) },
   )
-  BackHandler { close() }
+  // off once it closes, so a second back reaches the page.
+  BackHandler(enabled = !closing) { close() }
 
   val haptics = LocalHaptics.current
   LaunchedEffect(model) { model.haptics.collect(haptics::play) }
