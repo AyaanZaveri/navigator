@@ -231,7 +231,7 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
     let lineup: () -> [LiveChannel]
     let showInfo: (() -> Void)?
     /// What to show over the menu. Nil shows the view itself.
-    let preview: Preview?
+    let preview: (() -> Preview)?
 
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
@@ -251,7 +251,7 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
     @ViewBuilder private func menu(_ content: some View) -> some View {
         if let preview {
             // ios draws a preview outside the page, where these are missing and a logo would crash.
-            content.contextMenu { items } preview: { preview.environment(app).environment(settings) }
+            content.contextMenu { items } preview: { preview().environment(app).environment(settings) }
         } else {
             content.contextMenu { items }
         }
@@ -295,13 +295,13 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
 extension View {
     /// Adds a channel's hold menu. `lineup` runs only when the viewer chooses to watch.
     func liveChannelMenu(_ channel: LiveChannel, lineup: @escaping () -> [LiveChannel], showInfo: (() -> Void)? = nil) -> some View {
-        modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo, preview: EmptyView?.none))
+        modifier(LiveChannelMenu<EmptyView>(channel: channel, lineup: lineup, showInfo: showInfo, preview: nil))
     }
 
     /// The same menu under a view of its own, for a cell that is longer than the screen.
     func liveChannelMenu(_ channel: LiveChannel, lineup: @escaping () -> [LiveChannel], showInfo: (() -> Void)?,
-                         @ViewBuilder preview: () -> some View) -> some View {
-        modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo, preview: preview()))
+                         @ViewBuilder preview: @escaping () -> some View) -> some View {
+        modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo, preview: preview))
     }
 }
 

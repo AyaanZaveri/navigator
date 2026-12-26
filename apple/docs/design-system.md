@@ -477,7 +477,8 @@ The channel's name has the first line of its row, semibold at 72%, with the
 start time beside it. The program's title has the second. The name keeps its
 place at the logo while programs load, scroll and change. Each program clips
 the name to its own bounds. This keeps the gap between programs clear and
-lets a press or hold scale the visible letters with the program.
+lets a press or hold scale the visible letters with the program. When the guide
+bounces at the start, the time moves with the name and keeps the same gap.
 
 The loading state is the guide itself with empty tiles and bars for words,
 never a separate skeleton page, because the times are known before the
