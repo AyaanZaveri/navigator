@@ -3,6 +3,7 @@ package app.navigator.ui.live
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -112,6 +113,9 @@ class LiveLogoTiles private constructor(private val context: Context) {
    */
   private val addresses = HashMap<String, String?>()
 
+  /** The addresses that gave no picture, and when. */
+  private val silent = HashMap<String, Long>()
+
   fun cached(channel: LiveChannel, source: ChannelLogoSource): LiveLogoTile? = cache.get(key(channel, source))
 
   /**
@@ -142,7 +146,8 @@ class LiveLogoTiles private constructor(private val context: Context) {
   suspend fun stock(channels: List<LiveChannel>, source: ChannelLogoSource, service: JellyfinService?) {
     // iptv-epg.org asks robots to leave its pictures alone, and a server has to ask each provider for one.
     if (source != ChannelLogoSource.automatic || network.isExpensive || network.isConstrained) return
-    val (onCDN, elsewhere) = missing(channels, source)
+    silent.values.removeAll { it < SystemClock.elapsedRealtime() - SILENCE_MILLIS }
+    val (onCDN, elsewhere) = missing(channels, source, besides = silent.keys.toSet())
     coroutineScope {
       // a cdn is made for this. wikimedia wants two requests at a time at most, and imgur turns away those who hurry.
       val quick = async { stock(onCDN, source, service, Coloring.no, atOnce = 6) }
@@ -174,12 +179,16 @@ class LiveLogoTiles private constructor(private val context: Context) {
   }
 
   /** The channels without a tile whose logo the collections have for sure, by where it is: on the CDN or elsewhere. */
-  private suspend fun missing(channels: List<LiveChannel>, source: ChannelLogoSource): Pair<List<LiveChannel>, List<LiveChannel>> =
+  private suspend fun missing(
+    channels: List<LiveChannel>,
+    source: ChannelLogoSource,
+    besides: Set<String>,
+  ): Pair<List<LiveChannel>, List<LiveChannel>> =
     withContext(Dispatchers.IO) {
       val found = channels.mapNotNull { channel ->
         ensureActive()
         if (files.has(key(channel, source))) return@mapNotNull null
-        ChannelLogoCatalog.shared.match(channel)?.takeUnless { it.isSeries }?.let { channel to it.url }
+        ChannelLogoCatalog.shared.match(channel)?.takeUnless { it.isSeries || it.url in besides }?.let { channel to it.url }
       }
       val (onCDN, elsewhere) = found.partition { (_, url) -> url.startsWith("https://cdn.jsdelivr.net/") }
       onCDN.map { it.first } to elsewhere.map { it.first }
@@ -249,11 +258,14 @@ class LiveLogoTiles private constructor(private val context: Context) {
       if (known != null && known.isSuccess) listing = known.getOrNull() else isSure = false
     }
     val match = if (source == ChannelLogoSource.server) null else withContext(Dispatchers.Default) { ChannelLogoCatalog.shared.match(channel) }
+    // the stock takes only what the collections have: the server has to ask a provider for each of its own.
+    val urls = if (coloring == Coloring.brief) source.logos(own, match, listing) else listOfNotNull(match?.url)
     var first: LiveLogoTile? = null
-    for (url in source.logos(own, match, listing)) {
+    for (url in urls) {
       first = tile(url)
       if (first != null) break
       isSure = false
+      silent[url] = SystemClock.elapsedRealtime()
     }
     val found = first ?: return null
 
@@ -345,6 +357,9 @@ class LiveLogoTiles private constructor(private val context: Context) {
     private const val WORKER_LIMIT = 10
     private const val LIST_WAIT_MILLIS = 3_000L
     private const val COLOR_WAIT_MILLIS = 1_000L
+
+    /** The stock leaves an address that gave no picture alone for this long. A row on screen asks it in any case. */
+    private const val SILENCE_MILLIS = 10L * 60 * 1000
 
     /** Set once by `AppContainer.create`. Null in previews and JVM tests. */
     var shared: LiveLogoTiles? = null

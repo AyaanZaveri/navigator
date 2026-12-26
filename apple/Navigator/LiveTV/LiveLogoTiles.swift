@@ -61,6 +61,10 @@ final class LiveLogoTiles {
     /// One address for each logo file. A channel and its SD copy have the same
     /// file, and a server gives it another address for each.
     private var addresses: [String: URL] = [:]
+    /// The addresses that gave no picture, and when.
+    private var silent: [URL: Date] = [:]
+    /// The stock leaves such an address alone for this long. A row on screen asks it in any case.
+    private static let silence: TimeInterval = 10 * 60
 
     // by size and not count: a tile is about 200 kB, so this keeps some 300.
     private init() { cache.totalCostLimit = 64 << 20 }
@@ -94,7 +98,8 @@ final class LiveLogoTiles {
         let network = NetworkConditions.shared
         // iptv-epg.org asks robots to leave its pictures alone, and a server has to ask each provider for one.
         guard source == .automatic, !network.isExpensive, !network.isConstrained else { return }
-        let missing = await Self.missing(channels, source)
+        silent = silent.filter { $0.value.timeIntervalSinceNow > -Self.silence }
+        let missing = await Self.missing(channels, source, besides: Set(silent.keys))
         // a cdn is made for this. wikimedia wants two requests at a time at most, and imgur turns away those who hurry.
         async let quick = stock(missing.onCDN, source: source, service: service, coloring: .no, atOnce: 6)
         async let slow = stock(missing.elsewhere, source: source, service: service, coloring: .no, atOnce: 2)
@@ -123,11 +128,11 @@ final class LiveLogoTiles {
 
     /// The channels without a tile whose logo the collections have for sure, by where it is.
     @concurrent
-    private nonisolated static func missing(_ channels: [LiveChannel], _ source: ChannelLogoSource) async
+    private nonisolated static func missing(_ channels: [LiveChannel], _ source: ChannelLogoSource, besides silent: Set<URL>) async
         -> (onCDN: [LiveChannel], elsewhere: [LiveChannel]) {
         var onCDN: [LiveChannel] = [], elsewhere: [LiveChannel] = []
         for channel in channels where !Task.isCancelled && !LiveLogoFiles.has(key(channel, source) as String) {
-            guard let match = ChannelLogoCatalog.shared.match(channel), !match.isSeries else { continue }
+            guard let match = ChannelLogoCatalog.shared.match(channel), !match.isSeries, !silent.contains(match.url) else { continue }
             if match.url.host() == "cdn.jsdelivr.net" { onCDN.append(channel) } else { elsewhere.append(channel) }
         }
         return (onCDN, elsewhere)
@@ -186,11 +191,14 @@ final class LiveLogoTiles {
             if case .success(let known)?? = await Self.answer(asked, within: Self.listWait) { listing = known } else { isSure = false }
         }
         let match = source == .server ? nil : await Self.match(channel)
+        // the stock takes only what the collections have: the server has to ask a provider for each of its own.
+        let urls = coloring == .brief ? source.logos(server: own, match: match, listing: listing) : match.map { [$0.url] } ?? []
         var found: LiveLogoTile?
-        for url in source.logos(server: own, match: match, listing: listing) {
+        for url in urls {
             found = await tile(at: url)
             if found != nil { break }
             isSure = false
+            if !Task.isCancelled { silent[url] = .now }
         }
         guard let found else { return nil }
 
