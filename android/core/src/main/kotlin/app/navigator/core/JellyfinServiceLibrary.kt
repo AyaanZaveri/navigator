@@ -188,8 +188,17 @@ public suspend fun JellyfinService.findLibraryItem(
   val known = index ?: runCatchingCancellable { loadLibraryIndex() }.getOrNull()
   currentCoroutineContext().ensureActive()
   known?.itemID(kind = kind, imdbID = imdbID)?.let { return it }
-  // the kotlin sdk's getItems has no anyProviderIdEquals, so this sends the same
-  // query getItems would, plus that filter.
+  val rows = libraryRows(kind, "anyProviderIdEquals" to "imdb.$imdbID")
+  // aiostreams ignores this filter and lists any titles, so a row with another
+  // id means the server did not look. its search takes an imdb id.
+  if (rows.none { it.imdbID != imdbID }) return JellyfinService.exactLibraryMatch(rows, kind = kind, imdbID = imdbID)
+  val found = libraryRows(kind, "searchTerm" to imdbID)
+  return JellyfinService.exactLibraryMatch(found, kind = kind, imdbID = imdbID)
+}
+
+// the kotlin sdk's getItems has no anyProviderIdEquals, so this sends the same
+// query getItems would, plus the filter.
+private suspend fun JellyfinService.libraryRows(kind: CatalogKind, filter: Pair<String, String>): List<BaseItemDto> {
   val query = mapOf<String, Any?>(
     "userId" to session.userID.jellyfinUUID(),
     "recursive" to true,
@@ -199,10 +208,9 @@ public suspend fun JellyfinService.findLibraryItem(
     "includeItemTypes" to listOf(if (kind == CatalogKind.movie) BaseItemKind.MOVIE else BaseItemKind.SERIES),
     "fields" to listOf(ItemFields.PROVIDER_IDS),
     "limit" to 2,
-    "anyProviderIdEquals" to "imdb.$imdbID",
+    filter,
   )
-  val result = client.get<BaseItemDtoQueryResult>("/Items", queryParameters = query).content
-  return JellyfinService.exactLibraryMatch(result.items, kind = kind, imdbID = imdbID)
+  return client.get<BaseItemDtoQueryResult>("/Items", queryParameters = query).content.items
 }
 
 public suspend fun JellyfinService.libraryAvailability(entry: CatalogEntry): LibraryAvailability =

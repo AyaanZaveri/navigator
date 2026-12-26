@@ -16,6 +16,18 @@ struct DataServiceTests {
         #expect(try await service.removeFromContinueWatching(itemID: "movie").positionSeconds == 0)
     }
 
+    @Test func findsATitleWhenTheServerIgnoresTheProviderFilter() async throws {
+        let service = mockService()
+        func availability(_ id: String) async throws -> LibraryAvailability {
+            try await service.libraryAvailability(for: CatalogTitle(id: id, kind: .movie, name: "Movie"), index: .init())
+        }
+        #expect(try await availability("tt600") == .available(itemID: "ignored-filter"))
+        // the search answers with another film.
+        #expect(try await availability("tt601") == .missing)
+        // the filter works and finds nothing, so nothing is searched.
+        #expect(try await availability("tt602") == .missing)
+    }
+
     @Test func sdkQueriesCarryUserAndResolveEpisodeRanges() async throws {
         let service = mockService()
         let seasons = try await service.loadSeasons(seriesID: "show")
@@ -286,6 +298,14 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
                 return (200, episodeResult)
             case ("GET", "/Items") where value("anyProviderIdEquals") == "imdb.tt500":
                 return (200, #"{"Items":[{"Id":"show","Type":"Series","ProviderIds":{"Imdb":"tt500"}}]}"#)
+            case ("GET", "/Items") where ["imdb.tt600", "imdb.tt601"].contains(value("anyProviderIdEquals")):
+                return (200, #"{"Items":[{"Id":"popular","Type":"Movie","ProviderIds":{"Imdb":"tt1"}},{"Id":"popular-2","Type":"Movie","ProviderIds":{"Imdb":"tt2"}}]}"#)
+            case ("GET", "/Items") where value("anyProviderIdEquals") == "imdb.tt602": return (200, #"{"Items":[]}"#)
+            case ("GET", "/Items") where value("searchTerm") == "tt600":
+                return (200, #"{"Items":[{"Id":"ignored-filter","Type":"Movie","ProviderIds":{"Imdb":"tt600"}}]}"#)
+            case ("GET", "/Items") where value("searchTerm") == "tt601":
+                return (200, #"{"Items":[{"Id":"popular","Type":"Movie","ProviderIds":{"Imdb":"tt1"}}]}"#)
+            case ("GET", "/Items") where value("searchTerm") == "tt602": return (422, "{}")
             case ("GET", "/Items") where value("searchTerm") == "a+b/c" && value("enableImages") == "true":
                 return (200, #"{"Items":[{"Id":"movie","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt41"}},{"Id":"home","Type":"Movie","Name":"Home video","ImageTags":{"Primary":"p"}},{"Id":"show","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}}]}"#)
             case ("GET", "/Items") where value("limit") == "24" && value("sortBy") == "DateCreated":
