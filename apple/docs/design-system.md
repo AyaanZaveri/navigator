@@ -482,8 +482,10 @@ nothing lies in the gap.
 The loading state is the guide itself with empty tiles and bars for words,
 never a separate skeleton page, because the times are known before the
 channels are. What arrives on screen fades in over the cell that stood for it
-(`Motion.revealTile`). What a scroll brings is there at once: schedules load
-160 rows ahead, and the logos of the next 800 rows wait on disk.
+(`Motion.revealTile`). The pinned logo and the row tint appear together.
+If the guide reuses a row, a late logo cannot replace the new channel's logo.
+The guide loads schedules up to 160 rows ahead. With Automatic on an
+unmetered connection, it also prepares up to 800 nearby logos on disk.
 
 A group never opens empty. The rows of the last group stay for up to 1.2
 seconds, stepped back to 40%, and the new ones dissolve in over them with their

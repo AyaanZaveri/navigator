@@ -3,43 +3,66 @@
 import NavigatorKit
 import SwiftUI
 
-/// The pinned logo and its scrolling programs read the same reveal. Only
-/// this place in the guide observes a change when its logo arrives.
-@MainActor @Observable
+/// A reusable place for a logo. The guide reads it once for both columns.
+@MainActor
 final class LiveLogoDisplay {
-    struct Loaded {
+    /// A request belongs to one channel and logo source. A recycled row gets a
+    /// new request, so an old answer cannot paint over the next channel.
+    @MainActor @Observable final class Request {
         let key: String
+        var result: Loaded?
+
+        init(key: String, cached: LiveLogoTile?) {
+            self.key = key
+            result = cached.map(Loaded.init)
+        }
+    }
+
+    /// A completed lookup can have no picture. Then the tile shows the name.
+    final class Loaded: Sendable {
         let logo: LiveLogoTile?
+        init(_ logo: LiveLogoTile?) { self.logo = logo }
     }
 
-    var loaded: Loaded?
-    // Remember a first draw without a logo. If a prefetch finishes before
-    // the reveal, an unrelated redraw must not put the color there early.
-    @ObservationIgnored var emptyKey: String?
-    /// The logo from memory that is on screen. A better color can arrive for it, and waits until the row is drawn anew.
-    @ObservationIgnored private var held: Loaded?
-    /// The guide's row that was drawn before its channel arrived.
-    @ObservationIgnored private var emptyRow: Int?
+    /// The pinned tile and scrolling cells draw the same immutable result.
+    struct Frame: Equatable, Sendable {
+        let channel: LiveChannel
+        let source: ChannelLogoSource
+        let request: Request
+        let result: Loaded?
 
-    /// Every draw of a row in the guide says whether its channel is there.
-    func draw(_ row: Int, hasChannel: Bool) {
-        if !hasChannel { emptyRow = row } else if emptyRow != row { emptyRow = nil }
+        nonisolated static func == (lhs: Frame, rhs: Frame) -> Bool {
+            lhs.request === rhs.request && lhs.result === rhs.result && lhs.channel == rhs.channel
+        }
     }
 
-    func shown(_ channel: LiveChannel, source: ChannelLogoSource) -> LiveLogoTile? {
-        let key = LiveLogoTiles.key(channel, source) as String
-        if let loaded, loaded.key == key, let logo = loaded.logo { return logo }
-        if let held, held.key == key { return held.logo }
-        guard emptyKey != key else { return nil }
-        // the row was on screen without its channel, so even a logo from memory fades in.
-        if emptyRow != nil {
-            (emptyRow, emptyKey) = (nil, key)
+    private var current: Request?
+    private var emptyRow: Int?
+
+    func frame(at row: Int, channel: LiveChannel?, source: ChannelLogoSource) -> Frame? {
+        guard let channel else {
+            current = nil
+            emptyRow = row
             return nil
         }
-        let known = LiveLogoTiles.shared.cached(channel, source: source)
-        emptyKey = known == nil ? key : nil
-        held = known.map { Loaded(key: key, logo: $0) }
-        return known
+        // A row that was visible before its channel arrived fades in even a cached logo.
+        let waited = emptyRow == row
+        emptyRow = nil
+        return frame(channel, source: source, waited: waited)
+    }
+
+    func frame(_ channel: LiveChannel, source: ChannelLogoSource, waited: Bool = false) -> Frame {
+        let key = LiveLogoTiles.key(channel, source) as String
+        let request: Request
+        if let current, current.key == key {
+            request = current
+        } else {
+            // Sample the cache only on entry. A prefetch must not skip a pending reveal.
+            let cached = waited ? nil : LiveLogoTiles.shared.cached(channel, source: source)
+            request = Request(key: key, cached: cached)
+            current = request
+        }
+        return Frame(channel: channel, source: source, request: request, result: request.result)
     }
 }
 
@@ -52,29 +75,39 @@ struct LiveChannelLogo: View {
     var cornerRadius: CGFloat = Radius.large
     /// A line around the tile, for a page. Over video it only looks like a dark frame.
     var hasEdge = true
-    var guideDisplay: LiveLogoDisplay?
 
     /// The tile before its logo.
     static let emptyColor = Color(LogoTile.base)
     static let edge = Palette.foreground.opacity(0.1)
 
-    @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var ownDisplay = LiveLogoDisplay()
 
-    private var display: LiveLogoDisplay { guideDisplay ?? ownDisplay }
-    private var key: String { LiveLogoTiles.key(channel, settings.channelLogoSource) as String }
+    var body: some View {
+        let frame = ownDisplay.frame(channel, source: settings.channelLogoSource)
+        LiveLogoTileView(frame: frame, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge)
+    }
+}
+
+/// The guide also uses this directly, so the tile never reads a second copy of the row's state.
+struct LiveLogoTileView: View {
+    let frame: LiveLogoDisplay.Frame
+    let size: CGSize
+    var cornerRadius: CGFloat = Radius.large
+    var hasEdge = true
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var channel: LiveChannel { frame.channel }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let logo = display.shown(channel, source: settings.channelLogoSource)
-        let missed = display.loaded?.key == key
+        let logo = frame.result?.logo
         ZStack {
             Color(logo?.tile.color ?? LogoTile.base)
             if let logo {
                 artwork(logo).transition(.opacity)
-            } else if missed {
+            } else if frame.result != nil {
                 Text(channel.name)
                     .navigatorFont(.chip)
                     .foregroundStyle(.white)
@@ -89,8 +122,8 @@ struct LiveChannelLogo: View {
         .clipShape(shape)
         // black tiles on the dark page and white ones on the light page need an
         // edge, also over the guide's gray cells.
-        .overlay { if hasEdge { shape.strokeBorder(Self.edge, lineWidth: 1) } }
-        .task(id: key) { await load() }
+        .overlay { if hasEdge { shape.strokeBorder(LiveChannelLogo.edge, lineWidth: 1) } }
+        .task(id: ObjectIdentifier(frame.request)) { await load() }
         .accessibilityHidden(true)
     }
 
@@ -110,15 +143,15 @@ struct LiveChannelLogo: View {
     }
 
     private func load() async {
-        let source = settings.channelLogoSource, key = key
-        guard display.emptyKey == key else { return }
+        guard frame.result?.logo == nil else { return }
+        let source = frame.source
         // a fling passes hundreds of rows; only the ones that stay load.
         if LiveLogoTiles.shared.cached(channel, source: source) == nil, (try? await Task.sleep(for: .milliseconds(60))) == nil { return }
         // the name stands in after the first try; a row still on screen gets two more.
         for wait in [Duration.seconds(4), .seconds(15), .zero] {
             let found = await LiveLogoTiles.shared.tile(for: channel, source: source, service: app.service)
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : Motion.revealTile) { display.loaded = .init(key: key, logo: found) }
+            withAnimation(reduceMotion ? nil : Motion.revealTile) { frame.request.result = .init(found) }
             if found != nil { return }
             guard wait > .zero, (try? await Task.sleep(for: wait)) != nil else { return }
         }

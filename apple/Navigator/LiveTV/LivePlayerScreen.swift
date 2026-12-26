@@ -204,7 +204,7 @@ private struct LivePlayerContent: View {
             .animation(reduceMotion ? nil : PlayerStyle.ease(model.controlsVisible ? 0.2 : 0.16), value: model.controlsVisible)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-        LiveLight(tint: logo.shown(model.channel, source: settings.channelLogoSource)?.dark, flat: !model.isSettled, alone: model.held == nil || model.slow)
+        LiveLight(tint: logo.frame(model.channel, source: settings.channelLogoSource).result?.logo?.dark, flat: !model.isSettled, alone: model.held == nil || model.slow)
             .opacity(model.pictureUp || model.failed ? 0 : 1)
             .animation(PlayerStyle.ease(0.24), value: model.pictureUp)
 
@@ -418,7 +418,7 @@ private struct LivePlayerContent: View {
             HStack(alignment: .bottom, spacing: 12) {
                 HStack(spacing: Spacing.m) {
                     // the guide's tile, so the channel looks the same in both places.
-                    LiveChannelLogo(channel: model.channel, size: text.tile, cornerRadius: 10, hasEdge: false, guideDisplay: logo)
+                    LiveLogoTileView(frame: logo.frame(model.channel, source: settings.channelLogoSource), size: text.tile, cornerRadius: 10, hasEdge: false)
                         .modifier(fade)
                     VStack(alignment: .leading, spacing: LiveIdentityMetrics.gap) {
                         // the name over the program, as in the guide. it is there from the
