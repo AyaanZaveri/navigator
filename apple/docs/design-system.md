@@ -432,10 +432,13 @@ iOS 26; the custom floating pill is Android only. The system `TabView` is
 that same bar. It becomes the top tab bar on iPad and Apple TV.
 `.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
 
-Library, Live TV, Downloads and Search share one header: `tabRootTitle`,
-`AccountToolbarItem` (or `tabBarRowControls` on iPad) and
-`TabRootLargeTitle`. Controls that stay over the content, such as Live TV's
-groups or Search's field and type chips, start 12 points under the title.
+Library, Live TV, Downloads and Search share `tabRootTitle`. A phone uses
+`AccountToolbarItem` and leaves 12 points above the first controls.
+On iPad, `tabBarRowControls` keeps the buttons level with the tabs. The
+large heading sits 8 points below the center line of the floating tabs.
+The compact heading centers on the tabs.
+The first controls in the page, such as the channel groups or search field,
+keep their position when the title shrinks.
 A filter under a tab's title is always `FilterChip`, never a segmented
 control. There it is `compact`: 36 points tall (`filterHeight`) in a 48-point
 touch target, in a row with `filterChipRow()`, so the page starts higher. A

@@ -65,7 +65,9 @@ struct TabRootTitleModifier: ViewModifier {
                         .frame(maxWidth: room, alignment: .leading)
                         .frame(height: TabRootBar.rowHeight)
                         .padding(.leading, gutter)
-                        .padding(.top, TabBarRow.top)
+                        // Give the large heading more room below the status bar.
+                        // The compact title centers on the tabs as the page scrolls.
+                        .padding(.top, TabBarRow.top + (collapsed ? 0 : Spacing.s))
                         .allowsHitTesting(false)
                         // measured from the top of the screen, as the tab bar is.
                         .ignoresSafeArea(edges: .top)
