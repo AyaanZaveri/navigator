@@ -90,7 +90,7 @@ private struct LiveTVBrowser: View {
         }
         .tabBarRowControls {
             if showsListButton { groupListButton.modifier(OwnGlassCircle(enabled: true)) }
-            Spacer()
+            TabBarRowSpacer()
             AccountPill()
         }
         .sheet(isPresented: $showsGroups) { LiveGroupSheet(live: live) }

@@ -3,8 +3,8 @@ import NavigatorKit
 import SwiftUI
 
 // parity: platform.page-headers
-/// The selected tab names the page on iPad. Keep the row around it for
-/// page actions at the leading edge and the account pill at the trailing edge.
+/// The selected tab names the page on iPad. Page actions sit beside the
+/// account pill when there is room on the trailing side of the tabs.
 /// A phone has its tabs at the bottom, so it keeps a visible heading in the
 /// navigation bar. The heading shrinks in place as the page scrolls.
 struct TabRootTitleModifier: ViewModifier {
@@ -130,7 +130,7 @@ enum TabRootBar {
 
 extension View {
     /// Puts controls on the iPad tab bar row. A single group trails.
-    /// A spacer separates the page action from the account pill.
+    /// TabBarRowSpacer moves the page action across when the tabs need room.
     /// The page's header draws them (`tabRootTitle` or `listPageHeader`),
     /// above its own layers, so they stay on top and take taps. Nothing on
     /// a phone, whose pages keep their buttons in the system bar.
@@ -141,10 +141,11 @@ extension View {
     /// Draws the `tabBarRowControls` of the page inside, on a row whose top
     /// edge is `top` points from the top of the screen and `height` tall,
     /// `gutter` points in from both edges.
-    func tabBarRowControlsHost(top: CGFloat, height: CGFloat, gutter: CGFloat) -> some View {
+    func tabBarRowControlsHost(top: CGFloat, height: CGFloat, gutter: CGFloat, split: Bool = false) -> some View {
         overlayPreferenceValue(TabBarRowControlsKey.self, alignment: .topTrailing) { controls in
             if let controls {
                 controls.view
+                    .environment(\.splitTabBarControls, split)
                     .frame(height: height)
                     .padding(.horizontal, gutter)
                     .padding(.top, top)
@@ -152,6 +153,19 @@ extension View {
                     .ignoresSafeArea(edges: .top)
             }
         }
+    }
+}
+
+private extension EnvironmentValues {
+    @Entry var splitTabBarControls = false
+}
+
+/// Leave the account pill anchored to the grid while the page menu changes sides.
+struct TabBarRowSpacer: View {
+    @Environment(\.splitTabBarControls) private var split
+
+    var body: some View {
+        if split { Spacer() }
     }
 }
 
@@ -249,17 +263,25 @@ private struct TabRootTitleHost: ViewModifier {
     let title: String
     @State private var collapsed = false
     @State private var width: CGFloat = 0
+    // The five tabs measure 432 points at the default text size on iPadOS 27.
+    // Reserve the full set even while the app checks for Live TV.
+    @ScaledMetric(relativeTo: .body) private var tabScale: CGFloat = 1
 
     func body(content: Content) -> some View {
         // every tab root lays out with the poster grid's gutter.
         let gutter = PosterGridLayout(metrics: LayoutMetrics(size: CGSize(width: width, height: 0)), textScale: 1).gutter
+        // Allow for View options or Channel groups, Ask and Account, with
+        // one gap between the glass shapes and another next to the tabs.
+        let tabWidth = 432 * max(1, tabScale)
+        let room = (width - tabWidth) / 2 - gutter
+        let split = room < 3 * TabRootBar.rowHeight + 2 * Spacing.m
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onPreferenceChange(TabRootCollapsedKey.self) { collapsed = $0 }
             .modifier(TabRootTitleModifier(title: title, collapsed: collapsed, gutter: gutter))
             .modifier(TabBarRowEdge())
             // ipad: the page's buttons on the tab bar's row, on the grid's gutter, so the page has one edge.
-            .tabBarRowControlsHost(top: TabBarRow.top, height: TabRootBar.rowHeight, gutter: gutter)
+            .tabBarRowControlsHost(top: TabBarRow.top, height: TabRootBar.rowHeight, gutter: gutter, split: split)
     }
 }
 #endif

@@ -230,7 +230,7 @@ private struct LibraryBrowser: View {
                 LibraryViewOptions(model: model, showsFilters: $showsFilters, ownGlass: true)
             }
             if !model.isPushed {
-                Spacer()
+                TabBarRowSpacer()
                 AccountPill()
             }
         }

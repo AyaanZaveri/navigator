@@ -435,9 +435,11 @@ that same bar. It becomes the top tab bar on iPad and Apple TV.
 Library, Live TV, Downloads and Search share `tabRootTitle`. A phone uses
 `AccountToolbarItem` and leaves 12 points above the first controls.
 On regular-width iPad windows, the selected tab identifies the page.
-Keep the heading for VoiceOver. Put View options or Channel groups at
-the leading edge of the tab row and the account pill at the trailing edge.
-Align both with the grid. A collection keeps Back and its name at the
+Keep the heading for VoiceOver. Center the buttons on the tab row.
+Anchor the account pill to the trailing edge of the grid. Leave 12 points
+between it and View options or Channel groups. If the pair would leave
+less than 12 points beside the tabs, move the page menu to the leading
+edge of the grid. A collection keeps Back and its name at the
 leading edge and View options at the trailing edge.
 
 Leave 24 points from the tabs to the first controls or posters. The system
