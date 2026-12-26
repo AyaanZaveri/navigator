@@ -102,16 +102,16 @@ struct PlayerLayoutTests {
         // The timeline row's touch area stops at the home indicator inset.
         #expect(iPad.chromeBottomPadding == 20)
         #expect(iPad.drawerBottomInset == 20)
-        #expect(iPad.drawerWidth == 549)
-        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 560)
+        #expect(iPad.drawerWidth == 480)
+        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 480)
     }
 
     @Test func tabletDrawerContentsAreLarger() {
         let iPad = metrics(1376, 1032, bottom: 20)
         #expect(iPad.drawerSizes == .roomy)
-        #expect(iPad.drawerWidth == 560)
+        #expect(iPad.drawerWidth == 480)
         #expect(iPad.drawerSizes.rowFont > PlayerDrawerSizes.compact.rowFont)
-        #expect(iPad.drawerSizes.chapterWidth(drawerWidth: iPad.drawerWidth) == 140)
+        #expect(iPad.drawerSizes.chapterWidth(drawerWidth: iPad.drawerWidth) == 120)
         // a phone keeps its sizes in both orientations.
         #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerSizes == .compact)
         #expect(metrics(440, 956, top: 62, bottom: 34, iPhone: true).drawerSizes == .compact)

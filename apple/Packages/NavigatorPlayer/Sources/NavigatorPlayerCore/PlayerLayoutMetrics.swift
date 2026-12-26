@@ -64,14 +64,16 @@ public struct PlayerDrawerSizes: Equatable, Sendable {
         channelLogoWidth: 60, channelLogoHeight: 40, chapterMinWidth: 56, chapterMaxWidth: 96, chapterIconSize: 16,
         progressWidth: 36, progressHeight: 4, stepCircleSize: 36, stepTargetSize: 44, stepIconSize: 16, stepValueWidth: 52)
 
-    /// A tablet is held at arm's length, so everything is about a quarter
-    /// larger, and pictures grow more than text.
+    /// A tablet is held a little farther away than a phone. Rows use Apple's
+    /// 17-point body size, two points over the phone's, and pictures are a
+    /// fifth larger. The width fits a release name and its format on one line
+    /// and leaves about two thirds of a landscape screen to the video.
     public static let roomy = PlayerDrawerSizes(
-        roomy: true, widthLimit: 560, titleFont: 22, sectionFont: 15, rowFont: 19, detailFont: 16, emptyFont: 17,
-        titleHeight: 52, rowHeight: 64, rowPaddingVertical: 10, rowPadding: 12, rowPicturePadding: 8,
-        rowSpacing: 14, rowPictureSpacing: 16, leadingWidth: 26, iconSize: 23, flagSize: 26, checkSize: 22,
-        channelLogoWidth: 90, channelLogoHeight: 60, chapterMinWidth: 96, chapterMaxWidth: 144, chapterIconSize: 22,
-        progressWidth: 48, progressHeight: 5, stepCircleSize: 44, stepTargetSize: 52, stepIconSize: 20, stepValueWidth: 68)
+        roomy: true, widthLimit: 480, titleFont: 20, sectionFont: 13, rowFont: 17, detailFont: 14, emptyFont: 15,
+        titleHeight: 48, rowHeight: 54, rowPaddingVertical: 8, rowPadding: 12, rowPicturePadding: 8,
+        rowSpacing: 12, rowPictureSpacing: 14, leadingWidth: 22, iconSize: 20, flagSize: 22, checkSize: 19,
+        channelLogoWidth: 72, channelLogoHeight: 48, chapterMinWidth: 96, chapterMaxWidth: 120, chapterIconSize: 18,
+        progressWidth: 40, progressHeight: 4, stepCircleSize: 40, stepTargetSize: 48, stepIconSize: 18, stepValueWidth: 60)
 
     /// The short side a window needs for the roomy sizes. Every full iPad
     /// window has it; half of a split iPad screen does not.

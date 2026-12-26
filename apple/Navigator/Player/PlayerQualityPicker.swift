@@ -31,8 +31,6 @@ struct PlayerQualityPicker: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            // the system menu sets its own type; this is its one step up.
-            .controlSize(sizes.roomy ? .large : .regular)
             // the player drawer is always dark, even when the app uses light appearance.
             .environment(\.colorScheme, .dark)
             .foregroundStyle(.white)
