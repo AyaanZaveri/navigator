@@ -44,14 +44,62 @@ object Motion {
   /** The button press curve on solid fallbacks: cubic-bezier(0.33, 1, 0.68, 1). */
   val buttonCurve: Easing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
 
+  /**
+   * SwiftUI's own `.easeOut`, cubic-bezier(0, 0, 0.58, 1), for plain fades: a dim, header glass, a text swap.
+   * [easeOutCurve] is half done after two frames, which suits a move but makes a fade blink.
+   */
+  val systemEaseOutCurve: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+
+  /** SwiftUI's own `.easeIn`, cubic-bezier(0.42, 0, 1, 1), for something that leaves for good. */
+  val systemEaseInCurve: Easing = CubicBezierEasing(0.42f, 0f, 1f, 1f)
+
+  /** SwiftUI's own `.easeInOut`, cubic-bezier(0.42, 0, 0.58, 1), for a color that changes in place. */
+  val systemEaseInOutCurve: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
   /** The ease-out curve over [durationMillis]. */
   fun <T> easeOut(durationMillis: Int): TweenSpec<T> = tween(durationMillis, easing = easeOutCurve)
 
-  /** A SwiftUI-style spring that settles in [durationSeconds], with optional [bounce]. */
-  fun <T> spring(durationSeconds: Float, bounce: Float = 0f): SpringSpec<T> {
+  /** [systemEaseOutCurve] over [durationMillis]. Use it where the swift app writes `.easeOut`, not `Motion.easeOut`. */
+  fun <T> systemEaseOut(durationMillis: Int): TweenSpec<T> = tween(durationMillis, easing = systemEaseOutCurve)
+
+  /** [systemEaseInCurve] over [durationMillis]. */
+  fun <T> systemEaseIn(durationMillis: Int): TweenSpec<T> = tween(durationMillis, easing = systemEaseInCurve)
+
+  /** [systemEaseInOutCurve] over [durationMillis]. */
+  fun <T> systemEaseInOut(durationMillis: Int): TweenSpec<T> = tween(durationMillis, easing = systemEaseInOutCurve)
+
+  /**
+   * A SwiftUI-style spring that settles in [durationSeconds], with optional [bounce].
+   *
+   * It ends once it is within [visibilityThreshold] of its target. The default, 0.01, is right for an opacity or
+   * a scale. A move in px runs on for twice its length to get that close, so pass a threshold in px for it.
+   */
+  fun <T> spring(durationSeconds: Float, bounce: Float = 0f, visibilityThreshold: T? = null): SpringSpec<T> {
     val omega = 2f * PI.toFloat() / durationSeconds
-    return androidx.compose.animation.core.spring(dampingRatio = 1f - bounce, stiffness = omega * omega)
+    return androidx.compose.animation.core.spring(
+      dampingRatio = 1f - bounce,
+      stiffness = omega * omega,
+      visibilityThreshold = visibilityThreshold,
+    )
   }
+
+  /**
+   * A side drawer slides in, in px. As on ios it is a large surface, so it takes 0.45s with no bounce: an
+   * overshoot would pull its edge away from the screen's.
+   */
+  fun drawerOpen(): SpringSpec<Float> = spring(0.45f, visibilityThreshold = 0.5f)
+
+  /**
+   * A drawer or a sheet leaves, faster than it came. It ends [slack] px short of its target, which sits past the
+   * screen's edge, so nobody sees the rest. The page behind then takes taps again after 0.3s, not 0.7s.
+   */
+  fun panelClose(slack: Float): SpringSpec<Float> = spring(0.3f, visibilityThreshold = slack.coerceAtLeast(0.5f))
+
+  /** A drawer the viewer let go of before it closed returns to its place. */
+  fun drawerReturn(): SpringSpec<Float> = spring(0.3f, visibilityThreshold = 0.5f)
+
+  /** The dim behind a drawer. A fade, not a spring: an opacity change shows no spring. */
+  fun drawerDim(shown: Boolean): TweenSpec<Float> = systemEaseOut(if (shown) 300 else 200)
 
   /** Cold artwork, wordmarks and backdrop composites fade in over 300ms. */
   fun <T> reveal(): TweenSpec<T> = easeOut(300)

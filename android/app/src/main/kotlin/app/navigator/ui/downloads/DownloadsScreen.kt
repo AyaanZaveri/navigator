@@ -241,7 +241,7 @@ internal fun DownloadsContent(
           modifier = Modifier.animateItem(
             fadeInSpec = tween(200),
             placementSpec = if (reduceMotion) null else Motion.removal(),
-            fadeOutSpec = tween(200),
+            fadeOutSpec = if (reduceMotion) tween(200) else Motion.removal(),
           ),
         )
       }

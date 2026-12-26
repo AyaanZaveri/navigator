@@ -271,7 +271,7 @@ private fun SubtitlePreview(values: SubtitleAppearanceValues, modifier: Modifier
       modifier = Modifier.fillMaxSize(),
       contentScale = ContentScale.Crop,
     )
-    val scale by animateFloatAsState(values.size.scale.toFloat(), Motion.easeOut(150), label = "subtitle size")
+    val scale by animateFloatAsState(values.size.scale.toFloat(), Motion.systemEaseOut(150), label = "subtitle size")
     Box(
       Modifier
         .fillMaxSize()

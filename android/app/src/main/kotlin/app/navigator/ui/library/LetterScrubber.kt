@@ -51,6 +51,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.LibraryLetterIndex
 import app.navigator.core.LibrarySortOrder
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.outsetShadow
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Motion
@@ -212,7 +213,8 @@ internal fun LetterScrubber(
       visible = callout != null,
       modifier = Modifier
         .align(Alignment.CenterEnd)
-        .padding(end = endInset + 32.dp + Spacing.s)
+        // the shadow's room is part of the popup, so the gap to the strip is that much less.
+        .padding(end = endInset + 32.dp + Spacing.s - CalloutShadowRoom)
         .offset {
           val half = stripHeight.toPx() / 2f
           val y = (fingerY - half).coerceIn(-half + 36.dp.toPx(), half - 36.dp.toPx())
@@ -226,8 +228,11 @@ internal fun LetterScrubber(
       if (callout != null) last = callout
       Box(
         Modifier
+          // room for the shadow inside the fading layer, which would cut it off at the letter's square.
+          .padding(CalloutShadowRoom)
           .size(64.dp)
-          .background(palette.popover, RoundedCornerShape(Radius.card + 4.dp)),
+          .outsetShadow(CalloutRadius, blur = 16.dp, offsetY = 2.dp, color = Color.Black.copy(alpha = 0.18f))
+          .background(palette.popover, RoundedCornerShape(CalloutRadius)),
         contentAlignment = Alignment.Center,
       ) {
         Text(
@@ -240,3 +245,8 @@ internal fun LetterScrubber(
     }
   }
 }
+
+private val CalloutRadius = Radius.card + 4.dp
+
+/** Clear room around the callout for its shadow, which is gone 24dp out. */
+private val CalloutShadowRoom = 24.dp

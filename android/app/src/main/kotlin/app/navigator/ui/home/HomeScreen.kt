@@ -508,12 +508,12 @@ internal fun HomeFeed(
             ContinueCard(
               entry = entry,
               width = metrics.continueWidth,
-              // neighbors close the gap with one critically damped spring (a short ease under
-              // reduce motion); the leaving card only fades, so it eases rather than springs.
+              // the leaving card fades on the spring its neighbors close the gap with, as on ios.
+              // a quicker fade blinked the card out and left a hole. reduce motion uses a short ease.
               modifier = Modifier.animateItem(
                 fadeInSpec = null,
                 placementSpec = if (reduceMotion) tween(200, easing = Motion.easeOutCurve) else Motion.removal(),
-                fadeOutSpec = tween(150, easing = Motion.easeOutCurve),
+                fadeOutSpec = if (reduceMotion) tween(200, easing = Motion.easeOutCurve) else Motion.removal(),
               ),
               remove = { onRemove(entry) },
             )

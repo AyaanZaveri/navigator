@@ -17,9 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
@@ -32,6 +30,7 @@ import app.navigator.core.player.PlayerInsets
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.textShadow
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -141,7 +140,7 @@ fun PlayerSeekFeedback(
           // hangs under the circle without moving it.
           modifier = Modifier.offset(y = diameter.dp / 2 + PlayerSeekFeedbackMetrics.totalGap + 8.dp),
           // no surface behind the total: a soft shadow keeps it readable over a bright picture.
-          style = PlayerType.status.copy(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 2f), blurRadius = 6f)),
+          style = PlayerType.status.copy(shadow = textShadow(alpha = 0.6f, radius = 3.dp, offsetY = 1.dp)),
           color = Color.White,
           maxLines = 1,
           softWrap = false,

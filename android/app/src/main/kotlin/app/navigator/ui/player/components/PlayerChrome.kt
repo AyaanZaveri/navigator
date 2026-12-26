@@ -56,6 +56,7 @@ import app.navigator.core.player.PlayerInsets
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.core.player.PlayerMetadata
 import app.navigator.core.player.PlayerTimelineMath
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import java.time.Instant
 
@@ -267,7 +268,7 @@ fun PlayerStatusPills(
   val currentAdjust by rememberUpdatedState(adjustLevel)
   val adjusting by remember { derivedStateOf { currentAdjust() != null } }
   // opacity only, also with reduce motion: nothing moves, so the fade stays.
-  val adjustFade = PlayerMotion.ease<Float>(PlayerMotion.adjustFade)
+  val adjustFade = Motion.systemEaseOut<Float>(PlayerMotion.adjustFade)
   val statusAlpha by animateFloatAsState(
     targetValue = if (adjusting) 0f else 1f,
     animationSpec = adjustFade,

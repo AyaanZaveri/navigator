@@ -65,6 +65,7 @@ import app.navigator.core.player.PlayerSkipAnchor
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.cardButton
+import app.navigator.ui.components.glassShadow
 import app.navigator.ui.theme.NavigatorTheme
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -185,7 +186,9 @@ object PlayerUpNextMetrics {
  * prompt: "Still watching?" with Continue and Stop, and no countdown.
  *
  * The card blurs the video under a dark veil ([videoGlass]), or is opaque
- * where it cannot.
+ * where it cannot. It fades itself with [opacity]: one layer over the card
+ * and its shadow would cut the shadow off at the card's edge until the fade
+ * ends.
  */
 @Composable
 fun PlayerUpNextCard(
@@ -196,6 +199,7 @@ fun PlayerUpNextCard(
   onDismiss: () -> Unit,
   onStop: () -> Unit,
   modifier: Modifier = Modifier,
+  opacity: () -> Float = { 1f },
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val stillWatching = state.mode == PlayerUpNextMode.stillWatching
@@ -214,6 +218,8 @@ fun PlayerUpNextCard(
   Row(
     modifier
       .width(width)
+      .glassShadow(PlayerUpNextMetrics.radius, alpha = opacity)
+      .graphicsLayer { alpha = opacity() }
       .clip(shape)
       .videoGlass(veil = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
       .padding(PlayerUpNextMetrics.padding)

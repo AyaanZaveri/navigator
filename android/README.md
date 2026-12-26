@@ -43,6 +43,7 @@ Follow [Native sheets and drawers](../DESIGN.md#native-sheets-and-drawers) for e
 
 - Use `FloatingSheet` or `FloatingDrawer`. Do not build another sheet container.
 - Change the glass in `GlassSurface.kt`, never for one surface. Then run `LayeredMaterialTest`, which checks the text contrast.
+- Take motion from `Motion.kt` and the dark glass shadow from `glassShadow` in `GlassSurface.kt`. Compose draws a shadow with a sigma of 0.577 times its radius, and SwiftUI uses the radius itself, so a Swift radius does not copy over.
 - Use `glassMutedForeground` and `glassDestructive` for text directly on glass. Use `mutedForeground` and `destructive` on solid rows and pages.
 
 ## Porting rules

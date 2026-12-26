@@ -619,7 +619,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
           Modifier
             .then(if (request.lift == null) Modifier.fillMaxSize() else Modifier.hugSpan(request, open))
             // the shadow fades on its own, outside the alpha layer, which would clip it to the plate.
-            .menuShadow(radius, darkBlur = 30.dp, darkOffsetY = 10.dp, darkAlpha = 0.32f, alpha = { if (prepared()) 0f else alphas().chrome })
+            .menuShadow(radius, alpha = { if (prepared()) 0f else alphas().chrome })
             .graphicsLayer { alpha = if (prepared()) 0f else alphas().chrome }
             .menuPlate(glass, glassShape, plate, hairline),
         )
@@ -655,7 +655,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
           }
           // the pose layer only moves and scales. the shadow fades on its own and the menu body fades in an
           // inner layer, because a layer below full opacity renders offscreen at its own size and clipped the shadow.
-          .menuShadow(radius, darkBlur = 32.dp, darkOffsetY = 12.dp, darkAlpha = 0.30f, alpha = menuAlpha)
+          .menuShadow(radius, alpha = menuAlpha)
           .graphicsLayer { alpha = menuAlpha() }
           .menuPlate(glass, glassShape, plate, hairline)
           .verticalScroll(rememberScrollState())
@@ -749,19 +749,13 @@ private fun Modifier.menuPlate(glass: LayerBackdrop?, shape: CornerBasedShape, p
 /**
  * The floating shadow of every menu (DESIGN.md "Elevation & Depth", `--shadow-floating`). Light mode
  * is wide and faint, `0 20px 48px` at 10.5% black over a tight `0 3px 10px` at 4.5%, so a menu lifts
- * off a white page without a grey halo. Dark mode keeps its deeper single shadow, because a faint one
- * cannot be seen on a dark page.
+ * off a white page without a grey halo. Dark mode draws [glassShadow], the single shadow iOS puts
+ * under a dark menu.
  */
 @Composable
-internal fun Modifier.menuShadow(
-  corner: Dp,
-  darkBlur: Dp = 20.dp,
-  darkOffsetY: Dp = 6.dp,
-  darkAlpha: Float = 0.24f,
-  alpha: () -> Float = { 1f },
-): Modifier =
+internal fun Modifier.menuShadow(corner: Dp, alpha: () -> Float = { 1f }): Modifier =
   if (NavigatorTheme.isDark) {
-    outsetShadow(corner, blur = darkBlur, offsetY = darkOffsetY, color = Color.Black.copy(alpha = darkAlpha), alpha = alpha)
+    glassShadow(corner, alpha)
   } else {
     outsetShadow(corner, blur = 48.dp, offsetY = 20.dp, color = Color.Black.copy(alpha = 0.105f), alpha = alpha)
       .outsetShadow(corner, blur = 10.dp, offsetY = 3.dp, color = Color.Black.copy(alpha = 0.045f), alpha = alpha)

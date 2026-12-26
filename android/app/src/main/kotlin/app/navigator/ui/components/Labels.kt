@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -58,6 +57,7 @@ import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import app.navigator.ui.theme.textShadow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -92,7 +92,7 @@ fun MetadataLine(
   val style = role.style.copy(
     color = color,
     fontFeatureSettings = "tnum",
-    shadow = if (shadow) Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 6f) else null,
+    shadow = if (shadow) textShadow(alpha = 0.5f, radius = 3.dp) else null,
   )
   val separator = SpanStyle(
     fontWeight = FontWeight.Bold,

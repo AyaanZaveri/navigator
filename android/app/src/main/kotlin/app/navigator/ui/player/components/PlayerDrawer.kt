@@ -54,8 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.ripple
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
@@ -89,6 +87,7 @@ import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.components.GlassShadow
 import app.navigator.ui.components.ProgressCapsule
 import app.navigator.ui.components.ProgressCapsuleGap
 import app.navigator.ui.streams.StreamFormatLogo
@@ -98,7 +97,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** Drawer rules from the expo android `player-drawer.tsx`. */
+/** Drawer rules: the shape from the expo android `player-drawer.tsx`, the motion and the shadow from the swift drawer. */
 object PlayerDrawerMetrics {
   /** The android surface's corner, and the floor for the trailing corners. */
   val radius: Dp = 22.dp
@@ -114,14 +113,11 @@ object PlayerDrawerMetrics {
   /** Chapter frames and channel tiles. */
   val frameRadius: Dp = 6.dp
 
-  /** Opens on a 240ms ease with a 200ms dim; closes on 180ms with a 150ms dim. */
-  const val openMillis: Int = 240
-  const val openDimMillis: Int = 200
-  const val closeMillis: Int = 180
-  const val closeDimMillis: Int = 150
+  /** How far past the screen's edge a closed drawer waits: its shadow must be out of sight too. */
+  val hiddenRoom: Dp = 40.dp
 
-  /** A release faster than this, in dp per second, closes on a spring that keeps the fling. */
-  const val flingVelocity: Float = 200f
+  /** The last part of that way, which a closing drawer skips. */
+  val hiddenSlack: Dp = 8.dp
 
   /** A swipe past this share of the width closes the drawer. */
   const val dismissShare: Float = 0.28f
@@ -150,11 +146,11 @@ val LocalPlayerDrawerSizes = staticCompositionLocalOf { PlayerDrawerSizes.compac
 // parity: player.tracks
 /**
  * The compact floating panel on the trailing side for Audio & subtitles
- * and Chapters. As on the expo android player, it slides in over 240ms
- * while a dim fades in over 200ms, and closes over 180ms (a fling keeps
- * its speed on a critically damped spring); the dim follows a swipe. It
- * blurs the video under a dark veil ([videoGlass]), or is fully opaque
- * where it cannot.
+ * and Chapters. It moves as the swift drawer does: in on a 0.45s spring
+ * with no bounce, out on a 0.3s one that keeps the speed of a fling, over
+ * a dim that fades on its own. The dim follows a swipe. The panel blurs
+ * the video under a dark veil ([videoGlass]), or is fully opaque where it
+ * cannot.
  *
  * Tap outside, swipe right, system Back or the TalkBack dismiss element
  * closes it: it animates out, then calls [onDismiss]. With reduce motion it
@@ -175,7 +171,7 @@ fun PlayerDrawer(
   val scope = rememberCoroutineScope()
   val width = layout.drawerWidth.dp
   val sizes = layout.drawerSizes
-  val slide = with(density) { (width + layout.drawerTrailingInset.dp + 24.dp).toPx() }
+  val slide = with(density) { (width + layout.drawerTrailingInset.dp + PlayerDrawerMetrics.hiddenRoom).toPx() }
   val offset = remember { Animatable(if (reduceMotion) 0f else slide) }
   // the dim is its own value so it can follow a swipe, as on expo.
   val dimValue = remember { Animatable(if (reduceMotion) 1f else 0f) }
@@ -184,28 +180,26 @@ fun PlayerDrawer(
   val widthPx = with(density) { width.toPx() }
   LaunchedEffect(Unit) {
     if (reduceMotion) return@LaunchedEffect
-    launch { dimValue.animateTo(1f, PlayerMotion.ease(PlayerDrawerMetrics.openDimMillis)) }
-    offset.animateTo(0f, PlayerMotion.ease(PlayerDrawerMetrics.openMillis))
+    launch { dimValue.animateTo(1f, Motion.drawerDim(shown = true)) }
+    offset.animateTo(0f, Motion.drawerOpen())
   }
-  val close: (velocity: Float) -> Unit = { velocity ->
+  // null keeps the speed the panel has: a tap can close it while it still slides in.
+  val close: (velocity: Float?) -> Unit = { velocity ->
     if (!closing) {
       closing = true
       scope.launch {
         if (!reduceMotion) {
-          launch { dimValue.animateTo(0f, PlayerMotion.ease(PlayerDrawerMetrics.closeDimMillis)) }
-          val velocityDp = with(density) { velocity.toDp().value }
-          if (velocityDp > PlayerDrawerMetrics.flingVelocity) {
-            // a critically damped spring carries the fling out.
-            offset.animateTo(slide, Motion.spring(0.26f), initialVelocity = velocity)
-          } else {
-            offset.animateTo(slide, PlayerMotion.ease(PlayerDrawerMetrics.closeMillis))
-          }
+          launch { dimValue.animateTo(0f, Motion.drawerDim(shown = false)) }
+          val slack = with(density) { PlayerDrawerMetrics.hiddenSlack.toPx() }
+          // the spring carries a fling out. a finger that turned back at the end still closes the drawer,
+          // so its speed is dropped, or the panel would move in first.
+          offset.animateTo(slide, Motion.panelClose(slack), initialVelocity = velocity?.coerceAtLeast(0f) ?: offset.velocity)
         }
         onDismiss()
       }
     }
   }
-  val dismiss: () -> Unit = { close(0f) }
+  val dismiss: () -> Unit = { close(null) }
   BackHandler(enabled = !closing, onBack = dismiss)
 
   val dismissLabel = stringResource(R.string.player_drawer_dismiss, title)
@@ -257,12 +251,12 @@ fun PlayerDrawer(
             if (PlayerDrawerMetrics.shouldDismiss(offset.value, widthPx, velocityDp)) {
               close(velocity)
             } else {
-              launch { dimValue.animateTo(1f, PlayerMotion.ease(160)) }
-              offset.animateTo(0f, Motion.spring(0.28f), initialVelocity = velocity)
+              launch { dimValue.animateTo(1f, Motion.systemEaseOut(200)) }
+              offset.animateTo(0f, Motion.drawerReturn(), initialVelocity = velocity)
             }
           },
         )
-        .dropShadow(shape, Shadow(radius = 40.dp, color = Color.Black.copy(alpha = 0.45f), offset = DpOffset(0.dp, 16.dp)))
+        .dropShadow(shape, GlassShadow.drop)
         .clip(shape)
         .videoGlass(veil = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
         .semantics { paneTitle = title },
@@ -476,8 +470,9 @@ fun PlayerDrawerRow(
       Text(label, style = PlayerType.drawerRow(sizes), color = if (selected) Color.White else PlayerColors.drawerRow, maxLines = labelLines, overflow = TextOverflow.Ellipsis)
       if (format != null && hasStreamFormatLogo(format)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-          // the same artwork as the stream filters, so a format reads the same everywhere.
-          StreamFormatLogo(format, color = PlayerColors.drawerFormat, lightInk = true, compact = !sizes.roomy)
+          // the same artwork as the stream filters, so a format reads the same everywhere. compact at every
+          // size: the full one is taller than the detail line and spreads its row.
+          StreamFormatLogo(format, color = PlayerColors.drawerFormat, lightInk = true, compact = true)
           // a blank line keeps the row as tall as a text detail when the logo stands alone.
           Text(formatDetail ?: " ", style = PlayerType.drawerDetail(sizes), color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

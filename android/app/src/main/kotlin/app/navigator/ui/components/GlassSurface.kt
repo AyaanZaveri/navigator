@@ -21,8 +21,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
@@ -74,6 +76,29 @@ sealed interface GlassFallback {
   /** A solid fill and no border, for buttons, chips and the dot rail. */
   data class Fill(val color: Color) : GlassFallback
 }
+
+/**
+ * The shadow under dark glass: the player's drawer, its speed menu and Up
+ * Next card, and every menu in dark mode.
+ *
+ * Measured on an iPad, where the system draws the same shadow under a dark
+ * drawer and a dark menu. It is wide and faint: 9% black at the edge, gone
+ * 40dp out. A stronger or a tighter one shows as a dark band beside the
+ * panel when the picture is bright.
+ */
+internal object GlassShadow {
+  /** How soft it is, as the sigma of its blur. A CSS blur is twice this. */
+  val sigma: Dp = 17.dp
+  val offsetY: Dp = 8.dp
+  val color: Color = Color.Black.copy(alpha = 0.185f)
+
+  /** For `Modifier.dropShadow`, which follows a shape with unequal corners. Its radius is the sigma over 0.57735. */
+  val drop: Shadow = Shadow(radius = sigma / 0.57735f, color = color, offset = DpOffset(0.dp, offsetY))
+}
+
+/** Draws [GlassShadow] around a rounded surface. A surface that fades passes its opacity as [alpha]; see [outsetShadow]. */
+internal fun Modifier.glassShadow(corner: Dp, alpha: () -> Float = { 1f }): Modifier =
+  outsetShadow(corner, blur = GlassShadow.sigma * 2, offsetY = GlassShadow.offsetY, color = GlassShadow.color, alpha = alpha)
 
 /** [glassSurface] with explicit colors, for code outside composition. */
 internal fun Modifier.layeredMaterial(
