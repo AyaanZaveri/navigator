@@ -1,6 +1,5 @@
 package app.navigator.ui.player
 
-import androidx.compose.runtime.mutableStateMapOf
 import app.navigator.core.runCatchingCancellable
 import app.navigator.player.AndroidPrefetchNetwork
 import app.navigator.player.StreamMeter
@@ -45,11 +44,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -234,6 +235,10 @@ fun LivePlayerScreen(request: LiveRequest, onDismiss: () -> Unit) {
       leaving = still.picture
       if (leaving == null) curtain.animateTo(1f, tween(CURTAIN_MILLIS, easing = LiveEaseOut))
     }
+    // what covers the video is on the screen first, or one frame would show neither.
+    withFrameNanos { }
+    withFrameNanos { }
+    still.hideVideo()
     window.uncover()
     shown.animateTo(0f, tween(FADE_MILLIS, easing = LiveEaseOut))
     onDismiss()

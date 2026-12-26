@@ -93,6 +93,15 @@ internal class LiveStill(private val player: View) {
     picture = null
   }
 
+  /**
+   * Takes the video off the screen. Its surface ignores the fade of the
+   * layer it is in, so it would stand on the page while the player leaves.
+   * Call it only when something else covers the video.
+   */
+  fun hideVideo() {
+    player.findVideoSurface()?.visibility = View.INVISIBLE
+  }
+
   fun release() {
     clear()
     thread?.quitSafely()
