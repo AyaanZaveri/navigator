@@ -1,6 +1,7 @@
 package app.navigator.core
 
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.junit.jupiter.api.Test
 
 /**
@@ -57,5 +58,19 @@ class ArtworkURLTests {
       ),
       ArtworkURL.hero(title),
     )
+  }
+
+  @Test
+  fun `a preview is the smaller copy of a full size backdrop`() {
+    assertEquals("https://image.tmdb.org/t/p/w1280/a.jpg", ArtworkURL.preview("https://image.tmdb.org/t/p/original/a.jpg"))
+    // already small, so there is nothing quicker to draw first.
+    assertNull(ArtworkURL.preview("https://image.tmdb.org/t/p/w780/a.jpg"))
+    // Metahub serves one file for every backdrop size.
+    assertNull(ArtworkURL.preview("https://images.metahub.space/background/original/tt1/img"))
+    assertEquals(
+      "https://library.example.test/Items/a/Images/Backdrop?tag=t&maxWidth=1280",
+      ArtworkURL.preview("https://library.example.test/Items/a/Images/Backdrop?tag=t&maxWidth=2752"),
+    )
+    assertNull(ArtworkURL.preview("https://library.example.test/Items/a/Images/Backdrop?tag=t&maxWidth=1000"))
   }
 }

@@ -2,6 +2,7 @@ package app.navigator.core
 
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * When to try failed artwork again, from the mobile app's
@@ -147,16 +148,41 @@ public object ArtworkURL {
     return result
   }
 
+  /** The width of [preview]. */
+  private const val PREVIEW_WIDTH = 1280
+
+  /**
+   * A lighter copy of a full-size backdrop, or null when its host has none.
+   * TMDB's originals are 1 to 2.5 MB and the 1280 pixel copy about 200 KB.
+   * A title page draws this one first and the original over it, and a card
+   * on screen loads only this one ahead of time. Metahub's medium and
+   * original backdrops are the same file, so it has no lighter copy.
+   */
+  public fun preview(url: String): String? {
+    val original = "https://image.tmdb.org/t/p/original/"
+    if (url.startsWith(original)) return "https://image.tmdb.org/t/p/w$PREVIEW_WIDTH/" + url.removePrefix(original)
+    val address = url.toHttpUrlOrNull() ?: return null
+    if ("/Images/" !in address.encodedPath) return null
+    val width = address.queryParameter("maxWidth")?.toIntOrNull() ?: return null
+    if (width <= PREVIEW_WIDTH) return null
+    return address.newBuilder().setQueryParameter("maxWidth", PREVIEW_WIDTH.toString()).build().toString()
+  }
+
   /**
    * A TMDB logo at 500 pixels wide for a poster card, in place of the
    * original, which is often thousands of pixels wide. Cards keep many
    * logos decoded in memory, so each must stay small.
    */
   public fun cardLogo(url: String): String {
-    val prefix = "https://image.tmdb.org/t/p/original/"
-    if (!url.startsWith(prefix)) return url
+    val prefix = listOf("original", "w$LOGO_WIDTH").map { "https://image.tmdb.org/t/p/$it/" }.firstOrNull { url.startsWith(it) } ?: return url
     return "https://image.tmdb.org/t/p/w500/" + url.removePrefix(prefix)
   }
+
+  /**
+   * The widest logo a page loads. The largest slot, on a tablet, is about
+   * 1000 pixels wide.
+   */
+  internal const val LOGO_WIDTH: Int = 1280
 
   /**
    * The Home hero's backdrop order on iOS: the title's backdrop, the public

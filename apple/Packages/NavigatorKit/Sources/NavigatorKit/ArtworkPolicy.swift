@@ -116,15 +116,40 @@ public enum ArtworkURL {
         return result
     }
 
+    /// The widest picture a title page draws first.
+    static let previewWidth = 1280
+
+    /// A lighter copy of a full-size backdrop, or nil when its host has none.
+    /// TMDB's originals are 1 to 2.5 MB and the 1280 pixel copy about 200 KB.
+    /// A title page draws this one first and the original over it, and a
+    /// card on screen loads only this one ahead of time. Metahub's medium
+    /// and original backdrops are the same file, so it has no lighter copy.
+    public static func preview(_ url: URL) -> URL? {
+        let text = url.absoluteString
+        let original = "https://image.tmdb.org/t/p/original/"
+        if text.hasPrefix(original) {
+            return URL(string: "https://image.tmdb.org/t/p/w\(previewWidth)/" + text.dropFirst(original.count))
+        }
+        guard url.path().contains("/Images/"), var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let index = components.queryItems?.firstIndex(where: { $0.name == "maxWidth" }),
+              let width = components.queryItems?[index].value.flatMap(Int.init), width > previewWidth else { return nil }
+        components.queryItems?[index].value = String(previewWidth)
+        return components.url
+    }
+
     /// A logo sized for a poster card: TMDB's 500 pixel copy instead of
     /// the original, which is often thousands of pixels wide. Cards keep
     /// many logos decoded in memory, so each must stay small.
     public static func cardLogo(_ url: URL) -> URL {
         let text = url.absoluteString
-        let prefix = "https://image.tmdb.org/t/p/original/"
-        guard text.hasPrefix(prefix) else { return url }
+        let prefixes = ["original", "w\(logoWidth)"].map { "https://image.tmdb.org/t/p/\($0)/" }
+        guard let prefix = prefixes.first(where: text.hasPrefix) else { return url }
         return URL(string: "https://image.tmdb.org/t/p/w500/" + text.dropFirst(prefix.count)) ?? url
     }
+
+    /// The widest logo a page loads. The largest slot, on an iPad, is about
+    /// 1000 pixels wide.
+    static let logoWidth = 1280
 
     /// The Home hero's backdrop order on iOS: the title's backdrop, the public
     /// Metahub backdrop, then a large poster rather than an empty hero.

@@ -212,6 +212,14 @@ class MetadataDataTests {
       """.trimIndent(),
     )
     assertEquals(listOf("/high.png", "/tie-more.png", "/low.png", "/neutral.png"), TMDBClient.rankedLogoPaths(data["logos"]?.rows ?: emptyList()))
+    // a huge original comes as the sized copy, and a small one as it is.
+    val sized = provider("""[{"file_path":"/huge.png","iso_639_1":"en","width":14481}]""")
+    assertEquals("https://image.tmdb.org/t/p/w1280/huge.png", TMDBClient.logo(sized.rows))
+    val small = provider("""[{"file_path":"/small.png","iso_639_1":"en","width":617}]""")
+    assertEquals("https://image.tmdb.org/t/p/original/small.png", TMDBClient.logo(small.rows))
+    for (size in listOf("original", "w1280")) {
+      assertEquals("https://image.tmdb.org/t/p/w500/a.png", ArtworkURL.cardLogo("https://image.tmdb.org/t/p/$size/a.png"))
+    }
     assertEquals("https://image.tmdb.org/t/p/w185/a.png", TMDBClient.imageURL(path = "/a.png", size = "w185"))
     assertNull(TMDBClient.imageURL(path = "a.png", size = "w185"))
   }

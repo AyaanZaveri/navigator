@@ -370,8 +370,14 @@ public class TMDBClient private constructor(
     }
 
     // PNG only: an SVG logo (Severance's best voted) cannot be decoded.
-    private fun logo(rows: List<ProviderJSON>): String? =
-      rankedLogoPaths(rows).asSequence().mapNotNull { artwork("https://image.tmdb.org/t/p/original$it") }.firstOrNull()
+    // some originals are 14,000 pixels wide and 12 MB, so a logo that was the
+    // last thing on the page to arrive. a smaller original stays as it is,
+    // because the sized copy is a larger file.
+    internal fun logo(rows: List<ProviderJSON>): String? {
+      val path = rankedLogoPaths(rows).firstOrNull { artwork("https://image.tmdb.org/t/p/original$it") != null } ?: return null
+      val width = rows.firstOrNull { it["file_path"]?.string == path }?.get("width")?.number ?: 0.0
+      return imageURL(path = path, size = if (width > ArtworkURL.LOGO_WIDTH) "w${ArtworkURL.LOGO_WIDTH}" else "original")
+    }
 
     private data class KeyedLogo(val path: String, val english: Boolean, val votes: List<Double>, val index: Int)
 

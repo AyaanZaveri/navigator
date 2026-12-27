@@ -133,8 +133,13 @@ public struct TMDBClient: Sendable {
     }
 
     // PNG only: an SVG logo (Severance's best voted) cannot be decoded.
-    private static func logo(_ rows: [ProviderJSON]) -> URL? {
-        rankedLogoPaths(rows).lazy.compactMap { artwork("https://image.tmdb.org/t/p/original\($0)") }.first
+    // Some originals are 14,000 pixels wide and 12 MB, so a logo that was
+    // the last thing on the page to arrive. A smaller original stays as it
+    // is, because the sized copy is a larger file.
+    static func logo(_ rows: [ProviderJSON]) -> URL? {
+        guard let path = rankedLogoPaths(rows).first(where: { artwork("https://image.tmdb.org/t/p/original\($0)") != nil }) else { return nil }
+        let width = rows.first { $0["file_path"]?.string == path }?["width"]?.number ?? 0
+        return imageURL(path: path, size: width > Double(ArtworkURL.logoWidth) ? "w\(ArtworkURL.logoWidth)" : "original")
     }
 
     static func rankedLogoPaths(_ rows: [ProviderJSON]) -> [String] {

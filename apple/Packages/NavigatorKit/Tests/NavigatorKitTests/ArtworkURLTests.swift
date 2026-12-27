@@ -41,4 +41,15 @@ struct ArtworkURLTests {
             "https://images.metahub.space/poster/small/tt16995302/img",
         ])
     }
+
+    @Test func aPreviewIsTheSmallerCopyOfAFullSizeBackdrop() {
+        #expect(ArtworkURL.preview(url("https://image.tmdb.org/t/p/original/a.jpg"))?.absoluteString == "https://image.tmdb.org/t/p/w1280/a.jpg")
+        // already small, so there is nothing quicker to draw first.
+        #expect(ArtworkURL.preview(url("https://image.tmdb.org/t/p/w780/a.jpg")) == nil)
+        // Metahub serves one file for every backdrop size.
+        #expect(ArtworkURL.preview(url("https://images.metahub.space/background/original/tt1/img")) == nil)
+        let server = ArtworkURL.preview(url("https://library.example.test/Items/a/Images/Backdrop?tag=t&maxWidth=2752"))
+        #expect(server.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems?.first { $0.name == "maxWidth" }?.value == "1280")
+        #expect(ArtworkURL.preview(url("https://library.example.test/Items/a/Images/Backdrop?tag=t&maxWidth=1000")) == nil)
+    }
 }

@@ -164,6 +164,14 @@ struct MetadataDataTests {
         ]}
         """)
         #expect(TMDBClient.rankedLogoPaths(data["logos"]?.rows ?? []) == ["/high.png", "/tie-more.png", "/low.png", "/neutral.png"])
+        // a huge original comes as the sized copy, and a small one as it is.
+        let sized = try ProviderJSON.decode(Data(#"[{"file_path":"/huge.png","iso_639_1":"en","width":14481}]"#.utf8))
+        #expect(TMDBClient.logo(sized.rows)?.absoluteString == "https://image.tmdb.org/t/p/w1280/huge.png")
+        let small = try ProviderJSON.decode(Data(#"[{"file_path":"/small.png","iso_639_1":"en","width":617}]"#.utf8))
+        #expect(TMDBClient.logo(small.rows)?.absoluteString == "https://image.tmdb.org/t/p/original/small.png")
+        for size in ["original", "w1280"] {
+            #expect(try ArtworkURL.cardLogo(#require(TMDBClient.imageURL(path: "/a.png", size: size))).absoluteString == "https://image.tmdb.org/t/p/w500/a.png")
+        }
         #expect(TMDBClient.imageURL(path: "/a.png", size: "w185")?.absoluteString == "https://image.tmdb.org/t/p/w185/a.png")
         #expect(TMDBClient.imageURL(path: "a.png", size: "w185") == nil)
     }
