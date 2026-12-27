@@ -160,7 +160,8 @@ fun TitleWordmark(
       ) {
         plainLogos.scope.async {
           val found = plainLogos.url(plainTitle, tmdbToken) ?: return@async null
-          if (Wordmark.isPlain(pipeline.wordmark(found, urgent))) found else null
+          // measuring keeps no picture, so load it for the slot too.
+          if (Wordmark.isPlain(pipeline.wordmark(found, urgent)) && pipeline.image(found, urgent) != null) found else null
         }
       } else {
         null
