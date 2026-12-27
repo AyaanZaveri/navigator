@@ -24,6 +24,10 @@ struct ArtworkImage: View {
     var identity: String?
     /// Shows a film icon when nothing loads. Off for full-bleed backdrops.
     var symbol = true
+    /// For the backdrop of an open page: loads ahead of other artwork, and
+    /// draws each source's lighter copy first (`ArtworkURL.preview`) when
+    /// the full one is not on this device yet, then the full one over it.
+    var previews = false
 
     private var onDisplay: ((URL?) -> Void)?
     private var fallback: (() async -> URL?)?
@@ -32,18 +36,21 @@ struct ArtworkImage: View {
     @State private var image: UIImage?
     @State private var exhausted = false
 
-    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true, onDisplay: ((URL?) -> Void)? = nil, fallback: (() async -> URL?)? = nil) {
+    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true, previews: Bool = false, onDisplay: ((URL?) -> Void)? = nil, fallback: (() async -> URL?)? = nil) {
         self.sources = sources
         self.contentMode = contentMode
         self.placeholder = placeholder
         self.reveal = reveal
         self.identity = identity
         self.symbol = symbol
+        self.previews = previews
         self.fallback = fallback
         self.onDisplay = onDisplay
         // Seed from memory so a re-created view draws its artwork on the
         // first frame. Later source changes load in `task(id:)`.
-        _image = State(initialValue: sources.lazy.compactMap { ImagePipeline.shared.cached($0) }.first)
+        _image = State(initialValue: sources.lazy.compactMap { url in
+            ImagePipeline.shared.cached(url) ?? (previews ? ArtworkURL.preview(url).flatMap { ImagePipeline.shared.cached($0) } : nil)
+        }.first)
     }
 
     init(url: URL?, contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true) {
@@ -91,7 +98,17 @@ struct ArtworkImage: View {
 
     /// Loads and draws one source. True ends the search: it drew, or the view moved on.
     private func show(_ url: URL) async -> Bool {
-        guard let loaded = await ImagePipeline.shared.load(url) else { return false }
+        var drewPreview = false
+        if previews, image == nil, let preview = ArtworkURL.preview(url), !ImagePipeline.isOnDisk(url) {
+            drewPreview = await draw(preview)
+            if Task.isCancelled { return true }
+        }
+        // the lighter copy stays when the full one does not load.
+        return await draw(url) || drewPreview
+    }
+
+    private func draw(_ url: URL) async -> Bool {
+        guard let loaded = await ImagePipeline.shared.load(url, urgent: previews) else { return false }
         if Task.isCancelled { return true }
         if loaded.image !== image {
             let animate = reveal && !reduceMotion && !loaded.fromCache && image == nil

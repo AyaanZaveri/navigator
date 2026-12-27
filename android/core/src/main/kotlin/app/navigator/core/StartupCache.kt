@@ -6,7 +6,11 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -67,6 +71,11 @@ public class StartupCache(private val directory: File) {
   // the decoded titles file by revision, so repeated title(...) reads do not
   // read and decode it again. the mutex guards it; a write replaces it.
   private val titleRecords = HashMap<Int, List<TitleRecord>>()
+  private val titlesChanged = HashSet<Int>()
+  private val titleWrites = HashSet<Int>()
+  private val titlesFile = Mutex()
+  private var librarySaves = 0
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   /** The saved Home, or null when there is none, it expired or it belongs to another revision. */
   public suspend fun home(scope: Scope, titleRevision: Int = 0, now: Instant = Instant.now()): LibraryHomeContent? =
@@ -138,11 +147,42 @@ public class StartupCache(private val directory: File) {
     }
     if (encodedSize(merged, CatalogTitle.serializer()) > maxTitleBytes) return@withLock
     records = (listOf(TitleRecord(updatedAt = now, title = merged)) + records).take(maxTitles)
-    val serializer = ListSerializer(TitleRecord.serializer())
-    while (encodedSize(records, serializer) > maxTitlesFileBytes) records = records.dropLast(1)
-    titleRecords.remove(titleRevision)
-    write(records, serializer, file("titles", Scope.publicDiscovery, titleRevision), maxBytes = maxTitlesFileBytes)
     titleRecords[titleRevision] = records
+    titlesChanged += titleRevision
+    scheduleTitlesWrite(titleRevision)
+  }
+
+  /**
+   * Writes the titles file once for all the titles saved close together. It
+   * is up to 4 MB, and a screen of cards saves dozens of titles: a write for
+   * each one kept every lookup waiting behind it. The caller holds the mutex.
+   */
+  private fun scheduleTitlesWrite(revision: Int) {
+    if (!titleWrites.add(revision)) return
+    scope.launch {
+      delay(WRITE_DELAY)
+      mutex.withLock { titleWrites -= revision }
+      writeTitles(revision)
+    }
+  }
+
+  /** Outside the main lock, so a lookup never waits for the encoding. */
+  private suspend fun writeTitles(revision: Int): Unit = titlesFile.withLock {
+    var records = mutex.withLock { if (titlesChanged.remove(revision)) titleRecords[revision] else null } ?: return@withLock
+    val serializer = ListSerializer(TitleRecord.serializer())
+    while (true) {
+      val size = encodedSize(records, serializer)
+      if (size <= maxTitlesFileBytes || records.size <= 1) break
+      // drop the oldest share that is over the limit, not one title at a time.
+      records = records.dropLast(maxOf(1, (records.size.toLong() * (size - maxTitlesFileBytes) / size).toInt()))
+    }
+    // a failed write only means the next launch loads these titles again.
+    runCatchingCancellable { write(records, serializer, file("titles", Scope.publicDiscovery, revision), maxBytes = maxTitlesFileBytes) }
+  }
+
+  /** Writes what is still waiting, without the delay. */
+  internal suspend fun flush() {
+    for (revision in mutex.withLock { titlesChanged.toList() }) writeTitles(revision)
   }
 
   /**
@@ -150,11 +190,15 @@ public class StartupCache(private val directory: File) {
    * revision, by its Jellyfin item ID.
    */
   public suspend fun libraryTitle(id: String, scope: Scope, titleRevision: Int = 0, now: Instant = Instant.now()): LibraryTitleSnapshot? =
-    mutex.withLock { libraryTitles(scope, titleRevision, now).firstOrNull { it.id == id }?.snapshot }
+    mutex.withLock {
+      read(libraryTitleFile(id, scope, titleRevision), LibraryTitleRecord.serializer())
+        ?.takeIf { it.id == id && valid(it.updatedAt, now) }?.snapshot
+    }
 
   /**
-   * Saves a library title page. Keeps the 32 most recent titles. A page
-   * too large to keep whole drops its episodes first.
+   * Saves a library title page. Keeps the most recent titles, one file each,
+   * so a save writes one page and an opening page reads one. A page too large
+   * to keep whole drops its episodes first.
    */
   public suspend fun saveLibraryTitle(
     snapshot: LibraryTitleSnapshot,
@@ -166,11 +210,27 @@ public class StartupCache(private val directory: File) {
     var saved = snapshot
     if (encodedSize(saved, LibraryTitleSnapshot.serializer()) > maxLibraryTitleBytes) saved = saved.copy(episodesBySeason = emptyMap())
     if (encodedSize(saved, LibraryTitleSnapshot.serializer()) > maxLibraryTitleBytes) return@withLock
-    var records = libraryTitles(scope, titleRevision, now).filterNot { it.id == id }
-    records = (listOf(LibraryTitleRecord(id = id, updatedAt = now, snapshot = saved)) + records).take(32)
-    val serializer = ListSerializer(LibraryTitleRecord.serializer())
-    while (encodedSize(records, serializer) > maxFileBytes) records = records.dropLast(1)
-    write(records, serializer, file("library-titles", scope, titleRevision))
+    write(
+      LibraryTitleRecord(id = id, updatedAt = now, snapshot = saved),
+      LibraryTitleRecord.serializer(),
+      libraryTitleFile(id, scope, titleRevision),
+    )
+    librarySaves += 1
+    if (librarySaves % 50 == 1) pruneLibraryTitles()
+  }
+
+  private fun libraryTitleFile(id: String, scope: Scope, revision: Int): File? =
+    file("$LIBRARY_TITLE_PREFIX${id.sha256Hex().take(24)}", scope, revision)
+
+  /**
+   * Deletes the oldest pages past the limit, and the single file older
+   * versions kept every page in.
+   */
+  private suspend fun pruneLibraryTitles(): Unit = withContext(Dispatchers.IO) {
+    val files = directory.listFiles().orEmpty()
+    files.filter { it.name.startsWith("library-titles-") }.forEach { it.delete() }
+    files.filter { it.name.startsWith(LIBRARY_TITLE_PREFIX) }.map { it to it.lastModified() }
+      .sortedByDescending { it.second }.drop(MAX_LIBRARY_TITLES).forEach { it.first.delete() }
   }
 
   public suspend fun clearHome(scope: Scope): Unit = mutex.withLock {
@@ -221,11 +281,6 @@ public class StartupCache(private val directory: File) {
     val updatedAt: Instant,
     val snapshot: LibraryTitleSnapshot,
   )
-
-  private suspend fun libraryTitles(scope: Scope, revision: Int, now: Instant): List<LibraryTitleRecord> {
-    val records = read(file("library-titles", scope, revision), ListSerializer(LibraryTitleRecord.serializer()))
-    return (records ?: emptyList()).filter { valid(it.updatedAt, now) }
-  }
 
   private suspend fun titles(revision: Int, now: Instant): List<TitleRecord> {
     val records = titleRecords[revision]
@@ -307,6 +362,10 @@ public class StartupCache(private val directory: File) {
 
     /** How long a saved entry stays usable, in seconds. */
     public const val maxAge: Double = 7.0 * 24 * 60 * 60
+
+    internal const val MAX_LIBRARY_TITLES = 200
+    private const val LIBRARY_TITLE_PREFIX = "library-title-"
+    private const val WRITE_DELAY = 1_000L
 
     private const val maxFileBytes = 1_600_000
     // the titles file holds more titles than the other files hold records.

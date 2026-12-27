@@ -65,6 +65,37 @@ public class MetadataClient(
     }
   }
 
+  /** A title a page can draw, and whether it came from this device. */
+  public data class PageTitle(val title: CatalogTitle, val isSaved: Boolean)
+
+  /**
+   * The title a page draws first: the copy on this device when it has
+   * everything the page shows, else the provider's. [PageTitle.isSaved]
+   * tells the page to refresh it with [title] after it has drawn.
+   */
+  public suspend fun pageTitle(kind: CatalogKind, imdbID: String): PageTitle? {
+    cachedTitle(kind = kind, imdbID = imdbID)?.takeIf { it.fillsPage }?.let { return PageTitle(it, isSaved = true) }
+    return runCatchingCancellable { title(kind = kind, imdbID = imdbID) }.getOrNull()?.let { PageTitle(it, isSaved = false) }
+  }
+
+  /**
+   * [title] with a show's cast across every season, or null when there is
+   * nothing to add.
+   */
+  public suspend fun addingFullCast(title: CatalogTitle): CatalogTitle? {
+    val tmdbID = title.tmdbID ?: return null
+    if (title.kind != CatalogKind.series) return null
+    val aggregate = runCatchingCancellable { seriesCast(tmdbID = tmdbID) }.getOrNull()
+    if (aggregate.isNullOrEmpty()) return null
+    val regular = title.people.orEmpty()
+    val people = TitlePerson.mergeCast(
+      aggregate = aggregate,
+      regular = regular.filter { it.credit == "Actor" },
+      names = title.castNames.orEmpty(),
+    ) + regular.filter { it.credit != "Actor" }
+    return title.copy(people = people)
+  }
+
   private suspend fun fetchTitle(kind: CatalogKind, imdbID: String): CatalogTitle {
     val selected = titleTMDB ?: return cinemeta.title(kind = kind, imdbID = imdbID)
     val (base, detail) = coroutineScope {

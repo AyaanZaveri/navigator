@@ -176,7 +176,7 @@ fun TitleScreen(route: Route, artwork: TitleArtwork? = null) {
 @Composable
 internal fun LibraryTitleView(item: MediaItem, episode: EpisodeCoordinates?, artwork: TitleArtwork?) {
   val model: TitleModel = viewModel(key = "title-${item.id}") {
-    TitleModel(summary = item, episode = episode, settings = appContainer.settingsStore)
+    TitleModel(summary = item, episode = episode, imdbID = artwork?.imdbID, settings = appContainer.settingsStore)
   }
   TitlePage(model = model, access = null, artwork = artwork)
 }
@@ -227,7 +227,16 @@ internal fun TitlePage(
   // the hero's or card's art came from the source the page opened with; a later settings change drops it.
   val openedRevision = remember { revision }
   val handed = if (openedRevision == revision) artwork else null
-  val logoURL = TitleArtworkRules.logoURL(handed, state.details, state.item, service)
+  val pipeline = ImagePipeline.shared
+  var missingLogos by remember { mutableStateOf(emptySet<String>()) }
+  // without the ones that did not load, so the page moves on to the next source's logo.
+  val logoSources = TitleArtworkRules.logoSources(handed, state.details, state.item, service).filter { it !in missingLogos }
+  val logoURL = logoSources.firstOrNull()
+  LaunchedEffect(logoSources) {
+    // the last one stays, so it can be tried again.
+    if (logoURL == null || logoSources.size < 2 || pipeline == null) return@LaunchedEffect
+    if (pipeline.wordmark(logoURL, urgent = true) == null) missingLogos = missingLogos + logoURL
+  }
   if (onLogo != null) SideEffect { onLogo(logoURL) }
 
   // the stream page this title shows over itself, and whether a version lookup is under way.
@@ -286,13 +295,13 @@ internal fun TitlePage(
             selection = selection,
             logoURL = logoURL,
             plainTitle = TitleArtworkRules.plainLogoTitle(artwork, now),
-            fallbackArtworkURL = TitleArtworkRules.backdropURL(
+            fallbackArtworkURL = TitleArtworkRules.backdropSources(
               handed,
               now.details,
               now.item,
               current,
               metrics.width.value.toDouble() * density,
-            ),
+            ).firstOrNull(),
           )
         else -> router.open(Route.Player(target, mediaSourceID = selection.sources.firstOrNull()?.id))
       }
@@ -332,7 +341,8 @@ internal fun TitlePage(
       selection = choice.selection,
       logoURL = logoURL,
       plainTitle = TitleArtworkRules.plainLogoTitle(artwork, now),
-      fallbackArtworkURL = TitleArtworkRules.backdropURL(handed, now.details, now.item, service, metrics.width.value.toDouble() * density),
+      fallbackArtworkURL = TitleArtworkRules.backdropSources(handed, now.details, now.item, service, metrics.width.value.toDouble() * density)
+        .firstOrNull(),
     )
     streams = base.copy(
       purpose = StreamRequest.Purpose.download,
@@ -364,6 +374,8 @@ internal fun TitlePage(
       access = access,
       notice = notice,
       logoURL = logoURL,
+      // no text title while a logo may still come.
+      waitsForLogo = state.mayFindLogo || logoSources.size > 1,
       backdropSources = { pixels -> TitleArtworkRules.backdropSources(handed, state.details, state.item, service, pixels) },
       plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
       fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
@@ -433,6 +445,7 @@ internal fun TitlePageContent(
   access: CatalogAccess?,
   notice: TitleNotice?,
   logoURL: String?,
+  waitsForLogo: Boolean,
   backdropSources: (Double) -> List<String>,
   plainTitle: PlainLogoTitle?,
   fallbackStill: String?,
@@ -459,7 +472,7 @@ internal fun TitlePageContent(
   val pipeline = ImagePipeline.shared
   var logo by remember(logoURL) { mutableStateOf(logoURL?.let { pipeline?.cachedWordmark(it) }) }
   LaunchedEffect(logoURL) {
-    if (logo == null && logoURL != null) logo = pipeline?.wordmark(logoURL)
+    if (logo == null && logoURL != null) logo = pipeline?.wordmark(logoURL, urgent = true)
   }
   val page = remember(metrics, topInset, logo) { TitlePageGeometry(metrics, topInset, logo) }
   val scroll = rememberScrollState()
@@ -500,6 +513,7 @@ internal fun TitlePageContent(
         backdropSources = backdropSources(maxOf(page.metrics.width.value, page.artworkHeight.value * 16 / 9).toDouble() * density.density),
         plainTitle = plainTitle,
         waitsForPlainTitle = waitsForPlainTitle,
+        waitsForLogo = waitsForLogo,
         overscroll = overscroll,
       )
       TitleDetailsSection(
@@ -626,6 +640,7 @@ private fun TitleHero(
   backdropSources: List<String>,
   plainTitle: PlainLogoTitle?,
   waitsForPlainTitle: Boolean,
+  waitsForLogo: Boolean,
   overscroll: ElasticOverscrollEffect? = null,
 ) {
   val density = LocalDensity.current.density
@@ -660,8 +675,8 @@ private fun TitleHero(
         slot = page.wordmarkSlot,
         plainTitle = plainTitle,
         waitsForPlainTitle = waitsForPlainTitle,
-        // no text title while the details may still bring a logo.
-        waitsForLogo = logoURL == null && state.isLoadingDetails,
+        waitsForLogo = waitsForLogo,
+        urgent = true,
         alignment = if (page.roomy) Alignment.BottomStart else Alignment.BottomCenter,
         canvasWidth = min(page.metrics.width * 0.96f, if (page.roomy) 520.dp else page.metrics.width),
         fallbackRole = TypeRole.detailWordmarkFallback,
@@ -796,6 +811,7 @@ private fun TitleToolbar(
           slot = DpSize(page.compact.width.dp, page.compact.height.dp),
           plainTitle = plainTitle,
           waitsForPlainTitle = waitsForPlainTitle,
+          urgent = true,
           alignment = if (page.tablet) Alignment.CenterStart else Alignment.Center,
           fallbackRole = role,
           fallbackColor = NavigatorTheme.palette.foreground,
@@ -1098,6 +1114,7 @@ private fun PreviewPage(state: TitleState, access: CatalogAccess? = null) {
     access = access,
     notice = null,
     logoURL = null,
+    waitsForLogo = false,
     backdropSources = { emptyList() },
     plainTitle = null,
     fallbackStill = null,

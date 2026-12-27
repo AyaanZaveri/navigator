@@ -64,13 +64,34 @@ public struct MetadataClient: Sendable {
             let title = CatalogTitle.merge(cached, fresh) ?? fresh
             try Task.checkCancellation()
             details?.put(title, revision: titleRevision)
-            try? await cache?.saveTitle(title, titleRevision: titleRevision)
+            // the page has what it needs, so it does not wait for the disk.
+            if let cache { Task { [titleRevision] in try? await cache.saveTitle(title, titleRevision: titleRevision) } }
             return title
         } catch {
             try Task.checkCancellation()
             if let cached = await cachedTitle(kind: kind, imdbID: imdbID) { return cached }
             throw error
         }
+    }
+
+    /// The title a page draws first: the copy on this device when it has
+    /// everything the page shows, else the provider's. `isSaved` tells the
+    /// page to refresh it with `title(kind:imdbID:)` after it has drawn.
+    public func pageTitle(kind: CatalogKind, imdbID: String) async -> (title: CatalogTitle, isSaved: Bool)? {
+        if let saved = await cachedTitle(kind: kind, imdbID: imdbID), saved.fillsPage { return (saved, true) }
+        return (try? await title(kind: kind, imdbID: imdbID)).map { ($0, false) }
+    }
+
+    /// `title` with a show's cast across every season, or nil when there is
+    /// nothing to add.
+    public func addingFullCast(to title: CatalogTitle) async -> CatalogTitle? {
+        guard title.kind == .series, let tmdbID = title.tmdbID,
+              let aggregate = try? await seriesCast(tmdbID: tmdbID), !aggregate.isEmpty else { return nil }
+        let regular = title.people ?? []
+        var title = title
+        title.people = TitlePerson.mergeCast(aggregate: aggregate, regular: regular.filter { $0.credit == "Actor" },
+                                             names: title.castNames ?? []) + regular.filter { $0.credit != "Actor" }
+        return title
     }
 
     private func fetchTitle(kind: CatalogKind, imdbID: String) async throws -> CatalogTitle {

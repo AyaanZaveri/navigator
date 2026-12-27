@@ -9,6 +9,8 @@ import SwiftUI
 /// title shows the server's details and artwork only. With Cinemeta or
 /// TMDB, the server's details wait for the provider's, so the page never
 /// draws one source's logo, backdrop or genres and then swaps to another.
+/// The Rotten Tomatoes score, a show's full cast, related titles and the
+/// movie's collection come after, because they only add to the page.
 ///
 /// A catalog title (signed out, or not in the library) has no Jellyfin
 /// details: the page fills from Cinemeta or TMDB alone, as mobile does.
@@ -53,6 +55,14 @@ final class TitleModel {
     /// The metadata revision a catalog page opened with. Its summary came
     /// from that source, so after a change its artwork is not a fallback.
     private var catalogRevision: Int?
+    /// The IMDb ID the opening card knew, so the provider is asked at the
+    /// same time as the server.
+    private let knownIMDbID: String?
+    /// The provider copy on screen came from this device or an earlier
+    /// visit, so it still needs a refresh.
+    private var providerIsSaved = false
+    /// A catalog page's provider has not answered yet, so a logo may come.
+    private var awaitsCatalog: Bool
 
     /// A season picked in the season menu.
     var chosenSeason: Int?
@@ -64,9 +74,11 @@ final class TitleModel {
     /// never move the rail.
     var railFocus: EpisodeCoordinates?
 
-    init(summary: MediaItem, episode: EpisodeCoordinates? = nil, catalog: CatalogEntry? = nil) {
+    init(summary: MediaItem, episode: EpisodeCoordinates? = nil, catalog: CatalogEntry? = nil, imdbID: String? = nil) {
         self.summary = summary
         self.catalog = catalog
+        knownIMDbID = imdbID.flatMap { $0.hasPrefix("tt") ? $0 : nil }
+        awaitsCatalog = catalog != nil
         chosenSeason = episode?.season
         selectedEpisode = episode
         railFocus = episode
@@ -89,6 +101,11 @@ final class TitleModel {
     var isLoadingDetails: Bool {
         isCatalog ? loadingCatalog : details == nil && !loadFailed
     }
+
+    /// A logo may still come, so the page leaves the name's place empty.
+    /// The text title is only for a title with no logo: text first and then
+    /// a logo reads as a jump.
+    var mayFindLogo: Bool { isCatalog ? awaitsCatalog : details == nil && !loadFailed }
 
     // MARK: Seasons and episodes
 
@@ -201,10 +218,16 @@ final class TitleModel {
     var loadedDetails: TitleDetails? { details }
 
     /// Loads what the page shows first (the details, seasons and episodes)
-    /// and keeps it in memory, without the ratings, related titles and
-    /// season facts that load after.
-    func warm(service: JellyfinService, metadata: MetadataClient) async {
+    /// and keeps it in memory, without the related titles and season facts
+    /// that load after. `extras` adds a provider's Rotten Tomatoes score and
+    /// a show's full cast, one more request each.
+    func warm(service: JellyfinService, metadata: MetadataClient, extras: Bool = true) async {
         await load(service: service, metadata: metadata, warmOnly: true)
+        guard extras, !usesLibraryMetadata, details != nil, !Task.isCancelled else { return }
+        async let rating: Void = loadRating(metadata: metadata)
+        async let cast: Void = refreshProvider(metadata: metadata, fetches: false)
+        _ = await (rating, cast)
+        save(scope: StartupCache.Scope(session: service.session), revision: metadata.titleRevision)
     }
 
     func load(service: JellyfinService, metadata: MetadataClient, warmOnly: Bool = false) async {
@@ -230,13 +253,13 @@ final class TitleModel {
         guard details != nil else { return }
         save(scope: scope, revision: revision)
         if warmOnly { return }
-        // A Rotten Tomatoes score adds a badge. It never replaces the
-        // server's details, so it can load after them.
-        async let rating: Void = usesLibraryMetadata ? loadRating(metadata: metadata) : ()
+        // These only add to the page, so none of them holds it back.
+        async let rating: Void = loadRating(metadata: metadata)
+        async let provider: Void = usesLibraryMetadata ? () : refreshProvider(metadata: metadata, fetches: providerIsSaved)
         // parity: title.recommendations
         async let similar: Void = loadRelated(service: service)
         async let collected: Void = loadCollection(metadata: metadata)
-        _ = await (rating, similar, collected)
+        _ = await (rating, provider, similar, collected)
         save(scope: scope, revision: revision)
         if isSeries, let tmdbID {
             await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
@@ -262,20 +285,56 @@ final class TitleModel {
     }
 
     /// One publish per source: the server's details alone (Jellyfin), or
-    /// with the provider's title, Rotten Tomatoes score and cast already
-    /// merged (Cinemeta or TMDB).
+    /// together with the provider's title (Cinemeta or TMDB). The provider
+    /// copy already on screen or on this device comes first; a refresh
+    /// follows in `refreshProvider`.
     private func loadLibrary(service: JellyfinService, metadata: MetadataClient?) async {
+        let kind: CatalogKind = isSeries ? .series : .movie
+        let shown = details?.metadata
+        let early = shown == nil ? details?.imdbID ?? knownIMDbID : nil
+        async let earlyTitle = Self.pageTitle(metadata, kind: kind, imdbID: early)
         do {
-            var loaded = try await service.loadTitleDetails(id: summary.id, metadata: metadata)
-            // A reload whose provider request failed keeps the provider copy
-            // already on screen instead of falling back to the server's.
-            if metadata != nil, loaded.metadata == nil, details?.metadata != nil { return }
-            loaded.rottenTomatoesRating = loaded.rottenTomatoesRating ?? details?.rottenTomatoesRating
+            var loaded = try await service.loadTitleDetails(id: summary.id)
+            if let metadata {
+                if let shown {
+                    loaded.metadata = shown
+                    providerIsSaved = true
+                } else if let imdbID = loaded.imdbID {
+                    let found = if imdbID == early { await earlyTitle } else { await Self.pageTitle(metadata, kind: kind, imdbID: imdbID) }
+                    loaded.metadata = found?.title
+                    providerIsSaved = found?.isSaved ?? true
+                }
+            }
+            guard !Task.isCancelled else { return }
+            loaded.rottenTomatoesRating = details?.rottenTomatoesRating
             details = loaded
             loadFailed = false
         } catch {
             if details == nil && !Task.isCancelled { loadFailed = true }
         }
+    }
+
+    private static func pageTitle(_ metadata: MetadataClient?, kind: CatalogKind, imdbID: String?) async -> (title: CatalogTitle, isSaved: Bool)? {
+        guard let metadata, let imdbID else { return nil }
+        return await metadata.pageTitle(kind: kind, imdbID: imdbID)
+    }
+
+    /// The provider's fresh copy of a page that drew a saved one, with a
+    /// show's cast across every season. One publish, so the cast on screen
+    /// does not shrink and grow again.
+    private func refreshProvider(metadata: MetadataClient, fetches: Bool) async {
+        guard let imdbID = details?.imdbID else { return }
+        let shown = details?.metadata
+        let fresh = fetches ? try? await metadata.title(kind: isSeries ? .series : .movie, imdbID: imdbID) : nil
+        guard var title = fresh ?? shown else { return }
+        if let full = await metadata.addingFullCast(to: title) {
+            title = full
+        } else if isSeries {
+            title.people = shown?.people ?? title.people
+        }
+        guard !Task.isCancelled, details?.metadata != title else { return }
+        details?.metadata = title
+        providerIsSaved = false
     }
 
     private func loadRating(metadata: MetadataClient) async {
@@ -364,31 +423,36 @@ final class TitleModel {
         }
         catalogRevision = catalogRevision ?? metadata.titleRevision
         loadingCatalog = details?.overview?.isEmpty != false
-        defer { loadingCatalog = false }
+        defer {
+            loadingCatalog = false
+            awaitsCatalog = false
+        }
         if let cached = await metadata.cachedTitle(kind: kind, imdbID: imdbID) {
             apply(CatalogTitle.merge(summary, cached) ?? summary)
             loadingCatalog = false
         }
         async let fresh = try? metadata.title(kind: kind, imdbID: imdbID)
         async let rating = try? metadata.rottenTomatoesRating(kind: kind, imdbID: imdbID)
-        guard var title = await fresh.flatMap({ CatalogTitle.merge(summary, $0) }), !Task.isCancelled else { return }
-        if isSeries, let tmdbID = title.tmdbID,
-           let aggregate = try? await metadata.seriesCast(tmdbID: tmdbID), !aggregate.isEmpty {
-            let regular = title.people ?? []
-            title.people = TitlePerson.mergeCast(aggregate: aggregate, regular: regular.filter { $0.credit == "Actor" },
-                                                 names: title.castNames ?? []) + regular.filter { $0.credit != "Actor" }
-        }
-        apply(title)
-        details?.rottenTomatoesRating = await rating
+        guard let loaded = await fresh.flatMap({ CatalogTitle.merge(summary, $0) }), !Task.isCancelled else { return }
+        apply(loaded)
         loadingCatalog = false
-        let loaded = title
+        awaitsCatalog = false
+        // the score and a show's full cast add to the page; they do not hold it back.
+        async let cast: Void = loadFullCast(loaded, metadata: metadata)
         async let similar = try? metadata.related(to: loaded)
         async let collected: MovieCollection? = isSeries ? nil : try? metadata.movieCollection(for: loaded)
+        if let rating = await rating { details?.rottenTomatoesRating = rating }
+        await cast
         if isSeries, let tmdbID = loaded.tmdbID {
             await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
         }
         relatedCatalog = (await similar ?? []).map { CatalogEntry(title: $0) }
         collection = await collected
+    }
+
+    private func loadFullCast(_ title: CatalogTitle, metadata: MetadataClient) async {
+        guard let full = await metadata.addingFullCast(to: title), !Task.isCancelled else { return }
+        details?.metadata = full
     }
 
     private func apply(_ title: CatalogTitle) {
@@ -402,7 +466,9 @@ final class TitleModel {
 }
 
 /// Library title pages loaded in this launch, by item ID, so a page opened
-/// again draws its details on the first frame. The 48 most recent stay.
+/// again draws its details on the first frame. The most recent stay: enough
+/// for every card on a long iPad Home and a few screens of the Library. At
+/// 48, the last rows pushed out the first ones before they were opened.
 @MainActor
 private enum LibraryTitleMemory {
     static private(set) var saved: [String: (revision: Int, snapshot: LibraryTitleSnapshot)] = [:]
@@ -412,6 +478,6 @@ private enum LibraryTitleMemory {
         saved[id] = (revision, snapshot)
         order.removeAll { $0 == id }
         order.append(id)
-        while order.count > 48 { saved[order.removeFirst()] = nil }
+        while order.count > 240 { saved[order.removeFirst()] = nil }
     }
 }

@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.core.ArtworkSize
 import app.navigator.core.ArtworkURL
+import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogTitle
 import app.navigator.core.JellyfinService
@@ -19,7 +20,8 @@ import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.core.MetadataClient
 import app.navigator.core.TitleDetails
-import app.navigator.core.libraryAvailability
+import app.navigator.core.indexedAvailability
+import app.navigator.core.prepareTitles
 import app.navigator.core.SeerrTitle
 import app.navigator.core.SeerrSession
 import app.navigator.core.SeerrAccount
@@ -28,42 +30,63 @@ import app.navigator.ui.navigation.TitleArtwork
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlin.math.max
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * What a title page draws, so the page [TitlePrefetch] warms and the page
  * itself agree. The default reads the art the card hands over, then the
- * provider title, then the library item. The title screen port replaces
- * [TitlePrefetch.page] with its own rules (`TitleScreen.backdropURL`,
- * `TitleScreen.logoURL`, `TitleModel.warm` and `TitleLayout` in Swift).
+ * provider title, then the library item. `AppContainer.create` replaces
+ * [TitlePrefetch.page] with the title screen's own rules
+ * (`TitleScreen.backdropSources`, `TitleScreen.logoSources`,
+ * `TitleModel.warm` and `TitleLayout` in Swift).
  */
 interface TitlePageWarmer {
-  /** The library page's first load (details, seasons, episodes), kept in memory as its first frame. */
-  suspend fun warm(item: MediaItem, service: JellyfinService, metadata: MetadataClient, revision: Int): TitleDetails? = null
+  /**
+   * The library page's first load (details, seasons, episodes), kept in
+   * memory as its first frame. Null when the details did not load. [imdbID]
+   * is the one the card knew, and [extras] adds a provider's Rotten Tomatoes
+   * score and a show's full cast.
+   */
+  suspend fun warm(
+    item: MediaItem,
+    service: JellyfinService,
+    metadata: MetadataClient,
+    revision: Int,
+    imdbID: String?,
+    extras: Boolean,
+  ): TitleDetails? = null
 
-  /** The backdrop the page draws, at least [pixels] wide. */
-  fun backdropURL(
+  /** True when this library title's page is already in memory for the metadata source. */
+  fun isSaved(id: String, revision: Int): Boolean = false
+
+  /** The backdrops the page may draw, at least [pixels] wide, best first. */
+  fun backdropSources(
     artwork: TitleArtwork?,
     details: TitleDetails?,
-    catalog: CatalogTitle?,
     item: MediaItem,
     service: JellyfinService?,
     pixels: Double,
-  ): String? =
-    artwork?.backdrop
-      ?: (catalog ?: details?.metadata)?.let { ArtworkURL.hero(it).firstOrNull() }
-      ?: item.backdrop?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) }
+  ): List<String> =
+    listOfNotNull(
+      artwork?.backdrop,
+      details?.metadata?.let { ArtworkURL.hero(it).firstOrNull() },
+      item.backdrop?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) },
+    ).distinct()
 
-  /** The logo the page draws. */
-  fun logoURL(artwork: TitleArtwork?, details: TitleDetails?, catalog: CatalogTitle?, item: MediaItem, service: JellyfinService?): String? =
-    artwork?.logo
-      ?: (catalog ?: details?.metadata)?.logo
-      ?: item.logo?.let { service?.imageURL(it, maxWidth = 960) }
+  /** The logos the page may draw, best first. */
+  fun logoSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?): List<String> =
+    listOfNotNull(
+      artwork?.logo,
+      details?.metadata?.logo,
+      item.logo?.let { service?.imageURL(it, maxWidth = 1280) },
+    ).distinct()
 
   /** The title page header size before any title page has been drawn, for a window of [window]. */
   fun estimatedBackdropSize(window: DpSize): DpSize = DpSize(window.width, window.height * 0.62f)
@@ -84,16 +107,21 @@ interface TitlePageWarmer {
  *   connected Seerr server was asked about it too.
  * - A library title: the page's first load through [page]
  *   (`TitlePageWarmer.warm`).
- * - The logo the page will draw, decoded and measured, and its backdrop on
- *   disk. Pressing the card ([pressBegan]) makes the backdrop's blur planes.
+ * - The logo the page will draw, measured, and a lighter copy of its
+ *   backdrop, both on disk. Pressing the card ([pressBegan]) decodes them and
+ *   makes the backdrop's blur planes.
  * - In light mode, the plain logo ([PlainLogos]).
  *
  * Lazy rails and grids compose only the cards near the screen, so a card
- * that appears is about to be seen. Titles load [width] at a time, in the
- * order their cards appear. A card that leaves before its turn is dropped,
- * so cards scrolled past never hold up the ones in view, and so are the
- * oldest requests past [queueLimit]. Each title costs a few requests one time, which keeps TMDB
- * far under its limits.
+ * that appears is about to be seen. Cards that appear together ask the
+ * server for their details in one request (`prepareTitles`). The rest of
+ * each page loads [width] titles at a time, in the order their cards
+ * appeared, and the art follows apart from it. A card that leaves before its
+ * turn is dropped, so cards scrolled past never hold up the ones in view,
+ * and so are the oldest requests past [queueLimit].
+ *
+ * An open title page goes first: no new title and no new art starts while a
+ * page loads ([hold]).
  *
  * Cards use it through [rememberTitlePrefetch]. All state stays on the
  * main thread, as the Swift class is `@MainActor`.
@@ -117,6 +145,11 @@ class TitlePrefetch {
     val seerr: SeerrAccount? = null,
     /** The Seerr connection, or null without one. A new one has something to say about titles already seen. */
     val seerrSession: SeerrSession? = null,
+    /**
+     * Also loads a provider's Rotten Tomatoes score and full cast. Off for a
+     * grid, where a long scroll would spend MDBList's daily limit.
+     */
+    val extras: Boolean = true,
   ) {
     val key: String
       get() {
@@ -125,13 +158,23 @@ class TitlePrefetch {
       }
   }
 
-  /** The title page rules. The title screen port sets its own. */
+  /** The title page rules. The title screen sets its own. */
   var page: TitlePageWarmer = TitlePageWarmer.Default
 
   private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
   private val queue = ArrayDeque<Request>()
-  private var running = 0
+  private val running = HashSet<String>()
+
+  /** How many of the [running] titles still load their details. */
+  private var loadingDetails = 0
+  private var artSlots = artWidth
+  private val artWaiters = ArrayDeque<CompletableDeferred<Unit>>()
   private val finished = HashSet<String>()
+  private var gathering = false
+  private val holds = HashSet<Any>()
+
+  /** The grid cells asked for last, dropped when the grid moves on. */
+  private var gridKeys = emptySet<String>()
 
   /** Library items found for catalog titles, per server. */
   private val libraryItems = HashMap<String, MediaItem>()
@@ -139,16 +182,65 @@ class TitlePrefetch {
   /** Catalog titles the library did not have when their card was on screen. */
   private val missing = HashSet<String>()
 
-  /** The backdrop each warmed page draws, blurred only when its card is pressed. */
+  /** The backdrop each warmed page draws, decoded and blurred only when its card is pressed. */
   private val backdrops = HashMap<String, Pair<String, DpSize>>()
 
+  /** The logo each warmed page draws, or the one still loading for it. Decoded when its card is pressed. */
+  private val logos = HashMap<String, String>()
+
   fun request(request: Request) {
-    if (request.item == null && request.catalog?.id?.startsWith("tt") != true) return
-    if (request.key in finished) return
-    queue.removeAll { it.key == request.key }
+    if (add(request)) gatherAndPump()
+  }
+
+  /**
+   * The titles a grid shows now that it has come to rest. Cells from its
+   * last position that have not started are dropped.
+   */
+  fun showGrid(requests: List<Request>) {
+    val keys = requests.mapTo(HashSet()) { it.key }
+    queue.removeAll { it.key in gridKeys && it.key !in keys }
+    gridKeys = keys
+    if (requests.count(::add) > 0) gatherAndPump()
+  }
+
+  private fun add(request: Request): Boolean {
+    if (request.item == null && request.catalog?.id?.startsWith("tt") != true) return false
+    val key = request.key
+    if (key in finished || key in running) return false
+    queue.removeAll { it.key == key }
     queue.addLast(request)
     while (queue.size > queueLimit) queue.removeFirst()
+    return true
+  }
+
+  private fun gatherAndPump() {
+    if (gathering) return
+    gathering = true
+    scope.launch {
+      delay(GATHER_MILLIS)
+      gathering = false
+      prepareItems()
+      pump()
+    }
+  }
+
+  /** One details request for every waiting library title. */
+  private suspend fun prepareItems() {
+    val service = queue.lastOrNull()?.service ?: return
+    val ids = queue.filter { it.service === service && it.item != null && !page.isSaved(it.item.id, it.revision) }.mapNotNull { it.item?.id }
+    service.prepareTitles(ids)
+  }
+
+  /**
+   * Keeps new titles waiting while a page loads, so its requests and art
+   * have the connection to themselves. Balance it with [release].
+   */
+  fun hold(): Any = Any().also(holds::add)
+
+  fun release(hold: Any) {
+    holds.remove(hold)
     pump()
+    startArt()
   }
 
   /** Drops a request that has not started. */
@@ -156,10 +248,17 @@ class TitlePrefetch {
     queue.removeAll { it.key == request.key }
   }
 
-  /** A card was pressed: make the page backdrop's blur planes while the press and the push run. */
+  /**
+   * A card was pressed: decode its page's logo and backdrop, and make the
+   * blur planes, while the press and the push run. A picture still on its
+   * way moves ahead of the other cards' art.
+   */
   fun pressBegan(request: Request) {
+    logos[request.key]?.let { logo ->
+      scope.launch { if (ImagePipeline.shared?.image(logo, urgent = true) != null) ImagePipeline.shared?.wordmark(logo, urgent = true) }
+    }
     val (url, size) = backdrops[request.key] ?: return
-    scope.launch { ProgressiveArtwork.prewarm(url, ArtworkQuality.full, size, request.density) }
+    scope.launch { ProgressiveArtwork.prewarm(url, ArtworkQuality.full, size, request.density, urgent = true) }
   }
 
   /** The library item found for a catalog title on this server, so its page opens as the library page. */
@@ -175,22 +274,33 @@ class TitlePrefetch {
   fun isMissing(title: CatalogTitle, service: JellyfinService?): Boolean = service != null && libraryKey(title, service) in missing
 
   private fun pump() {
-    while (running < width && queue.isNotEmpty()) {
+    // cards still gathering start after their shared request does.
+    while (holds.isEmpty() && !gathering && loadingDetails < width && queue.isNotEmpty()) {
       val next = queue.removeFirst()
-      if (!finished.add(next.key)) continue
-      running += 1
+      val key = next.key
+      if (!running.add(key)) continue
+      loadingDetails += 1
+      var counted = true
+      fun detailsEnded() {
+        if (!counted) return
+        counted = false
+        loadingDetails -= 1
+        pump()
+      }
       scope.launch {
         try {
-          run(next)
+          // a title that failed gets another chance when its card appears again.
+          if (run(next, ::detailsEnded)) finished.add(key)
         } finally {
-          running -= 1
-          pump()
+          running.remove(key)
+          detailsEnded()
         }
       }
     }
   }
 
-  private suspend fun run(request: Request): Unit = coroutineScope {
+  /** False when the title's details did not load. Calls [detailsEnded] when only the art is left. */
+  private suspend fun run(request: Request, detailsEnded: () -> Unit): Boolean = coroutineScope {
     // the plain logo needs only the imdb id, so it runs alongside.
     val knownTitle = request.catalog?.let { PlainLogoTitle(kind = it.kind, imdbID = it.id, tmdbID = it.tmdbID) }
     val plain = async { warmPlainLogo(knownTitle, request) }
@@ -198,9 +308,9 @@ class TitlePrefetch {
     // a catalog title's provider details and its library item, at once.
     val catalog = request.catalog?.takeIf { it.id.startsWith("tt") }
     val provider = async {
-      catalog ?: return@async null
-      request.metadata.cachedTitle(kind = catalog.kind, imdbID = catalog.id)?.takeIf { it.logo != null }
-        ?: runCatchingCancellable { request.metadata.title(kind = catalog.kind, imdbID = catalog.id) }.getOrNull()
+      // a known library title's page asks the provider itself.
+      if (catalog == null || request.item != null) return@async null
+      runCatchingCancellable { request.metadata.pageTitle(kind = catalog.kind, imdbID = catalog.id) }.getOrNull()?.title
     }
     val found = async {
       request.item ?: run {
@@ -213,7 +323,8 @@ class TitlePrefetch {
     val catalogArt = async {
       val title = provider.await() ?: return@async
       if (found.await() != null) return@async
-      warmArt(request.artwork, details = null, catalog = title, item = title.mediaSummary, request = request)
+      val item = title.mediaSummary
+      warmArt(request.artwork, details = TitleDetails(catalog = title, item = item), item = item, request = request)
     }
 
     // what seerr can do about a missing title. only for a signed-in library: without one the page
@@ -225,26 +336,39 @@ class TitlePrefetch {
     }
 
     // a library title: its page's first load, then the art that page draws.
+    var loaded = true
     val item = found.await()
     val service = request.service
     if (item != null && service != null && (item.kind == MediaKind.movie || item.kind == MediaKind.series)) {
-      val details = runCatchingCancellable { page.warm(item, service, request.metadata, request.revision) }.getOrNull()
-      warmArt(request.artwork, details = details, catalog = null, item = item, request = request)
+      // in memory now, so the page's load does not ask for it again.
+      provider.await()
+      val details = runCatchingCancellable {
+        page.warm(item, service, request.metadata, request.revision, imdbID = catalog?.id, extras = request.extras)
+      }.getOrNull()
+      loaded = details != null
+      detailsEnded()
+      // a grid's item names no logo or backdrop. the page draws the details' ones.
+      warmArt(request.artwork, details = details, item = details?.item ?: item, request = request)
       // a library title learns its imdb id from its details.
       if (knownTitle == null && details != null) {
         val kind = if (item.kind == MediaKind.series) CatalogKind.series else CatalogKind.movie
         warmPlainLogo(PlainLogoTitle(kind = kind, imdbID = details.imdbID, tmdbID = details.tmdbID), request)
       }
+    } else {
+      provider.await()
+      detailsEnded()
     }
     catalogArt.await()
     requests.await()
     plain.await()
+    loaded
   }
 
   private suspend fun findLibraryItem(catalog: CatalogTitle, service: JellyfinService): MediaItem? {
     val key = libraryKey(catalog, service)
     libraryItems[key]?.let { return it }
-    val availability = runCatchingCancellable { service.libraryAvailability(catalog) }.getOrNull()
+    // the index answers for every card at once. asking about one title at a time took a second each.
+    val availability = service.indexedAvailability(catalog)
     if (missing.size > 500) missing.clear()
     if (availability == LibraryAvailability.Missing) missing.add(key) else missing.remove(key)
     val id = (availability as? LibraryAvailability.Available)?.itemID ?: return null
@@ -255,28 +379,49 @@ class TitlePrefetch {
   }
 
   /**
-   * Decodes the page's logo, and downloads its backdrop without keeping it
-   * decoded: a screen of full-size backdrops would fill memory.
+   * Downloads the page's logo and the backdrop's lighter copy, and keeps
+   * neither decoded: a screen of full-size backdrops would fill memory, and
+   * at 2 MB each they took the connection from the page that was opening.
    */
-  private suspend fun warmArt(
-    artwork: TitleArtwork?,
-    details: TitleDetails?,
-    catalog: CatalogTitle?,
-    item: MediaItem,
-    request: Request,
-  ): Unit = coroutineScope {
-    val pipeline = ImagePipeline.shared ?: return@coroutineScope
-    val size = ProgressiveArtwork.lastFullSize ?: page.estimatedBackdropSize(request.window)
-    val pixels = max(size.width.value, size.height.value * 16 / 9).toDouble() * request.density
-    val backdrop = page.backdropURL(artwork, details, catalog, item, request.service, pixels)
-    val logo = page.logoURL(artwork, details, catalog, item, request.service)
-    if (backdrop != null) {
-      if (backdrops.size > 200) backdrops.clear()
-      backdrops[request.key] = backdrop to size
+  private suspend fun warmArt(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, request: Request) {
+    val pipeline = ImagePipeline.shared ?: return
+    val turn = CompletableDeferred<Unit>()
+    artWaiters.addLast(turn)
+    startArt()
+    turn.await()
+    try {
+      coroutineScope {
+        val size = ProgressiveArtwork.lastFullSize ?: page.estimatedBackdropSize(request.window)
+        val pixels = max(size.width.value, size.height.value * 16 / 9).toDouble() * request.density
+        val key = request.key
+        launch {
+          if (logos.size > 200) logos.clear()
+          // a source without this logo answers now, not while the page opens.
+          for (logo in page.logoSources(artwork, details, item, request.service)) {
+            logos[key] = logo
+            if (pipeline.wordmark(logo) != null) break
+            logos.remove(key)
+          }
+        }
+        for (full in page.backdropSources(artwork, details, item, request.service, pixels)) {
+          val backdrop = ArtworkURL.preview(full) ?: full
+          if (backdrops.size > 200) backdrops.clear()
+          backdrops[key] = backdrop to size
+          pipeline.download(backdrop)
+          if (!pipeline.isMissing(backdrop)) break
+        }
+      }
+    } finally {
+      artSlots += 1
+      startArt()
     }
-    val logoTask = async { if (logo != null) pipeline.wordmark(logo) }
-    if (backdrop != null) pipeline.download(backdrop)
-    logoTask.await()
+  }
+
+  private fun startArt() {
+    while (holds.isEmpty() && artSlots > 0 && artWaiters.isNotEmpty()) {
+      artSlots -= 1
+      artWaiters.removeFirst().complete(Unit)
+    }
   }
 
   private suspend fun warmPlainLogo(title: PlainLogoTitle?, request: Request) {
@@ -288,11 +433,94 @@ class TitlePrefetch {
   companion object {
     val shared: TitlePrefetch = TitlePrefetch()
 
-    const val width: Int = 4
-    const val queueLimit: Int = 24
+    /**
+     * Titles loading their details at once. Measured on a cold iPad Home of
+     * 47 cards with TMDB: every page was ready after about 5.7 s with 4, 4 s
+     * with 6 or 8, and 3.3 s with 12, which doubled the peak to 80 TMDB
+     * requests a second. TMDB asks for about 40.
+     */
+    const val width: Int = 8
+
+    /**
+     * More than a wide tablet Home shows. At 24 the first rows, the ones
+     * most likely to be tapped, fell out of the queue during launch.
+     */
+    const val queueLimit: Int = 120
+
+    /**
+     * Titles loading their art at once. Counted apart from the details, so
+     * slow pictures never keep the next title's details waiting.
+     */
+    private const val artWidth = 12
+
+    /** Cards that appear within this time share one details request. */
+    private const val GATHER_MILLIS = 40L
 
     private fun libraryKey(title: CatalogTitle, service: JellyfinService): String =
       "${System.identityHashCode(service)}:${title.kind.rawValue}:${title.id}"
+  }
+}
+
+/** What every title on a screen shares, for making its [TitlePrefetch.Request]. */
+data class TitleRequests(
+  val metadata: MetadataClient,
+  val revision: Int,
+  val service: JellyfinService?,
+  val tmdbToken: String?,
+  val light: Boolean,
+  val density: Float,
+  val window: DpSize,
+  val seerr: SeerrAccount,
+  val seerrSession: SeerrSession?,
+) {
+  fun of(catalog: CatalogTitle?, item: MediaItem?, artwork: TitleArtwork?, extras: Boolean = true): TitlePrefetch.Request =
+    TitlePrefetch.Request(
+      catalog = catalog,
+      item = item,
+      artwork = artwork,
+      metadata = metadata,
+      revision = revision,
+      service = service,
+      tmdbToken = tmdbToken,
+      light = light,
+      density = density,
+      window = window,
+      seerr = seerr,
+      seerrSession = seerrSession,
+      extras = extras,
+    )
+
+  /** A catalog card's request: straight to its library page when the card knows the library has it. */
+  fun of(entry: CatalogEntry, extras: Boolean = true): TitlePrefetch.Request =
+    of(entry.title, item = entry.libraryPageItem, artwork = catalogTitleArtwork(entry.title), extras = extras)
+}
+
+/** The library item behind a card that knows the library has its title, else null. */
+internal val CatalogEntry.libraryPageItem: MediaItem? get() = if (libraryItemID == null) null else homeItem
+
+@Composable
+fun rememberTitleRequests(): TitleRequests {
+  val container = LocalAppContainer.current
+  val settings = container.metadataSettings
+  val service by container.appModel.service.collectAsStateWithLifecycle()
+  val preferences by settings.preferences.collectAsStateWithLifecycle()
+  val revision by settings.titleRevision.collectAsStateWithLifecycle()
+  val light = !NavigatorTheme.palette.isDark
+  val density = LocalDensity.current.density
+  val window = rememberLayoutMetrics().size
+  val seerrSession by container.seerr.session.collectAsStateWithLifecycle()
+  return remember(service, preferences, revision, light, density, window, seerrSession) {
+    TitleRequests(
+      metadata = settings.client,
+      revision = revision,
+      service = service,
+      tmdbToken = preferences.tmdbToken,
+      light = light,
+      density = density,
+      window = window,
+      seerr = container.seerr,
+      seerrSession = seerrSession,
+    )
   }
 }
 
@@ -309,31 +537,8 @@ class TitlePrefetch {
 @Composable
 fun rememberTitlePrefetch(catalog: CatalogTitle?, item: MediaItem? = null, artwork: TitleArtwork? = null): (() -> Unit)? {
   if (LocalInspectionMode.current || (catalog == null && item == null)) return null
-  val container = LocalAppContainer.current
-  val settings = container.metadataSettings
-  val service by container.appModel.service.collectAsStateWithLifecycle()
-  val preferences by settings.preferences.collectAsStateWithLifecycle()
-  val revision by settings.titleRevision.collectAsStateWithLifecycle()
-  val light = !NavigatorTheme.palette.isDark
-  val density = LocalDensity.current.density
-  val window = rememberLayoutMetrics().size
-  val seerrSession by container.seerr.session.collectAsStateWithLifecycle()
-  val request = remember(catalog, item, artwork, service, preferences, revision, light, density, window, seerrSession) {
-    TitlePrefetch.Request(
-      catalog = catalog,
-      item = item,
-      artwork = artwork,
-      metadata = settings.client,
-      revision = revision,
-      service = service,
-      tmdbToken = preferences.tmdbToken,
-      light = light,
-      density = density,
-      window = window,
-      seerr = container.seerr,
-      seerrSession = seerrSession,
-    )
-  }
+  val requests = rememberTitleRequests()
+  val request = remember(requests, catalog, item, artwork) { requests.of(catalog, item, artwork) }
   val prefetch = TitlePrefetch.shared
   // composing is appearing for a lazy cell; leaving composition drops a request that has not started.
   DisposableEffect(request) {

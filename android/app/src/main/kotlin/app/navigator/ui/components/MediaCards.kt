@@ -217,7 +217,7 @@ fun MediaCard(
     }
   }
   val pageArtwork = remember(catalog) { catalog?.let { catalogTitleArtwork(it.title) } }
-  val pressBegan = rememberTitlePrefetch(catalog?.title, item = if (catalog == null) item else null, artwork = pageArtwork)
+  val pressBegan = rememberTitlePrefetch(catalog?.title, item = if (catalog == null) item else catalog.libraryPageItem, artwork = pageArtwork)
 
   fun open() {
     haptics.play(HapticFeedback.selection)
@@ -613,7 +613,7 @@ fun ContinueCard(
   }
   val logo = continueLogo(catalog)
   val pageArtwork = remember(catalog, logo) { catalogTitleArtwork(catalog).copy(logo = logo) }
-  val pressBegan = rememberTitlePrefetch(entry.entry.title, artwork = pageArtwork)
+  val pressBegan = rememberTitlePrefetch(entry.entry.title, item = entry.entry.libraryPageItem, artwork = pageArtwork)
   val zoomID = "continue-${item.id}"
 
   fun open(selectEpisode: Boolean) {

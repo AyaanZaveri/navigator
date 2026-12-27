@@ -205,6 +205,18 @@ public suspend fun JellyfinService.findLibraryItem(
   return JellyfinService.exactLibraryMatch(result.items, kind = kind, imdbID = imdbID)
 }
 
+/**
+ * What the library index says about a title, without asking the server
+ * about that one title. A card on screen uses it; the page it opens still
+ * checks with [libraryAvailability], which also finds a title added in the
+ * last five minutes.
+ */
+public suspend fun JellyfinService.indexedAvailability(title: CatalogTitle): LibraryAvailability {
+  if (!title.id.isIMDbID) return LibraryAvailability.Unknown
+  val index = runCatchingCancellable { loadLibraryIndex() }.getOrNull() ?: return LibraryAvailability.Unknown
+  return index.itemID(kind = title.kind, imdbID = title.id)?.let { LibraryAvailability.Available(itemID = it) } ?: LibraryAvailability.Missing
+}
+
 public suspend fun JellyfinService.libraryAvailability(entry: CatalogEntry): LibraryAvailability =
   entry.libraryItemID?.let { LibraryAvailability.Available(itemID = it) } ?: libraryAvailability(entry.title)
 

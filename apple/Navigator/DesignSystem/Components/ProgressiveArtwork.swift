@@ -1,3 +1,4 @@
+import NavigatorKit
 import SwiftUI
 import UIKit
 
@@ -75,7 +76,14 @@ struct ProgressiveArtwork: View {
         self.reveal = reveal
         self.onReady = onReady
         self.parallax = parallax
-        _displayedURL = State(initialValue: sources.first { ImagePipeline.shared.cached($0) != nil })
+        _displayedURL = State(initialValue: sources.lazy.map(Self.blurSource).first { ImagePipeline.shared.cached($0) != nil })
+    }
+
+    /// The copy of a backdrop to blur: the lighter one while it is in
+    /// memory. Both blur to the same picture, so the planes a card made ahead
+    /// of time stay when the full backdrop takes over.
+    private static func blurSource(_ url: URL) -> URL {
+        ArtworkURL.preview(url).flatMap { ImagePipeline.shared.cached($0) == nil ? nil : $0 } ?? url
     }
 
     private var placeholder: Color {
@@ -89,9 +97,9 @@ struct ProgressiveArtwork: View {
     var body: some View {
         let light = quality != .resume && quality != .poster && colorScheme == .light
         ArtworkImage(sources: sources, placeholder: placeholder,
-                     reveal: reveal, identity: identity, symbol: false) { url in
+                     reveal: reveal, identity: identity, symbol: false, previews: quality == .full) { url in
             if let url {
-                displayedURL = url
+                displayedURL = displayedURL.flatMap { $0 == ArtworkURL.preview(url) ? $0 : nil } ?? Self.blurSource(url)
             } else {
                 onReady?()
             }
@@ -214,8 +222,8 @@ extension ProgressiveArtwork {
 
     /// Downloads `url` and makes its blur planes for a backdrop of `size`,
     /// so a page that draws it later shows it whole on its first frame.
-    static func prewarm(_ url: URL, quality: ArtworkQuality, size: CGSize) async {
-        guard let source = await ImagePipeline.shared.image(for: url) else { return }
+    static func prewarm(_ url: URL, quality: ArtworkQuality, size: CGSize, urgent: Bool = false) async {
+        guard let source = await ImagePipeline.shared.image(for: url, urgent: urgent) else { return }
         let width = BlurPlane.drawnWidth(size: size, source: source.size)
         for layer in quality.layers {
             _ = await ImagePipeline.shared.blurred(url, sigma: layer.sigma, displayWidth: width)

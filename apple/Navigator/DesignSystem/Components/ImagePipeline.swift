@@ -20,12 +20,17 @@ final class ImagePipeline {
     private let images = NSCache<NSURL, UIImage>()
     private let derived = NSCache<NSString, UIImage>()
     private var inFlight: [URL: Task<LoadedImage?, Never>] = [:]
+    /// The loads in `inFlight` that an open page asked for.
+    private var urgent: Set<URL> = []
+    private var downloads: [URL: Task<Void, Never>] = [:]
     private var derivedInFlight: [String: Task<UIImage?, Never>] = [:]
     private var wordmarks: [URL: WordmarkAnalysis] = [:]
     /// Logos, apart from the large artwork, so a screen of backdrops never
     /// pushes them out. They are small.
     private let logos = NSCache<NSURL, UIImage>()
     private var wordmarksInFlight: [URL: Task<WordmarkAnalysis?, Never>] = [:]
+    /// Addresses the server said it has nothing at, and when.
+    private var missing: [URL: Date] = [:]
 
     init() {
         images.totalCostLimit = 256 << 20
@@ -40,30 +45,76 @@ final class ImagePipeline {
         images.object(forKey: url as NSURL) ?? logos.object(forKey: url as NSURL)
     }
 
+    /// Whether `url` answered "not found" in the last hour. Metahub art is
+    /// asked for by IMDb ID with no promise that it exists, so a page skips
+    /// what a card already found missing instead of waiting for it again.
+    func isMissing(_ url: URL) -> Bool {
+        missing[url].map { $0.timeIntervalSinceNow > -3600 } ?? false
+    }
+
+    private func markMissing(_ url: URL) {
+        if missing.count > 2000 { missing.removeAll() }
+        missing[url] = .now
+    }
+
     /// Downloads `url` to the disk cache without decoding it, so a later
-    /// load is a fast disk hit and no memory is spent until then.
+    /// load is a fast disk hit and no memory is spent until then. It runs at
+    /// low priority, behind the art on screen, and a `load` of the same URL
+    /// joins it instead of starting over.
+    func download(_ url: URL) async {
+        guard !url.isFileURL, cached(url) == nil, inFlight[url] == nil else { return }
+        if let task = downloads[url] { return await task.value }
+        let task = Task { await Self.store(url) }
+        downloads[url] = task
+        await task.value
+        downloads[url] = nil
+    }
+
     @concurrent
-    nonisolated func download(_ url: URL) async {
-        guard !url.isFileURL else { return }
-        let request = URLRequest(url: url)
-        guard URLCache.shared.cachedResponse(for: request) == nil else { return }
-        _ = try? await URLSession.shared.data(for: request)
+    private nonisolated static func store(_ url: URL) async {
+        guard !isOnDisk(url) else { return }
+        let answer = try? await URLSession.shared.data(for: URLRequest(url: url), delegate: LowPriority())
+        if isNotFound(answer?.1) { await shared.markMissing(url) }
+    }
+
+    /// Whether a load of `url` needs no network.
+    nonisolated static func isOnDisk(_ url: URL) -> Bool {
+        URLCache.shared.cachedResponse(for: URLRequest(url: url)) != nil
+    }
+
+    private final class LowPriority: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+            task.priority = URLSessionTask.lowPriority
+        }
     }
 
     /// Loads and decodes one image. Concurrent requests for the same URL
     /// share one download. Returns nil on any failure. An image that only
     /// becomes another one does not stay, so it pushes no poster out of memory.
-    func load(_ url: URL, keeps: Bool = true) async -> LoadedImage? {
+    ///
+    /// `urgent` is for the art of a page the user opened. It has its own
+    /// connection and does not join a card's load of the same URL: on one
+    /// connection it waited behind every poster and prefetch of the screen
+    /// it came from.
+    func load(_ url: URL, keeps: Bool = true, urgent: Bool = false) async -> LoadedImage? {
         if let image = cached(url) { return LoadedImage(image: image, fromCache: true) }
-        if let task = inFlight[url] { return await task.value }
+        if let task = inFlight[url], !urgent || self.urgent.contains(url) { return await task.value }
         let task: Task<LoadedImage?, Never> = if let source = PosterCrop.source(of: url) {
             Task { await self.posterCrop(of: source) }
         } else {
-            Task { await Self.fetch(url) }
+            Task { [download = urgent ? nil : downloads[url]] in
+                await download?.value
+                return await Self.fetch(url, session: urgent ? Self.pageSession : .shared)
+            }
         }
         inFlight[url] = task
+        if urgent { self.urgent.insert(url) }
         let loaded = await task.value
-        inFlight[url] = nil
+        // an urgent load may have taken this one's place.
+        if inFlight[url] == task {
+            inFlight[url] = nil
+            self.urgent.remove(url)
+        }
         if keeps, let loaded { images.setObject(loaded.image, forKey: url as NSURL, cost: loaded.image.memoryCost) }
         return loaded
     }
@@ -77,14 +128,21 @@ final class ImagePipeline {
         return await PosterCrop.crop(backdrop)
     }
 
-    func image(for url: URL) async -> UIImage? {
-        await load(url)?.image
+    func image(for url: URL, urgent: Bool = false) async -> UIImage? {
+        await load(url, urgent: urgent)?.image
     }
+
+    /// Shares the disk cache with everything else, but not the connection.
+    private nonisolated static let pageSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = .shared
+        return URLSession(configuration: configuration)
+    }()
 
     /// Downloads through `URLCache.shared` (512 MB on disk, set at launch) and
     /// decodes for display. A disk hit counts as cached.
     @concurrent
-    private nonisolated static func fetch(_ url: URL) async -> LoadedImage? {
+    private nonisolated static func fetch(_ url: URL, session: URLSession = .shared) async -> LoadedImage? {
         let request = URLRequest(url: url)
         let data: Data
         let fromCache: Bool
@@ -97,14 +155,21 @@ final class ImagePipeline {
             data = cachedResponse.data
             fromCache = true
         } else {
-            guard let (body, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200, !Self.isStandIn(response.url) else { return nil }
+            guard let (body, response) = try? await session.data(for: request) else { return nil }
+            guard (response as? HTTPURLResponse)?.statusCode == 200, !Self.isStandIn(response.url) else {
+                if isNotFound(response) { await shared.markMissing(url) }
+                return nil
+            }
             data = body
             fromCache = false
         }
         guard let image = UIImage(data: data) else { return nil }
         let prepared = await image.byPreparingForDisplay() ?? image
         return LoadedImage(image: prepared, fromCache: fromCache)
+    }
+
+    private nonisolated static func isNotFound(_ response: URLResponse?) -> Bool {
+        [404, 410].contains((response as? HTTPURLResponse)?.statusCode)
     }
 
     /// Imgur answers for a deleted picture with one that says so in words.
@@ -163,10 +228,12 @@ final class ImagePipeline {
     }
 
     /// Measures a logo's visible ink and color once per URL.
-    func wordmark(for url: URL) async -> WordmarkAnalysis? {
+    func wordmark(for url: URL, urgent: Bool = false) async -> WordmarkAnalysis? {
         if let analysis = wordmarks[url] { return analysis }
         if let task = wordmarksInFlight[url] { return await task.value }
-        guard let image = await image(for: url) else { return nil }
+        guard let image = await image(for: url, urgent: urgent) else { return nil }
+        // a second reader of the same image may have started measuring it.
+        if let task = wordmarksInFlight[url] { return await task.value }
         logos.setObject(image, forKey: url as NSURL, cost: image.memoryCost)
         let task = Task { await Self.analyze(LoadedImage(image: image, fromCache: true)) }
         wordmarksInFlight[url] = task

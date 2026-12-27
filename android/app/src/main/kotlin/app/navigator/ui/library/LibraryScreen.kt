@@ -114,11 +114,13 @@ import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.TabRootTitle
 import app.navigator.ui.components.TitleCardTarget
+import app.navigator.ui.components.TitlePrefetch
 import app.navigator.ui.components.catalogTitleArtwork
 import app.navigator.ui.components.filterChipHeight
 import app.navigator.ui.components.homeItem
 import app.navigator.ui.components.indicationFrom
 import app.navigator.ui.components.menuDragOnHold
+import app.navigator.ui.components.rememberTitleRequests
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
 import app.navigator.ui.signin.SignInSheet
@@ -133,6 +135,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -462,6 +465,9 @@ private fun ViewOptions(
 
 // MARK: Browser
 
+/** How long the grid rests before the title pages of its cells load. */
+private const val TitleRest = 200L
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed: Boolean, topInset: Dp, blur: BlurTarget) {
@@ -584,6 +590,31 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
       }
     }
 
+    // the title pages of the cells on screen, once the grid rests: long enough that a fling passes by, short
+    // enough to beat a tap.
+    val titleRequests = rememberTitleRequests()
+    val titleRequest = remember(titleRequests) {
+      { item: LibraryGridItem ->
+        val current = titleRequests.service
+        if (current == null || item.isBoxSet) {
+          null
+        } else {
+          titleRequests.of(current.catalogEntry(item, libraryArtwork = titleRequests.metadata.usesLibraryMetadata), extras = false)
+        }
+      }
+    }
+    LaunchedEffect(gridState, store, titleRequest) {
+      snapshotFlow {
+        val titles = gridState.layoutInfo.visibleItemsInfo.filter { it.key is Int }
+        if (titles.isEmpty()) null else (titles.first().index - 1)..(titles.last().index - 1) to pages.value
+      }.distinctUntilChanged().collectLatest { visible ->
+        val (range, loaded) = visible ?: return@collectLatest
+        delay(TitleRest)
+        TitlePrefetch.shared.showGrid(range.mapNotNull { loaded[it / store.pageSize]?.getOrNull(it % store.pageSize)?.let(titleRequest) })
+      }
+    }
+    val pressTitle = remember(titleRequest) { { item: LibraryGridItem -> titleRequest(item)?.let(TitlePrefetch.shared::pressBegan) ?: Unit } }
+
     val fling = rememberLandingFling { distance ->
       val count = total ?: return@rememberLandingFling
       // a short fling stays inside the pages already asked for.
@@ -651,6 +682,7 @@ private fun LibraryBrowser(viewModel: LibraryViewModel, windowHeight: Dp, pushed
           skeletons = screenItems,
           imageURL = imageURL,
           onOpen = open,
+          onPress = pressTitle,
           menuTarget = menuTarget,
           onRetry = model::retry,
           onClearFilters = model::clearFilters,
@@ -786,6 +818,7 @@ private fun LazyGridScope.libraryContent(
   skeletons: Int,
   imageURL: (LibraryGridItem) -> String?,
   onOpen: (LibraryGridItem) -> Unit,
+  onPress: (LibraryGridItem) -> Unit,
   menuTarget: (LibraryGridItem) -> TitleCardTarget?,
   onRetry: () -> Unit,
   onClearFilters: () -> Unit,
@@ -804,9 +837,9 @@ private fun LazyGridScope.libraryContent(
       else -> {
         val count = total ?: 0
         when (phase) {
-          is LibraryPageStore.Phase.Idle, is LibraryPageStore.Phase.Loading -> if (count > 0) gridCells(count, pages, pageSize, layout, imageURL, onOpen, menuTarget) else skeleton()
+          is LibraryPageStore.Phase.Idle, is LibraryPageStore.Phase.Loading -> if (count > 0) gridCells(count, pages, pageSize, layout, imageURL, onOpen, onPress, menuTarget) else skeleton()
           is LibraryPageStore.Phase.Failed -> if (count > 0) {
-            gridCells(count, pages, pageSize, layout, imageURL, onOpen, menuTarget)
+            gridCells(count, pages, pageSize, layout, imageURL, onOpen, onPress, menuTarget)
           } else {
             fullRow("message") {
               LibraryMessage(
@@ -816,7 +849,7 @@ private fun LazyGridScope.libraryContent(
             }
           }
           is LibraryPageStore.Phase.Loaded -> when {
-            count > 0 -> gridCells(count, pages, pageSize, layout, imageURL, onOpen, menuTarget)
+            count > 0 -> gridCells(count, pages, pageSize, layout, imageURL, onOpen, onPress, menuTarget)
             state.preferences.filters.isActive -> fullRow("message") {
               LibraryMessage(stringResource(R.string.library_no_matches_title), stringResource(R.string.library_no_matches_hint)) {
                 PillButton(onClick = onClearFilters, kind = PillKind.secondary, haptic = HapticFeedback.selection, modifier = Modifier.testTag("library-empty-clear-filters")) {
@@ -854,6 +887,7 @@ private fun LazyGridScope.gridCells(
   layout: LibraryGridLayout,
   imageURL: (LibraryGridItem) -> String?,
   onOpen: (LibraryGridItem) -> Unit,
+  onPress: (LibraryGridItem) -> Unit,
   menuTarget: (LibraryGridItem) -> TitleCardTarget?,
 ) {
   // keys are the position, which cannot repeat; one content type, so cells recycle freely.
@@ -861,7 +895,7 @@ private fun LazyGridScope.gridCells(
     // each cell watches only its own slot, so a page landing redraws the cells it filled.
     val item by remember(index, pages) { derivedStateOf { pages.value[index / pageSize]?.getOrNull(index % pageSize) } }
     val url = remember(item, imageURL) { item?.let(imageURL) }
-    LibraryCell(item = item, layout = layout, imageURL = url, onOpen = onOpen, menuTarget = menuTarget)
+    LibraryCell(item = item, layout = layout, imageURL = url, onOpen = onOpen, menuTarget = menuTarget, onPress = onPress)
   }
   // the count comes after the last title, so every title keeps its index-based offset.
   fullRow("count") { LibraryCount(total) }

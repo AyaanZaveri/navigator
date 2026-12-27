@@ -1,4 +1,5 @@
 import Foundation
+import Get
 import JellyfinAPI
 
 public struct TitlePerson: Identifiable, Hashable, Codable, Sendable {
@@ -195,34 +196,12 @@ extension BaseItemDto {
 }
 
 extension JellyfinService {
-    public func loadTitleDetails(id: String, metadata: MetadataClient? = nil) async throws -> TitleDetails {
-        let dto = try await client.send(Paths.getItem(itemID: id, userID: session.userID)).value
-        guard var details = TitleDetails(dto) else { throw ServiceError.noPlayableSource }
-        guard let metadata, let imdb = details.imdbID, let kind = dto.catalogKind else { return details }
-        async let title = try? metadata.title(kind: kind, imdbID: imdb)
-        async let rating = try? metadata.rottenTomatoesRating(kind: kind, imdbID: imdb)
-        details.metadata = await title
-        details.rottenTomatoesRating = await rating
-        if kind == .series, var title = details.metadata,
-           let tmdbID = title.tmdbID,
-           let aggregate = try? await metadata.seriesCast(tmdbID: tmdbID), !aggregate.isEmpty {
-            let regular = title.people ?? []
-            title.people = TitlePerson.mergeCast(aggregate: aggregate, regular: regular.filter { $0.credit == "Actor" },
-                                                 names: title.castNames ?? []) + regular.filter { $0.credit != "Actor" }
-            details.metadata = title
-        }
+    /// The server's details for a title page. The provider's title, a
+    /// Rotten Tomatoes score and a show's full cast come from
+    /// `MetadataClient`, so no slow provider holds the page back.
+    public func loadTitleDetails(id: String) async throws -> TitleDetails {
+        guard let details = TitleDetails(try await titleItem(id: id)) else { throw ServiceError.noPlayableSource }
         try Task.checkCancellation()
-        return details
-    }
-
-    public func loadTitleDetails(for entry: CatalogEntry, metadata: MetadataClient? = nil,
-                                 index: JellyfinLibraryIndex? = nil) async throws -> TitleDetails? {
-        let id: String?
-        if let mapped = entry.libraryItemID { id = mapped }
-        else { id = try await findLibraryItem(kind: entry.title.kind, imdbID: entry.title.id, index: index) }
-        guard let id else { return nil }
-        var details = try await loadTitleDetails(id: id, metadata: metadata)
-        details.metadata = CatalogTitle.merge(entry.title, details.metadata)
         return details
     }
 
@@ -245,27 +224,34 @@ extension JellyfinService {
     public func setPlayed(_ played: Bool, itemID: String) async throws -> LibraryUserData {
         let request = played ? Paths.markPlayedItem(itemID: itemID, userID: session.userID)
             : Paths.markUnplayedItem(itemID: itemID, userID: session.userID)
-        return LibraryUserData(try await client.send(request).value)
+        return try await changeUserData(request)
     }
 
     @discardableResult
     public func setFavorite(_ favorite: Bool, itemID: String) async throws -> LibraryUserData {
         let request = favorite ? Paths.markFavoriteItem(itemID: itemID, userID: session.userID)
             : Paths.unmarkFavoriteItem(itemID: itemID, userID: session.userID)
-        return LibraryUserData(try await client.send(request).value)
+        return try await changeUserData(request)
     }
 
     @discardableResult
     public func setLike(_ likes: Bool?, itemID: String) async throws -> LibraryUserData {
         let request = if let likes { Paths.updateUserItemRating(itemID: itemID, userID: session.userID, isLikes: likes) }
             else { Paths.deleteUserItemRating(itemID: itemID, userID: session.userID) }
-        return LibraryUserData(try await client.send(request).value)
+        return try await changeUserData(request)
+    }
+
+    /// Title pages must not reuse details loaded before this change.
+    private func changeUserData(_ request: Request<UserItemDataDto>) async throws -> LibraryUserData {
+        let changed = try await client.send(request).value
+        await titleItems.clear()
+        return LibraryUserData(changed)
     }
 
     /// Mirrors the store build's server-side reset of the saved resume point.
     @discardableResult
     public func removeFromContinueWatching(itemID: String) async throws -> LibraryUserData {
         let request = Paths.updateItemUserData(itemID: itemID, userID: session.userID, .init(playbackPositionTicks: 0))
-        return LibraryUserData(try await client.send(request).value)
+        return try await changeUserData(request)
     }
 }

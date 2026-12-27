@@ -39,6 +39,13 @@ public struct CatalogTitle: Identifiable, Hashable, Codable, Sendable {
         self.name = name
     }
 
+    /// Whether this copy has what a title page draws, not only what a card
+    /// needs. The disk keeps some long titles without their cast and episodes.
+    var fillsPage: Bool {
+        overview?.nonBlank != nil && backdrop != nil && (people?.isEmpty == false || castNames?.isEmpty == false)
+            && (kind == .movie || episodes?.isEmpty == false)
+    }
+
     /// Only what a poster card draws, so a download's manifest stays small.
     public var cardArt: CatalogTitle {
         var title = CatalogTitle(id: id, kind: kind, name: name)

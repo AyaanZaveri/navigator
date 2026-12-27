@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import app.navigator.core.ArtworkURL
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -132,7 +133,7 @@ fun ProgressiveArtwork(
   val ready by rememberUpdatedState(onReady)
   // a source already in memory draws its planes on the first frame.
   var displayedURL by remember(sources) {
-    mutableStateOf(sources.firstOrNull { ImagePipeline.shared?.isCached(it) == true })
+    mutableStateOf(sources.map(::blurSource).firstOrNull { ImagePipeline.shared?.isCached(it) == true })
   }
   var size by remember { mutableStateOf(DpSize.Zero) }
   val placeholder = when (quality) {
@@ -162,8 +163,16 @@ fun ProgressiveArtwork(
       reveal = reveal,
       identity = identity,
       symbol = false,
+      previews = quality == ArtworkQuality.full,
       outline = false,
-      onDisplay = { url -> if (url != null) displayedURL = url else ready?.invoke() },
+      onDisplay = { url ->
+        if (url == null) {
+          ready?.invoke()
+        } else {
+          val current = displayedURL
+          displayedURL = if (current != null && current == ArtworkURL.preview(url)) current else blurSource(url)
+        }
+      },
     )
     val url = displayedURL
     if (url != null && size.width > 0.dp && size.height > 0.dp) {
@@ -172,6 +181,14 @@ fun ProgressiveArtwork(
     ArtworkScrim(quality = quality, light = light, modifier = Modifier.matchParentSize())
   }
 }
+
+/**
+ * The copy of a backdrop to blur: the lighter one while it is in memory.
+ * Both blur to the same picture, so the planes a card made ahead of time
+ * stay when the full backdrop takes over.
+ */
+private fun blurSource(url: String): String =
+  ArtworkURL.preview(url)?.takeIf { ImagePipeline.shared?.isCached(it) == true } ?: url
 
 /** One source, as `ProgressiveArtwork(url:)`. */
 @Composable
@@ -201,9 +218,9 @@ object ProgressiveArtwork {
    * Downloads [url] and makes its blur planes for a backdrop of [size], so
    * a page that draws it later shows it whole on its first frame.
    */
-  suspend fun prewarm(url: String, quality: ArtworkQuality, size: DpSize, density: Float) {
+  suspend fun prewarm(url: String, quality: ArtworkQuality, size: DpSize, density: Float, urgent: Boolean = false) {
     val pipeline = ImagePipeline.shared ?: return
-    pipeline.image(url) ?: return
+    pipeline.image(url, urgent) ?: return
     coroutineScope {
       quality.layers.map { layer -> async { pipeline.blurred(url, layer.sigma, size, density) } }.awaitAll()
     }

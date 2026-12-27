@@ -17,8 +17,9 @@ import UIKit
 ///   draws inverted in white, so it does not vanish into the dark. See
 ///   `Wordmark.treatment(_:light:)` and `Wordmark.wantsPlainVariant(_:)`.
 /// - The title text shows only when there is no logo or every load failed.
-///   With `waitsForLogo`, a missing URL shows nothing until the caller knows
-///   no logo is coming, so the text never flashes before a late logo.
+///   With `waitsForLogo`, a missing URL or a logo that does not load shows
+///   nothing until the caller knows no other logo is coming. Text first and
+///   then a logo reads as a sudden jump, so the text never comes before one.
 /// - VoiceOver reads it as one heading with the title's name.
 struct TitleWordmark: View {
     let url: URL?
@@ -30,6 +31,8 @@ struct TitleWordmark: View {
     var waitsForPlainTitle = false
     /// True while a logo URL may still arrive (the details are loading).
     var waitsForLogo = false
+    /// An open page's logo, which loads ahead of other artwork.
+    var urgent = false
     let slot: CGSize
     /// Where the visible ink sits in the slot. `.bottomLeading` on wide
     /// layouts, `.bottom` when centered.
@@ -50,6 +53,8 @@ struct TitleWordmark: View {
     /// The plain logo light mode draws in place of a colored one.
     @State private var plain: Loaded?
     @State private var failed = false
+    /// The logo that did not load.
+    @State private var missingURL: URL?
     @State private var visible: Bool
 
     private struct Loaded {
@@ -64,6 +69,7 @@ struct TitleWordmark: View {
         plainTitle: PlainLogoTitle? = nil,
         waitsForPlainTitle: Bool = false,
         waitsForLogo: Bool = false,
+        urgent: Bool = false,
         slot: CGSize,
         alignment: UnitPoint = .bottom,
         canvasWidth: CGFloat? = nil,
@@ -76,6 +82,7 @@ struct TitleWordmark: View {
         self.plainTitle = plainTitle
         self.waitsForPlainTitle = waitsForPlainTitle
         self.waitsForLogo = waitsForLogo
+        self.urgent = urgent
         self.slot = slot
         self.alignment = alignment
         self.canvasWidth = canvasWidth
@@ -117,9 +124,9 @@ struct TitleWordmark: View {
             .task(id: LoadKey(url: url, light: colorScheme == .light, plainKey: plainTitle?.key, waitsForPlainTitle: waitsForPlainTitle)) {
                 await load()
             }
-            .onChange(of: waitsForLogo) {
-                // The details came without a logo: show the title text.
-                if !waitsForLogo, url == nil { reveal() }
+            .onChange(of: !waitsForLogo && (url == nil || missingURL == url)) { _, noLogo in
+                // No source has a logo that loads: show the title text.
+                if noLogo { reveal() }
             }
     }
 
@@ -198,7 +205,7 @@ struct TitleWordmark: View {
         let inMemory = ImagePipeline.shared.cached(url) != nil
         var attempt = 0
         while !Task.isCancelled {
-            if let image = await ImagePipeline.shared.image(for: url) {
+            if let image = await ImagePipeline.shared.image(for: url, urgent: urgent) {
                 let analysis = await ImagePipeline.shared.wordmark(for: url)
                 guard !Task.isCancelled else { return }
                 let primary = Loaded(url: url, image: image, analysis: analysis)
@@ -221,7 +228,8 @@ struct TitleWordmark: View {
             }
             guard loaded == nil, plain == nil else { return }
             failed = true
-            reveal()
+            // the text shows from here, unless another source may still have a logo.
+            missingURL = url
             guard let delay = ArtworkRetry.delay(attempt: attempt, identity: url.absoluteString) else { return }
             attempt += 1
             try? await Task.sleep(for: delay)

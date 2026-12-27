@@ -3,8 +3,6 @@ package app.navigator.core
 import java.text.Normalizer
 import java.time.Instant
 import kotlin.math.roundToInt
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
@@ -14,6 +12,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.LocationType
 import org.jellyfin.sdk.model.api.UpdateUserItemDataDto
+import org.jellyfin.sdk.model.api.UserItemDataDto
 
 @Serializable
 public data class TitlePerson(
@@ -256,45 +255,15 @@ internal val BaseItemDto.looksLikeLiveChannel: Boolean
   get() = type == BaseItemKind.MOVIE && providerIds.isNullOrEmpty() && productionYear == null && premiereDate == null &&
     runTimeTicks == null && (primaryImageAspectRatio ?: 0.0) >= 1
 
-public suspend fun JellyfinService.loadTitleDetails(id: String, metadata: MetadataClient? = null): TitleDetails {
-  val dto = client.libraryApi.getItem(itemId = id.jellyfinUUID(), userId = session.userID.jellyfinUUID()).content
-  var details = TitleDetails(dto) ?: throw JellyfinService.ServiceError.NoPlayableSource
-  if (metadata == null) return details
-  val imdb = details.imdbID ?: return details
-  val kind = dto.catalogKind ?: return details
-  details = coroutineScope {
-    val title = async { runCatchingCancellable { metadata.title(kind = kind, imdbID = imdb) }.getOrNull() }
-    val rating = async { runCatchingCancellable { metadata.rottenTomatoesRating(kind = kind, imdbID = imdb) }.getOrNull() }
-    details.copy(metadata = title.await(), rottenTomatoesRating = rating.await())
-  }
-  val title = details.metadata
-  val tmdbID = title?.tmdbID
-  if (kind == CatalogKind.series && title != null && tmdbID != null) {
-    val aggregate = runCatchingCancellable { metadata.seriesCast(tmdbID = tmdbID) }.getOrNull()
-    if (aggregate != null && aggregate.isNotEmpty()) {
-      val regular = title.people ?: emptyList()
-      val people = TitlePerson.mergeCast(
-        aggregate = aggregate,
-        regular = regular.filter { it.credit == "Actor" },
-        names = title.castNames ?: emptyList(),
-      ) + regular.filter { it.credit != "Actor" }
-      details = details.copy(metadata = title.copy(people = people))
-    }
-  }
+/**
+ * The server's details for a title page. The provider's title, a Rotten
+ * Tomatoes score and a show's full cast come from [MetadataClient], so no
+ * slow provider holds the page back.
+ */
+public suspend fun JellyfinService.loadTitleDetails(id: String): TitleDetails {
+  val details = TitleDetails(titleItem(id)) ?: throw JellyfinService.ServiceError.NoPlayableSource
   currentCoroutineContext().ensureActive()
   return details
-}
-
-public suspend fun JellyfinService.loadTitleDetails(
-  entry: CatalogEntry,
-  metadata: MetadataClient? = null,
-  index: JellyfinLibraryIndex? = null,
-): TitleDetails? {
-  val id = entry.libraryItemID
-    ?: findLibraryItem(kind = entry.title.kind, imdbID = entry.title.id, index = index)
-    ?: return null
-  val details = loadTitleDetails(id = id, metadata = metadata)
-  return details.copy(metadata = CatalogTitle.merge(entry.title, details.metadata))
 }
 
 public suspend fun JellyfinService.loadRelatedItems(id: String, limit: Int = 12): List<MediaItem> {
@@ -328,7 +297,7 @@ public suspend fun JellyfinService.setPlayed(played: Boolean, itemID: String): L
   } else {
     client.userDataApi.markUnplayedItem(itemId = itemUUID, userId = userUUID)
   }
-  return LibraryUserData(response.content)
+  return changedUserData(response.content)
 }
 
 public suspend fun JellyfinService.setFavorite(favorite: Boolean, itemID: String): LibraryUserData {
@@ -339,7 +308,7 @@ public suspend fun JellyfinService.setFavorite(favorite: Boolean, itemID: String
   } else {
     client.userDataApi.unmarkFavoriteItem(itemId = itemUUID, userId = userUUID)
   }
-  return LibraryUserData(response.content)
+  return changedUserData(response.content)
 }
 
 public suspend fun JellyfinService.setLike(likes: Boolean?, itemID: String): LibraryUserData {
@@ -350,7 +319,13 @@ public suspend fun JellyfinService.setLike(likes: Boolean?, itemID: String): Lib
   } else {
     client.userDataApi.deleteUserItemRating(itemId = itemUUID, userId = userUUID)
   }
-  return LibraryUserData(response.content)
+  return changedUserData(response.content)
+}
+
+/** Title pages must not reuse details loaded before this change. */
+private suspend fun JellyfinService.changedUserData(data: UserItemDataDto): LibraryUserData {
+  titleItems.clear()
+  return LibraryUserData(data)
 }
 
 /** Mirrors the store build's server-side reset of the saved resume point. */
@@ -360,5 +335,5 @@ public suspend fun JellyfinService.removeFromContinueWatching(itemID: String): L
     userId = session.userID.jellyfinUUID(),
     data = UpdateUserItemDataDto(playbackPositionTicks = 0),
   )
-  return LibraryUserData(response.content)
+  return changedUserData(response.content)
 }

@@ -54,6 +54,13 @@ public actor StartupCache {
     /// The decoded titles file by revision, so a lookup does not read and
     /// decode the file again. Writes replace it.
     private var titleMemo: [Int: [TitleRecord]] = [:]
+    private var titlesChanged: Set<Int> = []
+    private var titleWrites: [Int: Task<Void, Never>] = [:]
+    private static let writeDelay = Duration.seconds(1)
+    /// Library title pages kept on disk, one file each, so a save writes one
+    /// page and an opening page reads one.
+    static let maxLibraryTitles = 200
+    private var librarySaves = 0
     private static let maxTitleBytes = 96 * 1024
     private static let maxLibraryTitleBytes = 192 * 1024
 
@@ -106,32 +113,93 @@ public actor StartupCache {
         guard try JSONEncoder().encode(merged).count <= Self.maxTitleBytes else { return }
         records.insert(.init(updatedAt: now, title: merged), at: 0)
         records = Array(records.prefix(Self.maxTitles))
-        let encoder = JSONEncoder()
-        while try encoder.encode(records).count > Self.maxTitlesFileBytes { records.removeLast() }
-        try write(records, to: file("titles", scope: .publicDiscovery, revision: titleRevision), limit: Self.maxTitlesFileBytes)
         titleMemo[titleRevision] = records
+        titlesChanged.insert(titleRevision)
+        scheduleTitlesWrite(revision: titleRevision)
+    }
+
+    /// Writes the titles file once for all the titles saved close together.
+    /// It is up to 4 MB, and a screen of cards saves dozens of titles: a
+    /// write for each one kept every lookup waiting behind it.
+    private func scheduleTitlesWrite(revision: Int) {
+        guard titleWrites[revision] == nil else { return }
+        titleWrites[revision] = Task {
+            repeat {
+                try? await Task.sleep(for: Self.writeDelay)
+                titlesChanged.remove(revision)
+                if let records = titleMemo[revision], let url = file("titles", scope: .publicDiscovery, revision: revision) {
+                    await Self.writeTitles(records, to: url)
+                }
+            } while titlesChanged.contains(revision)
+            titleWrites[revision] = nil
+        }
+    }
+
+    /// Off the actor, so a lookup never waits for the encoding.
+    @concurrent
+    private nonisolated static func writeTitles(_ records: [TitleRecord], to url: URL) async {
+        var records = records
+        let encoder = JSONEncoder()
+        while let data = try? encoder.encode(records) {
+            if data.count > maxTitlesFileBytes, records.count > 1 {
+                // drop the oldest share that is over the limit, not one title at a time.
+                records.removeLast(max(1, records.count * (data.count - maxTitlesFileBytes) / data.count))
+                continue
+            }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+            return
+        }
+    }
+
+    /// Writes what is still waiting, without the delay.
+    func flush() async {
+        for task in titleWrites.values {
+            task.cancel()
+            await task.value
+        }
     }
 
     /// The library title page last saved for this account and metadata
     /// revision, by its Jellyfin item ID.
     public func libraryTitle(id: String, scope: Scope, titleRevision: Int = 0, now: Date = .now) -> LibraryTitleSnapshot? {
-        libraryTitles(scope: scope, revision: titleRevision, now: now).first { $0.id == id }?.snapshot
+        guard let saved: LibraryTitleRecord = read(libraryTitleFile(id, scope: scope, revision: titleRevision)),
+              saved.id == id, Self.valid(saved.updatedAt, now: now) else { return nil }
+        return saved.snapshot
     }
 
-    /// Saves a library title page. Keeps the 32 most recent titles. A page
-    /// too large to keep whole drops its episodes first.
+    /// Saves a library title page. Keeps the most recent titles. A page too
+    /// large to keep whole drops its episodes first.
     public func saveLibraryTitle(_ snapshot: LibraryTitleSnapshot, id: String, scope: Scope, titleRevision: Int = 0,
                                  now: Date = .now) throws {
         let encoder = JSONEncoder()
         var saved = snapshot
         if try encoder.encode(saved).count > Self.maxLibraryTitleBytes { saved.episodesBySeason = [:] }
         guard try encoder.encode(saved).count <= Self.maxLibraryTitleBytes else { return }
-        var records = libraryTitles(scope: scope, revision: titleRevision, now: now)
-        records.removeAll { $0.id == id }
-        records.insert(.init(id: id, updatedAt: now, snapshot: saved), at: 0)
-        records = Array(records.prefix(32))
-        while try encoder.encode(records).count > Self.maxFileBytes { records.removeLast() }
-        try write(records, to: file("library-titles", scope: scope, revision: titleRevision))
+        try write(LibraryTitleRecord(id: id, updatedAt: now, snapshot: saved),
+                  to: libraryTitleFile(id, scope: scope, revision: titleRevision))
+        librarySaves += 1
+        if librarySaves % 50 == 1 { pruneLibraryTitles() }
+    }
+
+    private func libraryTitleFile(_ id: String, scope: Scope, revision: Int) -> URL? {
+        let name = SHA256.hash(data: Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return file("\(Self.libraryTitlePrefix)\(name)", scope: scope, revision: revision)
+    }
+
+    private static let libraryTitlePrefix = "library-title-"
+
+    /// Deletes the oldest pages past the limit, and the single file older
+    /// versions kept every page in.
+    private func pruneLibraryTitles() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("library-titles-") { try? FileManager.default.removeItem(at: file) }
+        let pages = files.filter { $0.lastPathComponent.hasPrefix(Self.libraryTitlePrefix) }
+        guard pages.count > Self.maxLibraryTitles else { return }
+        let dated = pages.map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) }
+        for (file, _) in dated.sorted(by: { $0.1 > $1.1 }).dropFirst(Self.maxLibraryTitles) {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     public func clearHome(scope: Scope) throws {
@@ -163,11 +231,6 @@ public actor StartupCache {
         let id: String
         let updatedAt: Date
         let snapshot: LibraryTitleSnapshot
-    }
-
-    private func libraryTitles(scope: Scope, revision: Int, now: Date) -> [LibraryTitleRecord] {
-        let records: [LibraryTitleRecord]? = read(file("library-titles", scope: scope, revision: revision))
-        return (records ?? []).filter { Self.valid($0.updatedAt, now: now) }
     }
 
     private func titles(revision: Int, now: Date) -> [TitleRecord] {

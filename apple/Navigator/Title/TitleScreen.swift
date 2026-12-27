@@ -60,6 +60,7 @@ struct TitleScreen: View {
     @State private var resolvingSource: String?
     @State private var playError: String?
     @State private var logoAnalysis: WordmarkAnalysis?
+    @State private var missingLogos: Set<URL> = []
     @State private var showsSignIn = false
     #if os(iOS)
     @State private var downloadState = TitleDownloadState()
@@ -74,7 +75,7 @@ struct TitleScreen: View {
         self.item = item
         self.episode = episode
         self.artwork = artwork
-        _model = State(initialValue: TitleModel(summary: item, episode: episode))
+        _model = State(initialValue: TitleModel(summary: item, episode: episode, imdbID: artwork?.imdbID))
     }
 
     /// A catalog title's page.
@@ -242,12 +243,7 @@ struct TitleScreen: View {
         }
         // Reloads when Settings changes the metadata source, so the artwork follows it.
         .task(id: "\(item.id)-\(metadataSettings?.titleRevision ?? 0)") {
-            if model.isCatalog {
-                await model.loadCatalog(metadata: metadata)
-                return
-            }
-            guard let service = app.service else { return }
-            await model.load(service: service, metadata: metadata)
+            await loadPage()
         }
         .onChange(of: app.phase) {
             if app.phase == .signedIn { showsSignIn = false }
@@ -263,11 +259,7 @@ struct TitleScreen: View {
             if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }
         }
         .onChange(of: logoURL, initial: true) { onLogo?(logoURL) }
-        .task(id: logoURL) {
-            guard let logoURL else { return }
-            logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
-            if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL) }
-        }
+        .task(id: logoSources) { await measureLogo() }
         // play starts sooner: look up what play would open and warm its
         // first bytes once the page has been open a moment. it waits while
         // the player is up: an advance moves play onto the episode already
@@ -276,6 +268,26 @@ struct TitleScreen: View {
         .task(id: "\(model.playTarget?.id ?? "")|\(playback.request == nil)") { await prefetchPlayTarget() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-\(item.id)")
+    }
+
+    private func loadPage() async {
+        // the open page goes before the cards behind it.
+        let hold = TitlePrefetch.shared.hold()
+        defer { TitlePrefetch.shared.release(hold) }
+        if model.isCatalog {
+            await model.loadCatalog(metadata: metadata)
+        } else if let service = app.service {
+            await model.load(service: service, metadata: metadata)
+        }
+        await measureLogo()
+    }
+
+    private func measureLogo() async {
+        guard let logoURL else { return }
+        logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
+        if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL, urgent: true) }
+        // move on to the next source's logo. the last one stays, so it can be tried again.
+        if logoAnalysis == nil, !Task.isCancelled, logoSources.count > 1 { missingLogos.insert(logoURL) }
     }
 
     /// Starts Play's lookup after the page has been open for
@@ -290,8 +302,13 @@ struct TitleScreen: View {
     /// The handed-over logo, then the metadata source's (Cinemeta or TMDB,
     /// as Settings chooses), then the server's, as mobile merges the
     /// provider's title over the library summary.
-    private var logoURL: URL? {
-        Self.logoURL(artwork: handedArtwork, details: model.details, item: model.item, service: app.service)
+    private var logoURL: URL? { logoSources.first }
+
+    /// Every logo the page may draw, best first, without the ones that did
+    /// not load. Metahub has none for many new titles.
+    private var logoSources: [URL] {
+        Self.logoSources(artwork: handedArtwork, details: model.details, item: model.item, service: app.service)
+            .filter { !missingLogos.contains($0) }
     }
 
     /// The hero's or card's artwork while the metadata source is the one the
@@ -302,9 +319,20 @@ struct TitleScreen: View {
         return nil
     }
 
-    /// The page's logo. `TitlePrefetch` loads the same one ahead of time.
-    static func logoURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?) -> URL? {
-        artwork?.logo ?? details?.metadata?.logo ?? item.logo.flatMap { service?.imageURL($0, maxWidth: 1280) }
+    /// The logos a title may have, best first, without the ones known to be
+    /// missing. `TitlePrefetch` finds the first that loads ahead of time.
+    static func logoSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?) -> [URL] {
+        available([
+            artwork?.logo,
+            details?.metadata?.logo,
+            item.logo.flatMap { service?.imageURL($0, maxWidth: 1280) },
+        ])
+    }
+
+    /// Each address one time, without the ones that are not there.
+    private static func available(_ sources: [URL?]) -> [URL] {
+        var seen = Set<URL>()
+        return sources.compactMap { $0 }.filter { seen.insert($0).inserted && !ImagePipeline.shared.isMissing($0) }
     }
 
     /// The title's identity for its light-mode plain logo: the hero's or
@@ -315,34 +343,26 @@ struct TitleScreen: View {
             ?? model.plainLogoTitle
     }
 
-    /// The page's backdrop for a header `pixels` wide. `TitlePrefetch` loads
-    /// the same one ahead of time.
-    static func backdropURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem,
-                            service: JellyfinService?, pixels: CGFloat) -> URL? {
-        let backdrop = item.backdrop ?? item.poster
-        return artwork?.backdrop
-            ?? details?.metadata?.backdrop
-            ?? backdrop.flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) }
-            ?? details?.metadata?.poster
+    /// The page's backdrops for a header `pixels` wide, best first: the
+    /// handed-over one, then the metadata source's, then the server's
+    /// backdrop or poster, then the catalog poster. A handed-over Metahub
+    /// backdrop asks for the original size, which Metahub does not have for
+    /// many new titles (a 404), so the page moves on to the next one.
+    /// `TitlePrefetch` finds the first that loads ahead of time.
+    static func backdropSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem,
+                                service: JellyfinService?, pixels: CGFloat) -> [URL] {
+        available([
+            artwork?.backdrop,
+            details?.metadata?.backdrop,
+            (item.backdrop ?? item.poster).flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) },
+            details?.metadata?.poster,
+        ])
     }
 
-    /// The handed-over backdrop, then the metadata source's, then the server's
-    /// backdrop or poster, then the catalog poster: the order of `backdropURL`,
-    /// with every later choice kept as a fallback. A handed-over Metahub
-    /// backdrop asks for the original size, which Metahub does not have for
-    /// many new titles (a 404), so the page moves on to the metadata
-    /// source's backdrop, then the server's art.
     private func backdropSources(_ page: TitlePageGeometry) -> [URL] {
         let pixels = max(page.metrics.width, page.artworkHeight * 16 / 9) * displayScale
-        let backdrop = model.item.backdrop ?? model.item.poster
-        let candidates = [
-            handedArtwork?.backdrop,
-            model.details?.metadata?.backdrop,
-            backdrop.flatMap { app.service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) },
-            model.details?.metadata?.poster,
-        ].compactMap { $0 }
-        var seen = Set<URL>()
-        return candidates.filter { seen.insert($0).inserted }
+        return Self.backdropSources(artwork: handedArtwork, details: model.details, item: model.item,
+                                    service: app.service, pixels: pixels)
     }
 
     // MARK: Hero
@@ -354,8 +374,8 @@ struct TitleScreen: View {
             title: model.item.name,
             plainTitle: plainLogoTitle,
             waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
-            // No text title while the details may still bring a logo.
-            waitsForLogo: logoURL == nil && model.isLoadingDetails,
+            // No text title while a logo may still come.
+            waitsForLogo: model.mayFindLogo || logoSources.count > 1,
             page: page
         )
         .padding(.top, page.topInset + 48)
@@ -864,6 +884,7 @@ struct TitleIdentity: View {
             plainTitle: plainTitle,
             waitsForPlainTitle: waitsForPlainTitle,
             waitsForLogo: waitsForLogo,
+            urgent: true,
             slot: page.wordmarkSlot,
             alignment: page.roomy ? .bottomLeading : .bottom,
             canvasWidth: min(page.metrics.width * 0.96, page.roomy ? 520 : page.metrics.width),
@@ -930,6 +951,7 @@ struct TitleToolbar: View {
                 title: title,
                 plainTitle: plainTitle,
                 waitsForPlainTitle: waitsForPlainTitle,
+                urgent: true,
                 slot: CGSize(width: page.compact.width, height: page.compact.height),
                 alignment: page.tablet ? .leading : .center,
                 fallbackRole: TypeRole.bodyMedium.face(.semibold)

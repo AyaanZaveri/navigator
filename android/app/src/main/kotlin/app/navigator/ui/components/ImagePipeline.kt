@@ -4,14 +4,19 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.DpSize
 import app.navigator.core.Wordmark
 import app.navigator.core.WordmarkAnalysis
 import coil3.ImageLoader
+import coil3.Uri
 import coil3.decode.DataSource
+import coil3.fetch.Fetcher
 import coil3.memory.MemoryCache
+import coil3.network.HttpException
 import coil3.request.CachePolicy
+import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -43,7 +48,12 @@ class LoadedImage(val image: ImageBitmap, val fromCache: Boolean)
  * [AppContainer.create][app.navigator.AppContainer.create] installs [shared].
  * It is null in previews and JVM tests, where callers skip loading.
  */
-class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) {
+class ImagePipeline(
+  private val context: Context,
+  val imageLoader: ImageLoader,
+  /** Downloads the art of an open page on its own connection. Null uses the shared one. */
+  private val pageFetcher: Fetcher.Factory<Uri>? = null,
+) {
   // derivatives live in their own small caches so a screen of backdrops never evicts them.
   private val blurs = object : LruCache<String, Bitmap>(BLUR_CACHE_BYTES) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
@@ -52,12 +62,57 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
   private val inFlight = ConcurrentHashMap<String, Deferred<Any?>>()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+  /** Addresses the server said it has nothing at, and when. */
+  private val missing = ConcurrentHashMap<String, Long>()
+
   /** The decoded image for [url] when it is already in memory. */
   fun cached(url: String): ImageBitmap? =
     imageLoader.memoryCache?.get(MemoryCache.Key(url))?.image?.toBitmap()?.asImageBitmap()
 
   /** True when [url] is decoded in memory, so it can draw on the first frame. */
   fun isCached(url: String): Boolean = imageLoader.memoryCache?.get(MemoryCache.Key(url)) != null
+
+  /**
+   * Whether [url] answered "not found" in the last hour. Metahub art is
+   * asked for by IMDb ID with no promise that it exists, so a page skips
+   * what a card already found missing instead of waiting for it again.
+   */
+  fun isMissing(url: String): Boolean = missing[url]?.let { System.nanoTime() - it < MISSING_NANOS } ?: false
+
+  /** Remembers [url] when [failure] says that nothing is there. */
+  fun noteFailure(url: String, failure: Throwable) {
+    val code = (failure as? HttpException)?.response?.code ?: return
+    if (code != 404 && code != 410) return
+    if (missing.size > MISSING_COUNT) missing.clear()
+    missing[url] = System.nanoTime()
+  }
+
+  /** Whether a load of [url] needs no network. */
+  suspend fun isOnDisk(url: String): Boolean = withContext(Dispatchers.IO) {
+    runCatching { imageLoader.diskCache?.openSnapshot(url)?.use { true } }.getOrNull() ?: false
+  }
+
+  /**
+   * A request that keeps the decoded image under its URL, so every reader of
+   * the memory cache agrees. [urgent] is for the art of a page the person
+   * opened: on the shared connection it waited behind every poster and
+   * prefetch of the screen it came from.
+   */
+  fun request(url: String, urgent: Boolean = false): ImageRequest =
+    ImageRequest.Builder(context).data(url).memoryCacheKey(url).goesFirst(urgent).build()
+
+  private fun ImageRequest.Builder.goesFirst(urgent: Boolean): ImageRequest.Builder = apply {
+    if (urgent && pageFetcher != null) fetcherFactory(pageFetcher)
+  }
+
+  private suspend fun execute(url: String, request: ImageRequest): SuccessResult? =
+    when (val result = imageLoader.execute(request)) {
+      is SuccessResult -> result
+      is ErrorResult -> {
+        noteFailure(url, result.throwable)
+        null
+      }
+    }
 
   /**
    * Downloads [url] to the disk cache. Coil always decodes, so this asks
@@ -71,29 +126,50 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
       .precision(Precision.INEXACT)
       .memoryCachePolicy(CachePolicy.DISABLED)
       .build()
-    imageLoader.execute(request)
+    execute(url, request)
   }
 
-  /** Loads and decodes one image at its full size. Returns null on any failure. */
-  suspend fun load(url: String): LoadedImage? {
-    // the url is the memory key everywhere, so ArtworkImage and this agree.
-    val request = ImageRequest.Builder(context).data(url).memoryCacheKey(url).build()
-    val result = imageLoader.execute(request) as? SuccessResult ?: return null
+  /**
+   * Loads and decodes one image at its full size. Returns null on any
+   * failure. [urgent] is for the art of an open page (see [request]).
+   */
+  suspend fun load(url: String, urgent: Boolean = false): LoadedImage? {
+    if (!urgent) return decode(url, urgent = false)
+    // the page's header, its compact title and the measurement ask at the same moment. one download serves them.
+    @Suppress("UNCHECKED_CAST")
+    val task = inFlight.getOrPut("page|$url") { scope.async { decode(url, urgent = true) } } as Deferred<LoadedImage?>
+    return try {
+      task.await()
+    } finally {
+      inFlight.remove("page|$url", task)
+    }
+  }
+
+  private suspend fun decode(url: String, urgent: Boolean): LoadedImage? {
+    val result = execute(url, request(url, urgent)) ?: return null
     return LoadedImage(result.image.toBitmap().asImageBitmap(), fromCache = result.dataSource != DataSource.NETWORK)
   }
 
   /** The decoded image, or null on failure. */
-  suspend fun image(url: String): ImageBitmap? = load(url)?.image
+  suspend fun image(url: String, urgent: Boolean = false): ImageBitmap? = load(url, urgent)?.image
 
   /** The measurement of a logo already analyzed, without work. */
   fun cachedWordmark(url: String): WordmarkAnalysis? = wordmarks.get(url)
 
-  /** Measures a logo's visible ink and color once per URL. */
-  suspend fun wordmark(url: String): WordmarkAnalysis? {
+  /** Measures a logo's visible ink and color once per URL. [urgent] is for the logo of an open page (see [request]). */
+  suspend fun wordmark(url: String, urgent: Boolean = false): WordmarkAnalysis? {
     wordmarks.get(url)?.let { return it }
+    // an open page does not join a card's measurement, which may still wait for its turn to download.
+    val key = if (urgent) "page-wordmark|$url" else "wordmark|$url"
     @Suppress("UNCHECKED_CAST")
-    val task = inFlight.getOrPut("wordmark|$url") {
+    val task = inFlight.getOrPut(key) {
       scope.async {
+        if (urgent) {
+          // the page draws the whole logo too, so measure that one instead of loading a small copy beside it.
+          val logo = load(url, urgent = true)?.image?.asAndroidBitmap() ?: return@async null
+          val readable = if (logo.config == Bitmap.Config.HARDWARE) logo.copy(Bitmap.Config.ARGB_8888, false) else logo
+          return@async readable?.let { analyze(it) }?.also { wordmarks.put(url, it) }
+        }
         // a software copy at most 400 by 400, the size mobile measures.
         val request = ImageRequest.Builder(context)
           .data(url)
@@ -103,14 +179,14 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
           .allowHardware(false)
           .memoryCachePolicy(CachePolicy.DISABLED)
           .build()
-        val result = imageLoader.execute(request) as? SuccessResult ?: return@async null
+        val result = execute(url, request) ?: return@async null
         analyze(result.image.toBitmap())?.also { wordmarks.put(url, it) }
       }
     } as Deferred<WordmarkAnalysis?>
     return try {
       task.await()
     } finally {
-      inFlight.remove("wordmark|$url", task)
+      inFlight.remove(key, task)
     }
   }
 
@@ -138,7 +214,7 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
           .allowHardware(false)
           .memoryCachePolicy(CachePolicy.DISABLED)
           .build()
-        val result = imageLoader.execute(request) as? SuccessResult ?: return@async null
+        val result = execute(url, request) ?: return@async null
         val source = result.image.toBitmap()
         val blurred = blur(source, sigma, frame, density) ?: return@async null
         blurs.put(key, blurred)
@@ -166,6 +242,8 @@ class ImagePipeline(private val context: Context, val imageLoader: ImageLoader) 
     private const val WORDMARK_CACHE_COUNT = 800
     private const val MEASURE_SIDE = 400
     private const val DERIVATIVE_WIDTH = 640
+    private const val MISSING_COUNT = 2000
+    private const val MISSING_NANOS = 3_600_000_000_000L
 
     /** Frame sizes round to a 160dp bucket so live resizing reuses one derivative per size class. */
     fun bucket(value: Float): Float = max(160f, (value / 160f).roundToInt() * 160f)

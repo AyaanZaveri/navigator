@@ -83,8 +83,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   draws inverted in white, so it does not vanish into the dark. See
  *   `Wordmark.treatment` and `Wordmark.wantsPlainVariant`.
  * - The title text shows only when there is no logo or every load failed.
- *   With [waitsForLogo], a missing URL shows nothing until the caller knows
- *   no logo is coming, so the text never flashes before a late logo.
+ *   With [waitsForLogo], a missing URL or a logo that does not load shows
+ *   nothing until the caller knows no other logo is coming. Text first and
+ *   then a logo reads as a sudden jump, so the text never comes before one.
+ * - [urgent] is for an open page's logo, which loads ahead of other artwork.
  * - TalkBack reads it as one heading with the title's name.
  *
  * [alignment] places the visible ink in the slot: `Alignment.BottomStart` on
@@ -102,6 +104,7 @@ fun TitleWordmark(
   plainTitle: PlainLogoTitle? = null,
   waitsForPlainTitle: Boolean = false,
   waitsForLogo: Boolean = false,
+  urgent: Boolean = false,
   alignment: Alignment = Alignment.BottomCenter,
   canvasWidth: Dp? = null,
   fallbackRole: TypeRole = TypeRole.wordmarkFallback,
@@ -135,6 +138,8 @@ fun TitleWordmark(
   var loaded by remember { mutableStateOf(seed.loaded) }
   var plain by remember { mutableStateOf(seed.plain) }
   var failed by remember { mutableStateOf(seed.failed) }
+  // the logo that did not load.
+  var missingURL by remember { mutableStateOf<String?>(null) }
   var visible by remember { mutableStateOf(seed.visible) }
   val alpha = remember { Animatable(if (seed.visible) 1f else 0f) }
   val scope = rememberCoroutineScope()
@@ -155,7 +160,7 @@ fun TitleWordmark(
       ) {
         plainLogos.scope.async {
           val found = plainLogos.url(plainTitle, tmdbToken) ?: return@async null
-          if (Wordmark.isPlain(pipeline.wordmark(found))) found else null
+          if (Wordmark.isPlain(pipeline.wordmark(found, urgent))) found else null
         }
       } else {
         null
@@ -177,10 +182,10 @@ fun TitleWordmark(
     val inMemory = pipeline.isCached(url)
     var attempt = 0
     while (isActive) {
-      val result = pipeline.load(url)
+      val result = pipeline.load(url, urgent)
       val image = result?.image
       if (image != null) {
-        val analysis = pipeline.wordmark(url)
+        val analysis = pipeline.wordmark(url, urgent)
         val primary = LoadedLogo(url, image, analysis)
         // only a colored logo waits for its plain version, and it never
         // shows before it: the slot stays empty until the answer.
@@ -197,15 +202,17 @@ fun TitleWordmark(
       }
       if (loaded != null || plain != null) return@LaunchedEffect
       failed = true
-      reveal()
+      // the text shows from here, unless another source may still have a logo.
+      missingURL = url
       val wait = ArtworkRetry.delay(attempt, url) ?: return@LaunchedEffect
       attempt += 1
       delay(wait)
     }
   }
-  LaunchedEffect(waitsForLogo) {
-    // the details came without a logo: show the title text.
-    if (!waitsForLogo && url == null) reveal()
+  val noLogo = !waitsForLogo && (url == null || missingURL == url)
+  LaunchedEffect(noLogo) {
+    // no source has a logo that loads: show the title text.
+    if (noLogo) reveal()
   }
 
   val shown = if (light && plain != null) plain else loaded

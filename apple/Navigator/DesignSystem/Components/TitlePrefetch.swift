@@ -15,16 +15,19 @@ import UIKit
 /// - A library title: the page's first load (details, seasons, episodes)
 ///   through `TitleModel.warm`, kept in memory as the page's first frame.
 ///   This works for every metadata source, Jellyfin's included.
-/// - The logo and backdrop the page will draw, decoded, with the backdrop's
-///   blur planes made at the title page's size.
+/// - The logo the page will draw, decoded, and a lighter copy of its
+///   backdrop, which is decoded and blurred when the card is pressed.
 /// - In light mode, the plain logo (`PlainLogos`).
 ///
 /// Lazy grids and rails make only the cards near the screen, so a card that
-/// appears is about to be seen. Titles load `width` at a time, newest first,
-/// so the cards in view win over cards scrolled past. A card that leaves the
-/// screen before its turn is dropped, and so are the oldest requests past
-/// `queueLimit`. Each title costs a few requests one time, which keeps TMDB
-/// far under its limits (about 40 requests a second and 20 at once).
+/// appears is about to be seen. Cards that appear together ask the server
+/// for their details in one request (`JellyfinService.prepareTitles`). The
+/// rest of each page loads `width` titles at a time, in the order their
+/// cards appeared, and the art follows apart from it. A card that leaves the screen before its turn is dropped,
+/// so cards scrolled past never hold up the ones in view.
+///
+/// An open title page goes first: no new title and no new art starts while
+/// a page loads (`hold`).
 @MainActor
 final class TitlePrefetch {
     static let shared = TitlePrefetch()
@@ -45,6 +48,9 @@ final class TitlePrefetch {
         let seerrRevision: Int?
         let light: Bool
         let scale: CGFloat
+        /// Also loads a provider's Rotten Tomatoes score and full cast. Off
+        /// for a grid, where a long scroll would spend MDBList's daily limit.
+        var extras = true
 
         var key: String {
             let id = item.map { "item:\($0.id)" } ?? catalog.map { "\($0.kind.rawValue):\($0.id)" } ?? ""
@@ -54,12 +60,32 @@ final class TitlePrefetch {
         }
     }
 
-    static let width = 4
-    static let queueLimit = 24
+    /// Titles loading their details at once. Measured on a cold iPad Home of
+    /// 47 cards with TMDB: every page was ready after about 5.7 s with 4,
+    /// 4 s with 6 or 8, and 3.3 s with 12, which doubled the peak to 80 TMDB
+    /// requests a second. TMDB asks for about 40.
+    static let width = 8
+    /// More than a wide iPad Home shows. At 24 the first rows, the ones most
+    /// likely to be tapped, fell out of the queue during launch.
+    static let queueLimit = 120
+    /// Cards that appear within this time share one details request.
+    private static let gather = Duration.milliseconds(40)
+
+    /// Titles loading their art at once. Counted apart from the details, so
+    /// slow pictures never keep the next title's details waiting.
+    private static let artWidth = 12
 
     private var queue: [Request] = []
-    private var running = 0
+    private var running: Set<String> = []
+    /// How many of the `running` titles still load their details.
+    private var loadingDetails = 0
+    private var artSlots = artWidth
+    private var artWaiters: [CheckedContinuation<Void, Never>] = []
     private var finished: Set<String> = []
+    private var gathering = false
+    private var holds: Set<UUID> = []
+    /// The grid cells asked for last, dropped when the grid moves on.
+    private var gridKeys: Set<String> = []
     /// Library items found for catalog titles, per server.
     private var libraryItems: [String: MediaItem] = [:]
     /// Catalog titles the library did not have when their card was on screen.
@@ -67,14 +93,64 @@ final class TitlePrefetch {
     /// The backdrop each warmed page draws, decoded only when its card is
     /// pressed (`pressBegan`).
     private var backdrops: [String: (url: URL, size: CGSize)] = [:]
+    /// The logos still loading for each title.
+    private var logos: [String: URL] = [:]
 
     func request(_ request: Request) {
+        guard add(request) else { return }
+        gatherAndPump()
+    }
+
+    /// The titles a grid shows now that it has come to rest. Cells from its
+    /// last position that have not started are dropped.
+    func showGrid(_ requests: [Request]) {
+        let keys = Set(requests.map(\.key))
+        queue.removeAll { gridKeys.contains($0.key) && !keys.contains($0.key) }
+        gridKeys = keys
+        let added = requests.filter(add)
+        if !added.isEmpty { gatherAndPump() }
+    }
+
+    private func add(_ request: Request) -> Bool {
         guard request.item != nil || request.catalog?.id.hasPrefix("tt") == true,
-              !finished.contains(request.key) else { return }
+              !finished.contains(request.key), !running.contains(request.key) else { return false }
         queue.removeAll { $0.key == request.key }
         queue.append(request)
         if queue.count > Self.queueLimit { queue.removeFirst(queue.count - Self.queueLimit) }
+        return true
+    }
+
+    private func gatherAndPump() {
+        guard !gathering else { return }
+        gathering = true
+        Task {
+            try? await Task.sleep(for: Self.gather)
+            gathering = false
+            await prepareItems()
+            pump()
+        }
+    }
+
+    /// One details request for every waiting library title.
+    private func prepareItems() async {
+        guard let service = queue.last?.service else { return }
+        let ids = queue.filter { $0.service === service && !TitleModel.isSaved(id: $0.item?.id ?? "", revision: $0.revision) }
+            .compactMap { $0.item?.id }
+        await service.prepareTitles(ids)
+    }
+
+    /// Keeps new titles waiting while a page loads, so its requests and art
+    /// have the connection to themselves. Balance it with `release`.
+    func hold() -> UUID {
+        let id = UUID()
+        holds.insert(id)
+        return id
+    }
+
+    func release(_ id: UUID) {
+        holds.remove(id)
         pump()
+        startArt()
     }
 
     /// Drops a request that has not started.
@@ -83,10 +159,15 @@ final class TitlePrefetch {
     }
 
     /// A card was pressed: decode its page's backdrop and make the blur
-    /// planes while the press and the zoom run.
+    /// planes while the press and the zoom run. A logo that is still on its
+    /// way moves ahead of the other cards' art.
     func pressBegan(_ request: Request) {
-        guard let backdrop = backdrops[request.key] else { return }
-        Task { await ProgressiveArtwork.prewarm(backdrop.url, quality: .full, size: backdrop.size) }
+        if let backdrop = backdrops[request.key] {
+            Task { await ProgressiveArtwork.prewarm(backdrop.url, quality: .full, size: backdrop.size, urgent: true) }
+        }
+        if let logo = logos[request.key] {
+            Task { _ = await ImagePipeline.shared.wordmark(for: logo, urgent: true) }
+        }
     }
 
     /// The library item found for a catalog title on this server, so its
@@ -107,31 +188,36 @@ final class TitlePrefetch {
     }
 
     private func pump() {
-        while running < Self.width, !queue.isEmpty {
+        // cards still gathering start after their shared request does.
+        while holds.isEmpty, !gathering, loadingDetails < Self.width, !queue.isEmpty {
             let next = queue.removeFirst()
-            guard finished.insert(next.key).inserted else { continue }
-            running += 1
+            running.insert(next.key)
+            loadingDetails += 1
             Task {
-                await run(next)
-                running -= 1
-                pump()
+                // a title that failed gets another chance when its card appears again.
+                let loaded = await run(next) {
+                    loadingDetails -= 1
+                    pump()
+                }
+                if loaded { finished.insert(next.key) }
+                running.remove(next.key)
             }
         }
     }
 
-    private func run(_ request: Request) async {
+    /// False when the title's details did not load. Calls `detailsEnded`
+    /// one time, when only the art is left.
+    private func run(_ request: Request, detailsEnded: () -> Void) async -> Bool {
         // The plain logo needs only the IMDb ID, so it runs alongside.
         let knownTitle = request.catalog.flatMap { PlainLogoTitle(kind: $0.kind, imdbID: $0.id, tmdbID: $0.tmdbID) }
         let plain = Task { await Self.warmPlainLogo(knownTitle, request: request) }
 
         // A catalog title's provider details and its library item, at once.
         let catalog = request.catalog.flatMap { $0.id.hasPrefix("tt") ? $0 : nil }
+        // A known library title's page asks the provider itself.
         let provider = Task { () -> CatalogTitle? in
-            guard let catalog else { return nil }
-            if let saved = await request.metadata.cachedTitle(kind: catalog.kind, imdbID: catalog.id), saved.logo != nil {
-                return saved
-            }
-            return try? await request.metadata.title(kind: catalog.kind, imdbID: catalog.id)
+            guard let catalog, request.item == nil else { return nil }
+            return await request.metadata.pageTitle(kind: catalog.kind, imdbID: catalog.id)?.title
         }
         let found = Task { () -> MediaItem? in
             if let item = request.item { return item }
@@ -155,51 +241,87 @@ final class TitlePrefetch {
         }
 
         // A library title: its page's first load, then the art that page draws.
+        var loaded = true
         if let item = await found.value, let service = request.service, item.kind == .movie || item.kind == .series {
-            let model = TitleModel(summary: item)
+            // in memory now, so the page's load does not ask for it again.
+            _ = await provider.value
+            let model = TitleModel(summary: item, imdbID: catalog?.id)
             if !TitleModel.isSaved(id: item.id, revision: request.revision) {
-                await model.warm(service: service, metadata: request.metadata)
+                await model.warm(service: service, metadata: request.metadata, extras: request.extras)
             }
             let details = model.loadedDetails
-            await warmArt(artwork: request.artwork, details: details, item: item, request: request)
+            loaded = details != nil
+            detailsEnded()
+            // a grid's item names no logo or backdrop. the page draws the details' ones.
+            await warmArt(artwork: request.artwork, details: details, item: details?.item ?? item, request: request)
             // A library title learns its IMDb ID from its details.
             if knownTitle == nil, let details {
                 await Self.warmPlainLogo(PlainLogoTitle(kind: item.kind == .series ? .series : .movie,
                                                         imdbID: details.imdbID, tmdbID: details.tmdbID), request: request)
             }
+        } else {
+            _ = await provider.value
+            detailsEnded()
         }
         await catalogArt.value
         await requests.value
         await plain.value
+        return loaded
     }
 
     private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService) async -> MediaItem? {
         let key = Self.libraryKey(catalog, service: service)
         if let item = libraryItems[key] { return item }
-        let availability = try? await service.libraryAvailability(for: catalog)
+        // the index answers for every card at once. asking about one title at a time took a second each.
+        let availability = await service.indexedAvailability(for: catalog)
         if missing.count > 500 { missing.removeAll() }
         if availability == .missing { missing.insert(key) } else { missing.remove(key) }
-        guard case let .available(id)? = availability, let item = try? await service.loadItem(id: id) else { return nil }
+        guard case let .available(id) = availability, let item = try? await service.loadItem(id: id) else { return nil }
         if libraryItems.count > 200 { libraryItems.removeAll() }
         libraryItems[key] = item
         return item
     }
 
-    /// Decodes the page's logo, and downloads its backdrop without decoding
-    /// it: a screen of full-size backdrops would fill memory.
+    /// Decodes the page's logo, and downloads the backdrop's lighter copy
+    /// without decoding it: a screen of full-size backdrops would fill
+    /// memory, and at 2 MB each they took the connection from the page
+    /// that was opening.
     private func warmArt(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, request: Request) async {
+        await withCheckedContinuation {
+            artWaiters.append($0)
+            startArt()
+        }
+        defer {
+            artSlots += 1
+            startArt()
+        }
         let size = ProgressiveArtwork.lastFullSize ?? Self.estimatedBackdropSize()
         let pixels = max(size.width, size.height * 16 / 9) * request.scale
-        let backdrop = TitleScreen.backdropURL(artwork: artwork, details: details, item: item,
-                                               service: request.service, pixels: pixels)
-        let logo = TitleScreen.logoURL(artwork: artwork, details: details, item: item, service: request.service)
-        if let backdrop {
+        let logos = TitleScreen.logoSources(artwork: artwork, details: details, item: item, service: request.service)
+        let logoTask = Task {
+            // a source without this logo answers now, not while the page opens.
+            for logo in logos {
+                self.logos[request.key] = logo
+                if await ImagePipeline.shared.wordmark(for: logo) != nil { break }
+            }
+            self.logos[request.key] = nil
+        }
+        for full in TitleScreen.backdropSources(artwork: artwork, details: details, item: item,
+                                                service: request.service, pixels: pixels) {
+            let backdrop = ArtworkURL.preview(full) ?? full
             if backdrops.count > 200 { backdrops.removeAll() }
             backdrops[request.key] = (backdrop, size)
+            await ImagePipeline.shared.download(backdrop)
+            if !ImagePipeline.shared.isMissing(backdrop) { break }
         }
-        let logoTask = Task { if let logo { _ = await ImagePipeline.shared.wordmark(for: logo) } }
-        if let backdrop { await ImagePipeline.shared.download(backdrop) }
         await logoTask.value
+    }
+
+    private func startArt() {
+        while holds.isEmpty, artSlots > 0, !artWaiters.isEmpty {
+            artSlots -= 1
+            artWaiters.removeFirst().resume()
+        }
     }
 
     private static func warmPlainLogo(_ title: PlainLogoTitle?, request: Request) async {
@@ -246,11 +368,27 @@ private struct TitlePrefetchModifier: ViewModifier {
 
     private var request: TitlePrefetch.Request? {
         guard catalog != nil || item != nil else { return nil }
-        let settings = app.metadataSettings
-        return TitlePrefetch.Request(catalog: catalog, item: item, artwork: artwork,
-                                     metadata: settings.client, revision: settings.titleRevision,
-                                     service: app.service, tmdbToken: settings.preferences.tmdbToken,
-                                     seerr: seerr, seerrRevision: seerr?.session == nil ? nil : seerr?.revision,
+        return TitlePrefetch.Request(catalog: catalog, item: item, artwork: artwork, app: app, seerr: seerr,
                                      light: colorScheme == .light, scale: displayScale)
+    }
+}
+
+extension TitlePrefetch.Request {
+    @MainActor
+    init(catalog: CatalogTitle?, item: MediaItem?, artwork: TitleArtwork?, app: AppModel, seerr: SeerrAccount?,
+         light: Bool, scale: CGFloat, extras: Bool = true) {
+        let settings = app.metadataSettings
+        self.init(catalog: catalog, item: item, artwork: artwork, metadata: settings.client, revision: settings.titleRevision,
+                  service: app.service, tmdbToken: settings.preferences.tmdbToken,
+                  seerr: seerr, seerrRevision: seerr?.session == nil ? nil : seerr?.revision,
+                  light: light, scale: scale, extras: extras)
+    }
+
+    /// A catalog card's request: straight to its library page when the card
+    /// knows the library has it.
+    @MainActor
+    init(entry: CatalogEntry, app: AppModel, seerr: SeerrAccount?, light: Bool, scale: CGFloat, extras: Bool = true) {
+        self.init(catalog: entry.title, item: entry.libraryItemID == nil ? nil : entry.homeItem, artwork: .catalog(entry.title),
+                  app: app, seerr: seerr, light: light, scale: scale, extras: extras)
     }
 }

@@ -45,6 +45,9 @@ Follow [Native sheets and drawers](../DESIGN.md#native-sheets-and-drawers) for e
 - Change the glass in `GlassSurface.kt`, never for one surface. Then run `LayeredMaterialTest`, which checks the text contrast.
 - Take motion from `Motion.kt` and the dark glass shadow from `glassShadow` in `GlassSurface.kt`. Compose draws a shadow with a sigma of 0.577 times its radius, and SwiftUI uses the radius itself, so a Swift radius does not copy over.
 - Use `glassMutedForeground` and `glassDestructive` for text directly on glass. Use `mutedForeground` and `destructive` on solid rows and pages.
+- Use `rememberTitlePrefetch` on a card, or `TitlePrefetch.showGrid` for a grid that has come to rest, so its title page is ready before a tap. The rules are the same as in the Swift app (see `prefetchesTitle` in [`../apple/docs/design-system.md`](../apple/docs/design-system.md)). One difference: Android keeps a prefetched logo on disk and decodes it when the card is pressed, because the memory cache is smaller.
+- Pass `urgent` when an open page loads art through `ImagePipeline`. It then has its own connection and does not wait behind posters.
+- Never draw the text title before a logo. Pass `waitsForLogo` to `TitleWordmark` while a logo may still come.
 
 ## Porting rules
 

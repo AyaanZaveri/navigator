@@ -198,6 +198,8 @@ extension JellyfinService {
                 positionTicks: ticks
             )
             try await client.send(Paths.reportPlaybackStopped(stop))
+            // the resume point moved, so a title page asks again.
+            await titleItems.clear()
         }
     }
 

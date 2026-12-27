@@ -13,6 +13,8 @@ final class LibraryScrollState {
     /// The letter of the last jump, which the scrubber keeps lit while its
     /// row is at the top.
     var pickedLetter: String?
+    /// The items on screen, for prefetching their title pages.
+    var visible: Range<Int> = 0..<0
 }
 
 // the grid is a swiftui lazyvgrid, not a uicollectionview. every cell has a
@@ -68,6 +70,7 @@ struct LibraryGrid: View {
             atTop = top
         }
         .tabRootCollapses(!atTop)
+        .background { LibraryTitlePrefetcher(model: model, scroll: scroll) }
         .onScrollPhaseChange { _, phase in
             // the anchor for rotation and resizing is where scrolling came to rest.
             if phase == .idle { model.anchorIndex = scroll.topIndex }
@@ -335,6 +338,7 @@ struct LibraryGrid: View {
 
     private func show(_ visible: VisibleItems) {
         scroll.topIndex = visible.top
+        scroll.visible = visible.range
         store.show(visible: visible.range)
         prefetchArt(around: visible.range)
     }
@@ -384,6 +388,37 @@ private struct LandingReporter: ScrollTargetBehavior {
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         report(target.rect)
+    }
+}
+
+/// Gets the title pages of the cells on screen ready once the grid rests,
+/// apart from the grid so a scroll does not redraw it.
+private struct LibraryTitlePrefetcher: View {
+    let model: LibraryBrowserModel
+    let scroll: LibraryScrollState
+
+    @Environment(AppModel.self) private var app
+    @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+
+    /// Long enough that a fling passes by, short enough to beat a tap.
+    private static let rest = Duration.milliseconds(200)
+
+    var body: some View {
+        let total = model.store.total ?? 0
+        // the grid keeps its last range for a moment when a filter shortens the list.
+        let items = scroll.visible.clamped(to: 0..<total).compactMap { model.store.item(at: $0) }.filter { !$0.isBoxSet }
+        Color.clear
+            .accessibilityHidden(true)
+            .task(id: items.map(\.id)) {
+                guard app.service != nil, !items.isEmpty, (try? await Task.sleep(for: Self.rest)) != nil else { return }
+                let library = app.metadataSettings.client.usesLibraryMetadata
+                TitlePrefetch.shared.showGrid(items.map {
+                    TitlePrefetch.Request(entry: model.source.catalogEntry(for: $0, libraryArtwork: library), app: app, seerr: seerr,
+                                          light: colorScheme == .light, scale: displayScale, extras: false)
+                })
+            }
     }
 }
 

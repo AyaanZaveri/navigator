@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
@@ -77,6 +78,7 @@ class StartupCacheTests {
       assertEquals(summary.logo, restored?.logo)
       assertNull(cache.title(imdbID = "tt0", kind = CatalogKind.movie, titleRevision = 6, now = time.plusSeconds(2)))
       // a fresh instance reads what the first one wrote, not only its memory copy.
+      cache.flush()
       val reopened = StartupCache(directory = directory)
       assertEquals("Updated", reopened.title(imdbID = "tt0", kind = CatalogKind.movie, titleRevision = 5, now = time.plusSeconds(2))?.name)
       for (number in 1..StartupCache.maxTitles) {
@@ -112,5 +114,56 @@ class StartupCacheTests {
     } finally {
       directory.deleteRecursively()
     }
+  }
+
+  @Test
+  fun `titles saved close together share one write`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      for (number in 1..20) cache.saveTitle(CatalogTitle(id = "tt$number", kind = CatalogKind.movie, name = "Movie $number"))
+      // read at once from memory, with nothing on disk yet.
+      assertEquals("Movie 7", cache.title(imdbID = "tt7", kind = CatalogKind.movie)?.name)
+      assertFalse(directory.exists())
+      cache.flush()
+      val reopened = StartupCache(directory = directory)
+      assertEquals("Movie 1", reopened.title(imdbID = "tt1", kind = CatalogKind.movie)?.name)
+      assertEquals("Movie 20", reopened.title(imdbID = "tt20", kind = CatalogKind.movie)?.name)
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `each library page has its own file`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      directory.mkdirs()
+      // the file older versions kept every page in.
+      File(directory, "library-titles-abc-0.json").writeText("[]")
+      val cache = StartupCache(directory = directory)
+      for (id in listOf("a", "b")) {
+        val details = TitleDetails(
+          catalog = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = id),
+          item = MediaItem(id = id, kind = MediaKind.movie, name = id),
+        )
+        cache.saveLibraryTitle(LibraryTitleSnapshot(details = details), id = id, scope = scope("A"))
+      }
+      assertEquals("a", cache.libraryTitle(id = "a", scope = scope("A"))?.details?.item?.name)
+      assertEquals("b", cache.libraryTitle(id = "b", scope = scope("A"))?.details?.item?.name)
+      assertEquals(2, directory.listFiles()?.size)
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `a cards copy does not pass for a whole page`() {
+    val card = CatalogTitle(
+      id = "tt1", kind = CatalogKind.movie, name = "Movie", overview = "Overview", backdrop = "https://image.tmdb.org/t/p/original/a.jpg",
+    )
+    assertFalse(card.fillsPage)
+    assertTrue(card.copy(castNames = listOf("Actor")).fillsPage)
+    assertFalse(card.copy(kind = CatalogKind.series, castNames = listOf("Actor")).fillsPage)
   }
 }

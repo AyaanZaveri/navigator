@@ -71,7 +71,7 @@ struct MediaCard: View {
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Open title details")
             .accessibilityIdentifier(catalog.map { "media-card-\($0.id)" } ?? "poster-\(item.id)")
-            .prefetchesTitle(catalog?.title, item: catalog == nil ? item : nil,
+            .prefetchesTitle(catalog?.title, item: catalog.map { $0.libraryItemID == nil ? nil : $0.homeItem } ?? item,
                              artwork: catalog.map { .catalog($0.title) })
             #if os(iOS)
             // the same hold as every title card: go to the title, or play it.
@@ -472,7 +472,7 @@ struct ContinueCard: View {
         .cardButton(pressScale: true, scale: Motion.episodePressScale)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("continue-\(item.id)")
-        .prefetchesTitle(entry.entry.title, artwork: pageArtwork)
+        .prefetchesTitle(entry.entry.title, item: entry.entry.libraryItemID == nil ? nil : entry.entry.homeItem, artwork: pageArtwork)
         .contentShape(.contextMenuPreview, shape)
         .task(id: "\(entry.id)-\(model.metadataSettings.titleRevision)") {
             // Drop the old provider's copy before the new one loads.

@@ -72,12 +72,13 @@ internal fun LibraryCell(
   onOpen: (LibraryGridItem) -> Unit,
   menuTarget: (LibraryGridItem) -> TitleCardTarget?,
   modifier: Modifier = Modifier,
+  onPress: (LibraryGridItem) -> Unit = {},
 ) {
   Box(modifier.fillMaxWidth().height(layout.cellHeight)) {
     if (item == null) {
       LibrarySkeletonCell(layout)
     } else {
-      LibraryItemCell(item, layout, imageURL, onOpen, remember(item, menuTarget) { menuTarget(item) })
+      LibraryItemCell(item, layout, imageURL, onOpen, onPress, remember(item, menuTarget) { menuTarget(item) })
     }
   }
 }
@@ -88,6 +89,7 @@ private fun LibraryItemCell(
   layout: LibraryGridLayout,
   imageURL: String?,
   onOpen: (LibraryGridItem) -> Unit,
+  onPress: (LibraryGridItem) -> Unit,
   target: TitleCardTarget?,
 ) {
   val palette = NavigatorTheme.palette
@@ -103,6 +105,7 @@ private fun LibraryItemCell(
       target,
       onClick = { onOpen(item) },
       label = item.name,
+      onPressBegan = { onPress(item) },
       holdScale = if (layout.kind == LibraryLayout.posters) CardMenuDefaults.posterHoldScale else CardMenuDefaults.wideHoldScale,
       // a caption under the art needs the poster's deeper bottom edge on the plate; a list row has even padding.
       bottomPadding = if (layout.kind == LibraryLayout.list) CardMenuDefaults.platePadding else CardMenuDefaults.posterBottomPadding,

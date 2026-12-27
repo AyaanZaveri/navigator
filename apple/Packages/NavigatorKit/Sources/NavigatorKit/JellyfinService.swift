@@ -37,6 +37,7 @@ public final class JellyfinService: Sendable {
     let seriesProviderIDMemory = SeriesProviderIDMemory()
     let userConfigurationWriter = UserConfigurationWriter()
     let liveGroupMemory = LiveGroupMemory()
+    let titleItems = TitleItemLoader()
 
     public init(session: StoredSession, clientInfo: ClientInfo) {
         self.session = session
@@ -133,8 +134,7 @@ public final class JellyfinService: Sendable {
     // MARK: Title page
 
     public func loadItem(id: String) async throws -> MediaItem {
-        let dto = try await client.send(Paths.getItem(itemID: id, userID: session.userID)).value
-        guard let item = Self.mediaItem(dto) else { throw ServiceError.noPlayableSource }
+        guard let item = Self.mediaItem(try await titleItem(id: id)) else { throw ServiceError.noPlayableSource }
         return item
     }
 

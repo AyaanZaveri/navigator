@@ -50,6 +50,14 @@ public data class CatalogTitle(
   val seasons: List<SeriesSeason>? = null,
   val episodes: List<CatalogEpisode>? = null,
 ) {
+  /**
+   * Whether this copy has what a title page draws, not only what a card
+   * needs. The disk keeps some long titles without their cast and episodes.
+   */
+  internal val fillsPage: Boolean
+    get() = overview?.nonBlank != null && backdrop != null && (!people.isNullOrEmpty() || !castNames.isNullOrEmpty()) &&
+      (kind == CatalogKind.movie || !episodes.isNullOrEmpty())
+
   /** Only what a poster card draws, so a download's manifest stays small. */
   val cardArt: CatalogTitle
     get() = CatalogTitle(

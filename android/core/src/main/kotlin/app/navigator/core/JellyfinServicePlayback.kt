@@ -282,15 +282,19 @@ public suspend fun JellyfinService.reportPlayback(
         playbackOrder = PlaybackOrder.DEFAULT,
       ),
     )
-    PlaybackReportSchedule.Event.stop -> client.sessionApi.reportPlaybackStopped(
-      PlaybackStopInfo(
-        failed = failed,
-        itemId = playback.itemID.jellyfinUUID(),
-        mediaSourceId = playback.mediaSourceID,
-        playSessionId = playback.playSessionID,
-        positionTicks = ticks,
-      ),
-    )
+    PlaybackReportSchedule.Event.stop -> {
+      client.sessionApi.reportPlaybackStopped(
+        PlaybackStopInfo(
+          failed = failed,
+          itemId = playback.itemID.jellyfinUUID(),
+          mediaSourceId = playback.mediaSourceID,
+          playSessionId = playback.playSessionID,
+          positionTicks = ticks,
+        ),
+      )
+      // the resume point moved, so a title page asks again.
+      titleItems.clear()
+    }
   }
 }
 

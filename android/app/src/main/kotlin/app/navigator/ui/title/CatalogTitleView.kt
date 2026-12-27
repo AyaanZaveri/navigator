@@ -19,6 +19,7 @@ import app.navigator.core.MediaItem
 import app.navigator.core.libraryAvailability
 import app.navigator.core.runCatchingCancellable
 import app.navigator.ui.components.TitlePrefetch
+import app.navigator.ui.components.libraryPageItem
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.navigation.TitleArtwork
 import kotlinx.coroutines.Job
@@ -45,10 +46,13 @@ internal fun CatalogTitleView(entry: CatalogEntry, artwork: TitleArtwork?) {
   // the logo the catalog page shows, often the provider's, which arrives after the card's art.
   var shownLogo by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(service) { resolver.resolve(service) }
+  // a title the card knows is in the library, or that prefetching found there, opens as the library page
+  // from the first frame. opening the catalog page first drew another source's text, held play, and then
+  // replaced the whole page.
+  val known = if (service == null) null else entry.libraryPageItem
+  LaunchedEffect(service) { if (known == null) resolver.resolve(service) }
 
-  // a title prefetching already found in the library opens as the library page from the first frame.
-  val libraryItem = resolution.libraryItem ?: TitlePrefetch.shared.libraryItem(entry.title, service)
+  val libraryItem = known ?: resolution.libraryItem ?: TitlePrefetch.shared.libraryItem(entry.title, service)
   // the card already found out, so the page does not start with a play button it then takes away.
   val availability = resolution.availability
     ?: LibraryAvailability.Missing.takeIf { TitlePrefetch.shared.isMissing(entry.title, service) }

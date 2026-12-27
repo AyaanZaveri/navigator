@@ -24,6 +24,7 @@ import app.navigator.core.TitlePerson
 import app.navigator.core.catalogSeasons
 import app.navigator.core.playEpisode
 import app.navigator.core.selectedSeason
+import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.PlainLogoTitle
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.navigation.TitleArtwork
@@ -63,6 +64,8 @@ data class TitleState(
   /** The movie's TMDB collection with this movie left out, or null for none. */
   val collection: MovieCollection? = null,
   val loadingCatalog: Boolean = false,
+  /** A catalog page's provider has not answered yet, so a logo may come. */
+  val awaitsCatalog: Boolean = false,
   val liked: Boolean = false,
   /** The library title uses the server's details only (Jellyfin source). */
   val usesLibraryMetadata: Boolean = false,
@@ -88,6 +91,13 @@ data class TitleState(
   /** Details are still on their way, and there is no synopsis yet. */
   val isLoadingDetails: Boolean
     get() = if (isCatalog) loadingCatalog else details == null && !loadFailed
+
+  /**
+   * A logo may still come, so the page leaves the name's place empty. The
+   * text title is only for a title with no logo: text first and then a logo
+   * reads as a jump.
+   */
+  val mayFindLogo: Boolean get() = if (isCatalog) awaitsCatalog else details == null && !loadFailed
 
   // MARK: seasons and episodes
 
@@ -237,6 +247,7 @@ data class TitleState(
         selectedEpisode = episode,
         railFocus = episode,
         isEpisodeRoute = episode != null,
+        awaitsCatalog = catalog != null,
       )
       return if (catalog != null) state.applying(catalog.title) else state
     }
@@ -446,34 +457,41 @@ object TitleCredits {
 // MARK: artwork
 
 /**
- * The title page's artwork rules (`TitleScreen.logoURL` and
- * `TitleScreen.backdropURL` in Swift). `TitlePrefetch` loads the same art
- * ahead of time through [TitlePageRules].
+ * The title page's artwork rules (`TitleScreen.logoSources` and
+ * `TitleScreen.backdropSources` in Swift). `TitlePrefetch` finds the first
+ * of each that loads ahead of time through [TitlePageRules].
  */
 object TitleArtworkRules {
-  /** The handed-over logo, then the metadata source's, then the server's. */
-  fun logoURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?): String? =
-    artwork?.logo ?: details?.metadata?.logo ?: item.logo?.let { service?.imageURL(it, maxWidth = 1280) }
-
-  /** The handed-over backdrop, then the metadata source's, then the server's backdrop or poster, then the catalog poster. */
-  fun backdropURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?, pixels: Double): String? =
-    artwork?.backdrop
-      ?: details?.metadata?.backdrop
-      ?: (item.backdrop ?: item.poster)?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) }
-      ?: details?.metadata?.poster
+  /**
+   * Every logo the page may draw, best first, without the ones known to be
+   * missing: the handed-over logo, then the metadata source's, then the
+   * server's. Metahub has none for many new titles.
+   */
+  fun logoSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?): List<String> =
+    available(
+      artwork?.logo,
+      details?.metadata?.logo,
+      item.logo?.let { service?.imageURL(it, maxWidth = 1280) },
+    )
 
   /**
-   * The same order as [backdropURL], with every later choice kept as a fallback. A handed-over Metahub
-   * backdrop asks for the original size, which Metahub does not have for many new titles (a 404), so
-   * the page moves on to the metadata source's backdrop, then the server's art, and never stays empty.
+   * The page's backdrops for a header [pixels] wide, best first: the
+   * handed-over one, then the metadata source's, then the server's backdrop
+   * or poster, then the catalog poster. A handed-over Metahub backdrop asks
+   * for the original size, which Metahub does not have for many new titles
+   * (a 404), so the page moves on to the next one.
    */
   fun backdropSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?, pixels: Double): List<String> =
-    listOfNotNull(
+    available(
       artwork?.backdrop,
       details?.metadata?.backdrop,
       (item.backdrop ?: item.poster)?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) },
       details?.metadata?.poster,
-    ).distinct()
+    )
+
+  /** Each address one time, without the ones that are not there. */
+  private fun available(vararg sources: String?): List<String> =
+    sources.filterNotNull().distinct().filter { ImagePipeline.shared?.isMissing(it) != true }
 
   /** The title's identity for the light-mode plain logo: the hero's or card's first, then the details'. */
   fun plainLogoTitle(artwork: TitleArtwork?, state: TitleState): PlainLogoTitle? =

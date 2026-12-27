@@ -46,6 +46,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
@@ -137,7 +138,9 @@ class AppContainer(
       val settingsStore = SharedPreferencesSettingsStore.create(app)
       val imageLoader = imageLoader(app, http)
       // cards and wordmarks reach these like the swift `.shared` singletons; previews leave them null.
-      ImagePipeline.install(ImagePipeline(app, imageLoader))
+      // an open page's art has a connection of its own, so it never waits behind the posters of the screen it came from.
+      val pageImages = imageClient(http).newBuilder().connectionPool(ConnectionPool()).build()
+      ImagePipeline.install(ImagePipeline(app, imageLoader, OkHttpNetworkFetcherFactory(callFactory = { pageImages })))
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
       EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"))
       // the big guide files come only on an unmetered network with the data saver off.
@@ -182,12 +185,7 @@ class AppContainer(
     fun imageLoader(context: Context, http: OkHttpClient): ImageLoader =
       ImageLoader.Builder(context)
         .components {
-          val images = http.newBuilder()
-            .addInterceptor(DeletedImages)
-            // its own queue. every artwork address is on the jellyfin host, which sends many on to a slow
-            // provider, and okhttp's five at a time let a few of those hold up a whole screen of artwork.
-            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 24 })
-            .build()
+          val images = imageClient(http)
           add(OkHttpNetworkFetcherFactory(callFactory = { images }))
           // poster crops have their own urls, so they cache and draw like any image.
           add(PosterCrop.FetcherFactory())
@@ -200,6 +198,15 @@ class AppContainer(
             .build()
         }
         // ArtworkImage owns the reveal, so a cache hit never replays a fade.
+        .build()
+
+    /** The shared client with a queue of its own for artwork. */
+    private fun imageClient(http: OkHttpClient): OkHttpClient =
+      http.newBuilder()
+        .addInterceptor(DeletedImages)
+        // its own queue. every artwork address is on the jellyfin host, which sends many on to a slow
+        // provider, and okhttp's five at a time let a few of those hold up a whole screen of artwork.
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 24 })
         .build()
 
     /** The name Jellyfin lists for this device: the one the person set, else the model. */

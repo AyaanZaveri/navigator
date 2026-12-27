@@ -127,6 +127,15 @@ extension JellyfinService {
         return Self.exactLibraryMatch(result.items ?? [], kind: kind, imdbID: imdbID)
     }
 
+    /// What the library index says about a title, without asking the server
+    /// about that one title. A card on screen uses it; the page it opens
+    /// still checks with `libraryAvailability(for:)`, which also finds a
+    /// title added in the last five minutes.
+    public func indexedAvailability(for title: CatalogTitle) async -> LibraryAvailability {
+        guard title.id.isIMDbID, let index = try? await loadLibraryIndex() else { return .unknown }
+        return index.itemID(kind: title.kind, imdbID: title.id).map { .available(itemID: $0) } ?? .missing
+    }
+
     public func libraryAvailability(for entry: CatalogEntry) async throws -> LibraryAvailability {
         if let id = entry.libraryItemID { return .available(itemID: id) }
         return try await libraryAvailability(for: entry.title)

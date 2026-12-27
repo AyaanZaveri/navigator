@@ -325,15 +325,31 @@ On iOS:
     as the library page, with no catalog page first;
   - a library title's first page load (`TitleModel.warm`), which the page
     draws on its first frame;
-  - the page's logo, decoded, and its backdrop, downloaded to disk only. The
+  - the page's logo, decoded, and a lighter copy of its backdrop
+    (`ArtworkURL.preview`, 1280 pixels wide), downloaded to disk only. The
     backdrop is decoded, with its blur planes, when the card is pressed
     (`cardPressBegan`), so the press and the zoom hide the work and a screen
-    of full-size backdrops never fills memory;
+    of backdrops never fills memory;
   - in light mode, the plain logo.
-- It runs 4 titles at a time, top to bottom, drops cards that left the
-  screen and keeps 24 requests at most. Logos have their own small cache in
-  `ImagePipeline`, so large backdrops never push them out. `MediaCard` and
-  `ContinueCard` use it.
+- Cards that appear together ask the server for their details in one request
+  (`TitleItemLoader`). `/Items/{id}` looks up a title's streams first on some
+  servers, which takes seconds, so a page asks for its item by ID in a list.
+- It loads the details of 8 titles at a time, top to bottom, with the art
+  behind them, drops cards that left the screen and keeps 120 requests at
+  most. It starts nothing new while an open page loads. Logos have their own
+  small cache in `ImagePipeline`, so large backdrops never push them out.
+  `MediaCard`, `ContinueCard` and the Library grid use it. The grid waits
+  until a scroll rests, and skips the Rotten Tomatoes score.
+- The art of an open page loads on its own connection (`urgent` in
+  `ImagePipeline`), so it does not wait behind the posters of the screen it
+  came from. Its backdrop draws the lighter copy first and the full size over
+  it.
+- A page shows no text title while a logo may still come (`waitsForLogo`).
+  The place stays empty and the logo fades in. The text is only for a title
+  with no logo in any source. An address that answered "not found" is skipped
+  for an hour (`ImagePipeline.isMissing`).
+- A TMDB logo wider than 1280 pixels loads as the 1280 pixel copy. Some
+  originals are 14,000 pixels wide and 12 MB.
 - TMDB logos are PNG only: an SVG (Severance's best voted logo) cannot be
   decoded.
 - With no plain logo or no token, a colored logo draws as it is, with its

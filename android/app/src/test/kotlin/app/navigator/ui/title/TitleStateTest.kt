@@ -314,11 +314,24 @@ class TitleStateTest {
     val metadata = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Movie", logo = "meta-logo", backdrop = "meta-backdrop")
     val withMetadata = details(movie, metadata = metadata)
     val handed = TitleArtwork(backdrop = "hero-backdrop", logo = "hero-logo", imdbID = null, tmdbID = null)
-    assertEquals("hero-logo", TitleArtworkRules.logoURL(handed, withMetadata, movie, service = null))
-    assertEquals("meta-logo", TitleArtworkRules.logoURL(null, withMetadata, movie, service = null))
-    assertEquals("hero-backdrop", TitleArtworkRules.backdropURL(handed, withMetadata, movie, null, 1200.0))
-    assertEquals("meta-backdrop", TitleArtworkRules.backdropURL(null, withMetadata, movie, null, 1200.0))
-    assertNull(TitleArtworkRules.logoURL(null, null, movie, service = null))
+    assertEquals(listOf("hero-logo", "meta-logo"), TitleArtworkRules.logoSources(handed, withMetadata, movie, service = null))
+    assertEquals(listOf("meta-logo"), TitleArtworkRules.logoSources(null, withMetadata, movie, service = null))
+    assertEquals("hero-backdrop", TitleArtworkRules.backdropSources(handed, withMetadata, movie, null, 1200.0).first())
+    assertEquals("meta-backdrop", TitleArtworkRules.backdropSources(null, withMetadata, movie, null, 1200.0).first())
+    assertEquals(emptyList<String>(), TitleArtworkRules.logoSources(null, null, movie, service = null))
+  }
+
+  @Test
+  fun `the title text waits until no logo can come`() {
+    val opening = TitleState.initial(summary = movie, episode = null, catalog = null, liked = false)
+    assertTrue(opening.mayFindLogo)
+    assertFalse(opening.copy(details = details(movie)).mayFindLogo)
+    assertFalse(opening.copy(loadFailed = true).mayFindLogo)
+    // a catalog page draws its card's details at once, and its provider may still know a logo.
+    val entry = CatalogEntry(title = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Movie"))
+    val catalog = TitleState.initial(summary = movie, episode = null, catalog = entry, liked = false)
+    assertTrue(catalog.mayFindLogo)
+    assertFalse(catalog.copy(awaitsCatalog = false).mayFindLogo)
   }
 
   @Test

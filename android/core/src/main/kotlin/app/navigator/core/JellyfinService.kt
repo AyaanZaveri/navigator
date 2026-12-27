@@ -74,6 +74,7 @@ public class JellyfinService internal constructor(
   internal val seriesProviderIDMemory: SeriesProviderIDMemory = SeriesProviderIDMemory()
   internal val userConfigurationWriter: UserConfigurationWriter = UserConfigurationWriter()
   internal val liveGroupMemory: LiveGroupMemory = LiveGroupMemory()
+  internal val titleItems: TitleItemLoader = TitleItemLoader()
 
   private val timedClients = ConcurrentHashMap<Double, ApiClient>()
 
@@ -164,10 +165,7 @@ public class JellyfinService internal constructor(
 
   // MARK: Title page
 
-  public suspend fun loadItem(id: String): MediaItem {
-    val dto = client.libraryApi.getItem(itemId = id.jellyfinUUID(), userId = session.userID.jellyfinUUID()).content
-    return mediaItem(dto) ?: throw ServiceError.NoPlayableSource
-  }
+  public suspend fun loadItem(id: String): MediaItem = mediaItem(titleItem(id)) ?: throw ServiceError.NoPlayableSource
 
   /** Resolves the title page's default Play target without opening the page. */
   public suspend fun playTarget(item: MediaItem): MediaItem {

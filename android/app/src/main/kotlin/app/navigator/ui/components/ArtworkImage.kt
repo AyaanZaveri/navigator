@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import app.navigator.core.AppModel
 import app.navigator.core.ArtworkRetry
 import app.navigator.core.ArtworkSize
+import app.navigator.core.ArtworkURL
 import app.navigator.core.ImageRef
 import app.navigator.core.Lucide
 import app.navigator.ui.theme.Motion
@@ -59,6 +61,9 @@ import kotlinx.coroutines.delay
  *   spread by [identity]), as `mobile/lib/artwork-retry.ts` does, then shows
  *   a Lucide film icon when [symbol] is on.
  * - [fallback] finds one more source once every other one failed. The retries include it.
+ * - [previews] is for the backdrop of an open page: it loads ahead of other
+ *   artwork, and draws each source's lighter copy first (`ArtworkURL.preview`)
+ *   when the full one is not on this device yet, then the full one over it.
  * - [outline] draws the DESIGN.md inset image outline over the artwork, in
  *   [shape]. Clip the parent to the same shape.
  *
@@ -80,6 +85,7 @@ fun ArtworkImage(
   reveal: Boolean = true,
   identity: String? = null,
   symbol: Boolean = true,
+  previews: Boolean = false,
   outline: Boolean = true,
   shape: Shape = RoundedCornerShape(0.dp),
   onDisplay: ((String?) -> Unit)? = null,
@@ -87,7 +93,6 @@ fun ArtworkImage(
 ) {
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
-  val context = LocalContext.current
   val inspection = LocalInspectionMode.current
   val displayed by rememberUpdatedState(onDisplay)
 
@@ -133,44 +138,51 @@ fun ArtworkImage(
   ) {
     val url = candidates.getOrNull(index)
     if (url != null && !exhausted && !inspection) {
-      val imageLoader = SingletonImageLoader.get(context)
-      // a memory hit draws on the first frame; anything else starts hidden and reveals.
-      val inMemory = remember(url) { imageLoader.memoryCache?.get(MemoryCache.Key(url)) != null }
-      val alpha = remember(url, attempt) { Animatable(if (inMemory || loaded) 1f else 0f) }
-      // null while loading, true for a network load, false for a disk hit.
-      var cold by remember(url, attempt) { mutableStateOf<Boolean?>(null) }
-      LaunchedEffect(cold) {
-        when (cold) {
-          true -> if (reveal && !reduceMotion) alpha.animateTo(1f, Motion.reveal()) else alpha.snapTo(1f)
-          false -> alpha.snapTo(1f)
-          null -> Unit
-        }
+      val steps = remember(url, attempt) { ArtworkSteps(url, previews) }
+      // the full copy goes first when it is on this device. asked off the main thread, so it takes a frame.
+      if (steps.asksDisk) {
+        LaunchedEffect(steps) { steps.next = if (ImagePipeline.shared?.isOnDisk(url) == true) ArtworkSteps.Step.full else ArtworkSteps.Step.preview }
       }
-      val request = remember(url, attempt) {
-        // the url is the cache key, so the memory check above and the load agree.
-        ImageRequest.Builder(context).data(url).memoryCacheKey(url).build()
+      val preview = steps.preview
+      if (preview != null && steps.showsPreview) {
+        ArtworkLayer(
+          url = preview,
+          attempt = attempt,
+          contentScale = contentScale,
+          animated = reveal && !reduceMotion,
+          urgent = true,
+          onShown = { steps.previewShown = true },
+          onLoaded = {
+            steps.previewLoaded = true
+            steps.next = ArtworkSteps.Step.full
+            displayed?.invoke(preview)
+          },
+          onFailed = { steps.next = ArtworkSteps.Step.full },
+        )
       }
-      AsyncImage(
-        model = request,
-        imageLoader = imageLoader,
-        contentDescription = null,
-        contentScale = contentScale,
-        modifier = Modifier
-          .fillMaxSize()
-          .graphicsLayer { this.alpha = alpha.value },
-        onState = { state ->
-          when (state) {
-            is AsyncImagePainter.State.Success -> {
-              cold = state.result.dataSource == DataSource.NETWORK
-              loaded = true
-              displayed?.invoke(url)
+      if (steps.next == ArtworkSteps.Step.full || steps.next == ArtworkSteps.Step.whole) {
+        ArtworkLayer(
+          url = url,
+          attempt = attempt,
+          contentScale = contentScale,
+          // the lighter copy is the same picture, so the full one takes its place without a fade.
+          animated = reveal && !reduceMotion && !steps.previewShown,
+          urgent = previews,
+          onShown = { steps.next = ArtworkSteps.Step.whole },
+          onLoaded = {
+            loaded = true
+            displayed?.invoke(url)
+          },
+          onFailed = {
+            when {
+              // the lighter copy stays when the full one does not load.
+              steps.previewLoaded -> loaded = true
+              index < candidates.lastIndex -> index += 1
+              else -> exhausted = true
             }
-            is AsyncImagePainter.State.Error ->
-              if (index < candidates.lastIndex) index += 1 else exhausted = true
-            else -> Unit
-          }
-        },
-      )
+          },
+        )
+      }
     }
     if (symbol && exhausted && !loaded && !asking) {
       LucideIcon(Lucide.film, size = 24.dp, tint = palette.mutedForeground)
@@ -184,6 +196,95 @@ fun ArtworkImage(
       )
     }
   }
+}
+
+/** Which copy of one source [ArtworkImage] loads next: the lighter copy, then the full one over it. */
+@Stable
+private class ArtworkSteps(url: String, previews: Boolean) {
+  enum class Step { preview, full, whole }
+
+  private val pipeline = ImagePipeline.shared
+
+  /** The lighter copy, or null when the full one draws alone. */
+  val preview: String? = if (previews && pipeline?.isCached(url) == false) ArtworkURL.preview(url) else null
+
+  private val previewCached = preview != null && pipeline?.isCached(preview) == true
+  val asksDisk: Boolean = preview != null && !previewCached
+
+  /** Null until it is known whether the full copy is on this device. */
+  var next: Step? by mutableStateOf(
+    when {
+      preview == null -> Step.full
+      previewCached -> Step.preview
+      else -> null
+    },
+  )
+
+  var previewLoaded: Boolean by mutableStateOf(false)
+
+  /** Whether the lighter copy draws: from its turn on, until the full one covers it. */
+  val showsPreview: Boolean get() = next == Step.preview || (next == Step.full && previewLoaded)
+
+  /** The lighter copy finished its fade. */
+  var previewShown: Boolean by mutableStateOf(previewCached)
+}
+
+/** One image that fades in when it comes from the network. */
+@Composable
+private fun ArtworkLayer(
+  url: String,
+  attempt: Int,
+  contentScale: ContentScale,
+  animated: Boolean,
+  urgent: Boolean,
+  onShown: () -> Unit,
+  onLoaded: () -> Unit,
+  onFailed: () -> Unit,
+) {
+  val context = LocalContext.current
+  val imageLoader = SingletonImageLoader.get(context)
+  val pipeline = ImagePipeline.shared
+  // a memory hit draws on the first frame; anything else starts hidden and reveals.
+  val inMemory = remember(url) { imageLoader.memoryCache?.get(MemoryCache.Key(url)) != null }
+  val alpha = remember(url, attempt) { Animatable(if (inMemory) 1f else 0f) }
+  // null while loading, true for a network load, false for a disk hit.
+  var cold by remember(url, attempt) { mutableStateOf<Boolean?>(null) }
+  val fades by rememberUpdatedState(animated)
+  val shown by rememberUpdatedState(onShown)
+  LaunchedEffect(cold) {
+    when (cold) {
+      true -> if (fades) alpha.animateTo(1f, Motion.reveal()) else alpha.snapTo(1f)
+      false -> alpha.snapTo(1f)
+      null -> return@LaunchedEffect
+    }
+    shown()
+  }
+  val request = remember(url, attempt, urgent) {
+    // the url is the cache key, so the memory check above and the load agree.
+    pipeline?.request(url, urgent) ?: ImageRequest.Builder(context).data(url).memoryCacheKey(url).build()
+  }
+  AsyncImage(
+    model = request,
+    imageLoader = imageLoader,
+    contentDescription = null,
+    contentScale = contentScale,
+    modifier = Modifier
+      .fillMaxSize()
+      .graphicsLayer { this.alpha = alpha.value },
+    onState = { state ->
+      when (state) {
+        is AsyncImagePainter.State.Success -> {
+          cold = state.result.dataSource == DataSource.NETWORK
+          onLoaded()
+        }
+        is AsyncImagePainter.State.Error -> {
+          pipeline?.noteFailure(url, state.result.throwable)
+          onFailed()
+        }
+        else -> Unit
+      }
+    },
+  )
 }
 
 /**

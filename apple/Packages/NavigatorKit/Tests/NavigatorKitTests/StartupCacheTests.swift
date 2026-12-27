@@ -53,6 +53,7 @@ struct StartupCacheTests {
         #expect(restored?.logo == summary.logo)
         #expect(await cache.title(imdbID: "tt0", kind: .movie, titleRevision: 6, now: time + 2) == nil)
         // a fresh instance reads what the first one wrote, not only its memory copy.
+        await cache.flush()
         let reopened = StartupCache(directory: directory)
         #expect(await reopened.title(imdbID: "tt0", kind: .movie, titleRevision: 5, now: time + 2)?.name == "Updated")
         for number in 1...StartupCache.maxTitles {
@@ -85,5 +86,52 @@ struct StartupCacheTests {
                                             now: time + StartupCache.maxAge) == nil)
         let file = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
         #expect(!(try String(contentsOf: file, encoding: .utf8)).contains("secret-must-not-be-persisted"))
+    }
+
+    @Test func titlesSavedCloseTogetherShareOneWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        for number in 1...20 { try await cache.saveTitle(.init(id: "tt\(number)", kind: .movie, name: "Movie \(number)")) }
+        // read at once from memory, with nothing on disk yet.
+        #expect(await cache.title(imdbID: "tt7", kind: .movie)?.name == "Movie 7")
+        #expect(!FileManager.default.fileExists(atPath: directory.path()))
+        await cache.flush()
+        let reopened = StartupCache(directory: directory)
+        #expect(await reopened.title(imdbID: "tt1", kind: .movie)?.name == "Movie 1")
+        #expect(await reopened.title(imdbID: "tt20", kind: .movie)?.name == "Movie 20")
+    }
+
+    @Test func eachLibraryPageHasItsOwnFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // the file older versions kept every page in.
+        let old = directory.appending(path: "library-titles-abc-0.json")
+        try Data("[]".utf8).write(to: old)
+        let cache = StartupCache(directory: directory)
+        let scope = StartupCache.Scope(session: StoredSession(server: try #require(URL(string: "https://library.example.test")), serverName: nil,
+                                                              userID: "A", userName: "A", accessToken: "t", deviceID: "device"))
+        for id in ["a", "b"] {
+            let details = TitleDetails(catalog: CatalogTitle(id: "tt1", kind: .movie, name: id), item: MediaItem(id: id, kind: .movie, name: id))
+            try await cache.saveLibraryTitle(LibraryTitleSnapshot(details: details), id: id, scope: scope)
+        }
+        #expect(await cache.libraryTitle(id: "a", scope: scope)?.details.item.name == "a")
+        #expect(await cache.libraryTitle(id: "b", scope: scope)?.details.item.name == "b")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path()).count == 2)
+    }
+
+    @Test func aCardsCopyDoesNotPassForAWholePage() {
+        var title = CatalogTitle(id: "tt1", kind: .movie, name: "Movie")
+        title.overview = "Overview"
+        title.backdrop = URL(string: "https://image.tmdb.org/t/p/original/a.jpg")
+        #expect(!title.fillsPage)
+        title.castNames = ["Actor"]
+        #expect(title.fillsPage)
+        var show = CatalogTitle(id: "tt2", kind: .series, name: "Show")
+        show.overview = "Overview"
+        show.backdrop = title.backdrop
+        show.castNames = ["Actor"]
+        #expect(!show.fillsPage)
     }
 }
