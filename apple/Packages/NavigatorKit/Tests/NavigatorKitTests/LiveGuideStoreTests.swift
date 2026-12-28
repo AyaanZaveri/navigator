@@ -227,8 +227,9 @@ struct LiveGuideStoreTests {
         // before the first request, so a busy machine can not make its time look shorter.
         let start = ContinuousClock.now
         store.show(rows: 0..<10, from: at(0))
-        store.show(rows: 200..<210, from: at(0))
         await until { await server.asks.count == 3 }
+        // no wait between these two, so a busy machine can not let the scroll rest at 200.
+        store.show(rows: 200..<210, from: at(0))
         store.show(rows: 600..<610, from: at(0))
         await until { await server.asks.count == 4 }
         #expect(ContinuousClock.now - start >= .milliseconds(150))
