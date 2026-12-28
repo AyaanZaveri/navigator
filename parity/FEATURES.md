@@ -28,7 +28,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
-| `home.hero` | Hero carousel | yes | yes | |
+| `home.hero` | Hero carousel | yes | yes | Each slide gets its title page ready, as the cards do. |
 | `home.rails` | Home rails and pull to refresh | yes | yes | |
 | `home.continue-watching-menu` | Card menu: go to the title, remove from Continue Watching | yes | yes | Every title card holds the same way through one shared component (Swift `.titleCardMenu`, Kotlin `Modifier.titleCardMenu`): Home, Search and title page posters, and every Library cell. Go to and Play, or Go to Collection for a box set. |
 | `home.library-only` | Only library titles on Home | yes | yes | |
