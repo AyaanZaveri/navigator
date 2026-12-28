@@ -45,6 +45,21 @@ struct PlaybackPrefetchTests {
         #expect(PlaybackPrefetchPolicy.match(key(nil, item: "episode"), in: stored, now: now) == nil)
     }
 
+    @Test func aResolvedTargetServesOnlyItsTitleAccountAndWatchState() {
+        let session = StoredSession(server: URL(string: "https://jf.example")!, serverName: nil, userID: "user",
+                                    userName: "User", accessToken: "token", deviceID: "device")
+        var other = session
+        other.userID = "other"
+        let ready = ResolvedPlayTarget(itemID: "show", target: MediaItem(id: "episode", kind: .episode, name: "Pilot"),
+                                       session: session, watchRevision: 1, created: now)
+        #expect(ready.serves(itemID: "show", session: session, watchRevision: 1, now: now))
+        #expect(!ready.serves(itemID: "movie", session: session, watchRevision: 1, now: now))
+        #expect(!ready.serves(itemID: "show", session: other, watchRevision: 1, now: now))
+        // an episode ended, so the show's next one moved.
+        #expect(!ready.serves(itemID: "show", session: session, watchRevision: 2, now: now))
+        #expect(!ready.serves(itemID: "show", session: session, watchRevision: 1, now: now.addingTimeInterval(300)))
+    }
+
     @MainActor
     @Test func prefetchIsOnByDefaultAndSaves() {
         let name = "navigator.tests.prefetch.\(UUID().uuidString)"

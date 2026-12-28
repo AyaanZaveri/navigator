@@ -42,6 +42,11 @@ public enum PlaybackPrefetchPolicy {
     // connection usually finishes sooner. past this, it is likely stuck.
     public static let warmJoinLimit: Duration = .seconds(3)
 
+    /// How long a playback that is ready to start waits for the account's
+    /// track preferences before it uses the saved copy.
+    // they rarely change, so a stale copy costs less than a visible wait.
+    public static let trackPreferenceLimit: Duration = .milliseconds(300)
+
     public static func isFresh(created: Date, now: Date) -> Bool {
         now.timeIntervalSince(created) < lifetime
     }
@@ -59,5 +64,30 @@ public enum PlaybackPrefetchPolicy {
             return fallback
         }
         return nil
+    }
+}
+
+/// What Play starts for a title, found before Play is pressed. A show needs
+/// three requests to find its episode.
+public struct ResolvedPlayTarget: Sendable {
+    public let itemID: String
+    public let target: MediaItem
+    public let session: StoredSession
+    /// `AppModel.watchProgressRevision`, because watching moves a show's next episode.
+    public let watchRevision: Int
+    public let created: Date
+
+    public init(itemID: String, target: MediaItem, session: StoredSession, watchRevision: Int, created: Date = .now) {
+        self.itemID = itemID
+        self.target = target
+        self.session = session
+        self.watchRevision = watchRevision
+        self.created = created
+    }
+
+    /// Whether Play for this title may use the target now.
+    public func serves(itemID: String, session: StoredSession, watchRevision: Int, now: Date = .now) -> Bool {
+        self.itemID == itemID && self.session == session && self.watchRevision == watchRevision
+            && PlaybackPrefetchPolicy.isFresh(created: created, now: now)
     }
 }

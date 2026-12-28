@@ -500,41 +500,40 @@ class PlayerModel(
     var engine = environment.makeEngine(if (preferDirect) PlaybackClient.aether else PlaybackClient.avPlayer)
     var attached = false
     try {
+      // starts now if no page started it, and runs beside the lookup.
+      environment.prefetchTrackPreferences()
       resolveVersion()
       if (closed) return
-      val (ready, freshTracks) = coroutineScope {
-        val trackPreferences = async { runCatchingCancellable { environment.trackPreferences() }.getOrNull() }
-        val readyPrepared = prepared?.session
-        var session = if (
-          readyPrepared != null && engine.client == PlaybackClient.aether &&
-          readyPrepared.streamingQuality == streamingQuality &&
-          (readyPrepared.mediaSourceID == mediaSourceID || mediaSourceID == null)
-        ) {
-          // loaded while the last episode played. its opening bytes may
-          // still be downloading; finishing them beats a second connection.
-          prepared = prepared?.copy(session = null)
-          environment.joinNextWarm(readyPrepared, item.name)
-          readyPrepared
+      val readyPrepared = prepared?.session
+      var ready = if (
+        readyPrepared != null && engine.client == PlaybackClient.aether &&
+        readyPrepared.streamingQuality == streamingQuality &&
+        (readyPrepared.mediaSourceID == mediaSourceID || mediaSourceID == null)
+      ) {
+        // loaded while the last episode played. its opening bytes may
+        // still be downloading; finishing them beats a second connection.
+        prepared = prepared?.copy(session = null)
+        environment.joinNextWarm(readyPrepared, item.name)
+        readyPrepared
+      } else {
+        // looked up (and its bytes warmed) while the title page or stream
+        // list was open. a quality change reopens at a new position, so it
+        // asks the server.
+        val early = if (qualityResume == null) {
+          environment.prefetchedSession(item, engine.client, mediaSourceID, streamingQuality)
         } else {
-          // looked up (and its bytes warmed) while the title page or stream
-          // list was open. a quality change reopens at a new position, so it
-          // asks the server.
-          val early = if (qualityResume == null) {
-            environment.prefetchedSession(item, engine.client, mediaSourceID, streamingQuality)
-          } else {
-            null
-          }
-          early ?: environment.playbackSession(item, engine.client, mediaSourceID, streamingQuality)
+          null
         }
-        val resume = qualityResume
-        val override = environment.debugStartOverride(item.id, session.durationSeconds)
-        if (resume != null) {
-          session = session.copy(startSeconds = resume.position)
-        } else if (override != null) {
-          session = session.copy(startSeconds = override)
-        }
-        session to trackPreferences.await()
+        early ?: environment.playbackSession(item, engine.client, mediaSourceID, streamingQuality)
       }
+      val resume = qualityResume
+      val override = environment.debugStartOverride(item.id, ready.durationSeconds)
+      if (resume != null) {
+        ready = ready.copy(startSeconds = resume.position)
+      } else if (override != null) {
+        ready = ready.copy(startSeconds = override)
+      }
+      val freshTracks = environment.trackPreferences()
       if (closed) return
       // a server that cannot convert hands back the same file, which would
       // spend another long open only to fail the same way.
@@ -556,7 +555,6 @@ class PlayerModel(
       _engine.value = engine
       scrubPreviews.attach(engine)
       attached = true
-      val resume = qualityResume
       if (resume != null) {
         engine.setVideoFit(resume.fit)
         engine.setRate(resume.rate)
@@ -1514,6 +1512,7 @@ class PlayerModel(
         environment.playbackSession(next, PlaybackClient.aether, episode.mediaSourceID, values.streamingQuality)
       }.getOrNull()
       if (session != null) {
+        environment.prefetchTrackPreferences()
         // the debrid link's first byte takes 2 to 3 s; spend it now.
         environment.warmNext(session, next.name)
         var plan: List<SkipSegment>? = null

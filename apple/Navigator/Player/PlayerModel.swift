@@ -387,7 +387,8 @@ final class PlayerModel {
         do {
             await resolveVersion(service: service)
             guard !closed, !Task.isCancelled else { return }
-            async let trackPreferences = try? service.trackPreferences()
+            // starts now if no page started it, and runs beside the lookup.
+            service.sharedTrackPreferences()
             var session: PlaybackSession
             if let ready = prepared?.session, engine.client == .aether,
                ready.streamingQuality == streamingQuality,
@@ -419,7 +420,7 @@ final class PlayerModel {
             if engine.client == .aether, session.method != .directPlay {
                 engine = AVPlayerEngine()
             }
-            let freshTracks = await trackPreferences
+            let freshTracks = await service.playbackTrackPreferences(store: TrackPreferenceStore(session: service.session))
             guard !closed, !Task.isCancelled else { return }
             trackSelection.reset(account: service.session, seriesID: item.seriesID, fresh: freshTracks,
                                  carry: qualityResume?.tracks)
@@ -1212,6 +1213,7 @@ extension PlayerModel {
             episode.versionResolved = true
             if let session = try? await service.playbackSession(for: next, client: .aether, mediaSourceID: episode.mediaSourceID, streamingQuality: values.streamingQuality) {
                 episode.session = session
+                service.sharedTrackPreferences()
                 // the debrid link's first byte takes 2 to 3 s; spend it now
                 PlaybackPrefetch.shared.warmNext(session, name: next.name, preferences: playback)
                 var plan: [SkipSegment]?

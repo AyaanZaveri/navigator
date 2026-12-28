@@ -65,6 +65,7 @@ import app.navigator.core.Wordmark
 import app.navigator.core.runCatchingCancellable
 import app.navigator.core.SeerrTitle
 import app.navigator.platform.LocalHaptics
+import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.LocalPalette
@@ -622,6 +623,14 @@ fun ContinueCard(
     router?.open(Route.Player(item))
   }
 
+  // parity: player.prefetch
+  // resume is the menu's first action, and it skips the title page that would do this.
+  fun prefetchResume() {
+    val current = service ?: return
+    val enabled = container?.playbackPreferences?.prefetchPlayback?.value ?: return
+    if (PlaybackPrefetch.shared?.allowed(enabled) == true) PlaybackPrefetch.prepare(item, sourceID = null, service = current)
+  }
+
   val spoken = buildList {
     add(
       stringResource(
@@ -651,6 +660,8 @@ fun ContinueCard(
           liftedActionLabel = resumeLabel,
           onPressBegan = pressBegan,
           menu = {
+            // the menu composes when it opens, so this starts resume's lookup then.
+            LaunchedEffect(Unit) { prefetchResume() }
             MenuItem(
               resumeLabel,
               icon = Lucide.play,

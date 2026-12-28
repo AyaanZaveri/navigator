@@ -36,6 +36,7 @@ public final class JellyfinService: Sendable {
     let libraryIndexMemory = LibraryIndexMemory()
     let seriesProviderIDMemory = SeriesProviderIDMemory()
     let userConfigurationWriter = UserConfigurationWriter()
+    let trackPreferenceMemory = TrackPreferenceMemory()
     let liveGroupMemory = LiveGroupMemory()
     let titleItems = TitleItemLoader()
 

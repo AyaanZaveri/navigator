@@ -33,8 +33,9 @@ import app.navigator.core.nextEpisodeAutoplay
 import app.navigator.core.playbackSession
 import app.navigator.core.reportPlayback
 import app.navigator.core.setPlayed
-import app.navigator.core.trackPreferences
 import app.navigator.core.trickplayTileURL
+import app.navigator.core.sharedTrackPreferences
+import app.navigator.core.playbackTrackPreferences
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -142,9 +143,14 @@ class AppPlayerEnvironment(
   override fun trackStore(): TrackPreferenceStore? =
     service?.session?.let { TrackPreferenceStore(session = it, defaults = container.settingsStore) }
 
+  override fun prefetchTrackPreferences() {
+    service?.sharedTrackPreferences()
+  }
+
   override suspend fun trackPreferences(): TrackPreferences? {
     val service = service ?: return null
-    return withContext(Dispatchers.IO) { service.trackPreferences() }
+    val store = trackStore() ?: return null
+    return service.playbackTrackPreferences(store, backgroundScope)
   }
 
   override suspend fun playbackSession(item: MediaItem, client: PlaybackClient, mediaSourceID: String?, streamingQuality: StreamingQuality): PlaybackSession {

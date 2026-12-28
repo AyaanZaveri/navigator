@@ -538,6 +538,8 @@ struct ContinueCard: View {
                 .environment(\.colorScheme, .dark)
                 .padding(14)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
+                // the preview appears with the menu; the menu's own buttons report no appearance.
+                .onAppear(perform: prefetchResume)
         }
         #else
         .contextMenu { menu }
@@ -664,5 +666,13 @@ struct ContinueCard: View {
     private func resume() {
         haptics.play(.selection)
         router.open(.player(item))
+    }
+
+    // parity: player.prefetch
+    /// Starts Resume's lookup when the menu opens. Resume is the menu's
+    /// first action, and it skips the title page that would do this.
+    private func prefetchResume() {
+        guard let service = model.service, PlaybackPrefetch.shared.allowed(by: model.playbackPreferences) else { return }
+        PlaybackPrefetch.shared.prepare(item, sourceID: nil, service: service)
     }
 }

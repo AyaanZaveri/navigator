@@ -27,6 +27,10 @@ import NavigatorPlayer
 /// - The default lookup also keeps the title's version list, so the
 ///   stream page and the Download button open with it ready. The lookup
 ///   above has already warmed the server, so the list costs about 0.35 s.
+/// - The account's audio and subtitle preferences load with the lookup,
+///   because the player needs them before it opens the file.
+/// - Home prepares the hero title on screen and the Continue Watching card
+///   whose menu is open, because their Play and Resume skip the title page.
 /// - Off with the Playback setting or in Low Data Mode. On cellular only
 ///   the lookups run, not the bytes.
 @MainActor
@@ -61,6 +65,8 @@ final class PlaybackPrefetch {
     func prepare(_ item: MediaItem, sourceID: String?, service: JellyfinService) {
         let key = Self.key(item.id, sourceID: sourceID, service: service)
         prune()
+        // play waits for these too, so they start with the lookup.
+        service.sharedTrackPreferences()
         if entries[key] != nil { return }
         let name = item.name, source = sourceID ?? "default"
         Self.log.info("lookup start: \(name, privacy: .public) [\(source, privacy: .public)]")

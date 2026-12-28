@@ -109,7 +109,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.skip-segments` | Skip intro, recap and credits | yes | yes | |
 | `player.up-next` | Up Next card and autoplay | yes | yes | A dismissed card keeps its label and ring while it fades out. |
 | `player.still-watching` | Ask if still watching | yes | yes | |
-| `player.prefetch` | Load before you press Play | yes | yes | |
+| `player.prefetch` | Load before you press Play | yes | yes | Runs from the title page, the stream page, the Home hero title on screen, and an open Continue Watching menu. The audio and subtitle preferences load with it, and Play waits at most 0.3 s for them when a saved copy exists. |
 | `player.progress-report` | Resume point and progress reports | yes | yes | |
 | `player.pip` | Picture in Picture | yes | yes | |
 | `player.background-audio` | Audio continues in the background | yes | yes | |

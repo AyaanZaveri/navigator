@@ -61,6 +61,18 @@ class PlaybackPrefetchTests {
   }
 
   @Test
+  fun `a resolved target serves only its title, account and watch state`() {
+    val session = StoredSession("https://jf.example", null, "user", "User", "token", "device")
+    val ready = ResolvedPlayTarget("show", MediaItem(id = "episode", kind = MediaKind.episode, name = "Pilot"), session, watchRevision = 1, created = now)
+    assertTrue(ready.serves("show", session, watchRevision = 1, now = now))
+    assertFalse(ready.serves("movie", session, watchRevision = 1, now = now))
+    assertFalse(ready.serves("show", session.copy(userID = "other"), watchRevision = 1, now = now))
+    // an episode ended, so the show's next one moved.
+    assertFalse(ready.serves("show", session, watchRevision = 2, now = now))
+    assertFalse(ready.serves("show", session, watchRevision = 1, now = now.plusSeconds(300)))
+  }
+
+  @Test
   fun `prefetch is on by default and saves`() {
     // a fresh in-memory store stands in for a uuid-named UserDefaults suite.
     val store = InMemorySettingsStore()

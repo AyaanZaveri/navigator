@@ -12,6 +12,7 @@ import app.navigator.core.StreamSelection
 import app.navigator.core.StreamingQuality
 import app.navigator.core.loadMediaSources
 import app.navigator.core.playbackSession
+import app.navigator.core.sharedTrackPreferences
 import java.time.Instant
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
@@ -47,6 +48,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   their resume point is now old.
  * - The default lookup also keeps the title's version list, so the
  *   stream page and the Download button open with it ready.
+ * - The account's audio and subtitle preferences load with the lookup,
+ *   because the player needs them before it opens the file.
+ * - Home prepares the hero title on screen and the Continue Watching card
+ *   whose menu is open, because their Play and Resume skip the title page.
  * - Off with the Playback setting, or with Data Saver on a metered
  *   network. On any metered network only the lookups run, not the bytes.
  *
@@ -106,6 +111,9 @@ class PlaybackPrefetch(
 
   /** Whether prefetching may run now, given the viewer's setting. */
   fun allowed(enabled: Boolean): Boolean = enabled && !network.isConstrained
+
+  /** Data Saver is on and the network is metered, so nothing loads ahead. */
+  val isConstrained: Boolean get() = network.isConstrained
 
   /**
    * Starts the lookup for [item] (and its bytes, when the network allows)
@@ -365,7 +373,10 @@ class PlaybackPrefetch(
 
     /** Starts the default or a chosen version's lookup, when the app installed a prefetch. */
     fun prepare(item: MediaItem, sourceID: String?, service: JellyfinService) {
-      shared?.prepare(item, sourceID, JellyfinServer(service))
+      val prefetch = shared ?: return
+      // play waits for these too, so they start with the lookup.
+      service.sharedTrackPreferences()
+      prefetch.prepare(item, sourceID, JellyfinServer(service))
     }
 
     /**

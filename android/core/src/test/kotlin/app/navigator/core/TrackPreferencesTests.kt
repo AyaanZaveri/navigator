@@ -301,12 +301,14 @@ class TrackPreferenceStoreTests {
       userName = "One", accessToken = "token-1", deviceID = "device",
     )
     val store = TrackPreferenceStore(session = account, defaults = defaults)
+    assertEquals(false, store.hasSavedPreferences)
     val prefs = TrackPreferences(audioLanguage = "jpn", playDefaultAudio = false, subtitleLanguage = "eng", subtitleMode = SubtitleMode.smart)
     store.cache(prefs)
     store.remember(RememberedTrackChoice.Language("de", forced = false), kind = audio, seriesID = "show")
     store.remember(RememberedTrackChoice.Off, kind = subtitle, seriesID = "show")
     val renewed = account.copy(accessToken = "token-2")
     val reopened = TrackPreferenceStore(session = renewed, defaults = defaults)
+    assertEquals(true, reopened.hasSavedPreferences)
     assertEquals(prefs, reopened.preferences)
     assertEquals(
       RememberedTracks(audio = RememberedTrackChoice.Language("de", forced = false), subtitle = RememberedTrackChoice.Off),

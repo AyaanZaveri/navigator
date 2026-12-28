@@ -56,6 +56,13 @@ public object PlaybackPrefetchPolicy {
   // connection usually finishes sooner. past this, it is likely stuck.
   public val warmJoinLimit: Duration = 3.seconds
 
+  /**
+   * How long a playback that is ready to start waits for the account's
+   * track preferences before it uses the saved copy.
+   */
+  // they rarely change, so a stale copy costs less than a visible wait.
+  public val trackPreferenceLimit: Duration = 300.milliseconds
+
   public fun isFresh(created: Instant, now: Instant): Boolean =
     java.time.Duration.between(created, now).toNanos() / 1_000_000_000.0 < lifetime
 
@@ -79,4 +86,22 @@ public object PlaybackPrefetchPolicy {
     }
     return null
   }
+}
+
+/**
+ * What Play starts for a title, found before Play is pressed. A show needs
+ * three requests to find its episode.
+ */
+public data class ResolvedPlayTarget(
+  val itemID: String,
+  val target: MediaItem,
+  val session: StoredSession,
+  /** `AppModel.watchProgressRevision`, because watching moves a show's next episode. */
+  val watchRevision: Int,
+  val created: Instant = Instant.now(),
+) {
+  /** Whether Play for this title may use the target now. */
+  public fun serves(itemID: String, session: StoredSession, watchRevision: Int, now: Instant = Instant.now()): Boolean =
+    this.itemID == itemID && this.session == session && this.watchRevision == watchRevision &&
+      PlaybackPrefetchPolicy.isFresh(created, now)
 }

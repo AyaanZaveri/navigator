@@ -96,6 +96,10 @@ interface PlayerEnvironment {
   /** Track preferences for the signed-in account; null signed out. */
   fun trackStore(): TrackPreferenceStore?
 
+  /** Starts reading [trackPreferences], so the open does not wait for them later. */
+  fun prefetchTrackPreferences() {}
+
+  /** The server's preferences, or null to use the copy in [trackStore]. */
   suspend fun trackPreferences(): TrackPreferences?
 
   suspend fun playbackSession(item: MediaItem, client: PlaybackClient, mediaSourceID: String?, streamingQuality: StreamingQuality): PlaybackSession

@@ -73,6 +73,7 @@ public class JellyfinService internal constructor(
   internal val libraryIndexMemory: LibraryIndexMemory = LibraryIndexMemory()
   internal val seriesProviderIDMemory: SeriesProviderIDMemory = SeriesProviderIDMemory()
   internal val userConfigurationWriter: UserConfigurationWriter = UserConfigurationWriter()
+  internal val trackPreferenceMemory: TrackPreferenceMemory = TrackPreferenceMemory()
   internal val liveGroupMemory: LiveGroupMemory = LiveGroupMemory()
   internal val titleItems: TitleItemLoader = TitleItemLoader()
 

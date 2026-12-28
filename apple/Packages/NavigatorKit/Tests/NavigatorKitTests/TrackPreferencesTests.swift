@@ -236,6 +236,7 @@ struct TrackPreferenceStoreTests {
         let account = StoredSession(server: URL(string: "https://server.example")!, serverName: nil, userID: "one",
                                     userName: "One", accessToken: "token-1", deviceID: "device")
         let store = TrackPreferenceStore(session: account, defaults: defaults)
+        #expect(!store.hasSavedPreferences)
         let prefs = TrackPreferences(audioLanguage: "jpn", playDefaultAudio: false, subtitleLanguage: "eng", subtitleMode: .smart)
         store.cache(prefs)
         store.remember(.language("de", forced: false), kind: .audio, seriesID: "show")
@@ -244,6 +245,7 @@ struct TrackPreferenceStoreTests {
         renewed.accessToken = "token-2"
         let reopened = TrackPreferenceStore(session: renewed, defaults: defaults)
         #expect(reopened.preferences == prefs)
+        #expect(reopened.hasSavedPreferences)
         #expect(reopened.remembered(seriesID: "show") == RememberedTracks(audio: .language("de", forced: false), subtitle: .off))
         #expect(reopened.remembered(seriesID: "other") == RememberedTracks())
         var separate = account

@@ -304,6 +304,8 @@ public struct TrackPreferenceStore {
     private struct State: Codable {
         var preferences = TrackPreferences()
         var series: [String: RememberedTracks] = [:]
+        /// The preferences came from the server. Nil in copies saved before this field.
+        var fetched: Bool?
     }
 
     public init(session: StoredSession, defaults: UserDefaults = .standard) {
@@ -319,9 +321,13 @@ public struct TrackPreferenceStore {
 
     public var preferences: TrackPreferences { state.preferences }
 
+    /// Whether `preferences` is the server's answer, not the defaults.
+    public var hasSavedPreferences: Bool { state.fetched == true }
+
     public func cache(_ preferences: TrackPreferences) {
         var next = state
         next.preferences = preferences
+        next.fetched = true
         for id in Array(next.series.keys) {
             if !preferences.rememberAudio { next.series[id]?.audio = nil }
             if !preferences.rememberSubtitles { next.series[id]?.subtitle = nil }

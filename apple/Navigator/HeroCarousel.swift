@@ -8,6 +8,7 @@ import UIKit
 struct HeroCarousel: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
+    @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -25,6 +26,8 @@ struct HeroCarousel: View {
     /// Titles whose fresh metadata already arrived during this visit.
     @State private var refreshed: Set<String> = []
     @State private var resolving = false
+    /// What Play starts for the slide on screen, found while it was shown.
+    @State private var playTarget: ResolvedPlayTarget?
     @State private var playError: String?
 
     #if os(iOS)
@@ -74,6 +77,9 @@ struct HeroCarousel: View {
                 guard !Task.isCancelled else { return }
                 refreshed.insert(entry.id)
             }
+        }
+        .task(id: "\(current.id)|\(playback.request == nil)|\(model.watchProgressRevision)|\(model.service == nil)") {
+            await prefetchPlay()
         }
         .task(id: PlainLogoPrefetch(ids: items.map(\.id), light: colorScheme == .light)) {
             // In light mode, every slide's plain logo, current slide first.
@@ -285,6 +291,36 @@ struct HeroCarousel: View {
         #endif
     }
 
+    private func readyTarget(for item: MediaItem, service: JellyfinService) -> MediaItem? {
+        guard let playTarget, playTarget.serves(itemID: item.id, session: service.session,
+                                                watchRevision: model.watchProgressRevision) else { return nil }
+        return playTarget.target
+    }
+
+    // parity: player.prefetch
+    /// Starts Play's lookup once the slide has been on screen for
+    /// `PlaybackPrefetchPolicy.titleDwell`, as the title page does. Only the
+    /// slide on screen: every lookup costs the server a search.
+    private func prefetchPlay() async {
+        guard current.libraryItemID != nil, playback.request == nil, let service = model.service,
+              PlaybackPrefetch.shared.allowed(by: model.playbackPreferences) else { return }
+        let item = current.homeItem
+        let revision = model.watchProgressRevision
+        // swiping on, or leaving home, cancels the wait.
+        guard (try? await Task.sleep(for: PlaybackPrefetchPolicy.titleDwell)) != nil else { return }
+        let target: MediaItem
+        if let ready = readyTarget(for: item, service: service) {
+            target = ready
+        } else {
+            // play asks again and shows the error if this fails.
+            guard let found = try? await service.playTarget(for: item), !Task.isCancelled,
+                  model.service?.session == service.session else { return }
+            target = found
+            playTarget = ResolvedPlayTarget(itemID: item.id, target: found, session: service.session, watchRevision: revision)
+        }
+        PlaybackPrefetch.shared.prepare(target, sourceID: nil, service: service)
+    }
+
     private func play() async {
         guard let service = model.service, !resolving else { return }
         let item = current.homeItem
@@ -299,7 +335,9 @@ struct HeroCarousel: View {
         resolving = true
         defer { resolving = false }
         do {
-            let target = try await service.playTarget(for: item)
+            let target = if let ready = readyTarget(for: item, service: service) { ready } else {
+                try await service.playTarget(for: item)
+            }
             guard model.service?.session == service.session else { return }
             router.open(.player(target, artwork: artwork))
         } catch {

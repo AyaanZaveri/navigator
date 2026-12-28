@@ -1,6 +1,13 @@
 package app.navigator.core
 
+import java.io.IOException
+import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -79,6 +86,77 @@ class TrackPreferenceServiceTests {
       audioStreamIndex = 4,
       subtitleStreamIndex = -1,
     )
+  }
+}
+
+class TrackPreferenceMemoryTests {
+  private var reads = 0
+  private var failing = false
+
+  private fun read(): TrackPreferences {
+    reads += 1
+    if (failing) throw IOException("server down")
+    return TrackPreferences(audioLanguage = "read $reads")
+  }
+
+  @Test
+  fun `callers share one read until it expires or is cleared`() = runBlocking {
+    val memory = TrackPreferenceMemory()
+    val now = Instant.now()
+    val first = memory.load(now) { read() }
+    val second = memory.load(now.plusSeconds(299)) { read() }
+    assertEquals("read 1", first.await()?.audioLanguage)
+    assertEquals("read 1", second.await()?.audioLanguage)
+    assertEquals("read 2", memory.load(now.plusSeconds(300)) { read() }.await()?.audioLanguage)
+    // a settings change.
+    memory.clear()
+    assertEquals("read 3", memory.load(now.plusSeconds(301)) { read() }.await()?.audioLanguage)
+  }
+
+  @Test
+  fun `a failed read is not kept`() = runBlocking {
+    val memory = TrackPreferenceMemory()
+    failing = true
+    assertEquals(null, memory.load { read() }.await())
+    failing = false
+    assertEquals("read 2", memory.load { read() }.await()?.audioLanguage)
+  }
+
+  /** `/Users/Me` after 300 ms. */
+  private fun slowService(): JellyfinService {
+    val http = StubHttp {
+      Thread.sleep(300)
+      StubResponse(
+        200,
+        JellyfinSdkFixtures.complete("""{"Id":"${jf("user")}","Configuration":{"AudioLanguagePreference":"jpn"}}""", UserDto.serializer()),
+      )
+    }
+    return JellyfinService(
+      session = StoredSession("https://slow-tracks.example.test", null, jf("user"), "Fixture", "token", "test"),
+      clientInfo = JellyfinService.ClientInfo(name = "Navigator", version = "1", deviceName = "Tests"),
+      http = http.client,
+    )
+  }
+
+  @Test
+  fun `the first playback waits for the server`() = runBlocking {
+    val service = slowService()
+    val store = TrackPreferenceStore(service.session, InMemorySettingsStore())
+    assertEquals("jpn", service.playbackTrackPreferences(store, this, 20.milliseconds)?.audioLanguage)
+  }
+
+  @Test
+  fun `a late answer leaves the saved copy in use and updates it`() = runBlocking {
+    val service = slowService()
+    val store = TrackPreferenceStore(service.session, InMemorySettingsStore())
+    store.cache(TrackPreferences(audioLanguage = "eng"))
+    val late = CoroutineScope(Job())
+    assertEquals(null, service.playbackTrackPreferences(store, late, 20.milliseconds))
+    assertEquals("eng", store.preferences.audioLanguage)
+    late.coroutineContext.job.children.forEach { it.join() }
+    assertEquals("jpn", store.preferences.audioLanguage)
+    // read ahead, so the next playback has it at once.
+    assertEquals("jpn", service.playbackTrackPreferences(store, late, 20.milliseconds)?.audioLanguage)
   }
 }
 

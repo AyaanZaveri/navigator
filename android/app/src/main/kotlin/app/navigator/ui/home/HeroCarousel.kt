@@ -76,7 +76,10 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.ArtworkURL
@@ -86,10 +89,16 @@ import app.navigator.core.CatalogTitle
 import app.navigator.core.HapticFeedback
 import app.navigator.core.HeroPresentation
 import app.navigator.core.HomeDetailCache
+import app.navigator.core.JellyfinService
 import app.navigator.core.Lucide
+import app.navigator.core.MediaItem
+import app.navigator.core.PlaybackPrefetchPolicy
 import app.navigator.core.PlayerArtwork
+import app.navigator.core.ResolvedPlayTarget
 import app.navigator.core.Route
+import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
+import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BlurTarget
@@ -125,6 +134,7 @@ import app.navigator.ui.theme.TypeRole
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -195,6 +205,8 @@ internal fun HeroCarousel(
   var ready by remember { mutableStateOf(emptySet<String>()) }
   var warmRail by remember { mutableStateOf(false) }
   var resolving by remember { mutableStateOf(false) }
+  // what play starts for the slide on screen, found while it was shown.
+  var playTarget by remember { mutableStateOf<ResolvedPlayTarget?>(null) }
   var playError by remember { mutableStateOf<String?>(null) }
 
   val currentReduceMotion by rememberUpdatedState(reduceMotion)
@@ -242,6 +254,10 @@ internal fun HeroCarousel(
     router?.open(Route.title(entry.homeItem), artwork = catalogTitleArtwork(entry.title))
   }
 
+  fun readyTarget(item: MediaItem, current: JellyfinService): MediaItem? = playTarget
+    ?.takeIf { it.serves(item.id, current.session, container?.appModel?.watchProgressRevision?.value ?: 0) }
+    ?.target
+
   fun play() {
     val current = service
     if (current == null) return signIn()
@@ -257,7 +273,7 @@ internal fun HeroCarousel(
     resolving = true
     scope.launch {
       try {
-        val target = current.playTarget(item)
+        val target = readyTarget(item, current) ?: current.playTarget(item)
         if (container.appModel.service.value?.session != current.session) return@launch
         router?.open(Route.Player(target, artwork = artwork))
       } catch (cancel: CancellationException) {
@@ -300,6 +316,34 @@ internal fun HeroCarousel(
       snapshotFlow { warmRail || carousel.isScrubbing }.first { it }
     }
     for (index in HeroLoop.order(selected, list.size)) load(index)
+  }
+
+  // parity: player.prefetch
+  // play's lookup starts once the slide has been on screen a moment, as on the
+  // title page. only the slide on screen: every lookup costs the server a search.
+  val playing = router?.playback?.request?.collectAsStateWithLifecycle()?.value
+  val watchRevision = container?.appModel?.watchProgressRevision?.collectAsStateWithLifecycle()?.value ?: 0
+  val lifecycle = LocalLifecycleOwner.current
+  LaunchedEffect(currentID, playing == null, watchRevision, service, lifecycle) {
+    val model = container ?: return@LaunchedEffect
+    val current = service ?: return@LaunchedEffect
+    val prefetch = PlaybackPrefetch.shared ?: return@LaunchedEffect
+    val entry = currentItems.firstOrNull { it.id == currentID }?.takeIf { it.libraryItemID != null } ?: return@LaunchedEffect
+    if (playing != null) return@LaunchedEffect
+    val item = entry.homeItem
+    // swiping on, or a page over home, cancels the wait.
+    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      if (!prefetch.allowed(model.playbackPreferences.prefetchPlayback.value)) return@repeatOnLifecycle
+      delay(PlaybackPrefetchPolicy.titleDwell)
+      val target = readyTarget(item, current) ?: run {
+        // play asks again and shows the error if this fails.
+        val found = runCatchingCancellable { current.playTarget(item) }.getOrNull() ?: return@repeatOnLifecycle
+        if (model.appModel.service.value?.session != current.session) return@repeatOnLifecycle
+        playTarget = ResolvedPlayTarget(item.id, found, current.session, watchRevision)
+        found
+      }
+      PlaybackPrefetch.prepare(target, sourceID = null, service = current)
+    }
   }
 
   // in light mode, every slide's plain logo, current slide first.

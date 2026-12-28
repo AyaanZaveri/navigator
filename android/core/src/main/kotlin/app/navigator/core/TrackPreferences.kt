@@ -385,6 +385,8 @@ public class TrackPreferenceStore(session: StoredSession, private val defaults: 
   private data class State(
     val preferences: TrackPreferences = TrackPreferences(),
     val series: Map<String, RememberedTracks> = emptyMap(),
+    /** The preferences came from the server. Null in copies saved before this field. */
+    val fetched: Boolean? = null,
   )
 
   private val key: String = run {
@@ -404,6 +406,9 @@ public class TrackPreferenceStore(session: StoredSession, private val defaults: 
 
   public val preferences: TrackPreferences get() = state.preferences
 
+  /** Whether [preferences] is the server's answer, not the defaults. */
+  public val hasSavedPreferences: Boolean get() = state.fetched == true
+
   public fun cache(preferences: TrackPreferences) {
     val series = state.series.toMutableMap()
     for (id in series.keys.toList()) {
@@ -412,7 +417,7 @@ public class TrackPreferenceStore(session: StoredSession, private val defaults: 
       if (!preferences.rememberSubtitles) tracks = tracks.copy(subtitle = null)
       if (tracks == RememberedTracks()) series.remove(id) else series[id] = tracks
     }
-    state = State(preferences = preferences, series = series)
+    state = State(preferences = preferences, series = series, fetched = true)
   }
 
   public fun remembered(seriesID: String?): RememberedTracks =
