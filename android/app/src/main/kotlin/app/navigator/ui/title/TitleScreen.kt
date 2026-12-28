@@ -816,6 +816,7 @@ private fun TitleToolbar(
       fade = toolbar.paddingBottom.dp,
       target = blur,
       edge = HeaderEdge.hard,
+      overArtwork = true,
     )
     Box(
       Modifier
