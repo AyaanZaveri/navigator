@@ -53,12 +53,17 @@ public enum TitleLayout {
     public static func identityGap(roomy: Bool) -> Double { roomy ? 30 : 26 }
 
     /// The collapsed header's logo slot. It clears the 48-point Back control
-    /// and its 12-point gap on both sides so the logo stays centered. The
+    /// and its 12-point gap, and keeps the same room on both sides so the
+    /// logo stays centered. `trailingControl` is the width of the control
+    /// across from Back: the account pill is wider than Back when it holds
+    /// Ask too, and a wide logo ran under it. A leading (tablet) title is
+    /// not centered and ends far before the pill, so it clears Back only. The
     /// height follows the logo's shape (`Wordmark.opticalHeight`): a 4:1
     /// mark is 38 points tall on phones, a square stacked mark grows to the
     /// 44-point Back control, and a very long mark shrinks to fit the width.
-    public static func compactWordmark(safeWidth: Double, gutter: Double, roomy: Bool, aspect: Double?, bounds: WordmarkBounds?, leadingTablet: Bool) -> (inset: Double, width: Double, height: Double) {
-        let inset = gutter + 60
+    public static func compactWordmark(safeWidth: Double, gutter: Double, roomy: Bool, aspect: Double?, bounds: WordmarkBounds?, leadingTablet: Bool,
+                                       trailingControl: Double = 48) -> (inset: Double, width: Double, height: Double) {
+        let inset = gutter + (leadingTablet ? 48 : max(48, trailingControl)) + 12
         let maxWidth: Double = leadingTablet ? 280 : roomy ? 360 : 300
         let width = max(1, min(safeWidth - 2 * inset, maxWidth))
         let reference: Double = leadingTablet ? 30 : 38
@@ -207,6 +212,12 @@ public struct EpisodeCardLayout: Equatable, Sendable {
     }
 
     public var height: Double { artworkHeight + copyHeight }
+
+    /// How many cards show, whole or in part, when a rail in a page
+    /// `availableWidth` wide is at its start.
+    public func visibleCards(availableWidth: Double) -> Int {
+        max(1, Int(((availableWidth - TitleLayout.gutter(width: availableWidth)) / (width + Self.gap)).rounded(.up)))
+    }
 }
 
 /// The frosted glass under an episode still (`mobile/lib/episode-glass.ts`).

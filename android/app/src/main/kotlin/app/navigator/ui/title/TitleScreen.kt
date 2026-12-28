@@ -96,6 +96,7 @@ import app.navigator.ui.ask.ReportAskContext
 import app.navigator.ui.ask.page
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.AccountPill
+import app.navigator.ui.components.accountPillWidth
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.BlurTarget
@@ -491,7 +492,8 @@ internal fun TitlePageContent(
   LaunchedEffect(logoURL) {
     if (logo == null && logoURL != null) logo = pipeline?.wordmark(logoURL, urgent = true)
   }
-  val page = remember(metrics, topInset, logo) { TitlePageGeometry(metrics, topInset, logo) }
+  val accountWidth = accountPillWidth()
+  val page = remember(metrics, topInset, logo, accountWidth) { TitlePageGeometry(metrics, topInset, logo, trailingControl = accountWidth) }
   val scroll = rememberScrollState()
   val header = remember(scroll) { TitleHeaderState(scroll) }
   val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight, enabled = elasticEnabled)
@@ -575,7 +577,13 @@ internal fun TitlePageContent(
 // MARK: geometry
 
 /** Sizes for one layout of the title page (`TitlePageGeometry` in Swift). */
-internal class TitlePageGeometry(val metrics: LayoutMetrics, val topInset: Dp, logo: WordmarkAnalysis?) {
+internal class TitlePageGeometry(
+  val metrics: LayoutMetrics,
+  val topInset: Dp,
+  logo: WordmarkAnalysis?,
+  /** The width of the control across from Back. The Downloads page has none, so Back alone sets the room. */
+  trailingControl: Dp = 0.dp,
+) {
   private val width = metrics.width.value.toDouble()
   private val height = metrics.height.value.toDouble()
   val roomy: Boolean = TitleLayout.isRoomy(width)
@@ -600,6 +608,7 @@ internal class TitlePageGeometry(val metrics: LayoutMetrics, val topInset: Dp, l
     aspect = logo?.aspect,
     bounds = logo?.bounds,
     leadingTablet = tablet,
+    trailingControl = trailingControl.value.toDouble(),
   )
 }
 

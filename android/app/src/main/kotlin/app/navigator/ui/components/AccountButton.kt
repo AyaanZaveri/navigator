@@ -229,6 +229,10 @@ fun AccountPill(
   }
 }
 
+/** How wide [AccountPill] draws: two 40dp slots with Ask, one without. The compact title of a title page keeps clear of it. */
+@Composable
+fun accountPillWidth(): Dp = ControlMetrics.compactHeight * (if (showsAskLauncher()) 2 else 1)
+
 /**
  * Keep the same dark tint and blur radius for frosted and Liquid Glass over
  * artwork. A bright sky stays bright even when blurred, so the white mark

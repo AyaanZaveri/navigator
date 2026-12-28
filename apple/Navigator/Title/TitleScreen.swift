@@ -36,6 +36,8 @@ struct TitleScreen: View {
     @Environment(AppRouter.self) private var router
     // a regular width ipad shows the floating tab bar, whose row back joins.
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Whether the account pill holds Ask, which makes it wider.
+    @Environment(\.openAskNavigator) private var openAsk
     @Environment(PlaybackController.self) private var playback
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
@@ -135,7 +137,8 @@ struct TitleScreen: View {
             let metrics = LayoutMetrics(container: proxy)
             let topInset = streams == nil ? proxy.safeAreaInsets.top : openTopInset
             let page = TitlePageGeometry(metrics: metrics, topInset: topInset, windowTopInset: windowTopInset,
-                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis)
+                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis,
+                                         trailingControl: TitleAccountControl.width(asks: openAsk != nil))
             ZStack(alignment: .top) {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -840,7 +843,8 @@ struct TitlePageGeometry {
     let wordmarkSlot: CGSize
     let compact: (inset: Double, width: Double, height: Double)
 
-    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, tabBarOnTop: Bool = false, logo: WordmarkAnalysis?) {
+    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, tabBarOnTop: Bool = false, logo: WordmarkAnalysis?,
+         trailingControl: CGFloat) {
         self.metrics = metrics
         self.topInset = topInset
         let width = Double(metrics.width)
@@ -855,7 +859,8 @@ struct TitlePageGeometry {
         toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet,
                                  windowTopInset: windowTop, tabBarOnTop: tabBarOnTop)
         wordmarkSlot = Wordmark.detailSize(availableWidth: Double(bodyWidth), roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds)
-        var compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet)
+        var compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet,
+                                                   trailingControl: Double(trailingControl))
         if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet, tabBarOnTop: tabBarOnTop) {
             // The compact title shares the row with the centered tab bar, so
             // it stops 12 points before the bar.
@@ -994,7 +999,7 @@ struct TitleToolbar: View {
             BackControl(action: back)
                 .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
-            // mirrors back: the compact title already keeps the same room on both sides. the account
+            // mirrors back: the compact title keeps this pill's room on both sides. the account
             // pill (ask and the profile picture, or the picture alone) sits here as on the tab roots,
             // so the account is one tap away on title pages too.
             TitleAccountControl()
