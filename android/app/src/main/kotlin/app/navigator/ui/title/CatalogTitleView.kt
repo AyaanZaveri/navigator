@@ -15,9 +15,8 @@ import app.navigator.appContainer
 import app.navigator.core.CatalogEntry
 import app.navigator.core.JellyfinService
 import app.navigator.core.LibraryAvailability
-import app.navigator.core.MediaItem
-import app.navigator.core.libraryAvailability
-import app.navigator.core.runCatchingCancellable
+import app.navigator.core.MetadataClient
+import app.navigator.ui.components.LibraryLookup
 import app.navigator.ui.components.TitlePrefetch
 import app.navigator.ui.components.libraryPageItem
 import app.navigator.ui.components.mediaSummary
@@ -43,22 +42,26 @@ internal fun CatalogTitleView(entry: CatalogEntry, artwork: TitleArtwork?) {
   val service by container.appModel.service.collectAsStateWithLifecycle()
   val resolver: CatalogResolver = viewModel(key = "catalog-resolver-${entry.id}") { CatalogResolver(entry) }
   val resolution by resolver.state.collectAsStateWithLifecycle()
-  // the logo the catalog page shows, often the provider's, which arrives after the card's art.
+  val metadata = container.metadataSettings
+  // the logo and backdrop the catalog page shows, often the provider's, which arrive after the card's art.
   var shownLogo by remember { mutableStateOf<String?>(null) }
+  var shownBackdrop by remember { mutableStateOf<String?>(null) }
 
   // a title the card knows is in the library, or that prefetching found there, opens as the library page
   // from the first frame. opening the catalog page first drew another source's text, held play, and then
   // replaced the whole page.
   val known = if (service == null) null else entry.libraryPageItem
-  LaunchedEffect(service) { if (known == null) resolver.resolve(service) }
+  LaunchedEffect(service) { if (known == null) resolver.resolve(service, metadata.client) }
 
-  val libraryItem = known ?: resolution.libraryItem ?: TitlePrefetch.shared.libraryItem(entry.title, service)
+  val libraryItem = known ?: (resolution as? LibraryLookup.Found)?.item ?: TitlePrefetch.shared.libraryItem(entry.title, service)
   // the card already found out, so the page does not start with a play button it then takes away.
-  val availability = resolution.availability
-    ?: LibraryAvailability.Missing.takeIf { TitlePrefetch.shared.isMissing(entry.title, service) }
+  val missing = resolution == LibraryLookup.Missing ||
+    (resolution == null && TitlePrefetch.shared.isMissing(entry.title, service))
   if (libraryItem != null) {
-    // the library page keeps the logo on screen instead of starting over from the server's, which would blink.
-    val handoff = shownLogo?.let { logo -> (artwork ?: TitleArtwork(backdrop = null, logo = null)).copy(logo = logo) } ?: artwork
+    // the library page is loaded before it takes over, and keeps the art on screen instead of starting
+    // over from the server's.
+    val shown = artwork ?: TitleArtwork(backdrop = null, logo = null)
+    val handoff = shown.copy(logo = shownLogo ?: shown.logo, backdrop = shownBackdrop ?: shown.backdrop)
     LibraryTitleView(item = libraryItem, episode = null, artwork = handoff)
   } else {
     val model: TitleModel = viewModel(key = "title-catalog-${entry.id}") {
@@ -66,59 +69,51 @@ internal fun CatalogTitleView(entry: CatalogEntry, artwork: TitleArtwork?) {
     }
     TitlePage(
       model = model,
-      access = CatalogAccess.of(signedIn = service != null, failed = resolution.failed, availability = availability),
+      access = CatalogAccess.of(
+        signedIn = service != null,
+        failed = resolution == LibraryLookup.Failed,
+        availability = if (missing) LibraryAvailability.Missing else null,
+      ),
       artwork = artwork,
-      onLogo = { shownLogo = it },
-      retry = { resolver.retry(service) },
+      onArtwork = { logo, backdrop ->
+        shownLogo = logo
+        shownBackdrop = backdrop
+      },
+      retry = { resolver.retry(service, metadata.client) },
     )
   }
 }
 
-/** Where the library check for a catalog title stands. */
-internal data class CatalogResolution(
-  val availability: LibraryAvailability? = null,
-  val libraryItem: MediaItem? = null,
-  val failed: Boolean = false,
-)
-
 /** Looks a catalog title up in the signed-in library (`resolveLibraryItem` in Swift). */
 internal class CatalogResolver(private val entry: CatalogEntry) : ViewModel() {
-  private val _state = MutableStateFlow(CatalogResolution())
-  val state: StateFlow<CatalogResolution> = _state.asStateFlow()
+  private val _state = MutableStateFlow<LibraryLookup?>(null)
+
+  /** The library's answer. Null while it is looked up. */
+  val state: StateFlow<LibraryLookup?> = _state.asStateFlow()
 
   private var resolvedFor: Int? = null
   private var job: Job? = null
 
   /** Checks once per server. */
-  fun resolve(service: JellyfinService?) {
+  fun resolve(service: JellyfinService?, metadata: MetadataClient) {
     val key = service?.let { System.identityHashCode(it) } ?: 0
     if (key == resolvedFor) return
     resolvedFor = key
-    run(service)
+    run(service, metadata)
   }
 
   /** Checks the library again after a failed check. */
-  fun retry(service: JellyfinService?) {
+  fun retry(service: JellyfinService?, metadata: MetadataClient) {
     resolvedFor = service?.let { System.identityHashCode(it) } ?: 0
-    run(service)
+    run(service, metadata)
   }
 
-  private fun run(service: JellyfinService?) {
+  private fun run(service: JellyfinService?, metadata: MetadataClient) {
     job?.cancel()
-    if (service == null) {
-      _state.value = CatalogResolution()
-      return
-    }
-    _state.value = CatalogResolution()
+    _state.value = null
+    if (service == null) return
     job = viewModelScope.launch {
-      val result = runCatchingCancellable {
-        val found = service.libraryAvailability(entry)
-        _state.value = CatalogResolution(availability = found)
-        (found as? LibraryAvailability.Available)?.let { service.loadItem(it.itemID) }
-      }
-      result
-        .onSuccess { item -> if (item != null) _state.value = _state.value.copy(libraryItem = item) }
-        .onFailure { _state.value = _state.value.copy(failed = true) }
+      _state.value = TitlePrefetch.shared.lookUp(entry.title, service, metadata)
     }
   }
 }

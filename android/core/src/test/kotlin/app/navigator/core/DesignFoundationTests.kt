@@ -352,6 +352,35 @@ class WordmarkTests {
     assertRectEquals(Rect(0.0, 0.0, 200.0, 100.0), frame)
   }
 
+  @Test fun `empty margins may leave the slot`() {
+    // A server logo with 17% empty space on each side: the ink starts at
+    // the leading edge, not 17% in.
+    val ink = WordmarkBounds(left = 0.17, top = 0.0, width = 0.66, height = 1.0)
+    val slot = Size(264.0, 100.0)
+    val start = Point(0.0, 1.0)
+    val leading = Wordmark.fit(slot = slot, aspect = 4.0, bounds = ink, alignment = start, canvasWidth = 520.0, extent = ink)
+    assertTrue(abs(leading.minX + leading.width * 0.17) < 0.001, "$leading")
+    assertTrue(abs(leading.width - 400) < 0.001, "$leading")
+    // Without room for the empty sides, the ink still fills its slot.
+    val centered = Wordmark.fit(slot = slot, aspect = 4.0, bounds = ink, extent = ink)
+    assertTrue(abs(centered.width * 0.66 - 264) < 0.001, "$centered")
+    // A thin detail outside the ink stays inside the canvas.
+    val extent = WordmarkBounds(left = 0.05, top = 0.0, width = 0.78, height = 1.0)
+    val detailed = Wordmark.fit(slot = slot, aspect = 4.0, bounds = ink, alignment = start, canvasWidth = 520.0, extent = extent)
+    assertTrue(abs(detailed.minX + detailed.width * 0.05) < 0.001, "$detailed")
+  }
+
+  @Test fun `extent keeps thin details that the ink bounds skip`() {
+    // 200 x 200: a solid block, and one lone pixel far to the left.
+    val rgba = ByteArray(200 * 200 * 4)
+    for (y in 50 until 150) for (x in 80 until 160) rgba[(y * 200 + x) * 4 + 3] = -1
+    rgba[(100 * 200 + 20) * 4 + 3] = -1
+    val analysis = assertNotNull(Wordmark.analyze(rgba = rgba, width = 200, height = 200))
+    assertEquals(0.4, analysis.bounds.left)
+    assertEquals(0.1, analysis.extent.left)
+    assertTrue(abs(analysis.extent.width - 0.7) < 0.0001, "$analysis")
+  }
+
   @Test fun `wide marks get more room on title pages`() {
     val wide = Wordmark.detailSize(availableWidth = 1000.0, roomy = true, aspect = 5.0, bounds = null)
     val square = Wordmark.detailSize(availableWidth = 1000.0, roomy = true, aspect = 1.0, bounds = null)

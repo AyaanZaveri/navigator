@@ -298,6 +298,7 @@ private fun LogoImage(
     bounds = bounds,
     alignment = unit,
     canvasWidth = canvasWidth?.value?.toDouble(),
+    extent = logo.analysis?.extent ?: WordmarkBounds.full,
   )
   val treatment = Wordmark.treatment(logo.analysis, light = light)
   Box(Modifier.size(slot.width.coerceAtLeast(0.dp), slot.height.coerceAtLeast(0.dp))) {

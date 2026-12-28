@@ -21,6 +21,7 @@ import app.navigator.core.MediaKind
 import app.navigator.core.MetadataClient
 import app.navigator.core.TitleDetails
 import app.navigator.core.indexedAvailability
+import app.navigator.core.libraryAvailability
 import app.navigator.core.prepareTitles
 import app.navigator.core.SeerrTitle
 import app.navigator.core.SeerrSession
@@ -66,6 +67,13 @@ interface TitlePageWarmer {
   /** True when this library title's page is already in memory for the metadata source. */
   fun isSaved(id: String, revision: Int): Boolean = false
 
+  /**
+   * Loads the library page for [title], found in the library as [id], and
+   * keeps it in memory, so the page is whole on its first frame. Returns the
+   * library item, or null when it could not load.
+   */
+  suspend fun prepare(id: String, title: CatalogTitle, service: JellyfinService, metadata: MetadataClient): MediaItem? = service.loadItem(id)
+
   /** The backdrops the page may draw, at least [pixels] wide, best first. */
   fun backdropSources(
     artwork: TitleArtwork?,
@@ -92,6 +100,17 @@ interface TitlePageWarmer {
   fun estimatedBackdropSize(window: DpSize): DpSize = DpSize(window.width, window.height * 0.62f)
 
   companion object Default : TitlePageWarmer
+}
+
+/** What the library said about a catalog title. */
+sealed interface LibraryLookup {
+  /** The library has it, and its page is loaded and in memory. */
+  data class Found(val item: MediaItem) : LibraryLookup
+
+  data object Missing : LibraryLookup
+
+  /** The library or the page could not be read. */
+  data object Failed : LibraryLookup
 }
 
 /**
@@ -365,17 +384,47 @@ class TitlePrefetch {
   }
 
   private suspend fun findLibraryItem(catalog: CatalogTitle, service: JellyfinService): MediaItem? {
-    val key = libraryKey(catalog, service)
-    libraryItems[key]?.let { return it }
+    libraryItem(catalog, service)?.let { return it }
     // the index answers for every card at once. asking about one title at a time took a second each.
     val availability = service.indexedAvailability(catalog)
-    if (missing.size > 500) missing.clear()
-    if (availability == LibraryAvailability.Missing) missing.add(key) else missing.remove(key)
+    remember(availability, catalog, service)
     val id = (availability as? LibraryAvailability.Available)?.itemID ?: return null
     val item = runCatchingCancellable { service.loadItem(id) }.getOrNull() ?: return null
-    if (libraryItems.size > 200) libraryItems.clear()
-    libraryItems[key] = item
+    remember(item, catalog, service)
     return item
+  }
+
+  /**
+   * Looks a catalog title up for the page that is open, and loads its
+   * library page. It asks the server about this one title, so it also finds
+   * what the index does not list yet.
+   */
+  suspend fun lookUp(title: CatalogTitle, service: JellyfinService, metadata: MetadataClient): LibraryLookup {
+    libraryItem(title, service)?.let { return LibraryLookup.Found(it) }
+    return runCatchingCancellable {
+      val availability = service.libraryAvailability(title)
+      remember(availability, title, service)
+      when (availability) {
+        LibraryAvailability.Missing -> LibraryLookup.Missing
+        LibraryAvailability.Unknown -> LibraryLookup.Failed
+        is LibraryAvailability.Available -> {
+          val item = page.prepare(availability.itemID, title, service, metadata) ?: return@runCatchingCancellable LibraryLookup.Failed
+          remember(item, title, service)
+          LibraryLookup.Found(item)
+        }
+      }
+    }.getOrDefault(LibraryLookup.Failed)
+  }
+
+  private fun remember(availability: LibraryAvailability, title: CatalogTitle, service: JellyfinService) {
+    val key = libraryKey(title, service)
+    if (missing.size > 500) missing.clear()
+    if (availability == LibraryAvailability.Missing) missing.add(key) else missing.remove(key)
+  }
+
+  private fun remember(item: MediaItem, title: CatalogTitle, service: JellyfinService) {
+    if (libraryItems.size > 200) libraryItems.clear()
+    libraryItems[libraryKey(title, service)] = item
   }
 
   /**

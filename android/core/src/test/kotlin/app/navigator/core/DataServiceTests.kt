@@ -34,6 +34,19 @@ class DataServiceTests {
   }
 
   @Test
+  fun `finds a title when the server ignores the provider filter`() = runBlocking {
+    val service = mockService()
+    suspend fun availability(id: String): LibraryAvailability =
+      service.libraryAvailability(CatalogTitle(id = id, kind = CatalogKind.movie, name = "Movie"), index = JellyfinLibraryIndex())
+    // the filter works and finds nothing, so nothing is searched.
+    assertEquals(LibraryAvailability.Missing, availability("tt602"))
+    assertEquals(LibraryAvailability.Available(itemID = jf("ignored-filter")), availability("tt600"))
+    // the filter is known to be ignored, so it is not asked again (422
+    // here). the search answers with another film.
+    assertEquals(LibraryAvailability.Missing, availability("tt601"))
+  }
+
+  @Test
   fun `sdk queries carry user and resolve episode ranges`() = runBlocking {
     val service = mockService()
     val seasons = service.loadSeasons(seriesID = jf("show"))
@@ -327,6 +340,15 @@ private object DataFixture {
             200 to jellyfin(episodeResult)
           method == "GET" && route == "/Items" && value("anyProviderIdEquals") == "imdb.tt500" ->
             200 to jellyfin("""{"Items":[{"Id":"${jf("show")}","Type":"Series","ProviderIds":{"Imdb":"tt500"}}]}""")
+          method == "GET" && route == "/Items" && value("anyProviderIdEquals") == "imdb.tt601" -> 422 to "{}"
+          method == "GET" && route == "/Items" && value("anyProviderIdEquals") == "imdb.tt600" ->
+            200 to jellyfin("""{"Items":[{"Id":"${jf("popular")}","Type":"Movie","ProviderIds":{"Imdb":"tt1"}},{"Id":"${jf("popular-2")}","Type":"Movie","ProviderIds":{"Imdb":"tt2"}}]}""")
+          method == "GET" && route == "/Items" && value("anyProviderIdEquals") == "imdb.tt602" -> 200 to jellyfin("""{"Items":[]}""")
+          method == "GET" && route == "/Items" && value("searchTerm") == "tt600" ->
+            200 to jellyfin("""{"Items":[{"Id":"${jf("ignored-filter")}","Type":"Movie","ProviderIds":{"Imdb":"tt600"}}]}""")
+          method == "GET" && route == "/Items" && value("searchTerm") == "tt601" ->
+            200 to jellyfin("""{"Items":[{"Id":"${jf("popular")}","Type":"Movie","ProviderIds":{"Imdb":"tt1"}}]}""")
+          method == "GET" && route == "/Items" && value("searchTerm") == "tt602" -> 422 to "{}"
           method == "GET" && route == "/Items" && value("searchTerm") == "a+b/c" && value("enableImages") == "true" ->
             200 to jellyfin(
               """{"Items":[{"Id":"${jf("movie")}","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt41"}},{"Id":"${jf("home")}","Type":"Movie","Name":"Home video","ImageTags":{"Primary":"p"}},{"Id":"${jf("show")}","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}}]}""",

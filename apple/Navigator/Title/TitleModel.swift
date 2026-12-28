@@ -8,7 +8,7 @@ import SwiftUI
 /// the details from one source. With Jellyfin as the source, a library
 /// title shows the server's details and artwork only. With Cinemeta or
 /// TMDB, the server's details wait for the provider's, so the page never
-/// draws one source's logo, backdrop or genres and then swaps to another.
+/// draws one source's logo, text or genres and then swaps to another.
 /// The Rotten Tomatoes score, a show's full cast, related titles and the
 /// movie's collection come after, because they only add to the page.
 ///
@@ -17,7 +17,8 @@ import SwiftUI
 ///
 /// A library title saves what it loaded, in memory for this launch and on
 /// disk (`StartupCache`) for the next. Opened again, the page draws the
-/// saved copy at once, then refreshes it from the server.
+/// saved copy at once, then refreshes it from the server. The copy that
+/// `prepare` loads for a page about to open is not loaded twice.
 @MainActor
 @Observable
 final class TitleModel {
@@ -34,6 +35,9 @@ final class TitleModel {
     /// The episode Jellyfin would resume or play next.
     private(set) var resume: SeriesEpisode?
     private(set) var seasonFacts: [Int: [Int: EpisodeMetadata]] = [:]
+    /// A show's seasons and first episodes are here, or could not load. Until
+    /// then the page keeps the place of what they decide.
+    private(set) var seriesLoaded = false
     private(set) var related: [MediaItem] = []
     /// Related catalog titles, for a catalog page.
     private(set) var relatedCatalog: [CatalogEntry] = []
@@ -85,6 +89,8 @@ final class TitleModel {
         liked = LocalLikes.isLiked(kind: summary.kind, id: summary.id)
         if let catalog {
             apply(catalog.title)
+            // the first frame waits for the description, not "none available".
+            loadingCatalog = details?.overview?.isEmpty != false
         } else if let saved = LibraryTitleMemory.saved[summary.id] {
             // Drawn on the first frame. `load` drops it if the metadata
             // source changed since.
@@ -214,6 +220,18 @@ final class TitleModel {
         LibraryTitleMemory.saved[id]?.revision == revision
     }
 
+    /// Loads the library page for `title`, found in the library as `id`, and
+    /// keeps it in memory, so the page that opens with it is whole on its
+    /// first frame. Returns the library item, or nil when it could not load.
+    static func prepare(id: String, for title: CatalogTitle, service: JellyfinService, metadata: MetadataClient) async -> MediaItem? {
+        if let saved = LibraryTitleMemory.saved[id], saved.revision == metadata.titleRevision { return saved.snapshot.details.item }
+        let model = TitleModel(summary: MediaItem(id: id, kind: title.kind == .series ? .series : .movie, name: title.name),
+                               imdbID: title.id)
+        await model.load(service: service, metadata: metadata, warmOnly: true)
+        if model.details != nil { LibraryTitleMemory.markPrepared(id: id) }
+        return model.details?.item
+    }
+
     /// The loaded details, for prefetching the page's art.
     var loadedDetails: TitleDetails? { details }
 
@@ -247,23 +265,35 @@ final class TitleModel {
            details == nil, !Task.isCancelled {
             restore(saved)
         }
-        async let library: Void = loadLibrary(service: service, metadata: usesLibraryMetadata ? nil : metadata)
-        async let seriesData: Void = isSeries ? loadSeries(service: service) : ()
-        _ = await (library, seriesData)
-        guard details != nil else { return }
-        save(scope: scope, revision: revision)
+        // parity: title.recommendations
+        // related titles need only the ID, so they do not wait for the rest.
+        async let similar: [MediaItem]? = warmOnly ? nil : loadRelated(service: service)
+        let isPrepared = LibraryTitleMemory.takePrepared(id: summary.id) && !warmOnly && details != nil && (!isSeries || seriesLoaded)
+        if !isPrepared {
+            async let library: Void = loadLibrary(service: service, metadata: usesLibraryMetadata ? nil : metadata)
+            async let seriesData: Void = isSeries ? loadSeries(service: service) : ()
+            _ = await (library, seriesData)
+            guard details != nil else { return }
+            save(scope: scope, revision: revision)
+        }
         if warmOnly { return }
         // These only add to the page, so none of them holds it back.
         async let rating: Void = loadRating(metadata: metadata)
         async let provider: Void = usesLibraryMetadata ? () : refreshProvider(metadata: metadata, fetches: providerIsSaved)
-        // parity: title.recommendations
-        async let similar: Void = loadRelated(service: service)
-        async let collected: Void = loadCollection(metadata: metadata)
-        _ = await (rating, provider, similar, collected)
+        async let facts: Void = loadShownSeasonFacts(metadata: metadata)
+        // the collection sits above related titles, so both show at once.
+        async let collected = loadCollection(metadata: metadata)
+        let (foundCollection, foundRelated) = await (collected, similar)
+        guard !Task.isCancelled else { return }
+        if let foundCollection { collection = foundCollection }
+        if let foundRelated { showRelated(foundRelated) }
+        _ = await (rating, provider, facts)
         save(scope: scope, revision: revision)
-        if isSeries, let tmdbID {
-            await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
-        }
+    }
+
+    private func loadShownSeasonFacts(metadata: MetadataClient) async {
+        guard isSeries, let tmdbID else { return }
+        await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
     }
 
     private func restore(_ snapshot: LibraryTitleSnapshot) {
@@ -271,6 +301,10 @@ final class TitleModel {
         seasons = snapshot.seasons
         episodesBySeason = snapshot.episodesBySeason
         resume = snapshot.resume
+        related = snapshot.related ?? related
+        collection = snapshot.collection ?? collection
+        // an episode route can open a season the saved copy does not have.
+        seriesLoaded = episodesBySeason[season] != nil && episodesBySeason[playSeason] != nil
     }
 
     /// Saves the loaded page for the next visit, after a load that reached
@@ -278,7 +312,7 @@ final class TitleModel {
     private func save(scope: StartupCache.Scope, revision: Int) {
         guard !isCatalog, let details, !Task.isCancelled else { return }
         let snapshot = LibraryTitleSnapshot(details: details, seasons: seasons, episodesBySeason: episodesBySeason,
-                                            resume: resume)
+                                            resume: resume, related: related, collection: collection)
         LibraryTitleMemory.store(snapshot, id: summary.id, revision: revision)
         let id = summary.id
         Task { try? await StartupCache.shared.saveLibraryTitle(snapshot, id: id, scope: scope, titleRevision: revision) }
@@ -344,22 +378,27 @@ final class TitleModel {
         details?.rottenTomatoesRating = rating
     }
 
-    private func loadRelated(service: JellyfinService) async {
-        related = (try? await service.loadRelatedItems(id: summary.id)) ?? []
+    /// Nil when the request failed, so saved titles stay.
+    private func loadRelated(service: JellyfinService) async -> [MediaItem]? {
+        try? await service.loadRelatedItems(id: summary.id)
+    }
+
+    /// The same titles in a new order keep the order on screen.
+    private func showRelated(_ items: [MediaItem]) {
+        let fresh = Dictionary(items.map { ($0.id, $0) }) { first, _ in first }
+        related = Set(related.map(\.id)) == Set(fresh.keys) ? related.compactMap { fresh[$0.id] } : items
     }
 
     /// A library movie's collection, looked up by its TMDB ID or, without
     /// one, its IMDb ID. The server knows no collections across libraries,
     /// so TMDB lists them, as on the web app.
-    private func loadCollection(metadata: MetadataClient) async {
-        guard !isSeries else { return }
+    private func loadCollection(metadata: MetadataClient) async -> MovieCollection? {
+        guard !isSeries else { return nil }
         let imdbID = (details?.imdbID ?? details?.metadata?.id).flatMap { $0.hasPrefix("tt") ? $0 : nil }
-        guard tmdbID != nil || imdbID != nil else { return }
+        guard tmdbID != nil || imdbID != nil else { return nil }
         var key = CatalogTitle(id: imdbID ?? "tmdb:\(tmdbID ?? 0)", kind: .movie, name: summary.name)
         key.tmdbID = tmdbID
-        let found = try? await metadata.movieCollection(for: key)
-        guard !Task.isCancelled else { return }
-        collection = found
+        return try? await metadata.movieCollection(for: key)
     }
 
     private func loadSeries(service: JellyfinService) async {
@@ -373,6 +412,7 @@ final class TitleModel {
         // Play's season can differ from the one on screen, for example after
         // the last episode of a season, when Next Up moves to the next one.
         if playSeason != season { await loadEpisodes(service: service, season: playSeason, refresh: true) }
+        if !Task.isCancelled { seriesLoaded = true }
     }
 
     /// Loads a season's episodes once. Switching back to a season reuses them.
@@ -432,22 +472,23 @@ final class TitleModel {
             loadingCatalog = false
         }
         async let fresh = try? metadata.title(kind: kind, imdbID: imdbID)
-        async let rating = try? metadata.rottenTomatoesRating(kind: kind, imdbID: imdbID)
+        // the score only adds a badge, so nothing waits for it.
+        async let score: Void = loadRating(metadata: metadata)
         guard let loaded = await fresh.flatMap({ CatalogTitle.merge(summary, $0) }), !Task.isCancelled else { return }
         apply(loaded)
         loadingCatalog = false
         awaitsCatalog = false
-        // the score and a show's full cast add to the page; they do not hold it back.
+        // a show's full cast adds to the page; it does not hold it back.
         async let cast: Void = loadFullCast(loaded, metadata: metadata)
         async let similar = try? metadata.related(to: loaded)
         async let collected: MovieCollection? = isSeries ? nil : try? metadata.movieCollection(for: loaded)
-        if let rating = await rating { details?.rottenTomatoesRating = rating }
-        await cast
-        if isSeries, let tmdbID = loaded.tmdbID {
-            await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
-        }
-        relatedCatalog = (await similar ?? []).map { CatalogEntry(title: $0) }
-        collection = await collected
+        async let facts: Void = loadShownSeasonFacts(metadata: metadata)
+        // the collection sits above related titles, so both show at once.
+        let (foundCollection, foundRelated) = await (collected, similar)
+        guard !Task.isCancelled else { return }
+        collection = foundCollection
+        if let foundRelated { relatedCatalog = foundRelated.map { CatalogEntry(title: $0) } }
+        _ = await (cast, facts, score)
     }
 
     private func loadFullCast(_ title: CatalogTitle, metadata: MetadataClient) async {
@@ -456,7 +497,10 @@ final class TitleModel {
     }
 
     private func apply(_ title: CatalogTitle) {
+        // the score can arrive before the title it belongs to.
+        let score = details?.rottenTomatoesRating
         details = TitleDetails(catalog: title, item: title.mediaSummary)
+        details?.rottenTomatoesRating = score
         guard isSeries else { return }
         let grouped = SeriesEpisode.catalogSeasons(title)
         episodesBySeason = grouped
@@ -472,6 +516,8 @@ final class TitleModel {
 @MainActor
 private enum LibraryTitleMemory {
     static private(set) var saved: [String: (revision: Int, snapshot: LibraryTitleSnapshot)] = [:]
+    /// When `prepare` loaded a page that has not opened yet.
+    private static var prepared: [String: ContinuousClock.Instant] = [:]
     private static var order: [String] = []
 
     static func store(_ snapshot: LibraryTitleSnapshot, id: String, revision: Int) {
@@ -479,5 +525,13 @@ private enum LibraryTitleMemory {
         order.removeAll { $0 == id }
         order.append(id)
         while order.count > 240 { saved[order.removeFirst()] = nil }
+    }
+
+    static func markPrepared(id: String) { prepared[id] = .now }
+
+    /// True once, for a page that opens within 10 seconds of `prepare`. A
+    /// later visit reads the server again, for its watched state.
+    static func takePrepared(id: String) -> Bool {
+        prepared.removeValue(forKey: id).map { .now - $0 < .seconds(10) } ?? false
     }
 }

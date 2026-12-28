@@ -86,6 +86,15 @@ final class TitlePrefetch {
     private var holds: Set<UUID> = []
     /// The grid cells asked for last, dropped when the grid moves on.
     private var gridKeys: Set<String> = []
+    /// What the library said about a catalog title.
+    enum LibraryLookup {
+        /// The library has it, and its page is loaded and in memory.
+        case found(MediaItem)
+        case missing
+        /// The library or the page could not be read.
+        case failed
+    }
+
     /// Library items found for catalog titles, per server.
     private var libraryItems: [String: MediaItem] = [:]
     /// Catalog titles the library did not have when their card was on screen.
@@ -270,16 +279,37 @@ final class TitlePrefetch {
     }
 
     private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService) async -> MediaItem? {
-        let key = Self.libraryKey(catalog, service: service)
-        if let item = libraryItems[key] { return item }
+        if let item = libraryItem(for: catalog, service: service) { return item }
         // the index answers for every card at once. asking about one title at a time took a second each.
         let availability = await service.indexedAvailability(for: catalog)
+        remember(availability, for: catalog, service: service)
+        guard case let .available(id) = availability, let item = try? await service.loadItem(id: id) else { return nil }
+        remember(item, for: catalog, service: service)
+        return item
+    }
+
+    /// Looks a catalog title up for the page that is open, and loads its
+    /// library page. It asks the server about this one title, so it also
+    /// finds what the index does not list yet.
+    func lookUp(_ title: CatalogTitle, service: JellyfinService, metadata: MetadataClient) async -> LibraryLookup {
+        if let item = libraryItem(for: title, service: service) { return .found(item) }
+        guard let availability = try? await service.libraryAvailability(for: title) else { return .failed }
+        remember(availability, for: title, service: service)
+        guard case let .available(id) = availability else { return availability == .missing ? .missing : .failed }
+        guard let item = await TitleModel.prepare(id: id, for: title, service: service, metadata: metadata) else { return .failed }
+        remember(item, for: title, service: service)
+        return .found(item)
+    }
+
+    private func remember(_ availability: LibraryAvailability, for title: CatalogTitle, service: JellyfinService) {
+        let key = Self.libraryKey(title, service: service)
         if missing.count > 500 { missing.removeAll() }
         if availability == .missing { missing.insert(key) } else { missing.remove(key) }
-        guard case let .available(id) = availability, let item = try? await service.loadItem(id: id) else { return nil }
+    }
+
+    private func remember(_ item: MediaItem, for title: CatalogTitle, service: JellyfinService) {
         if libraryItems.count > 200 { libraryItems.removeAll() }
-        libraryItems[key] = item
-        return item
+        libraryItems[Self.libraryKey(title, service: service)] = item
     }
 
     /// Decodes the page's logo, and downloads the backdrop's lighter copy

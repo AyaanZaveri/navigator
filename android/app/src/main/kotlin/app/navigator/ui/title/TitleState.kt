@@ -58,6 +58,11 @@ data class TitleState(
   /** The episode Jellyfin would resume or play next. */
   val resume: SeriesEpisode? = null,
   val seasonFacts: Map<Int, Map<Int, EpisodeMetadata>> = emptyMap(),
+  /**
+   * A show's seasons and first episodes are here, or could not load. Until
+   * then the page keeps the place of what they decide.
+   */
+  val seriesLoaded: Boolean = false,
   val related: List<MediaItem> = emptyList(),
   /** Related catalog titles, for a catalog page. */
   val relatedCatalog: List<CatalogEntry> = emptyList(),
@@ -200,25 +205,55 @@ data class TitleState(
       return HeroPresentation.metadata(shown, rating = false)
     }
 
+  /** The media type alone, while the genres load. */
+  val typeLine: List<String> get() = HeroPresentation.metadata(item.copy(genres = emptyList()), rating = false)
+
   /** The synopsis, or null when there is none. */
   val overview: String? get() = (details?.overview ?: item.overview)?.takeIf { it.isNotEmpty() }
 
   // MARK: snapshots
 
   /** The state with a saved library page drawn on it. */
-  fun restoring(snapshot: LibraryTitleSnapshot): TitleState =
-    copy(details = snapshot.details, seasons = snapshot.seasons, episodesBySeason = snapshot.episodesBySeason, resume = snapshot.resume)
+  fun restoring(snapshot: LibraryTitleSnapshot): TitleState {
+    val restored = copy(
+      details = snapshot.details,
+      seasons = snapshot.seasons,
+      episodesBySeason = snapshot.episodesBySeason,
+      resume = snapshot.resume,
+      related = snapshot.related.ifEmpty { related },
+      collection = snapshot.collection ?: collection,
+    )
+    // an episode route can open a season the saved copy does not have.
+    val episodes = restored.episodesBySeason
+    return restored.copy(seriesLoaded = episodes[restored.season] != null && episodes[restored.playSeason] != null)
+  }
+
+  /** The state with related titles. The same titles in a new order keep the order on screen. */
+  fun showingRelated(items: List<MediaItem>): TitleState {
+    val fresh = items.associateBy { it.id }
+    val same = related.map { it.id }.toSet() == fresh.keys
+    return copy(related = if (same) related.mapNotNull { fresh[it.id] } else items)
+  }
 
   /** What a library page saves for the next visit. */
   fun snapshot(): LibraryTitleSnapshot? {
     val details = details ?: return null
     if (isCatalog) return null
-    return LibraryTitleSnapshot(details = details, seasons = seasons, episodesBySeason = episodesBySeason, resume = resume)
+    return LibraryTitleSnapshot(
+      details = details,
+      seasons = seasons,
+      episodesBySeason = episodesBySeason,
+      resume = resume,
+      related = related,
+      collection = collection,
+    )
   }
 
   /** The state filled from a catalog title: its details, and a show's seasons and episodes. */
   fun applying(title: CatalogTitle): TitleState {
-    val filled = copy(details = TitleDetails(catalog = title, item = title.mediaSummary))
+    // the score can arrive before the title it belongs to.
+    val score = details?.rottenTomatoesRating
+    val filled = copy(details = TitleDetails(catalog = title, item = title.mediaSummary).copy(rottenTomatoesRating = score))
     if (!isSeries) return filled
     val grouped = SeriesEpisode.catalogSeasons(title)
     val listed = title.seasons.orEmpty().filter { grouped[it.number]?.isNotEmpty() == true }
@@ -249,7 +284,9 @@ data class TitleState(
         isEpisodeRoute = episode != null,
         awaitsCatalog = catalog != null,
       )
-      return if (catalog != null) state.applying(catalog.title) else state
+      if (catalog == null) return state
+      // the first frame waits for the description, not "none available".
+      return state.applying(catalog.title).let { it.copy(loadingCatalog = it.details?.overview.isNullOrEmpty()) }
     }
   }
 }
@@ -286,6 +323,51 @@ enum class CatalogAccess {
   }
 }
 
+// MARK: loading states
+
+/**
+ * What the page holds back while it loads, so it never shows one thing and
+ * then another in its place (the loading states of `TitleScreen.swift`).
+ */
+data class TitleHold(
+  /**
+   * The text at hand is from another source than the text this page ends up
+   * with, so the page waits instead of showing one and then the other:
+   * - a library page whose Cinemeta or TMDB details are not here yet;
+   * - a catalog page still checking a library that supplies its own text.
+   */
+  val text: Boolean = false,
+  /**
+   * The page does not know yet what Play starts. The buttons take their
+   * final places at once and ignore taps until then.
+   */
+  val buttons: Boolean = false,
+  /** Watched has its place before the details say what it shows. */
+  val watched: Boolean = false,
+  /** The episode rail and all under it wait for the text above them, so nothing is pushed down after it shows. */
+  val sections: Boolean = false,
+  /** The rails under the episodes also wait for the episodes. */
+  val lowerSections: Boolean = false,
+) {
+  companion object {
+    fun of(state: TitleState, access: CatalogAccess?, signedIn: Boolean, usesLibraryMetadata: Boolean): TitleHold {
+      if (!signedIn) return TitleHold()
+      val library = access == null
+      val loading = library && state.isLoadingDetails
+      val text = if (library) loading && !usesLibraryMetadata else access == CatalogAccess.checking && usesLibraryMetadata
+      val episodes = library && state.isSeries && !state.seriesLoaded
+      val sections = text || loading
+      return TitleHold(
+        text = text,
+        buttons = access == CatalogAccess.checking || episodes,
+        watched = access == CatalogAccess.checking || episodes || loading,
+        sections = sections,
+        lowerSections = sections || episodes,
+      )
+    }
+  }
+}
+
 // MARK: play action
 
 /** The verb on the Play pill. */
@@ -314,11 +396,13 @@ data class PlayAction(
   val missing: Boolean = false,
 ) {
   companion object {
-    fun of(state: TitleState, access: CatalogAccess?): PlayAction {
-      val episode = state.playEpisode
-      val resume = state.resumeSeconds
+    fun of(state: TitleState, access: CatalogAccess?, hold: TitleHold = TitleHold()): PlayAction {
+      // the provider's first episode is not where this person stopped, so the button names none until the
+      // library answers.
+      val episode = if (hold.buttons) null else state.playEpisode
+      val resume = if (hold.buttons) null else state.resumeSeconds
       // a started title shows its progress and time left instead of the resume time.
-      val progress = if (access == CatalogAccess.unknown) null else state.resumeProgress
+      val progress = if (access == CatalogAccess.unknown || hold.buttons) null else state.resumeProgress
       val unknown = access == CatalogAccess.unknown
       val coordinates = episode?.coordinates
       return PlayAction(
@@ -335,11 +419,11 @@ data class PlayAction(
         spokenEpisode = if (!unknown && coordinates != null && progress != null) "S${coordinates.season} E${coordinates.episode}" else null,
         fromTime = if (!unknown && coordinates == null && resume != null && progress == null) TitleFormat.playbackTime(resume) else null,
         progress = progress,
-        isLoading = access == CatalogAccess.checking,
-        canPlay = state.playTarget != null || access == CatalogAccess.signedOut || unknown,
+        isLoading = access == CatalogAccess.checking || hold.buttons,
+        canPlay = hold.buttons || state.playTarget != null || access == CatalogAccess.signedOut || unknown,
         showsShuffle = state.isSeries,
-        canShuffle = state.seasonEpisodes.isNotEmpty(),
-        watched = if (state.canMarkWatched) state.isWatched else null,
+        canShuffle = hold.buttons || state.seasonEpisodes.isNotEmpty(),
+        watched = if (state.canMarkWatched || hold.watched) state.isWatched else null,
         missing = access == CatalogAccess.missing,
       )
     }

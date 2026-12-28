@@ -161,6 +161,7 @@ struct TitleWordmark: View {
             slot: box,
             aspect: aspect,
             bounds: bounds,
+            extent: loaded.analysis?.extent ?? .full,
             alignment: CGPoint(x: alignment.x, y: alignment.y),
             canvasWidth: canvasWidth.map(Double.init)
         )

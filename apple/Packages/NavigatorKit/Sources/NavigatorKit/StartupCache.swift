@@ -2,20 +2,26 @@ import CryptoKit
 import Foundation
 
 /// A library title page as it last loaded: the details, a show's seasons,
-/// the episodes of the seasons it showed and the resume episode. The page
-/// draws it at once and then refreshes it from the server.
+/// the episodes of the seasons it showed, the resume episode, the related
+/// titles and a movie's collection. The page draws it at once and then
+/// refreshes it from the server.
 public struct LibraryTitleSnapshot: Hashable, Codable, Sendable {
     public var details: TitleDetails
     public var seasons: [SeriesSeason]
     public var episodesBySeason: [Int: [SeriesEpisode]]
     public var resume: SeriesEpisode?
+    // optional, so a page saved before these existed still opens.
+    public var related: [MediaItem]?
+    public var collection: MovieCollection?
 
     public init(details: TitleDetails, seasons: [SeriesSeason] = [], episodesBySeason: [Int: [SeriesEpisode]] = [:],
-                resume: SeriesEpisode? = nil) {
+                resume: SeriesEpisode? = nil, related: [MediaItem]? = nil, collection: MovieCollection? = nil) {
         self.details = details
         self.seasons = seasons
         self.episodesBySeason = episodesBySeason
         self.resume = resume
+        self.related = related
+        self.collection = collection
     }
 }
 

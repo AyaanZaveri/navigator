@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import app.navigator.ui.components.rememberCardSnapFling
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -141,7 +142,7 @@ internal fun TitleActions(
 @Composable
 private fun ChooserButton(action: PlayAction, onChooseStream: (() -> Unit)?, isChoosing: Boolean) {
   onChooseStream?.let { choose ->
-    StreamChooserButton(onClick = { if (!isChoosing) choose() }, enabled = action.canPlay, isChoosing = isChoosing)
+    StreamChooserButton(onClick = { if (!isChoosing && !action.isLoading) choose() }, enabled = action.canPlay, isChoosing = isChoosing)
   }
 }
 
@@ -154,9 +155,10 @@ private fun MarkButtons(action: PlayAction, liked: Boolean, onShuffle: () -> Uni
       GlassIconButton(
         icon = Lucide.shuffle,
         contentDescription = stringResource(R.string.title_shuffle),
-        onClick = onShuffle,
+        onClick = { if (!action.isLoading) onShuffle() },
         enabled = action.canShuffle,
-        haptic = HapticFeedback.selection,
+        // a tap that does nothing while the page loads feels like nothing.
+        haptic = if (action.isLoading) HapticFeedback.none else HapticFeedback.selection,
         modifier = Modifier.testTag("title-shuffle"),
       )
     }
@@ -322,6 +324,25 @@ internal fun Synopsis(text: String, modifier: Modifier = Modifier) {
         )
       }
     }
+  }
+}
+
+/**
+ * The place of a description that is still loading: three lines, as most
+ * descriptions take, so nothing under it moves when the text arrives.
+ */
+@Composable
+internal fun SynopsisPlaceholder(modifier: Modifier = Modifier) {
+  val label = stringResource(R.string.title_loading_details)
+  Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Text("", Modifier.clearAndSetSemantics { }, style = TypeRole.synopsis.style, minLines = 3)
+    CircularProgressIndicator(
+      Modifier
+        .size(24.dp)
+        .semantics { contentDescription = label },
+      color = NavigatorTheme.palette.mutedForeground,
+      strokeWidth = 2.dp,
+    )
   }
 }
 

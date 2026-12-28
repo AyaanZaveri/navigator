@@ -81,7 +81,7 @@ struct TitleActions: View {
     private var chooserButton: some View {
         if let chooseStream, !missing {
             Button {
-                guard !isChoosing else { return }
+                guard !isChoosing, !isLoading else { return }
                 haptics.play(.selection)
                 chooseStream()
             } label: {
@@ -105,6 +105,7 @@ struct TitleActions: View {
     private var shuffleButton: some View {
         if showsShuffle && !missing {
             Button {
+                guard !isLoading else { return }
                 haptics.play(.selection)
                 shuffle()
             } label: {
@@ -211,6 +212,23 @@ struct TitleActions: View {
 }
 
 // MARK: Synopsis
+
+/// The place of a description that is still loading: three lines, as most
+/// descriptions take, so nothing under it moves when the text arrives.
+struct SynopsisPlaceholder: View {
+    var body: some View {
+        Text(verbatim: " ")
+            .navigatorFont(.synopsis)
+            .lineLimit(3, reservesSpace: true)
+            .frame(maxWidth: .infinity)
+            .hidden()
+            .overlay {
+                ProgressView()
+                    .tint(Palette.mutedForeground)
+                    .accessibilityLabel("Loading title details")
+            }
+    }
+}
 
 /// A description clamped to three lines, like the App Store and the Apple
 /// TV app (`synopsis.tsx`). When it is longer, the whole block toggles it

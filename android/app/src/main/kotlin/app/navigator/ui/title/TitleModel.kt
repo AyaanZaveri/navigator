@@ -12,6 +12,7 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.LibraryTitleSnapshot
 import app.navigator.core.LocalLikes
 import app.navigator.core.MediaItem
+import app.navigator.core.MediaKind
 import app.navigator.core.MetadataClient
 import app.navigator.core.MovieCollection
 import app.navigator.core.SettingsStore
@@ -53,7 +54,7 @@ enum class TitleNotice { markWatchedFailed, markUnwatchedFailed }
  * the details from one source. With Jellyfin as the source, a library title
  * shows the server's details and artwork only. With Cinemeta or TMDB, the
  * server's details wait for the provider's, so the page never draws one
- * source's logo, backdrop or genres and then swaps to another. The Rotten
+ * source's logo, text or genres and then swaps to another. The Rotten
  * Tomatoes score, a show's full cast, related titles and the movie's
  * collection come after, because they only add to the page.
  *
@@ -62,7 +63,8 @@ enum class TitleNotice { markWatchedFailed, markUnwatchedFailed }
  *
  * A library title saves what it loaded, in memory for this launch
  * ([LibraryTitleMemory]) and on disk (`StartupCache`) for the next. Opened
- * again, the page draws the saved copy at once, then refreshes it.
+ * again, the page draws the saved copy at once, then refreshes it. The copy
+ * that [prepare] loads for a page about to open is not loaded twice.
  *
  * Make one with `viewModel { TitleModel(summary, ..., settings = appContainer.settingsStore) }`.
  * Each pushed page has its own ViewModel store, so a page and its loads end
@@ -187,7 +189,7 @@ class TitleModel(
 
   // parity: title.mark-watched
   fun toggleWatched(service: JellyfinService?, metadata: MetadataClient) {
-    service ?: return
+    if (service == null || !current.canMarkWatched) return
     val watched = !current.isWatched
     viewModelScope.launch {
       runCatchingCancellable { setWatched(watched, service, metadata) }
@@ -232,6 +234,15 @@ class TitleModel(
     save(StartupCache.Scope(service.session), metadata.titleRevision)
   }
 
+  /**
+   * Loads this library page and keeps it in memory, so the page about to
+   * open with it is whole on its first frame.
+   */
+  suspend fun prepare(service: JellyfinService, metadata: MetadataClient) {
+    load(service, metadata, warmOnly = true)
+    if (current.details != null) LibraryTitleMemory.markPrepared(current.summary.id)
+  }
+
   suspend fun load(service: JellyfinService, metadata: MetadataClient, warmOnly: Boolean = false) {
     val revision = metadata.titleRevision
     if (loadedRevision != revision) {
@@ -248,22 +259,42 @@ class TitleModel(
       }.getOrNull()
       if (saved != null && current.details == null && currentCoroutineContext().isActive) _state.update { it.restoring(saved) }
     }
+    val isPrepared = LibraryTitleMemory.takePrepared(id) && !warmOnly && current.details != null &&
+      (!current.isSeries || current.seriesLoaded)
     coroutineScope {
-      launch { loadLibrary(service, if (usesLibrary) null else metadata) }
-      if (current.isSeries) launch { loadSeries(service) }
-    }
-    if (current.details == null) return
-    save(scope, revision)
-    if (warmOnly) return
-    // these only add to the page, so none of them holds it back.
-    coroutineScope {
+      // parity: title.recommendations
+      // related titles need only the id, so they do not wait for the rest.
+      val similar = if (warmOnly) null else async { loadRelated(service) }
+      if (!isPrepared) {
+        coroutineScope {
+          launch { loadLibrary(service, if (usesLibrary) null else metadata) }
+          if (current.isSeries) launch { loadSeries(service) }
+        }
+        if (current.details == null) {
+          similar?.cancel()
+          return@coroutineScope
+        }
+        save(scope, revision)
+      }
+      if (similar == null) return@coroutineScope
+      // these only add to the page, so none of them holds it back.
       launch { loadRating(metadata) }
       if (!usesLibrary) launch { refreshProvider(metadata, fetches = providerIsSaved) }
-      launch { loadRelated(service) }
-      launch { loadLibraryCollection(metadata) }
+      launch { loadShownSeasonFacts(metadata) }
+      // the collection sits above related titles, so both show at once.
+      val collection = libraryCollection(metadata)
+      val related = similar.await()
+      _state.update { state ->
+        val shown = state.copy(collection = collection ?: state.collection)
+        if (related != null) shown.showingRelated(related) else shown
+      }
     }
-    save(scope, revision)
-    if (current.isSeries) current.tmdbID?.let { loadSeasonFacts(metadata, it, current.season) }
+    if (!warmOnly) save(scope, revision)
+  }
+
+  private suspend fun loadShownSeasonFacts(metadata: MetadataClient) {
+    val tmdbID = current.tmdbID ?: return
+    if (current.isSeries) loadSeasonFacts(metadata, tmdbID, current.season)
   }
 
   /** Saves the loaded page for the next visit, after a load that reached the server. */
@@ -347,28 +378,24 @@ class TitleModel(
     _state.update { state -> state.copy(details = state.details?.copy(rottenTomatoesRating = rating)) }
   }
 
-  private suspend fun loadRelated(service: JellyfinService) {
-    val related = runCatchingCancellable { service.loadRelatedItems(id = current.summary.id) }.getOrNull().orEmpty()
-    _state.update { it.copy(related = related) }
-  }
+  /** Null when the request failed, so saved titles stay. */
+  private suspend fun loadRelated(service: JellyfinService): List<MediaItem>? =
+    runCatchingCancellable { service.loadRelatedItems(id = current.summary.id) }.getOrNull()
 
   /** A library movie's collection, looked up by the IDs its details carry. */
-  private suspend fun loadLibraryCollection(metadata: MetadataClient) {
-    if (current.isSeries) return
+  private suspend fun libraryCollection(metadata: MetadataClient): MovieCollection? {
+    if (current.isSeries) return null
     val imdbID = current.details?.imdbID
     val tmdbID = current.tmdbID
     // the TMDB client finds the TMDB ID from an IMDb ID when only that is known.
-    if (tmdbID == null && imdbID == null) return
+    if (tmdbID == null && imdbID == null) return null
     val lookup = CatalogTitle(id = imdbID ?: "tmdb:$tmdbID", kind = CatalogKind.movie, name = current.summary.name, tmdbID = tmdbID)
-    loadCollection(metadata, lookup)
+    return collection(metadata, lookup)
   }
 
-  private suspend fun loadCollection(metadata: MetadataClient, title: CatalogTitle) {
-    // parity: title.collection
-    val collection: MovieCollection? = runCatchingCancellable { metadata.movieCollection(title) }.getOrNull()
-    if (!currentCoroutineContext().isActive) return
-    _state.update { it.copy(collection = collection) }
-  }
+  // parity: title.collection
+  private suspend fun collection(metadata: MetadataClient, title: CatalogTitle): MovieCollection? =
+    runCatchingCancellable { metadata.movieCollection(title) }.getOrNull()
 
   private suspend fun loadSeries(service: JellyfinService) {
     val id = current.summary.id
@@ -382,6 +409,7 @@ class TitleModel(
     loadEpisodes(service, current.season, refresh = true)
     // play's season can differ from the one shown, as after a season's last episode.
     if (current.playSeason != current.season) loadEpisodes(service, current.playSeason, refresh = true)
+    _state.update { it.copy(seriesLoaded = true) }
   }
 
   /** Loads a season's episodes once. [refresh] reloads saved episodes, for their watched state. */
@@ -431,29 +459,22 @@ class TitleModel(
         _state.update { it.applying(merged).copy(loadingCatalog = false) }
       }
       coroutineScope {
-        val rating = async { runCatchingCancellable { metadata.rottenTomatoesRating(kind = kind, imdbID = imdbID) }.getOrNull() }
-        val fresh = runCatchingCancellable { metadata.title(kind = kind, imdbID = imdbID) }.getOrNull()
-        val loaded = fresh?.let { CatalogTitle.merge(summary, it) }
-        if (loaded == null) {
-          rating.cancel()
-          return@coroutineScope
-        }
-        _state.update { it.applying(loaded).copy(loadingCatalog = false, awaitsCatalog = false) }
         // the score and a show's full cast add to the page; they do not hold it back.
-        launch {
-          val score = rating.await() ?: return@launch
-          _state.update { state -> state.copy(details = state.details?.copy(rottenTomatoesRating = score)) }
-        }
+        launch { loadRating(metadata) }
+        val fresh = runCatchingCancellable { metadata.title(kind = kind, imdbID = imdbID) }.getOrNull()
+        val loaded = fresh?.let { CatalogTitle.merge(summary, it) } ?: return@coroutineScope
+        _state.update { it.applying(loaded).copy(loadingCatalog = false, awaitsCatalog = false) }
         launch {
           val full = runCatchingCancellable { metadata.addingFullCast(loaded) }.getOrNull() ?: return@launch
           _state.update { state -> state.copy(details = state.details?.copy(metadata = full)) }
         }
-        if (loaded.kind == CatalogKind.movie) launch { loadCollection(metadata, loaded) }
-        val facts = loaded.tmdbID
-        if (current.isSeries && facts != null) launch { loadSeasonFacts(metadata, facts, current.season) }
+        launch { loadShownSeasonFacts(metadata) }
         // parity: title.recommendations
-        val related = runCatchingCancellable { metadata.related(loaded) }.getOrNull().orEmpty().map { CatalogEntry(title = it) }
-        _state.update { it.copy(relatedCatalog = related) }
+        val similar = async { runCatchingCancellable { metadata.related(loaded) }.getOrNull() }
+        // the collection sits above related titles, so both show at once.
+        val collection = if (loaded.kind == CatalogKind.movie) collection(metadata, loaded) else null
+        val related = similar.await()?.map { CatalogEntry(title = it) }
+        _state.update { it.copy(collection = collection, relatedCatalog = related ?: it.relatedCatalog) }
       }
     } finally {
       _state.update { it.copy(loadingCatalog = false, awaitsCatalog = false) }
@@ -489,6 +510,22 @@ internal object LibraryTitleMemory {
     saved[id] = revision to snapshot
   }
 
+  /** When `prepare` loaded a page that has not opened yet, in `System.nanoTime()`. */
+  private val prepared = HashMap<String, Long>()
+
+  @Synchronized
+  fun markPrepared(id: String) {
+    prepared[id] = System.nanoTime()
+  }
+
+  /**
+   * True once, for a page that opens within 10 seconds of `prepare`. A
+   * later visit reads the server again, for its watched state.
+   */
+  @Synchronized
+  fun takePrepared(id: String): Boolean =
+    prepared.remove(id)?.let { System.nanoTime() - it < 10_000_000_000 } ?: false
+
   /** True when this library title's page is in memory for the current metadata source. */
   @Synchronized
   fun isSaved(id: String, revision: Int): Boolean = saved[id]?.first == revision
@@ -516,6 +553,15 @@ class TitlePageRules(private val settings: SettingsStore) : TitlePageWarmer {
   }
 
   override fun isSaved(id: String, revision: Int): Boolean = LibraryTitleMemory.isSaved(id, revision)
+
+  override suspend fun prepare(id: String, title: CatalogTitle, service: JellyfinService, metadata: MetadataClient): MediaItem? {
+    LibraryTitleMemory.saved(id)?.takeIf { it.first == metadata.titleRevision }?.let { return it.second.details.item }
+    val kind = if (title.kind == CatalogKind.series) MediaKind.series else MediaKind.movie
+    // the title's imdb id lets the provider's request start with the server's.
+    val model = TitleModel(summary = MediaItem(id = id, kind = kind, name = title.name), imdbID = title.id, settings = settings)
+    model.prepare(service, metadata)
+    return model.state.value.details?.item
+  }
 
   override fun backdropSources(
     artwork: TitleArtwork?,

@@ -37,7 +37,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
-| `title.page` | Title page for movies and shows | yes | yes | The backdrop tries a list of sources in order: the handed art, the metadata backdrop, the server's backdrop (or poster) at the screen's size tier, then the metadata poster. Metahub's original-size backdrop is missing for new titles, so the page falls back instead of drawing black. The logo follows the same order. The place of the name stays empty until a logo comes, and the text title is only for a title with no logo. Cards on screen load their title pages ahead of a tap (`TitlePrefetch`): 8 titles at a time, at most 120 waiting, and nothing new while a page opens. The open page draws a lighter backdrop first and the full one over it. |
+| `title.page` | Title page for movies and shows | yes | yes | The backdrop tries a list of sources in order: the handed art, the metadata backdrop, the server's backdrop (or poster) at the screen's size tier, then the metadata poster. Metahub's original-size backdrop is missing for new titles, so the page falls back instead of drawing black. The logo follows the same order. The place of the name stays empty until a logo comes, and the text title is only for a title with no logo. Cards on screen load their title pages ahead of a tap (`TitlePrefetch`): 8 titles at a time, at most 120 waiting, and nothing new while a page opens. The open page draws a lighter backdrop first and the full one over it. A page opened for the first time shows only its final text: with Cinemeta or TMDB, the server's logo, genres, facts and synopsis wait for the provider's. The buttons take their final places at once and ignore taps until the page knows what Play starts. The collection and More like this show together, so nothing above them moves. |
 | `title.episodes` | Season picker and episode carousel | yes | yes | |
 | `title.cast` | Credits and cast rail | yes | yes | A cast member's name keeps up to two lines (three with no role) on phones and tablets. The name takes its height first and the role gets the rest. |
 | `title.recommendations` | More like this | yes | yes | |
@@ -46,7 +46,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `title.shuffle` | Shuffle episodes | yes | yes | |
 | `title.like` | Like (stored on the device) | yes | yes | |
 | `title.networks` | Facts, badges and network marks | yes | yes | |
-| `title.catalog` | Page for a catalog title that is not in the library | yes | yes | |
+| `title.catalog` | Page for a catalog title that is not in the library | yes | yes | For a title the library turns out to have, the library page loads first, then takes over with the logo and backdrop on screen. |
 | `title.server-favorite` | Jellyfin favorites, synced with the server | no | no | `JellyfinService.setFavorite` exists in both cores, but no screen uses it. |
 | `title.trailers` | Play a trailer | no | no | |
 

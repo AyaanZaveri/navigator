@@ -41,6 +41,12 @@ public enum LibraryAvailability: Equatable, Sendable {
 
 actor LibraryIndexMemory {
     private var cached: JellyfinLibraryIndex?
+    /// The server lists any titles for a provider ID filter, so later lookups
+    /// go straight to its search.
+    private(set) var ignoresProviderFilter = false
+
+    func noteIgnoredProviderFilter() { ignoresProviderFilter = true }
+
     private var inFlight: Task<JellyfinLibraryIndex, Error>?
 
     func load(force: Bool, fetch: @escaping @Sendable () async throws -> JellyfinLibraryIndex) async throws -> JellyfinLibraryIndex {
@@ -117,14 +123,27 @@ extension JellyfinService {
         let known = if let index { index } else { try? await loadLibraryIndex() }
         try Task.checkCancellation()
         if let id = known?.itemID(kind: kind, imdbID: imdbID) { return id }
+        if await !libraryIndexMemory.ignoresProviderFilter {
+            let rows = try await libraryRows(kind: kind, filter: ("anyProviderIdEquals", "imdb.\(imdbID)"))
+            // aiostreams ignores this filter and lists any titles, so a row with
+            // another id means the server did not look. its search takes an imdb id.
+            guard rows.contains(where: { $0.imdbID != imdbID }) else {
+                return Self.exactLibraryMatch(rows, kind: kind, imdbID: imdbID)
+            }
+            await libraryIndexMemory.noteIgnoredProviderFilter()
+        }
+        let found = try await libraryRows(kind: kind, filter: ("searchTerm", imdbID))
+        return Self.exactLibraryMatch(found, kind: kind, imdbID: imdbID)
+    }
+
+    private func libraryRows(kind: CatalogKind, filter: (String, String)) async throws -> [BaseItemDto] {
         var parameters = libraryParameters()
         parameters.includeItemTypes = [kind == .movie ? .movie : .series]
         parameters.fields = [.providerIDs]
         parameters.limit = 2
         var request = Paths.getItems(parameters: parameters)
-        request.query = (request.query ?? []) + [("anyProviderIdEquals", "imdb.\(imdbID)")]
-        let result = try await client.send(request).value
-        return Self.exactLibraryMatch(result.items ?? [], kind: kind, imdbID: imdbID)
+        request.query = (request.query ?? []) + [filter]
+        return try await client.send(request).value.items ?? []
     }
 
     /// What the library index says about a title, without asking the server

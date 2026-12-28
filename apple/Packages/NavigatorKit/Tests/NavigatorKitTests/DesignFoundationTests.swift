@@ -347,6 +347,34 @@ struct WordmarkTests {
         #expect(frame == CGRect(x: 0, y: 0, width: 200, height: 100))
     }
 
+    @Test func emptyMarginsMayLeaveTheSlot() {
+        // A server logo with 17% empty space on each side: the ink starts at
+        // the leading edge, not 17% in.
+        let ink = WordmarkBounds(left: 0.17, top: 0, width: 0.66, height: 1)
+        let slot = CGSize(width: 264, height: 100)
+        let leading = Wordmark.fit(slot: slot, aspect: 4, bounds: ink, extent: ink, alignment: CGPoint(x: 0, y: 1), canvasWidth: 520)
+        #expect(abs(leading.minX + leading.width * 0.17) < 0.001)
+        #expect(abs(leading.width - 400) < 0.001)
+        // Without room for the empty sides, the ink still fills its slot.
+        let centered = Wordmark.fit(slot: slot, aspect: 4, bounds: ink, extent: ink)
+        #expect(abs(centered.width * 0.66 - 264) < 0.001)
+        // A thin detail outside the ink stays inside the canvas.
+        let extent = WordmarkBounds(left: 0.05, top: 0, width: 0.78, height: 1)
+        let detailed = Wordmark.fit(slot: slot, aspect: 4, bounds: ink, extent: extent, alignment: CGPoint(x: 0, y: 1), canvasWidth: 520)
+        #expect(abs(detailed.minX + detailed.width * 0.05) < 0.001)
+    }
+
+    @Test func extentKeepsThinDetailsThatTheInkBoundsSkip() throws {
+        // 200 x 200: a solid block, and one lone pixel far to the left.
+        var rgba = [UInt8](repeating: 0, count: 200 * 200 * 4)
+        for y in 50..<150 { for x in 80..<160 { rgba[(y * 200 + x) * 4 + 3] = 255 } }
+        rgba[(100 * 200 + 20) * 4 + 3] = 255
+        let analysis = try #require(Wordmark.analyze(rgba: rgba, width: 200, height: 200))
+        #expect(analysis.bounds.left == 0.4)
+        #expect(analysis.extent.left == 0.1)
+        #expect(abs(analysis.extent.width - 0.7) < 0.0001)
+    }
+
     @Test func wideMarksGetMoreRoomOnTitlePages() {
         let wide = Wordmark.detailSize(availableWidth: 1000, roomy: true, aspect: 5, bounds: nil)
         let square = Wordmark.detailSize(availableWidth: 1000, roomy: true, aspect: 1, bounds: nil)

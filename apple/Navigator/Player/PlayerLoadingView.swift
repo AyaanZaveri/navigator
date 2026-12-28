@@ -137,7 +137,7 @@ struct PlayerLoadingView: View {
             // sized and placed by the visible ink, like the title page. many
             // logos carry wide transparent margins that made them look small.
             let box = Wordmark.playerLoadingSize(slot: slot, shortSide: shortSide, aspect: aspect, bounds: bounds)
-            let frame = Wordmark.fit(slot: box, aspect: aspect, bounds: bounds)
+            let frame = Wordmark.fit(slot: box, aspect: aspect, bounds: bounds, extent: analysis?.extent ?? .full)
             Color.clear
                 .frame(width: box.width, height: box.height)
                 .overlay(alignment: .topLeading) {
