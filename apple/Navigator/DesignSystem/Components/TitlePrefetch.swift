@@ -18,6 +18,9 @@ import UIKit
 /// - The logo the page will draw, decoded, and a lighter copy of its
 ///   backdrop, which is decoded and blurred when the card is pressed.
 /// - In light mode, the plain logo (`PlainLogos`).
+/// - For a show in the library, the stills of the episode cards its page
+///   opens with. A press makes their glass; the few titles of the Home
+///   hero have theirs made at once.
 ///
 /// Lazy grids and rails make only the cards near the screen, so a card that
 /// appears is about to be seen. Cards that appear together ask the server
@@ -51,6 +54,9 @@ final class TitlePrefetch {
         /// Also loads a provider's Rotten Tomatoes score and full cast. Off
         /// for a grid, where a long scroll would spend MDBList's daily limit.
         var extras = true
+        /// Also makes the first episode cards' glass. About 2 MB for each
+        /// show, so only for the few titles of the Home hero.
+        var glass = false
 
         var key: String {
             let id = item.map { "item:\($0.id)" } ?? catalog.map { "\($0.kind.rawValue):\($0.id)" } ?? ""
@@ -104,8 +110,18 @@ final class TitlePrefetch {
     private var backdrops: [String: (url: URL, size: CGSize)] = [:]
     /// The logos still loading for each title.
     private var logos: [String: URL] = [:]
+    /// The titles whose card asked for the episode cards' glass.
+    private var glass: Set<String> = []
 
     func request(_ request: Request) {
+        if request.glass {
+            glass.insert(request.key)
+            // a rail card of the same show may have loaded its page already, without the glass.
+            // one that is not loaded yet makes its glass at the end of `run`'s details.
+            if let item = request.item ?? request.catalog.flatMap({ libraryItem(for: $0, service: request.service) }) {
+                Task { await warmGlass(item, request: request) }
+            }
+        }
         guard add(request) else { return }
         gatherAndPump()
     }
@@ -176,6 +192,9 @@ final class TitlePrefetch {
         }
         if let logo = logos[request.key] {
             Task { _ = await ImagePipeline.shared.wordmark(for: logo, urgent: true) }
+        }
+        if let service = request.service, let item = request.item ?? request.catalog.flatMap({ libraryItem(for: $0, service: service) }) {
+            Task { await EpisodeRail.warmOpening(item, service: service, revision: request.revision, scale: request.scale, renders: true) }
         }
     }
 
@@ -261,8 +280,11 @@ final class TitlePrefetch {
             let details = model.loadedDetails
             loaded = details != nil
             detailsEnded()
+            // beside the art: behind the backdrop's download it came too late for a quick tap.
+            let glass = Task { if self.glass.contains(request.key) { await self.warmGlass(item, request: request) } }
             // a grid's item names no logo or backdrop. the page draws the details' ones.
             await warmArt(artwork: request.artwork, details: details, item: details?.item ?? item, request: request)
+            await glass.value
             // A library title learns its IMDb ID from its details.
             if knownTitle == nil, let details {
                 await Self.warmPlainLogo(PlainLogoTitle(kind: item.kind == .series ? .series : .movie,
@@ -345,6 +367,17 @@ final class TitlePrefetch {
             if !ImagePipeline.shared.isMissing(backdrop) { break }
         }
         await logoTask.value
+        // not for a grid, where a long scroll would ask the server to resize two pictures for every show in it.
+        if request.extras, !glass.contains(request.key), !NetworkConditions.shared.isConstrained, let service = request.service {
+            await EpisodeRail.warmOpening(item, service: service, revision: request.revision, scale: request.scale, renders: false)
+        }
+    }
+
+    /// Makes the glass of the episode cards a show's page opens with. Does
+    /// nothing before the page's first load is in memory.
+    private func warmGlass(_ item: MediaItem, request: Request) async {
+        guard !NetworkConditions.shared.isConstrained, let service = request.service else { return }
+        await EpisodeRail.warmOpening(item, service: service, revision: request.revision, scale: request.scale, renders: true)
     }
 
     private func startArt() {
@@ -374,8 +407,8 @@ final class TitlePrefetch {
 extension View {
     /// Gets a title page ready while this card is on screen. See
     /// `TitlePrefetch`. Pass the catalog title, the library item, or both.
-    func prefetchesTitle(_ catalog: CatalogTitle?, item: MediaItem? = nil, artwork: TitleArtwork? = nil) -> some View {
-        modifier(TitlePrefetchModifier(catalog: catalog, item: item, artwork: artwork))
+    func prefetchesTitle(_ catalog: CatalogTitle?, item: MediaItem? = nil, artwork: TitleArtwork? = nil, glass: Bool = false) -> some View {
+        modifier(TitlePrefetchModifier(catalog: catalog, item: item, artwork: artwork, glass: glass))
     }
 }
 
@@ -383,6 +416,7 @@ private struct TitlePrefetchModifier: ViewModifier {
     let catalog: CatalogTitle?
     let item: MediaItem?
     let artwork: TitleArtwork?
+    let glass: Bool
 
     @Environment(AppModel.self) private var app
     @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
@@ -398,8 +432,10 @@ private struct TitlePrefetchModifier: ViewModifier {
 
     private var request: TitlePrefetch.Request? {
         guard catalog != nil || item != nil else { return nil }
-        return TitlePrefetch.Request(catalog: catalog, item: item, artwork: artwork, app: app, seerr: seerr,
-                                     light: colorScheme == .light, scale: displayScale)
+        var request = TitlePrefetch.Request(catalog: catalog, item: item, artwork: artwork, app: app, seerr: seerr,
+                                            light: colorScheme == .light, scale: displayScale)
+        request.glass = glass
+        return request
     }
 }
 

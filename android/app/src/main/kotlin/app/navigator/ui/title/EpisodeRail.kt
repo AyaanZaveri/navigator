@@ -146,11 +146,14 @@ internal fun EpisodeRail(
   val season = state.season
   val episodes = state.seasonEpisodes
   val defaultName = stringResource(R.string.title_season_default, season)
-  // the next season's stills reach the disk only. its cards decode them when it is picked.
+  // the next season's stills reach the disk. its cards decode them when it is picked. the first of
+  // them get their glass too, so the season opens with it.
   val nextStills = state.nextSeason?.let { state.episodesBySeason[it] }.orEmpty()
     .mapNotNull { episodeStill(stillURL(it, layout.width.toFloat()), state.catalogEpisode(it), fallback) }
   LaunchedEffect(nextStills) {
-    if (PlaybackPrefetch.shared?.isConstrained != true) CardArtWarmer.warmImages(nextStills, memory = 0)
+    if (PlaybackPrefetch.shared?.isConstrained == true) return@LaunchedEffect
+    CardArtWarmer.warmImages(nextStills, memory = 0)
+    warmGlass(nextStills.take(layout.visibleCards(availableWidth = metrics.width.value.toDouble())), focus = 0, layout, density.density)
   }
   // downloads: the season the episode menus offer to download.
   val downloadContext = EpisodeDownloadContext(state.summary.id, season, state.seasonName(), episodes)
@@ -207,15 +210,7 @@ internal fun EpisodeRail(
         val stills = episodes.map { episodeStill(stillURL(it, layout.width.toFloat()), state.catalogEpisode(it), fallback) }
         LaunchedEffect(stills, layout, focus) {
           val index = focus?.let { target -> episodes.indexOfFirst { it.coordinates == target } }?.takeIf { it >= 0 } ?: 0
-          EpisodeGlassWarmer.warm(
-            stills = stills,
-            focus = index,
-            width = layout.width.dp,
-            height = layout.height.dp,
-            imageHeight = layout.imageHeight.dp,
-            contentStart = layout.artworkHeight / layout.height,
-            density = density.density,
-          )
+          warmGlass(stills, focus = index, layout, density.density)
         }
         LazyRow(
           state = listState,
@@ -323,6 +318,19 @@ private val EpisodeRailCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, b
 internal fun episodeStill(stillURL: String?, catalog: CatalogEpisode?, fallback: String?): String? =
   stillURL ?: catalog?.thumbnail ?: fallback
 
+/** Renders the glass of [stills] for cards of [layout], [focus] first. */
+internal suspend fun warmGlass(stills: List<String?>, focus: Int, layout: EpisodeCardLayout, density: Float) {
+  EpisodeGlassWarmer.warm(
+    stills = stills,
+    focus = focus,
+    width = layout.width.dp,
+    height = layout.height.dp,
+    imageHeight = layout.imageHeight.dp,
+    contentStart = layout.artworkHeight / layout.height,
+    density = density,
+  )
+}
+
 /**
  * A dark episode card (`episode-card.tsx`), ported from `EpisodeCard` in
  * Swift: the still at the top, frosted glass under it, then "EPISODE n",
@@ -424,11 +432,14 @@ internal fun EpisodeCard(
 }
 
 /**
- * An episode card's artwork: the still at the top, feathered into the
- * card, then the frosted glass the copy sits on (Swift `EpisodeCard`). The
- * title page and the downloads page share it, so a saved still gets the
- * same glass as one from the server. A material already rendered draws on
- * the first frame; a new one fades in.
+ * An episode card's artwork: the still at the top of the frosted glass the
+ * copy sits on (Swift `EpisodeCard`). The title page and the downloads page
+ * share it, so a saved still gets the same glass as one from the server.
+ *
+ * The glass holds the still too, so the two arrive as one picture. On its
+ * own first, the glass came over the still half a second later. A material
+ * already rendered draws on the first frame, one that needed only the disk
+ * appears at once, and one from the network fades in.
  */
 @Composable
 internal fun EpisodeCardArtwork(still: String?, identity: String, layout: EpisodeCardLayout, density: Float) {
@@ -437,66 +448,79 @@ internal fun EpisodeCardArtwork(still: String?, identity: String, layout: Episod
   val height = layout.height.dp
   val imageHeight = layout.imageHeight.dp
   var material by remember(still, layout) { mutableStateOf(still?.let { EpisodeGlassCache.cached(it, width, height, imageHeight) }) }
+  // the still gave no picture to make glass from.
+  var failed by remember(still, layout) { mutableStateOf(false) }
   val materialAlpha = remember(still, layout) { Animatable(if (material != null) 1f else 0f) }
   LaunchedEffect(still, layout) {
     if (material != null || still == null) return@LaunchedEffect
-    val rendered = EpisodeGlassCache.material(still, width, height, imageHeight, layout.artworkHeight / layout.height, density) ?: return@LaunchedEffect
+    val asked = System.nanoTime()
+    val rendered = EpisodeGlassCache.material(still, width, height, imageHeight, layout.artworkHeight / layout.height, density)
+    if (rendered == null) {
+      failed = true
+      return@LaunchedEffect
+    }
     material = rendered
-    if (reduceMotion) materialAlpha.snapTo(1f) else materialAlpha.animateTo(1f, Motion.revealGentle())
+    val quick = System.nanoTime() - asked < QUICK_GLASS_NANOS
+    if (reduceMotion || quick) materialAlpha.snapTo(1f) else materialAlpha.animateTo(1f, Motion.reveal())
   }
   val imageEnd = EpisodeGlass.imageEnd(imageHeight = layout.imageHeight, cardHeight = layout.height).toFloat()
-  if (still != null) {
-    ArtworkImage(
-      sources = listOf(still),
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(imageHeight)
-        // the ci frame check: was the glass ready when the card first drew?
-        .traceFirstFrame("episode-glass") { material != null && ImagePipeline.shared?.isCached(still) == true },
-      placeholder = cardSurface,
-      identity = identity,
-      symbol = false,
-      outline = false,
-    )
-    // feathers the still into the card while the glass renders.
-    Box(
-      Modifier
-        .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            0f to Color.Transparent,
-            imageEnd * 0.60f to Color.Transparent,
-            imageEnd * 0.80f to cardSurface.copy(alpha = 0.35f),
-            imageEnd * 0.93f to cardSurface.copy(alpha = 0.82f),
-            imageEnd to cardSurface,
-            1f to cardSurface,
+  // the ci frame check: was the glass ready when the card first drew?
+  Box(Modifier.fillMaxSize().traceFirstFrame("episode-glass") { material != null }) {
+    val glass = material
+    if (glass != null) {
+      Box(
+        Modifier
+          .fillMaxSize()
+          .graphicsLayer { alpha = materialAlpha.value },
+      ) {
+        Image(glass.image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        val veil = glass.veil
+        val tint = Color(red = (veil.red / 255).toFloat(), green = (veil.green / 255).toFloat(), blue = (veil.blue / 255).toFloat())
+        val stops = EpisodeGlass.veilStops(imageEnd.toDouble())
+          .map { it.location.toFloat() to tint.copy(alpha = (it.alpha * veil.alpha).toFloat()) }
+          .toTypedArray()
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*stops)))
+      }
+    } else if (still == null) {
+      Box(
+        Modifier
+          .fillMaxWidth()
+          .height(layout.artworkHeight.dp),
+        contentAlignment = Alignment.Center,
+      ) { LucideIcon(Lucide.film, size = 28.dp, tint = Color(0xFFA3A3A3)) }
+    } else if (failed) {
+      // the still alone, which keeps trying to load.
+      ArtworkImage(
+        sources = listOf(still),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(imageHeight),
+        placeholder = cardSurface,
+        identity = identity,
+        symbol = false,
+        outline = false,
+      )
+      // feathers the still into the card in place of the glass.
+      Box(
+        Modifier
+          .fillMaxSize()
+          .background(
+            Brush.verticalGradient(
+              0f to Color.Transparent,
+              imageEnd * 0.60f to Color.Transparent,
+              imageEnd * 0.80f to cardSurface.copy(alpha = 0.35f),
+              imageEnd * 0.93f to cardSurface.copy(alpha = 0.82f),
+              imageEnd to cardSurface,
+              1f to cardSurface,
+            ),
           ),
-        ),
-    )
-  } else {
-    Box(
-      Modifier
-        .fillMaxWidth()
-        .height(layout.artworkHeight.dp),
-      contentAlignment = Alignment.Center,
-    ) { LucideIcon(Lucide.film, size = 28.dp, tint = Color(0xFFA3A3A3)) }
-  }
-  material?.let { glass ->
-    Box(
-      Modifier
-        .fillMaxSize()
-        .graphicsLayer { alpha = materialAlpha.value },
-    ) {
-      Image(glass.image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-      val veil = glass.veil
-      val tint = Color(red = (veil.red / 255).toFloat(), green = (veil.green / 255).toFloat(), blue = (veil.blue / 255).toFloat())
-      val stops = EpisodeGlass.veilStops(imageEnd.toDouble())
-        .map { it.location.toFloat() to tint.copy(alpha = (it.alpha * veil.alpha).toFloat()) }
-        .toTypedArray()
-      Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*stops)))
+      )
     }
   }
 }
+
+/** Glass that comes within this time appears at once, as artwork from the disk does. */
+private const val QUICK_GLASS_NANOS = 100_000_000L
 
 /** The card's copy, below the artwork band. The facts line keeps the bottom; the space above it gives way. */
 @Composable

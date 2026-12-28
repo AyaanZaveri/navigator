@@ -654,7 +654,7 @@ struct TitleScreen: View {
         var rail = EpisodeRail(
             model: model,
             metrics: metrics,
-            fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
+            fallback: EpisodeRail.fallbackStill(model, service: app.service, scale: displayScale),
             play: playEpisode,
             selectSeason: selectSeason
         )

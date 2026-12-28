@@ -392,7 +392,7 @@ internal fun HeroCarousel(
         key(entry.id) {
           // as every card below does: the details, seasons and episodes, before the tap.
           val shown = merged(entry).title
-          rememberTitlePrefetch(entry.title, item = entry.libraryPageItem, artwork = remember(shown) { catalogTitleArtwork(shown) })
+          rememberTitlePrefetch(entry.title, item = entry.libraryPageItem, artwork = remember(shown) { catalogTitleArtwork(shown) }, glass = true)
           ProgressiveArtwork(
             sources = ArtworkURL.hero(merged(entry).title),
             quality = ArtworkQuality.carousel,

@@ -27,6 +27,7 @@ import app.navigator.core.SeerrTitle
 import app.navigator.core.SeerrSession
 import app.navigator.core.SeerrAccount
 import app.navigator.core.runCatchingCancellable
+import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.navigation.TitleArtwork
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.rememberLayoutMetrics
@@ -96,6 +97,21 @@ interface TitlePageWarmer {
       item.logo?.let { service?.imageURL(it, maxWidth = 1280) },
     ).distinct()
 
+  /**
+   * Gets the episode cards a show's page opens with ready: their stills on
+   * the disk, and with [renders] their glass in memory too. It needs the
+   * page's saved first load ([warm]), and does nothing without one.
+   */
+  suspend fun warmEpisodes(
+    item: MediaItem,
+    service: JellyfinService,
+    revision: Int,
+    window: DpSize,
+    density: Float,
+    fontScale: Float,
+    renders: Boolean,
+  ) = Unit
+
   /** The title page header size before any title page has been drawn, for a window of [window]. */
   fun estimatedBackdropSize(window: DpSize): DpSize = DpSize(window.width, window.height * 0.62f)
 
@@ -130,6 +146,9 @@ sealed interface LibraryLookup {
  *   backdrop, both on disk. Pressing the card ([pressBegan]) decodes them and
  *   makes the backdrop's blur planes.
  * - In light mode, the plain logo ([PlainLogos]).
+ * - For a show in the library, the stills of the episode cards its page
+ *   opens with. A press makes their glass; the few titles of the Home hero
+ *   have theirs made at once.
  *
  * Lazy rails and grids compose only the cards near the screen, so a card
  * that appears is about to be seen. Cards that appear together ask the
@@ -161,6 +180,8 @@ class TitlePrefetch {
     val density: Float,
     /** The window, for the page size before any title page has drawn. */
     val window: DpSize,
+    /** The text size, which sets how tall an episode card is. */
+    val fontScale: Float = 1f,
     val seerr: SeerrAccount? = null,
     /** The Seerr connection, or null without one. A new one has something to say about titles already seen. */
     val seerrSession: SeerrSession? = null,
@@ -169,6 +190,11 @@ class TitlePrefetch {
      * grid, where a long scroll would spend MDBList's daily limit.
      */
     val extras: Boolean = true,
+    /**
+     * Also makes the first episode cards' glass. About 2 MB for each show,
+     * so only for the few titles of the Home hero.
+     */
+    val glass: Boolean = false,
   ) {
     val key: String
       get() {
@@ -207,7 +233,17 @@ class TitlePrefetch {
   /** The logo each warmed page draws, or the one still loading for it. Decoded when its card is pressed. */
   private val logos = HashMap<String, String>()
 
+  /** The titles whose card asked for the episode cards' glass. */
+  private val glass = HashSet<String>()
+
   fun request(request: Request) {
+    if (request.glass) {
+      glass.add(request.key)
+      // a rail card of the same show may have loaded its page already, without the glass.
+      // one that is not loaded yet makes its glass at the end of `run`'s details.
+      val item = request.item ?: request.catalog?.let { libraryItem(it, request.service) }
+      if (item != null) scope.launch { warmGlass(item, request) }
+    }
     if (add(request)) gatherAndPump()
   }
 
@@ -275,6 +311,11 @@ class TitlePrefetch {
   fun pressBegan(request: Request) {
     logos[request.key]?.let { logo ->
       scope.launch { if (ImagePipeline.shared?.image(logo, urgent = true) != null) ImagePipeline.shared?.wordmark(logo, urgent = true) }
+    }
+    val service = request.service
+    val item = request.item ?: request.catalog?.let { libraryItem(it, service) }
+    if (service != null && item != null) {
+      scope.launch { page.warmEpisodes(item, service, request.revision, request.window, request.density, request.fontScale, renders = true) }
     }
     val (url, size) = backdrops[request.key] ?: return
     scope.launch { ProgressiveArtwork.prewarm(url, ArtworkQuality.full, size, request.density, urgent = true) }
@@ -366,8 +407,11 @@ class TitlePrefetch {
       }.getOrNull()
       loaded = details != null
       detailsEnded()
+      // beside the art: behind the backdrop's download it came too late for a quick tap.
+      val episodes = launch { if (request.key in glass) warmGlass(item, request) }
       // a grid's item names no logo or backdrop. the page draws the details' ones.
       warmArt(request.artwork, details = details, item = details?.item ?: item, request = request)
+      episodes.join()
       // a library title learns its imdb id from its details.
       if (knownTitle == null && details != null) {
         val kind = if (item.kind == MediaKind.series) CatalogKind.series else CatalogKind.movie
@@ -460,10 +504,25 @@ class TitlePrefetch {
           if (!pipeline.isMissing(backdrop)) break
         }
       }
+      // not for a grid, where a long scroll would ask the server to resize two pictures for every show in it.
+      val service = request.service
+      if (request.extras && request.key !in glass && service != null && PlaybackPrefetch.shared?.isConstrained != true) {
+        page.warmEpisodes(item, service, request.revision, request.window, request.density, request.fontScale, renders = false)
+      }
     } finally {
       artSlots += 1
       startArt()
     }
+  }
+
+  /**
+   * Makes the glass of the episode cards a show's page opens with. Does
+   * nothing before the page's first load is in memory.
+   */
+  private suspend fun warmGlass(item: MediaItem, request: Request) {
+    val service = request.service ?: return
+    if (PlaybackPrefetch.shared?.isConstrained == true) return
+    page.warmEpisodes(item, service, request.revision, request.window, request.density, request.fontScale, renders = true)
   }
 
   private fun startArt() {
@@ -519,6 +578,7 @@ data class TitleRequests(
   val light: Boolean,
   val density: Float,
   val window: DpSize,
+  val fontScale: Float,
   val seerr: SeerrAccount,
   val seerrSession: SeerrSession?,
 ) {
@@ -534,6 +594,7 @@ data class TitleRequests(
       light = light,
       density = density,
       window = window,
+      fontScale = fontScale,
       seerr = seerr,
       seerrSession = seerrSession,
       extras = extras,
@@ -556,9 +617,10 @@ fun rememberTitleRequests(): TitleRequests {
   val revision by settings.titleRevision.collectAsStateWithLifecycle()
   val light = !NavigatorTheme.palette.isDark
   val density = LocalDensity.current.density
+  val fontScale = LocalDensity.current.fontScale
   val window = rememberLayoutMetrics().size
   val seerrSession by container.seerr.session.collectAsStateWithLifecycle()
-  return remember(service, preferences, revision, light, density, window, seerrSession) {
+  return remember(service, preferences, revision, light, density, fontScale, window, seerrSession) {
     TitleRequests(
       metadata = settings.client,
       revision = revision,
@@ -567,6 +629,7 @@ fun rememberTitleRequests(): TitleRequests {
       light = light,
       density = density,
       window = window,
+      fontScale = fontScale,
       seerr = container.seerr,
       seerrSession = seerrSession,
     )
@@ -584,10 +647,15 @@ fun rememberTitleRequests(): TitleRequests {
  *     Column(Modifier.cardButton(onClick = open, onPressBegan = pressBegan)) { ... }
  */
 @Composable
-fun rememberTitlePrefetch(catalog: CatalogTitle?, item: MediaItem? = null, artwork: TitleArtwork? = null): (() -> Unit)? {
+fun rememberTitlePrefetch(
+  catalog: CatalogTitle?,
+  item: MediaItem? = null,
+  artwork: TitleArtwork? = null,
+  glass: Boolean = false,
+): (() -> Unit)? {
   if (LocalInspectionMode.current || (catalog == null && item == null)) return null
   val requests = rememberTitleRequests()
-  val request = remember(requests, catalog, item, artwork) { requests.of(catalog, item, artwork) }
+  val request = remember(requests, catalog, item, artwork, glass) { requests.of(catalog, item, artwork).copy(glass = glass) }
   val prefetch = TitlePrefetch.shared
   // composing is appearing for a lazy cell; leaving composition drops a request that has not started.
   DisposableEffect(request) {
