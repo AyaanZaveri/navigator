@@ -65,7 +65,6 @@
     <string name="live_favorite_failed">Could not change favorites</string>
     <string name="live_favorite_failed_hint">Check your connection and try again.</string>
     <string name="live_ok">OK</string>
-    <string name="live_favorite_channels">Favorite channels</string>
     <string name="live_open">Open Live TV</string>
 
     <!-- search -->
