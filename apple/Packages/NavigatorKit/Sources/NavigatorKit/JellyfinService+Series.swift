@@ -156,6 +156,11 @@ extension JellyfinService {
         return seasons.first { $0.number > 0 }?.number ?? seasons.first?.number ?? 1
     }
 
+    /// The season after `season`, which the title page loads ahead. Nil after the last one.
+    public static func nextSeason(_ seasons: [SeriesSeason], after season: Int) -> Int? {
+        seasons.filter { $0.number > season && $0.episodeCount != 0 }.map(\.number).min()
+    }
+
     public static func selectedEpisode(_ episodes: [SeriesEpisode], season: Int,
                                        requested: EpisodeCoordinates? = nil) -> EpisodeCoordinates? {
         if let requested, requested.season == season { return requested }

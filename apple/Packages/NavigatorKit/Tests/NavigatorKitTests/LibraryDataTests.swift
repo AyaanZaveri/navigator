@@ -177,6 +177,10 @@ struct LibraryDataTests {
         let special = EpisodeCoordinates(season: 0, episode: 1)
         #expect(JellyfinService.selectedSeason(mapped, resume: special) == 2)
         #expect(JellyfinService.selectedSeason(mapped, chosen: 0) == 0)
+        #expect(JellyfinService.nextSeason(mapped, after: 0) == 2)
+        #expect(JellyfinService.nextSeason(mapped, after: 2) == nil)
+        let empty = mapped + [SeriesSeason(id: "s3", number: 3, name: nil, episodeCount: 0)]
+        #expect(JellyfinService.nextSeason(empty, after: 2) == nil)
         #expect(JellyfinService.selectedEpisode([], season: 0, requested: special) == special)
         let selected = JellyfinService.episodes(episodes, season: 2)
         #expect(selected.map(\.id) == ["multi", "third"])

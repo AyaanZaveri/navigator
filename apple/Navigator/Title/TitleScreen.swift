@@ -268,6 +268,7 @@ struct TitleScreen: View {
         // playing, and warming it again would compete with its stream.
         // closing the player runs it again for the new resume point
         .task(id: "\(model.playTarget?.id ?? "")|\(playback.request == nil)") { await prefetchPlayTarget() }
+        .task(id: model.nextSeason) { await prefetchNextSeason() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-\(item.id)")
     }
@@ -299,6 +300,14 @@ struct TitleScreen: View {
               PlaybackPrefetch.shared.allowed(by: app.playbackPreferences) else { return }
         guard (try? await Task.sleep(for: PlaybackPrefetchPolicy.titleDwell)) != nil else { return }
         PlaybackPrefetch.shared.prepare(target, sourceID: nil, service: service)
+    }
+
+    /// Loads the season after the one on screen once the page has been open a
+    /// moment. One season only; picking it moves this on to the one after.
+    private func prefetchNextSeason() async {
+        guard model.nextSeason != nil, !NetworkConditions.shared.isConstrained else { return }
+        guard (try? await Task.sleep(for: PlaybackPrefetchPolicy.titleDwell)) != nil else { return }
+        model.loadNextSeason(service: model.isCatalog ? nil : app.service, metadata: metadata)
     }
 
     /// The handed-over logo, then the metadata source's (Cinemeta or TMDB,

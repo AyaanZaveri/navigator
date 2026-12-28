@@ -40,6 +40,7 @@ struct EpisodeRail: View {
     var body: some View {
         let layout = EpisodeCardLayout(availableWidth: metrics.width, fontScale: TypeRole.body.fontScale(at: dynamicTypeSize))
         let episodes = model.seasonEpisodes
+        let nextStills = stills(model.nextSeason.flatMap { model.episodesBySeason[$0] } ?? [], layout: layout).compactMap { $0 }
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Spacing.s) {
                 SeasonMenu(seasons: model.seasons, selected: model.season, choose: selectSeason)
@@ -83,6 +84,11 @@ struct EpisodeRail: View {
                     await warm(episodes, layout: layout)
                 }
             }
+        }
+        // the next season's stills reach the disk only. its cards decode them when it is picked.
+        .task(id: nextStills) {
+            guard !NetworkConditions.shared.isConstrained else { return }
+            await CardArtWarmer.warm(images: nextStills, memory: 0)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("episode-carousel")

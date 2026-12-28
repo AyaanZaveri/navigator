@@ -331,6 +331,15 @@ internal fun TitlePage(
     PlaybackPrefetch.prepare(target, sourceID = null, service = current)
   }
 
+  // the season after the one on screen loads once the page has been open a moment.
+  // one season only; picking it moves this on to the one after.
+  val nextSeason = state.nextSeason
+  LaunchedEffect(nextSeason, service, metadata) {
+    if (nextSeason == null || PlaybackPrefetch.shared?.isConstrained == true) return@LaunchedEffect
+    delay(PlaybackPrefetchPolicy.titleDwell)
+    model.loadNextSeason(service, metadata)
+  }
+
   // several versions to download open the Streams page in download mode, so you choose a file on the
   // same cards, with the file names, as for Play (swift TitleScreen). a batch keeps the show's artwork.
   val titleDownloads = rememberTitleDownloadState(state.summary.id)

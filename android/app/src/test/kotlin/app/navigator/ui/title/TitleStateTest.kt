@@ -478,4 +478,22 @@ class TitleStateTest {
     assertNull(TitleLaunchRoute.route("movie"))
     assertNull(TitleLaunchRoute.route(null))
   }
+
+  @Test
+  fun `the next season follows the one on screen once the page has loaded`() {
+    val state = TitleState(summary = show, seasons = listOf(season(0), season(1), season(2)), episodesBySeason = mapOf(1 to listOf(episode(1, 1))))
+    assertNull(state.nextSeason)
+    val loaded = state.copy(seriesLoaded = true)
+    assertEquals(2, loaded.nextSeason)
+    assertNull(loaded.choosing(2, loads = true).nextSeason)
+  }
+
+  @Test
+  fun `picking a season that is loading ahead still shows the spinner`() {
+    val state = TitleState(summary = show, seasons = listOf(season(1), season(2)), seriesLoaded = true, loadingSeasons = setOf(2))
+    // the pick's own load returns at once and drops its pending mark; the early load goes on.
+    val picked = state.choosing(2, loads = true).copy(pendingSeasons = emptySet())
+    assertTrue(picked.isLoadingEpisodes)
+    assertFalse(picked.copy(loadingSeasons = emptySet(), episodesBySeason = mapOf(2 to listOf(episode(2, 1)))).isLoadingEpisodes)
+  }
 }

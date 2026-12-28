@@ -22,6 +22,7 @@ import app.navigator.core.TitleDetails
 import app.navigator.core.TitleFormat
 import app.navigator.core.TitlePerson
 import app.navigator.core.catalogSeasons
+import app.navigator.core.nextSeason
 import app.navigator.core.playEpisode
 import app.navigator.core.selectedSeason
 import app.navigator.ui.components.ImagePipeline
@@ -131,6 +132,10 @@ data class TitleState(
       val episodes = episodesBySeason[season].orEmpty()
       return JellyfinService.playEpisode(episodes, season = season, requested = selectedEpisode ?: resume?.coordinates)
     }
+
+  /** The season after the one on screen, once the page's own load is done. */
+  val nextSeason: Int?
+    get() = if (isSeries && (isCatalog || seriesLoaded)) JellyfinService.nextSeason(seasons, after = season) else null
 
   /** Provider facts for an episode, with TMDB season facts applied. */
   fun catalogEpisode(episode: SeriesEpisode): CatalogEpisode? {

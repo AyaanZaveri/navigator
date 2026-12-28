@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import app.navigator.player.PlaybackPrefetch
+import app.navigator.ui.components.CardArtWarmer
 import app.navigator.ui.components.rememberCardSnapFling
 import app.navigator.ui.components.traceFirstFrame
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -144,6 +146,12 @@ internal fun EpisodeRail(
   val season = state.season
   val episodes = state.seasonEpisodes
   val defaultName = stringResource(R.string.title_season_default, season)
+  // the next season's stills reach the disk only. its cards decode them when it is picked.
+  val nextStills = state.nextSeason?.let { state.episodesBySeason[it] }.orEmpty()
+    .mapNotNull { episodeStill(stillURL(it, layout.width.toFloat()), state.catalogEpisode(it), fallback) }
+  LaunchedEffect(nextStills) {
+    if (PlaybackPrefetch.shared?.isConstrained != true) CardArtWarmer.warmImages(nextStills, memory = 0)
+  }
   // downloads: the season the episode menus offer to download.
   val downloadContext = EpisodeDownloadContext(state.summary.id, season, state.seasonName(), episodes)
   Column(

@@ -427,6 +427,23 @@ final class TitleModel {
         }
     }
 
+    /// The season after the one on screen, once the page's own load is done.
+    var nextSeason: Int? {
+        guard isSeries, isCatalog || seriesLoaded else { return nil }
+        return JellyfinService.nextSeason(seasons, after: season)
+    }
+
+    /// Loads the next season, so picking it shows its cards at once.
+    // its own task: picking the season while it loads must join it, not cancel it.
+    func loadNextSeason(service: JellyfinService?, metadata: MetadataClient) {
+        guard let next = nextSeason else { return }
+        Task {
+            // refreshed even when saved: the saved copy can hold an old watched state.
+            if let service { await loadEpisodes(service: service, season: next, refresh: true) }
+            if let tmdbID { await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: next) }
+        }
+    }
+
     func loadSeasonFacts(metadata: MetadataClient, tmdbID: Int, season: Int) async {
         // TMDB episode facts apply to provider episodes. Library episodes
         // keep the server's.

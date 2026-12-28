@@ -426,6 +426,17 @@ class TitleModel(
     }
   }
 
+  /** Loads the next season, so picking it shows its cards at once. */
+  // in the model's scope: picking the season while it loads must join it, not cancel it.
+  fun loadNextSeason(service: JellyfinService?, metadata: MetadataClient) {
+    val next = current.nextSeason ?: return
+    viewModelScope.launch {
+      // refreshed even when saved: the saved copy can hold an old watched state.
+      if (service != null) loadEpisodes(service, next, refresh = true)
+      current.tmdbID?.let { loadSeasonFacts(metadata, it, next) }
+    }
+  }
+
   suspend fun loadSeasonFacts(metadata: MetadataClient, tmdbID: Int, season: Int) {
     // tmdb episode facts apply to provider episodes. library episodes keep the server's.
     val state = current

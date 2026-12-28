@@ -207,6 +207,10 @@ public fun JellyfinService.Companion.selectedSeason(
   return seasons.firstOrNull { it.number > 0 }?.number ?: seasons.firstOrNull()?.number ?: 1
 }
 
+/** The season after [season], which the title page loads ahead. Null after the last one. */
+public fun JellyfinService.Companion.nextSeason(seasons: List<SeriesSeason>, after: Int): Int? =
+  seasons.filter { it.number > after && it.episodeCount != 0 }.minOfOrNull { it.number }
+
 public fun JellyfinService.Companion.selectedEpisode(
   episodes: List<SeriesEpisode>,
   season: Int,
