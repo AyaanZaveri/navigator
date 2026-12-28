@@ -40,6 +40,19 @@ class CardArtWarmerTests {
   }
 
   @Test
+  fun `a wide card draws its logo only over a textless backdrop`() {
+    val lettered = "https://example.com/lettered.jpg"
+    val whole = plain.copy(textlessBackdrop = "https://example.com/textless.jpg", logo = "https://example.com/logo.png")
+    assertEquals(WideCardArt(listOf("https://example.com/textless.jpg"), "https://example.com/logo.png"), wideCardArt(whole, lettered, 600.0))
+    val noLogo = wideCardArt(whole.copy(logo = null), lettered, 600.0)
+    assertNull(noLogo.logo)
+    assertEquals(lettered, noLogo.sources.first())
+    val noTextless = wideCardArt(whole.copy(textlessBackdrop = null), lettered, 600.0)
+    assertNull(noTextless.logo)
+    assertEquals(lettered, noTextless.sources.first())
+  }
+
+  @Test
   fun `the ordinary poster is the first candidate the card loads`() {
     assertEquals(
       app.navigator.core.ArtworkURL.candidates(listOf(plain.poster), app.navigator.core.ArtworkURL.Usage.poster, 420.0).first(),

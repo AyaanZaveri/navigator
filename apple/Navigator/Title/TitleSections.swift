@@ -409,7 +409,7 @@ struct CastRail: View {
     }
 }
 
-private struct CastCell: View {
+struct CastCell: View {
     let person: TitlePerson
     let layout: CastRailLayout
 
@@ -464,8 +464,11 @@ private struct CastCell: View {
             .frame(width: layout.avatarSize, height: layout.avatarSize)
     }
 
-    private var imageURL: URL? {
-        if let image = person.image { return model.artworkURL(image, points: layout.avatarSize, scale: displayScale) }
+    private var imageURL: URL? { Self.imageURL(person, layout: layout, app: model, scale: displayScale) }
+
+    /// The photo a cell draws. `TitleRailArt` loads the same one early.
+    static func imageURL(_ person: TitlePerson, layout: CastRailLayout, app: AppModel, scale: CGFloat) -> URL? {
+        if let image = person.image { return app.artworkURL(image, points: layout.avatarSize, scale: scale) }
         return person.publicImage
     }
 

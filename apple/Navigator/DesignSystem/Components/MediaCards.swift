@@ -93,15 +93,14 @@ struct MediaCard: View {
 
     private var poster: some View {
         Group {
-            if landscape, let wide = landscapeComposed {
+            if landscape, let logo = wideArt.logo {
                 // the poster card's treatment turned 16:9: the logo near the foot over the
                 // lower blur and dark shade. a centered logo sat on the brightest part of a
                 // sunlit backdrop and lost its contrast.
-                ProgressiveArtwork(sources: ArtworkURL.candidates([wide.backdrop], usage: .episode, pixelWidth: width * displayScale),
-                                   quality: .poster, identity: item.id)
+                ProgressiveArtwork(sources: wideArt.sources, quality: .poster, identity: item.id)
                     .overlay(alignment: .bottom) {
                         TitleWordmark(
-                            url: wide.logo,
+                            url: logo,
                             title: item.name,
                             slot: CGSize(width: (width * 0.56).rounded(), height: (width * 0.15).rounded()),
                             alignment: .bottom,
@@ -113,7 +112,8 @@ struct MediaCard: View {
                     }
                     .environment(\.colorScheme, .dark)
             } else if landscape {
-                ArtworkImage(sources: landscapeSources, identity: item.id)
+                ArtworkImage(sources: wideArt.sources + [model.artworkURL(item.backdrop, points: width, scale: displayScale)].compactMap { $0 },
+                             identity: item.id)
             } else if artworkPending {
                 // the plain surface while the final art is on the way.
                 Palette.muted
@@ -268,19 +268,19 @@ struct MediaCard: View {
         }
     }
 
-    /// A landscape card's textless backdrop and logo, when the title has both.
-    private var landscapeComposed: (backdrop: URL, logo: URL)? {
-        guard let title = catalog?.title, let backdrop = title.textlessBackdrop, let logo = title.logo else { return nil }
-        return (backdrop, logo)
+    private var wideArt: (sources: [URL], logo: URL?) {
+        Self.wideArt(title: catalog?.title, backdrop: landscapeBackdrop, pixelWidth: width * displayScale)
     }
 
-    /// The landscape card's backdrop, then the catalog title's own
-    /// backdrops and poster, at the episode card's 16:9 size.
-    private var landscapeSources: [URL] {
-        let title = catalog?.title
-        return ArtworkURL.candidates([landscapeBackdrop, title?.textlessBackdrop, title?.backdrop, title?.poster],
-                                     usage: .episode, pixelWidth: width * displayScale)
-            + [model.artworkURL(item.backdrop, points: width, scale: displayScale)].compactMap { $0 }
+    /// A landscape card's art at the episode card's 16:9 size: the textless
+    /// backdrop with its logo when the title has both, else `backdrop`, then
+    /// the title's own backdrops and poster. `CardArtWarmer` loads the same.
+    static func wideArt(title: CatalogTitle?, backdrop: URL?, pixelWidth: Double) -> (sources: [URL], logo: URL?) {
+        if let textless = title?.textlessBackdrop, let logo = title?.logo {
+            return (ArtworkURL.candidates([textless], usage: .episode, pixelWidth: pixelWidth), logo)
+        }
+        return (ArtworkURL.candidates([backdrop, title?.textlessBackdrop, title?.backdrop, title?.poster],
+                                      usage: .episode, pixelWidth: pixelWidth), nil)
     }
 
     private func open() {
@@ -393,7 +393,7 @@ enum CardArtWarmer {
             }
         }
         let size = CGSize(width: cardWidth, height: (cardWidth * 1.5).rounded())
-        var jobs: [@Sendable @MainActor () async -> Void] = []
+        var jobs: [Job] = []
         for art in decoded {
             if let logo = art.logo, ImagePipeline.shared.cachedWordmark(logo) == nil {
                 jobs.append { _ = await ImagePipeline.shared.wordmark(for: logo) }
@@ -410,7 +410,55 @@ enum CardArtWarmer {
         for url in downloaded where seen.insert(url).inserted && ImagePipeline.shared.cached(url) == nil {
             jobs.append { await ImagePipeline.shared.download(url) }
         }
-        // six at a time keeps the visible cards' own loads ahead.
+        await run(jobs)
+    }
+
+    /// Warms plain pictures that `ArtworkImage` draws, such as cast photos
+    /// and library posters: the first `memory` are decoded, the rest are
+    /// downloaded.
+    static func warm(images: [URL], memory: Int = 10) async {
+        var seen = Set<URL>()
+        var jobs: [Job] = []
+        for (index, url) in images.enumerated() where seen.insert(url).inserted {
+            let pipeline = ImagePipeline.shared
+            // what the server said it does not have is not asked for again.
+            guard pipeline.cached(url) == nil, !pipeline.isMissing(url) else { continue }
+            if index < memory {
+                jobs.append { _ = await pipeline.image(for: url) }
+            } else {
+                jobs.append { await pipeline.download(url) }
+            }
+        }
+        await run(jobs)
+    }
+
+    /// Warms a rail of landscape cards (`MediaCard.landscape`), with the
+    /// blur planes and measured logo of the ones that draw them.
+    static func warm(landscape parts: [MovieCollection.Part], cardWidth: CGFloat, scale: CGFloat, memory: Int = 6) async {
+        let size = CGSize(width: cardWidth, height: (cardWidth * 9 / 16).rounded())
+        let pipeline = ImagePipeline.shared
+        var jobs: [Job] = []
+        for (index, part) in parts.enumerated() {
+            let art = MediaCard.wideArt(title: part.title, backdrop: part.backdrop, pixelWidth: cardWidth * scale)
+            guard let url = art.sources.first else { continue }
+            if index >= memory {
+                jobs.append { await pipeline.download(url) }
+                if let logo = art.logo { jobs.append { await pipeline.download(logo) } }
+            } else if let logo = art.logo {
+                jobs.append { await ProgressiveArtwork.prewarm(url, quality: .poster, size: size) }
+                if pipeline.cachedWordmark(logo) == nil { jobs.append { _ = await pipeline.wordmark(for: logo) } }
+            } else {
+                jobs.append { _ = await pipeline.image(for: url) }
+            }
+        }
+        await run(jobs)
+    }
+
+    private typealias Job = @Sendable @MainActor () async -> Void
+
+    /// Six at a time keeps the visible cards' own loads ahead. Cancelling
+    /// starts no more.
+    private static func run(_ jobs: [Job]) async {
         await withTaskGroup(of: Void.self) { group in
             var queue = jobs.makeIterator()
             for _ in 0..<6 {

@@ -70,6 +70,7 @@ import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.PlayActionLabel
 import app.navigator.ui.components.PlayProgress
+import app.navigator.ui.components.RailCacheWindow
 import app.navigator.ui.streams.StreamChooserButton
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
@@ -412,8 +413,7 @@ internal fun TitleCreditsBlock(rows: List<CreditRow>, width: Dp, modifier: Modif
  */
 @Composable
 internal fun CastRail(people: List<TitlePerson>, metrics: LayoutMetrics, imageURL: (TitlePerson, Float) -> String?, modifier: Modifier = Modifier) {
-  val fontScale = LocalDensity.current.fontScale
-  val layout = remember(fontScale, metrics.isRoomy) { CastRailLayout(fontScale = fontScale.toDouble(), roomy = metrics.isRoomy) }
+  val layout = rememberCastRailLayout(metrics)
   val state = rememberLazyListState()
   Column(
     modifier
@@ -424,6 +424,8 @@ internal fun CastRail(people: List<TitlePerson>, metrics: LayoutMetrics, imageUR
     RailTitle(stringResource(R.string.title_cast), metrics)
     LazyRow(
       state = state,
+      // a screen of people ahead composes in idle frames, as in the card rails.
+      cacheWindow = RailCacheWindow,
       contentPadding = PaddingValues(horizontal = metrics.gutter),
       horizontalArrangement = Arrangement.spacedBy(layout.itemGap.dp),
       verticalAlignment = Alignment.Top,
@@ -435,6 +437,12 @@ internal fun CastRail(people: List<TitlePerson>, metrics: LayoutMetrics, imageUR
       }
     }
   }
+}
+
+@Composable
+internal fun rememberCastRailLayout(metrics: LayoutMetrics): CastRailLayout {
+  val fontScale = LocalDensity.current.fontScale
+  return remember(fontScale, metrics.isRoomy) { CastRailLayout(fontScale = fontScale.toDouble(), roomy = metrics.isRoomy) }
 }
 
 @Composable

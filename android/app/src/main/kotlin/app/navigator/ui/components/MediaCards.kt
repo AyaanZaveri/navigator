@@ -124,10 +124,10 @@ fun MediaCard(
    */
   artworkTitle: CatalogTitle? = null,
   /**
-   * Draws a 16:9 card from these backdrop sources instead of the poster
-   * (the collection rail). The caption and the tap and hold stay the same.
+   * Draws a 16:9 card with this art instead of the poster (the collection
+   * rail). The caption and the tap and hold stay the same.
    */
-  landscapeSources: List<String>? = null,
+  wideArt: WideCardArt? = null,
 ) {
   val inspection = LocalInspectionMode.current
   val container = if (inspection) null else LocalAppContainer.current
@@ -247,28 +247,23 @@ fun MediaCard(
           customActions = listOf(CustomAccessibilityAction(playLabel) { menu.play(); true })
         },
     ) {
-      if (landscapeSources != null) {
+      if (wideArt != null) {
         val shape = RoundedCornerShape(Radius.large)
         val size = Modifier.size(width, (width.value * 9 / 16).roundToInt().dp)
-        val wideBackdrop = catalog?.title?.textlessBackdrop
-        val wideLogo = catalog?.title?.logo
-        if (wideBackdrop != null && wideLogo != null) {
+        if (wideArt.logo != null) {
           // the poster card's treatment turned 16:9: the logo near the foot over the lower
           // blur and dark shade, since a centered logo lost its contrast on a sunlit backdrop.
           // the lettered backdrop is the fallback.
-          val pixels = width.value * LocalDensity.current.density
           CompositionLocalProvider(LocalPalette provides Palette.dark) {
             Box(size.clip(shape).clearAndSetSemantics {}) {
               ProgressiveArtwork(
-                sources = remember(wideBackdrop, pixels) {
-                  ArtworkURL.candidates(listOf(wideBackdrop), ArtworkURL.Usage.episode, pixelWidth = pixels.toDouble())
-                },
+                sources = wideArt.sources,
                 quality = ArtworkQuality.poster,
                 identity = item.id,
                 modifier = Modifier.matchParentSize(),
               )
               TitleWordmark(
-                url = wideLogo,
+                url = wideArt.logo,
                 title = item.name,
                 slot = DpSize((width.value * 0.56f).roundToInt().dp, (width.value * 0.15f).roundToInt().dp),
                 alignment = Alignment.BottomCenter,
@@ -282,7 +277,7 @@ fun MediaCard(
           }
         } else {
           ArtworkImage(
-            sources = landscapeSources,
+            sources = wideArt.sources,
             identity = item.id,
             shape = shape,
             modifier = size.clip(shape).clearAndSetSemantics {},

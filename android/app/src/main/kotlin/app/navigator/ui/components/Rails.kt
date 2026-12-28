@@ -31,7 +31,7 @@ import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 
 /** A rail's cache window: one screen of cards ahead and half a screen behind. */
-private val RailCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f)
+internal val RailCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.5f)
 
 /**
  * A horizontally scrolling row of cards that starts at the gutter, ported

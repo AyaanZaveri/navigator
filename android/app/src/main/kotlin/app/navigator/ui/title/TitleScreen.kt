@@ -1,5 +1,6 @@
 package app.navigator.ui.title
 
+import app.navigator.ui.components.CardArtWarmer
 import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
 import app.navigator.ui.components.rememberUsesLiquidGlass
 import app.navigator.ui.components.rememberGlassBackdrop
@@ -72,7 +73,6 @@ import app.navigator.R
 import app.navigator.appContainer
 import app.navigator.ask.AskContext
 import app.navigator.core.ArtworkToolbar
-import app.navigator.core.ArtworkURL
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogTitle
 import app.navigator.core.EpisodeCoordinates
@@ -119,6 +119,7 @@ import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.rememberElasticOverscroll
+import app.navigator.ui.components.wideCardArt
 import app.navigator.ui.downloads.records
 import app.navigator.ui.downloads.rememberDownloadManager
 import app.navigator.ui.downloads.rememberTitleDownloadState
@@ -214,8 +215,11 @@ internal fun TitlePage(
 
   // reloads when settings change the metadata source, so the artwork follows it.
   LaunchedEffect(service, metadata) { model.start(service, metadata) }
-  // "more like this" looks up its composed posters while the page above it loads.
-  PrefetchCardArtwork(remember(state.relatedCatalog) { state.relatedCatalog.map { it.title } }, cardWidth = rememberLayoutMetrics().posterWidth)
+  val density = LocalDensity.current.density
+  val castImageURL = { person: TitlePerson, points: Float ->
+    appModel.artworkURL(person.image, points = points, scale = density) ?: person.publicImage
+  }
+  PrefetchTitleRails(state, castImageURL)
   // after playback, play moves to where you stopped (the server's next up).
   val seenWatchRevision = remember { mutableIntStateOf(watchRevision) }
   LaunchedEffect(watchRevision) {
@@ -244,7 +248,6 @@ internal fun TitlePage(
 
   // the stream page this title shows over itself, and whether a version lookup is under way.
   var streams by remember { mutableStateOf<StreamRequest?>(null) }
-  val density = LocalDensity.current.density
   var resolving by remember { mutableStateOf(false) }
   // the chevron spins only for its own lookup, not an episode card's.
   var resolvingPlay by remember { mutableStateOf(false) }
@@ -384,7 +387,7 @@ internal fun TitlePage(
       plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
       fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
       stillURL = { episode, points -> appModel.artworkURL(episode.image, points = points, scale = density) },
-      castImageURL = { person, points -> appModel.artworkURL(person.image, points = points, scale = density) ?: person.publicImage },
+      castImageURL = castImageURL,
       onBack = { router.pop() },
       onPlay = { request(state.playTarget, intent) },
       onShuffle = { model.shuffle()?.let { request(it, intent) } },
@@ -1004,6 +1007,47 @@ private fun Modifier.raise(amount: Dp): Modifier = layout { measurable, constrai
   layout(placeable.width, maxOf(0, placeable.height - shift)) { placeable.place(0, -shift) }
 }
 
+/** Cast photos decoded ahead. They are small, about 0.3 MB each. */
+private const val DECODED_PHOTOS = 24
+
+/**
+ * Loads the pictures of the rails under the fold as soon as the page knows
+ * them: the cast photos, the collection and "More like this". The rails are
+ * lazy, so without this each picture starts only when its cell scrolls in.
+ * It runs for the page, not in the rails, so it also works while the page
+ * still holds the rails back. The page's own backdrop and logo load as
+ * urgent, ahead of these. Leaving the page stops what has not started.
+ * Ported from `TitleRailArt.swift`.
+ */
+// parity: title.cast
+@Composable
+private fun PrefetchTitleRails(state: TitleState, castImageURL: (TitlePerson, Float) -> String?) {
+  val metrics = rememberLayoutMetrics()
+  val density = LocalDensity.current.density
+  val appModel = LocalAppContainer.current.appModel
+  val avatar = rememberCastRailLayout(metrics).avatarSize.toFloat()
+  val service by appModel.service.collectAsStateWithLifecycle()
+
+  val cast = state.details?.cast.orEmpty()
+  LaunchedEffect(cast, avatar, density, service) {
+    CardArtWarmer.warmImages(cast.mapNotNull { castImageURL(it, avatar) }, memory = DECODED_PHOTOS)
+  }
+  val wideWidth = metrics.continueWidth
+  LaunchedEffect(state.collection, wideWidth, density) {
+    val parts = state.collection?.parts ?: return@LaunchedEffect
+    CardArtWarmer.warmWide(parts.map { wideCardArt(it.title, it.backdrop, (wideWidth.value * density).toDouble()) }, wideWidth, density)
+  }
+  val posterWidth = metrics.posterWidth
+  LaunchedEffect(state.related, posterWidth, density, service) {
+    CardArtWarmer.warmImages(state.related.mapNotNull { appModel.artworkURL(it.poster, posterWidth.value, density) })
+  }
+  // the library's own list replaces the catalog's. these look up their composed posters first.
+  val catalog = remember(state.related, state.relatedCatalog) {
+    if (state.related.isEmpty()) state.relatedCatalog.map { it.title } else emptyList()
+  }
+  PrefetchCardArtwork(catalog, cardWidth = posterWidth)
+}
+
 /**
  * The movie's collection, headed by its name: the other movies as 16:9
  * cards, oldest first. It sits above "More like this".
@@ -1024,21 +1068,14 @@ private fun CollectionRail(state: TitleState, metrics: LayoutMetrics) {
     RailTitle(collection.name, metrics)
     HorizontalRail(items = collection.parts, key = { it.id }, metrics = metrics, contentType = { "collection-part" }) { part ->
       val title = part.title
-      // the english backdrop carries the title in its art; the rest are fallbacks for a part without one.
-      val sources = remember(part, density) {
-        ArtworkURL.candidates(
-          listOf(part.backdrop, title.textlessBackdrop, title.backdrop, title.poster),
-          ArtworkURL.Usage.episode,
-          pixelWidth = (width.value * density).toDouble(),
-        )
-      }
+      val art = remember(part, width, density) { wideCardArt(title, part.backdrop, (width.value * density).toDouble()) }
       MediaCard(
         item = title.mediaSummary,
         width = width,
         titleLines = 2,
         catalog = CatalogEntry(title = title),
         artworkTitle = null,
-        landscapeSources = sources,
+        wideArt = art,
         zoomSource = "collection-${title.id}",
       )
     }
