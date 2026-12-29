@@ -13,9 +13,10 @@ enum DownloadActivityPoster {
         var artwork: String?
     }
 
-    // what the lock screen card draws at 3x: posters 68 points wide, a backdrop 130 points high
-    nonisolated private static let sharpPosterWidth: CGFloat = 204
-    nonisolated private static let sharpBackdropHeight: CGFloat = 390
+    // what the lock screen card draws at 3x: posters 62 points wide, and a backdrop 136 points
+    // high when the title takes two lines
+    nonisolated private static let sharpPosterWidth: CGFloat = 186
+    nonisolated private static let sharpBackdropHeight: CGFloat = 408
 
     // the whole activity must stay under 4 KB as JSON, and base64 adds a third.
     // a card with several posters has a short title, which leaves them more room.

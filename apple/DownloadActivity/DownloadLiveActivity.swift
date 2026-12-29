@@ -63,6 +63,9 @@ struct DownloadLiveActivity: Widget {
 // MARK: Presentations
 
 private struct DownloadActivityCard: View {
+    /// A fan's front poster is then as tall as the text beside it.
+    private static let posterWidth: CGFloat = 62
+
     @Environment(\.activityFamily) private var family
     let state: DownloadActivityAttributes.ContentState
     let isStale: Bool
@@ -75,16 +78,20 @@ private struct DownloadActivityCard: View {
             HStack(spacing: 14) {
                 if backdrop == nil {
                     DownloadActivityReveal(state: state, isStale: isStale) {
-                        DownloadActivityPosters(state: state, width: 68, radius: 8)
+                        DownloadActivityPosters(state: state, width: Self.posterWidth, radius: 8)
                     }
+                    // the front poster of a fan is 88% as tall as the fan. measured by it, the mark
+                    // starts at its top and the button ends at its foot
+                    .padding(.vertical, state.posterCount > 1 ? -Self.posterWidth * 1.5 * 0.06 : 0)
                 }
-                VStack(alignment: .leading, spacing: 0) {
+                // a set gap, not a spacer: in a card of a set height the mark drifted far from
+                // the title and read as a thing of its own
+                VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         DownloadActivityMark()
                         Spacer()
                         DownloadActivitySize(state: state)
                     }
-                    Spacer(minLength: 8)
                     HStack(alignment: .bottom, spacing: 12) {
                         DownloadActivityText(state: state, isStale: isStale)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,10 +99,9 @@ private struct DownloadActivityCard: View {
                     }
                 }
                 // starts where the backdrop has faded out
-                .padding(.leading, backdrop == nil ? 0 : DownloadActivityBackdrop.width - 20)
+                .padding(.leading, backdrop == nil ? 0 : DownloadActivityBackdrop.width - 22)
             }
-            .padding(14)
-            .frame(height: 130)
+            .padding(16)
             .background(alignment: .leading) {
                 if let backdrop {
                     DownloadActivityBackdrop(image: backdrop, state: state, isStale: isStale)
@@ -194,6 +200,8 @@ private struct DownloadActivityMark: View {
             .resizable()
             .scaledToFit()
             .frame(width: 22, height: 22)
+            // the mark comes to a point, so on the text's edge it looked indented
+            .padding(.leading, -1)
             .accessibilityLabel("Navigator")
     }
 }
