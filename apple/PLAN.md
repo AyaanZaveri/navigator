@@ -99,7 +99,7 @@ Facts verified 2026-12-08:
 
 | Engine | License | Platforms | Strengths | Risks |
 |---|---|---|---|---|
-| AetherEngine 7.79.1 (2026-12-07) | LGPL-3.0 with App Store exception; FFmpeg as dynamic LGPL frameworks | iOS 18, tvOS 18, macOS 15, visionOS; Swift 6.4 and Xcode 27 | FFmpeg demux; AVPlayer and VideoToolbox native route plus software decode; MKV, WebM, TS; AV1, VP9, HEVC; HDR10, HDR10+, HLG, Dolby Vision 5 and 8; text subs incl. ASS/SSA via `subtitleCues`; PGS and DVB bitmap subs; Atmos, TrueHD, DTS:X behind traits | One main maintainer (200 commits), 176 open issues, fast releases, host must render subtitles and own all UI |
+| AetherEngine 7.85.0 (2026-12-21) | LGPL-3.0 with App Store exception; FFmpeg as dynamic LGPL frameworks | iOS 18, tvOS 18, macOS 15, visionOS; Swift 6.4 and Xcode 27 | FFmpeg demux; AVPlayer and VideoToolbox native route plus software decode; MKV, WebM, TS; AV1, VP9, HEVC; HDR10, HDR10+, HLG, Dolby Vision 5 and 8; text subs incl. ASS/SSA via `subtitleCues`; PGS and DVB bitmap subs; Atmos, TrueHD, DTS:X behind traits | One main maintainer (200 commits), 176 open issues, fast releases, host must render subtitles and own all UI |
 | AVPlayer | system | all | Free PiP, AirPlay, system controls, Siri Remote scrubbing | MP4/MOV/HLS only; most MKV needs a server transcode |
 | mpv via LePips/MPVUI | MIT wrapper, mpv LGPL/GPL | iOS, tvOS | Plays nearly anything; Swiftfin uses it | New code path for Navigator; larger binary |
 
@@ -317,7 +317,7 @@ Automated checks use the public demo server: demo.jellyfin.org/stable, user `dem
 | Full build scope | Stremio, Cinemeta and TMDB. See section 5. |
 | Hand-written `project.pbxproj` | Fine for now. Move to XcodeGen or Tuist if merges or new targets get painful. |
 | iPhone layout partly checked | The player runs on iPhone in landscape and phones stay portrait outside it. Home and the title page still need a compact pass. |
-| Engine versions | AetherEngine 7.79.1 builds with Xcode 27.2 and Swift 6.4.2. NavigatorKit and NavigatorPlayer use tools version 6.1. Bump the exact pin on purpose and rerun the player checks. |
+| Engine versions | AetherEngine 7.85.0 builds with Xcode 27.2 and Swift 6.4.2. NavigatorKit and NavigatorPlayer use tools version 6.1. Bump the exact pin on purpose and rerun the player checks. |
 | Demo server media | Every demo title is MP4 with H.264 and AAC and no subtitles, chapters or second audio track. Those paths were checked by hand on the owner's server; automated runs cover them only through unit tests. |
 | Demo server throughput | At times the demo serves about 120 KB/s, less than its titles need, so playback stalls and timed checks fail. Rerun later rather than raising timeouts further. |
 | Simulator decoding | On the simulator AetherEngine decodes video in software. Hardware decoding and 4K Dolby Vision output need a device check. |

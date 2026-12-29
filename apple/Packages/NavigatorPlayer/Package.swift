@@ -18,7 +18,7 @@ let package = Package(
         // Default traits only, as in the mobile and desktop apps. The TrueHD and
         // DTS:X height channels and the Dolby Vision FEL options are separate
         // traits that may need patent licences; see apple/README.md.
-        .package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.79.1"),
+        .package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.85.0"),
     ],
     targets: [
         // Rules with no engine or UI: clocks, timeline math, layout, track
