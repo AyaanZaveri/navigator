@@ -10,7 +10,8 @@ extension JellyfinService {
         guard let playedAt = record.lastPlayedAt else { return }
 
         let item = try await client.send(Paths.getItem(itemID: record.item.id, userID: session.userID)).value
-        if let remote = item.userData?.lastPlayedDate, remote > playedAt { return }
+        // either way the title page's saved details now hold an old position
+        if let remote = item.userData?.lastPlayedDate, remote > playedAt { return await titleItems.clear() }
         try Task.checkCancellation()
 
         let update = UpdateUserItemDataDto(
@@ -21,6 +22,7 @@ extension JellyfinService {
             playbackPositionTicks: record.isPlayed ? 0 : PlaybackTicks.ticks(record.positionSeconds)
         )
         _ = try await client.send(Paths.updateItemUserData(itemID: record.item.id, userID: session.userID, update))
+        await titleItems.clear()
     }
 }
 
