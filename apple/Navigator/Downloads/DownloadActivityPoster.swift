@@ -6,6 +6,17 @@ import UniformTypeIdentifiers
 /// Encodes the downloads Live Activity's pictures side by side in one image:
 /// one to three posters, or one poster and its backdrop.
 enum DownloadActivityPoster {
+    struct Encoded: Sendable {
+        /// Small enough for the activity's state.
+        var data: Data
+        /// The file with the sharp version, when the build can share one.
+        var artwork: String?
+    }
+
+    // what the lock screen card draws at 3x: posters 68 points wide, a backdrop 130 points high
+    nonisolated private static let sharpPosterWidth: CGFloat = 204
+    nonisolated private static let sharpBackdropHeight: CGFloat = 390
+
     // the whole activity must stay under 4 KB as JSON, and base64 adds a third.
     // a card with several posters has a short title, which leaves them more room.
     nonisolated private static func byteLimit(_ count: Int) -> Int { count == 1 ? 2200 : 2500 }
@@ -13,27 +24,37 @@ enum DownloadActivityPoster {
     /// The poster for the island and the backdrop for the Lock Screen. In one
     /// image the poster costs only about 100 bytes more.
     @concurrent
-    nonisolated static func encode(poster: UIImage, backdrop: UIImage) async -> Data? {
-        for height: CGFloat in [132, 116, 100, 84] {
-            let tiles = [DownloadActivityAttributes.posterAspect, DownloadActivityAttributes.backdropAspect]
+    nonisolated static func encode(poster: UIImage, backdrop: UIImage) async -> Encoded? {
+        func tiles(_ height: CGFloat) -> [CGSize] {
+            [DownloadActivityAttributes.posterAspect, DownloadActivityAttributes.backdropAspect]
                 .map { CGSize(width: (height * $0).rounded(), height: height) }
-            guard let strip = strip([poster, backdrop], tiles: tiles) else { return nil }
-            if let data = fit(strip, limit: 2400) { return data }
+        }
+        for height: CGFloat in [132, 116, 100, 84] {
+            guard let strip = strip([poster, backdrop], tiles: tiles(height)) else { return nil }
+            if let data = fit(strip, limit: 2400) {
+                return Encoded(data: data, artwork: share([poster, backdrop], tiles: tiles(sharpBackdropHeight)))
+            }
         }
         return nil
     }
 
     @concurrent
-    nonisolated static func encode(_ images: [UIImage]) async -> Data? {
+    nonisolated static func encode(_ images: [UIImage]) async -> Encoded? {
         guard !images.isEmpty else { return nil }
+        func tiles(_ width: CGFloat) -> [CGSize] { images.map { _ in CGSize(width: width, height: width * 1.5) } }
         // a busy poster that does not fit drops detail before it drops quality.
         let widths: [CGFloat] = images.count == 1 ? [120, 100, 80] : [80, 64, 48]
         for width in widths {
-            let tiles = images.map { _ in CGSize(width: width, height: width * 1.5) }
-            guard let strip = strip(images, tiles: tiles) else { return nil }
-            if let data = fit(strip, limit: byteLimit(images.count)) { return data }
+            guard let strip = strip(images, tiles: tiles(width)) else { return nil }
+            if let data = fit(strip, limit: byteLimit(images.count)) {
+                return Encoded(data: data, artwork: share(images, tiles: tiles(sharpPosterWidth)))
+            }
         }
         return nil
+    }
+
+    nonisolated private static func share(_ images: [UIImage], tiles: [CGSize]) -> String? {
+        strip(images, tiles: tiles).flatMap { heic($0, quality: 0.8) }.flatMap(DownloadActivityArtwork.save)
     }
 
     nonisolated private static func fit(_ strip: CGImage, limit: Int) -> Data? {

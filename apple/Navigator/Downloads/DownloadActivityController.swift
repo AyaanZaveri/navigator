@@ -24,7 +24,7 @@ final class DownloadActivityController {
     private var batch = DownloadActivityBatch()
     private var activity: DownloadActivity?
     private var shown: DownloadActivityContent?
-    private var posters: (ids: [UUID], backdrop: URL?, count: Int, data: Data, hasBackdrop: Bool)?
+    private var posters: (ids: [UUID], backdrop: URL?, count: Int, images: DownloadActivityPoster.Encoded, hasBackdrop: Bool)?
     /// You swiped the card away, so it stays away until the next batch.
     private var isDismissed = false
     private var scheduled: Task<Void, Never>?
@@ -123,7 +123,7 @@ final class DownloadActivityController {
         }
         if let activity, activity.activityState == .active || activity.activityState == .stale {
             await loadPosters(for: content)
-            let hasNewPosters = posters != nil && activity.content.state.posters != posters?.data
+            let hasNewPosters = posters != nil && activity.content.state.posters != posters?.images.data
             guard force || hasNewPosters || shown.map({ content.isWorthSending(after: $0, now: now) }) ?? true else { return }
             shown = content
             await activity.update(card(content))
@@ -304,7 +304,8 @@ final class DownloadActivityController {
             fileCount: content.fileCount, finishedCount: content.finishedCount,
             totalBytes: content.totalBytes, fraction: content.fraction,
             runsFrom: content.projection?.lowerBound, endsAt: content.projection?.upperBound,
-            posters: posters?.data ?? activity?.content.state.posters,
+            posters: posters?.images.data ?? activity?.content.state.posters,
+            artwork: posters.map(\.images.artwork) ?? activity?.content.state.artwork,
             posterCount: posters?.count ?? activity?.content.state.posterCount ?? 1,
             hasBackdrop: posters?.hasBackdrop ?? activity?.content.state.hasBackdrop
         )
@@ -330,12 +331,12 @@ final class DownloadActivityController {
             if let image = await ImagePipeline.shared.image(for: url) { images.append(image) }
         }
         if images.count == 1, let backdropURL, let backdrop = await ImagePipeline.shared.image(for: backdropURL),
-           let data = await DownloadActivityPoster.encode(poster: images[0], backdrop: backdrop) {
-            posters = (available, backdropURL, 1, data, true)
+           let encoded = await DownloadActivityPoster.encode(poster: images[0], backdrop: backdrop) {
+            posters = (available, backdropURL, 1, encoded, true)
             return
         }
-        guard let data = await DownloadActivityPoster.encode(images) else { return }
-        posters = (available, backdropURL, images.count, data, false)
+        guard let encoded = await DownloadActivityPoster.encode(images) else { return }
+        posters = (available, backdropURL, images.count, encoded, false)
     }
 }
 #endif

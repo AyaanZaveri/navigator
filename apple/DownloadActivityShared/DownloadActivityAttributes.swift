@@ -49,7 +49,11 @@ struct DownloadActivityAttributes: ActivityAttributes {
         /// Tiny posters, side by side in one image of about 2 KB. One file
         /// header instead of three leaves more room for the pictures. The
         /// extension has no network, and the whole activity must stay under 4 KB.
+        /// The card draws these only when it cannot read `artwork`.
         var posters: Data?
+        /// The same pictures in full size: a file in `DownloadActivityArtwork`.
+        /// Nil in a build that has no App Group.
+        var artwork: String?
         /// How many posters the image holds, from 1 to 3. The first is in front.
         var posterCount = 1
         /// One title's image can also hold its backdrop, to the right of the

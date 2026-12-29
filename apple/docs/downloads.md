@@ -79,7 +79,7 @@ When the transfers end, iOS wakes the app. The card then plays an alert, says "D
 Limits to keep in mind:
 
 - iOS starts an activity only while the app is open, or from the card's own button. A card that you swipe away stays away until the next batch.
-- The attributes and state must stay under 4 KB. The poster and the backdrop travel in the state as one small HEIC strip of about 2.3 KB, because an unsigned IPA has no App Group to share files through.
+- The attributes and state must stay under 4 KB, which leaves about 2.3 KB for pictures. That looks blurred, so the app writes a sharp strip to an App Group folder (`DownloadActivityArtwork`) and the state holds its name. A sideloaded build has no App Group, so the state also keeps the small strip, and the card falls back to it.
 - Navigator does not use `BGContinuedProcessingTask`. It brings the system's own card, which cannot be hidden or styled.
 - A simulator never suspends the app and does not draw the camera. Check the open island's top row and long downloads on a phone.
 - Screenshots from XCTest leave out the island. Use the device screenshot instead.

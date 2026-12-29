@@ -199,13 +199,15 @@ private struct DownloadActivityMark: View {
 }
 
 /// The size of the whole batch. It never changes, so it cannot go stale.
+/// Small gray text looks thin beside the solid mark, so it is a step bolder
+/// than the larger line below the title.
 private struct DownloadActivitySize: View {
     let state: DownloadActivityAttributes.ContentState
 
     var body: some View {
         if let bytes = state.totalBytes, bytes > 0 {
             Text(bytes, format: .byteCount(style: .file))
-                .font(DownloadActivityStyle.medium(13, .footnote))
+                .font(DownloadActivityStyle.semibold(13, .footnote))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -297,8 +299,13 @@ private extension DownloadActivityAttributes.ContentState {
         return Double(finishedCount) / Double(fileCount)
     }
 
+    /// All the pictures side by side: the sharp file when the card can read it.
+    var strip: CGImage? {
+        artwork.flatMap(DownloadActivityArtwork.image) ?? posters.flatMap(UIImage.init(data:))?.cgImage
+    }
+
     var backdrop: CGImage? {
-        guard hasBackdrop == true, let posters, let strip = UIImage(data: posters)?.cgImage else { return nil }
+        guard hasBackdrop == true, let strip else { return nil }
         let start = (CGFloat(strip.height) * DownloadActivityAttributes.posterAspect).rounded()
         return strip.cropping(to: CGRect(x: start, y: 0, width: CGFloat(strip.width) - start, height: CGFloat(strip.height)))
     }
@@ -375,7 +382,7 @@ private struct DownloadActivityPosters: View {
 
     private func card(_ image: CGImage, width: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return Image(decorative: image, scale: 1)
+        return Image(decorative: image.fitted(width: width * 3), scale: 1)
             .resizable()
             .scaledToFill()
             .frame(width: width, height: width * 1.5)
@@ -385,7 +392,7 @@ private struct DownloadActivityPosters: View {
     }
 
     private var tiles: [CGImage] {
-        guard let data = state.posters, let strip = UIImage(data: data)?.cgImage else { return [] }
+        guard let strip = state.strip else { return [] }
         if state.hasBackdrop == true {
             let width = (CGFloat(strip.height) * DownloadActivityAttributes.posterAspect).rounded()
             return [strip.cropping(to: CGRect(x: 0, y: 0, width: width, height: CGFloat(strip.height)))].compactMap(\.self)
@@ -395,6 +402,23 @@ private struct DownloadActivityPosters: View {
         return (0..<min(count, limit)).compactMap {
             strip.cropping(to: CGRect(x: tile * $0, y: 0, width: tile, height: strip.height))
         }
+    }
+}
+
+private extension CGImage {
+    /// The small island draws a poster 14 points wide. A picture made for the
+    /// Lock Screen would shimmer there, and iOS wants none larger than its place.
+    func fitted(width target: CGFloat) -> CGImage {
+        guard CGFloat(width) > target * 1.25 else { return self }
+        let size = CGSize(width: target.rounded(), height: (target * CGFloat(height) / CGFloat(width)).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            context.cgContext.interpolationQuality = .high
+            UIImage(cgImage: self).draw(in: CGRect(origin: .zero, size: size))
+        }.cgImage ?? self
     }
 }
 
