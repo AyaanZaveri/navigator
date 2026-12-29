@@ -5,6 +5,7 @@
 
 apple/Packages/NavigatorKit/Sources/NavigatorKit/CardArtworkCache.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadActivityContent.swift  # skip: rules for the iOS Live Activity; Android's DownloadNotificationContent is in the app, beside its service
+apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadDetailsStore.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadNetwork.swift  # skip: watches for Wi-Fi beside the background URLSession; Android's DownloadNetworkPolicy is in the app
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadSummary.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
@@ -32,6 +33,7 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift:
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleOpacityClampsAndSnapsToTens  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleSettingsDefaultPersistAndReset  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadActivityContentTests.swift  # skip: rules for the iOS Live Activity
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadDetailsStoreTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadRecoveryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::artworkSidecarValidationAllowsPublicHTTPSAndRejectsOffOriginCredentials  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadTransportTests.swift::fetchSidecarsDownloadsPublicHTTPSArtworkAndRejectsOffOriginCredentialsAndSubtitles  # todo

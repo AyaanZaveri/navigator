@@ -33,6 +33,7 @@ extension DownloadManager {
                metadata: MetadataClient? = nil) async throws {
         let plan = try await service.downloadPlan(for: item, mediaSourceID: sourceID, metadata: metadata)
         try enqueue(plan)
+        DownloadDetailsLoader.shared.fill()
     }
 
     /// Resumes or retries with a freshly signed request. A sample in the

@@ -38,6 +38,11 @@ struct TitleActions: View {
     /// library" for a missing title. A library show asks for more seasons
     /// from the episode rail's season header instead. Nil leaves the row alone.
     var request: AnyView?
+    /// Takes Play's place while there is nothing to play: the Download pill
+    /// of a downloaded title whose first file is still on its way.
+    var inPlaceOfPlay: AnyView?
+    /// What VoiceOver says Play does, when it is not the default version.
+    var playHint: String?
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.colorScheme) private var colorScheme
@@ -64,6 +69,8 @@ struct TitleActions: View {
                     if missing {
                         // with seerr connected, the request pill takes the place of the note that the title is missing
                         if let request { request } else { notInLibrary }
+                    } else if let inPlaceOfPlay {
+                        inPlaceOfPlay
                     } else {
                         playButton
                         chooserButton
@@ -156,7 +163,8 @@ struct TitleActions: View {
             .disabled(!canPlay)
             .accessibilityLabel(([detail.map { "\(verb) \($0)" } ?? verb] + [progress?.left.spoken].compactMap { $0 }).joined(separator: ", "))
             .accessibilityValue(isLoading ? "Loading" : "")
-            .accessibilityHint(canPlay ? (chooseStream == nil ? "Find streams" : "Plays the default version") : "No episode is available to select")
+            .accessibilityHint(canPlay ? playHint ?? (chooseStream == nil ? "Find streams" : "Plays the default version")
+                                       : "No episode is available to select")
             .accessibilityIdentifier("title-play")
     }
 

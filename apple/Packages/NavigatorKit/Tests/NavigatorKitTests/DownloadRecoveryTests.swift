@@ -247,6 +247,18 @@ struct DownloadPlaybackChoiceTests {
         }
     }
 
+    @Test func markingFilesWatchedWaitsForTheNextSync() throws {
+        let one = record("one", episode: 1), two = record("two", episode: 2)
+        try withLibrary([one, two]) { manager in
+            manager.saveProgress(id: one.id, position: 200, played: false)
+            manager.setPlayed(true, ids: [one.id, two.id])
+            #expect(manager.records.allSatisfy { $0.isPlayed && $0.positionSeconds == 0 })
+            #expect(manager.pendingProgressRecords.count == 2)
+            manager.setPlayed(false, ids: [two.id])
+            #expect(manager.records.first { $0.item.id == "two" }?.isPlayed == false)
+        }
+    }
+
     @Test func aNewerPlayElsewhereMovesTheLocalPosition() throws {
         let one = record("one", episode: 1)
         try withLibrary([one]) { manager in

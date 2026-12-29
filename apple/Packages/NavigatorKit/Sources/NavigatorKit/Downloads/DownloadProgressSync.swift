@@ -8,6 +8,19 @@ public struct DownloadRemoteProgress: Equatable, Sendable {
     /// Nil when the server keeps no date.
     public var playedAt: Date?
 
+    init(positionSeconds: Double, isPlayed: Bool, playedAt: Date?) {
+        self.positionSeconds = positionSeconds
+        self.isPlayed = isPlayed
+        self.playedAt = playedAt
+    }
+
+    /// The same facts from a page that already loaded them.
+    public init(_ data: LibraryUserData) {
+        // a title you watch again is played and has a position
+        self.init(positionSeconds: data.positionSeconds, isPlayed: data.isPlayed && data.positionSeconds == 0,
+                  playedAt: data.lastPlayed)
+    }
+
     /// With no local play yet, the record holds the position from the day it
     /// was saved, so any answer is newer.
     func isNewer(than record: DownloadRecord) -> Bool {

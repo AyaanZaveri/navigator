@@ -52,6 +52,14 @@ enum DownloadDemo {
         ]
     }
 
+    /// A sample's entry in the public catalog, which its page reads its facts
+    /// from: "demo-tt0816692" is tt0816692.
+    static func catalogEntry(_ title: DownloadTitle) -> CatalogEntry? {
+        guard title.id.hasPrefix("demo-tt") else { return nil }
+        return CatalogEntry(title: CatalogTitle(id: String(title.id.dropFirst(5)), kind: title.isSeries ? .series : .movie,
+                                                name: title.name))
+    }
+
     private static func artwork(_ imdb: String) -> [DownloadArtwork: URL] {
         var artwork: [DownloadArtwork: URL] = [:]
         for (kind, path) in [(DownloadArtwork.poster, "poster"), (.backdrop, "background"), (.logo, "logo")] {

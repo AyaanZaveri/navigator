@@ -149,6 +149,14 @@ struct RootView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
 
+    #if os(iOS)
+    /// Files that iOS stopped go on, and downloads with no saved facts get them.
+    private func continueDownloads() async {
+        await DownloadManager.shared.resumeInterrupted(service: model.service)
+        DownloadDetailsLoader.shared.fill(model)
+    }
+    #endif
+
     var body: some View {
         @Bindable var playback = playback
         Group {
@@ -186,7 +194,7 @@ struct RootView: View {
             #if os(iOS)
             DownloadManager.shared.activate(account: model.service?.downloadAccount)
             DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
-            await DownloadManager.shared.resumeInterrupted(service: model.service)
+            await continueDownloads()
             #endif
         }
         #if os(iOS)
@@ -200,13 +208,13 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
-                Task { await DownloadManager.shared.resumeInterrupted(service: model.service) }
+                Task { await continueDownloads() }
             }
         }
         // the first try could not reach the server
         .onChange(of: DownloadManager.shared.networkWait == nil) { _, hasNetwork in
             guard hasNetwork, scenePhase == .active else { return }
-            Task { await DownloadManager.shared.resumeInterrupted(service: model.service) }
+            Task { await continueDownloads() }
         }
         #endif
         .onChange(of: settings.channelLogoSource) { _, source in model.channelSource = source }

@@ -75,7 +75,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `downloads.screen` | Downloads list and queue | yes | partial | Android shows no reason for a failed file, names a whole show "Download failed" after one failure, and its percent for a show jumps back when an episode finishes. iOS gives a show one state (`DownloadSummary`). |
-| `downloads.offline-title` | Downloaded title page that works offline | yes | partial | Android cannot pause, resume or retry every file of a title at once, and removes all saved versions together. |
+| `downloads.offline-title` | Downloaded title page that works offline | yes | partial | Android cannot pause, resume or retry every file of a title at once, and removes all saved versions together. Its page also lacks Watched, Like, Shuffle, the collection and More like this, and its facts come from a cache that expires. iOS saves them with the files (`DownloadDetailsStore`). |
 | `downloads.episode-batch` | Download several episodes at once | yes | yes | |
 | `downloads.storage` | Storage use in Settings | yes | yes | |
 | `downloads.network-policy` | Wait for Wi-Fi, pause in Low Data Mode | yes | yes | |

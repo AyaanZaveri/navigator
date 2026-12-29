@@ -330,6 +330,19 @@ public final class DownloadManager {
         saveBestEffort()
     }
 
+    /// Marks saved files watched or not, also with no server. The next sync
+    /// tells the server. A file still on its way has nothing to mark.
+    public func setPlayed(_ played: Bool, ids: [UUID]) {
+        for id in ids {
+            if isPreviewing {
+                previewRecords[id]?.isPlayed = played
+                previewRecords[id]?.positionSeconds = 0
+            } else {
+                saveProgress(id: id, position: 0, played: played)
+            }
+        }
+    }
+
     public func saveProgress(id: UUID, position: Double, played: Bool) {
         guard var record = ownRecord(id), record.state == .ready, position.isFinite else { return }
         record.positionSeconds = max(0, min(position, record.durationSeconds ?? position))

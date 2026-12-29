@@ -23,6 +23,15 @@ SERVER = "44444444444444444444444444444444"
 SHOW = "55555555555555555555555555555555"
 SEASON = "66666666666666666666666666666666"
 EPISODES = ["77777777777777777777777777777777", "88888888888888888888888888888888"]
+# what a title page shows, to test that a downloaded title keeps it offline
+FACTS = {
+    "Genres": ["Animation", "Mystery"], "OfficialRating": "PG", "CommunityRating": 7.4,
+    "People": [
+        {"Id": "99999999999999999999999999999991", "Name": "Colour Bars", "Role": "The picture", "Type": "Actor"},
+        {"Id": "99999999999999999999999999999992", "Name": "Sine Wave", "Role": "The sound", "Type": "Actor"},
+        {"Id": "99999999999999999999999999999993", "Name": "Test Pattern", "Type": "Director"},
+    ],
+}
 TOKEN = "navigator-fixture-token"
 DURATION = 20
 TICKS = DURATION * 10_000_000
@@ -108,7 +117,8 @@ class FixtureServer(ThreadingHTTPServer):
             "ImageTags": {"Primary": "fixture-poster"}, "BackdropImageTags": ["fixture-backdrop"],
         }
         if identifier == SHOW:
-            return {**base, "Name": "Navigator fixture show", "Type": "Series", "ProviderIds": {"Imdb": "tt99999998"}}
+            return {**base, **FACTS, "Name": "Navigator fixture show", "Type": "Series",
+                    "Overview": "Two synthetic episodes for offline playback testing.", "ProviderIds": {"Imdb": "tt99999998"}}
         base |= {"SeriesId": SHOW, "SeriesName": "Navigator fixture show"}
         if identifier == SEASON:
             return {**base, "Name": "Season 1", "Type": "Season", "IndexNumber": 1}
@@ -123,7 +133,7 @@ class FixtureServer(ThreadingHTTPServer):
         if identifier in (SHOW, SEASON, *EPISODES):
             return self.show_item(identifier)
         return {
-            "Id": identifier, "Name": "Navigator download fixture", "Type": "Movie",
+            **FACTS, "Id": identifier, "Name": "Navigator download fixture", "Type": "Movie",
             "MediaType": "Video", "LocationType": "FileSystem", "VideoType": "VideoFile",
             "CanDownload": True, "IsFolder": False, "RunTimeTicks": TICKS,
             "Overview": "A synthetic video for offline playback testing.",
