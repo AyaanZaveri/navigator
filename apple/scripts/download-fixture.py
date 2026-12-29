@@ -27,7 +27,8 @@ EPISODES = ["77777777777777777777777777777777", "8888888888888888888888888888888
 FACTS = {
     "Genres": ["Animation", "Mystery"], "OfficialRating": "PG", "CommunityRating": 7.4,
     "People": [
-        {"Id": "99999999999999999999999999999991", "Name": "Colour Bars", "Role": "The picture", "Type": "Actor"},
+        {"Id": "99999999999999999999999999999991", "Name": "Colour Bars", "Role": "The picture", "Type": "Actor",
+         "PrimaryImageTag": "fixture-person"},
         {"Id": "99999999999999999999999999999992", "Name": "Sine Wave", "Role": "The sound", "Type": "Actor"},
         {"Id": "99999999999999999999999999999993", "Name": "Test Pattern", "Type": "Director"},
     ],
@@ -281,6 +282,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
             return self.reply(200, {"Items": [], "TotalRecordCount": 0})
         if len(segments) >= 2 and segments[0] == "Items":
             identifier = segments[1].replace("-", "").lower()
+            if len(segments) == 4 and segments[2:] == ["Images", "Primary"] and any(
+                    identifier == person["Id"] and "PrimaryImageTag" in person for person in FACTS["People"]):
+                return self.reply(200, self.server.poster, "image/jpeg")
             if identifier in self.server.user_data:
                 if len(segments) == 2:
                     return self.reply(200, self.server.item(identifier))

@@ -390,6 +390,8 @@ struct TitleCredits: View {
 struct CastRail: View {
     let people: [TitlePerson]
     let metrics: LayoutMetrics
+    /// Photos kept with a download, by person ID. They need no server.
+    var savedPhotos: [String: URL] = [:]
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -403,7 +405,7 @@ struct CastRail: View {
                 .padding(.horizontal, metrics.gutter)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: layout.itemGap) {
-                    ForEach(people) { CastCell(person: $0, layout: layout) }
+                    ForEach(people) { CastCell(person: $0, layout: layout, savedPhoto: savedPhotos[$0.id]) }
                 }
                 .scrollTargetLayout()
             }
@@ -420,6 +422,7 @@ struct CastRail: View {
 struct CastCell: View {
     let person: TitlePerson
     let layout: CastRailLayout
+    var savedPhoto: URL?
 
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
@@ -472,7 +475,7 @@ struct CastCell: View {
             .frame(width: layout.avatarSize, height: layout.avatarSize)
     }
 
-    private var imageURL: URL? { Self.imageURL(person, layout: layout, app: model, scale: displayScale) }
+    private var imageURL: URL? { savedPhoto ?? Self.imageURL(person, layout: layout, app: model, scale: displayScale) }
 
     /// The photo a cell draws. `TitleRailArt` loads the same one early.
     static func imageURL(_ person: TitlePerson, layout: CastRailLayout, app: AppModel, scale: CGFloat) -> URL? {

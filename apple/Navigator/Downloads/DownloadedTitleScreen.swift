@@ -39,6 +39,8 @@ struct DownloadedTitleScreen: View {
     @State private var lastTitle: DownloadTitle?
     /// The title page's details: ratings, seasons, synopsis and credits.
     @State private var model: TitleModel?
+    /// Cast photos kept with the files, by person ID.
+    @State private var savedPhotos: [String: URL] = [:]
     /// The season the menu shows; nil follows Play's episode.
     @State private var chosenSeason: Int?
 
@@ -84,8 +86,12 @@ struct DownloadedTitleScreen: View {
             await model.load(service: service, metadata: metadata)
             adoptWatched(model)
         }
-        .task(id: providerMetadata?.logo) {
-            guard let remote = providerMetadata?.logo else {
+        .task(id: model?.details?.cast.map(\.id) ?? []) {
+            guard let cast = model?.details?.cast, let account = title?.lead.account, !downloads.isPreviewing else { return }
+            savedPhotos = await DownloadDetailsStore.shared.photos(of: cast.map(\.id), id: titleID, account: account)
+        }
+        .task(id: onlineLogo) {
+            guard let remote = onlineLogo else {
                 resolvedProviderLogo = nil
                 loadingProviderLogo = false
                 return
@@ -127,6 +133,20 @@ struct DownloadedTitleScreen: View {
         return model?.details?.metadata
     }
 
+    /// Set when Jellyfin is the source, but the files were saved with the
+    /// pictures of another one. The server's own then come first, as on the
+    /// title page.
+    private var serverArt: MediaItem? {
+        guard providerMetadata == nil, metadataSettings?.preferences.usesLibraryMetadata == true,
+              DownloadTitle.title(id: titleID, in: downloads.records(for: app.downloadAccount))?.artworkTitle != nil else { return nil }
+        return model?.details?.item
+    }
+
+    /// The logo of the chosen source. The saved one stands in until it loads.
+    private var onlineLogo: URL? {
+        providerMetadata?.logo ?? serverArt?.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
+    }
+
     private func displayName(_ title: DownloadTitle) -> String {
         if let name = providerMetadata?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return name
@@ -135,7 +155,7 @@ struct DownloadedTitleScreen: View {
     }
 
     private func logoURL(_ title: DownloadTitle) -> URL? {
-        if let remote = providerMetadata?.logo,
+        if let remote = onlineLogo,
            resolvedProviderLogo == remote || ImagePipeline.shared.cached(remote) != nil {
             return remote
         }
@@ -153,6 +173,9 @@ struct DownloadedTitleScreen: View {
         var sources: [URL] = []
         if let provider = providerMetadata {
             sources.append(contentsOf: ArtworkURL.hero(provider))
+        }
+        if let backdrop = serverArt?.backdrop, let url = app.service?.imageURL(backdrop, maxWidth: DownloadArtwork.backdrop.maxWidth) {
+            sources.append(url)
         }
         let local = [
             title.artwork(.backdrop, in: downloads),
@@ -232,7 +255,7 @@ struct DownloadedTitleScreen: View {
                 episodes(title, metrics: metrics)
             }
             if let model {
-                TitleLowerSections(model: model, metrics: metrics)
+                TitleLowerSections(model: model, metrics: metrics, savedPhotos: savedPhotos)
                     .modifier(TitleRailArt(model: model, metrics: metrics))
             }
         }

@@ -82,6 +82,13 @@ struct ArtworkImage: View {
     private func load() async {
         exhausted = false
         guard !sources.isEmpty || fallback != nil else { onDisplay?(nil); return }
+        // a download's own file draws at once. a server that does not answer holds the
+        // sources before it for a minute, and the view stayed empty that long
+        if image == nil, let first = sources.first, !first.isFileURL, !ImagePipeline.isOnDisk(first),
+           let saved = sources.first(where: \.isFileURL) {
+            _ = await draw(saved)
+            if Task.isCancelled { return }
+        }
         var attempt = 0
         while !Task.isCancelled {
             for url in sources where await show(url) { return }

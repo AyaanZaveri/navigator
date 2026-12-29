@@ -54,7 +54,7 @@ public enum DownloadArtwork: String, Codable, CaseIterable, Sendable {
     case logo
 
     /// The width to request from the server.
-    var maxWidth: Int {
+    public var maxWidth: Int {
         switch self {
         case .poster: 480
         case .still: 640

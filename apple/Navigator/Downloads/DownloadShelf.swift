@@ -121,8 +121,8 @@ struct DownloadTitle: Identifiable {
 /// A downloaded title as a Home poster card: the textless poster or a
 /// backdrop cropped to 2:3 under the progressive blur, the logo and the
 /// first genre. While files download, a small ring and the percent take the
-/// genre's place. Online, the art comes from the metadata provider exactly
-/// as on Home's `MediaCard`; offline, the saved files stand in. Without
+/// genre's place. Online, the art comes from the chosen metadata source, as
+/// on Home's `MediaCard`; offline, the saved files stand in. Without
 /// either, the plain poster shows with the same status at its foot.
 struct DownloadShelfCard: View {
     let title: DownloadTitle
@@ -134,6 +134,7 @@ struct DownloadShelfCard: View {
     /// Deletes the title's files, after the card's own confirmation.
     let remove: () -> Void
 
+    @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -149,6 +150,8 @@ struct DownloadShelfCard: View {
     /// The art on screen. It changes only once the next art has loaded, so
     /// the card never blanks or shows a half-built poster.
     @State private var shownArt: PosterArt?
+    /// The title on the server, for `serverArt`.
+    @State private var serverItem: MediaItem?
 
     private var phase: DownloadPhase { title.phase }
     private var showsStatus: Bool { phase != .ready || holdsRing }
@@ -220,7 +223,13 @@ struct DownloadShelfCard: View {
         .frame(width: width, height: (width * 1.5).rounded())
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .task(id: artworkLookupID) { await findArtwork() }
-        .task(id: artCandidates) { await settle(artCandidates) }
+        .task(id: artCandidates) {
+            if wantsServerArt, serverItem == nil {
+                serverItem = await DownloadDetailsStore.shared.details(id: title.id, account: title.lead.account)?.details.item
+            }
+            await settle(artCandidates)
+        }
+        .task(id: savedArt) { await standIn() }
     }
 
     /// The provider title, unless the library's own metadata is chosen.
@@ -234,24 +243,54 @@ struct DownloadShelfCard: View {
         return metadataSettings?.client.cachedCardArtwork(for: catalogTitle)
     }
 
-    /// The art in order of preference: the provider's composed poster, the
-    /// saved backdrop under the saved logo, then the plain poster. A crop
+    /// True when Jellyfin is the source, but the files were saved with the
+    /// pictures of another one.
+    private var wantsServerArt: Bool {
+        metadataSettings?.preferences.usesLibraryMetadata == true && title.artworkTitle != nil
+    }
+
+    /// The server's own art, in the order a download saved from it has.
+    private var serverArt: [PosterArt] {
+        guard wantsServerArt, let serverItem, let service = app.service else { return [] }
+        func url(_ image: ImageRef?, _ kind: DownloadArtwork) -> URL? {
+            image.flatMap { service.imageURL($0, maxWidth: kind.maxWidth) }
+        }
+        var art: [PosterArt] = []
+        if let logo = url(serverItem.logo, .logo), let crop = url(serverItem.backdrop, .backdrop).flatMap(PosterCrop.url(backdrop:)) {
+            art.append(PosterArt(sources: [crop], logo: logo, composed: true))
+        }
+        if let poster = url(serverItem.poster, .poster) {
+            art.append(PosterArt(sources: [poster], logo: nil, composed: false))
+        }
+        return art
+    }
+
+    /// The art saved with the files.
+    private var savedArt: [PosterArt] {
+        var art: [PosterArt] = []
+        if let logo = title.artwork(.logo, in: downloads),
+           let crop = title.artwork(.backdrop, in: downloads).flatMap(PosterCrop.url(backdrop:)) {
+            art.append(PosterArt(sources: [crop], logo: logo, composed: true))
+        }
+        let plain = [title.artwork(.poster, in: downloads), title.artwork(.still, in: downloads)].compactMap { $0 }
+        art.append(PosterArt(sources: plain, logo: nil, composed: false))
+        return art
+    }
+
+    /// The art in order of preference: the chosen source's composed poster,
+    /// the saved backdrop under the saved logo, then the plain poster. A crop
     /// needs a logo, as on Home: a scene with the title as text reads worse
     /// than the studio poster.
     private var artCandidates: [PosterArt] {
-        var candidates: [PosterArt] = []
+        var candidates = serverArt
         if let catalogTitle, let composed = MediaCard.composed(title: catalogTitle, found: foundArtwork ?? cachedArtwork) {
             candidates.append(PosterArt(sources: [composed.poster], logo: composed.logo.map(ArtworkURL.cardLogo), composed: true))
         }
-        if let logo = title.artwork(.logo, in: downloads),
-           let crop = title.artwork(.backdrop, in: downloads).flatMap(PosterCrop.url(backdrop:)) {
-            candidates.append(PosterArt(sources: [crop], logo: logo, composed: true))
-        }
+        candidates += savedArt
         let provider = catalogTitle?.poster.map {
             ArtworkURL.candidates([$0], usage: .poster, pixelWidth: width * displayScale)
         } ?? []
-        let saved = [title.artwork(.poster, in: downloads), title.artwork(.still, in: downloads)].compactMap { $0 }
-        candidates.append(PosterArt(sources: provider + saved, logo: nil, composed: false))
+        candidates[candidates.count - 1].sources.insert(contentsOf: provider, at: 0)
         return candidates
     }
 
@@ -275,9 +314,9 @@ struct DownloadShelfCard: View {
                 if ImagePipeline.shared.cached(poster) == nil, await ImagePipeline.shared.load(poster) == nil { continue }
                 if let logo = art.logo, ImagePipeline.shared.cached(logo) == nil { _ = await ImagePipeline.shared.load(logo) }
             } else if let poster = art.sources.first, ImagePipeline.shared.cached(poster) == nil {
-                // the plain poster is the last resort: it shows even when this
+                // the last plain poster is the last resort: it shows even when this
                 // load fails, and the image view tries its other sources.
-                _ = await ImagePipeline.shared.load(poster)
+                if await ImagePipeline.shared.load(poster) == nil, art != candidates.last { continue }
             }
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.reveal) { shownArt = art }
@@ -286,6 +325,17 @@ struct DownloadShelfCard: View {
         guard !Task.isCancelled else { return }
         // pin what is on screen, so later cache changes never swap it unanimated.
         if shownArt == nil, let displayedArt { shownArt = displayedArt }
+    }
+
+    /// Shows the saved art when the online art takes long. A server that does
+    /// not answer holds its picture for a minute, with an empty card.
+    private func standIn() async {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, shownArt == nil, let art = savedArt.first, let poster = art.sources.first else { return }
+        _ = await ImagePipeline.shared.load(poster)
+        if let logo = art.logo { _ = await ImagePipeline.shared.load(logo) }
+        guard !Task.isCancelled, shownArt == nil else { return }
+        withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.reveal) { shownArt = art }
     }
 
     private var artworkLookupID: String? {

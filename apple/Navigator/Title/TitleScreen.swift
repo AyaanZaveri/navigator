@@ -1026,10 +1026,11 @@ struct TitleLowerSections: View {
     let metrics: LayoutMetrics
     /// False while the library is asked for the title, which has its own list.
     var showsCatalog = true
+    var savedPhotos: [String: URL] = [:]
 
     var body: some View {
         if let cast = model.details?.cast, !cast.isEmpty {
-            CastRail(people: cast, metrics: metrics)
+            CastRail(people: cast, metrics: metrics, savedPhotos: savedPhotos)
         }
         // the movie's collection, then titles like it, as on the web app.
         if let collection = model.collection {
