@@ -86,6 +86,11 @@ public struct ContinueWatchingEntry: Identifiable, Hashable, Codable, Sendable {
         let text = [caption, timeLeft?.label].compactMap { $0 }.joined(separator: " · ")
         return text.isEmpty ? nil : text
     }
+
+    func stopped(at progress: WatchProgress) -> Self {
+        Self(entry: entry, playableItem: playableItem, coordinates: coordinates, state: .resume,
+             positionSeconds: progress.positionSeconds, durationSeconds: progress.durationSeconds)
+    }
 }
 
 public struct LibraryHomeContent: Hashable, Codable, Sendable {

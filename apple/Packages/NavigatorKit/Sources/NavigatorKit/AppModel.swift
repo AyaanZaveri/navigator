@@ -28,6 +28,11 @@ public final class AppModel {
     /// Goes up each time the player closes and its last progress report is
     /// sent, so open title pages can reload what Play continues.
     public private(set) var watchProgressRevision = 0
+    /// Where the last title stopped, set the moment its player closes and
+    /// before the server knows.
+    public private(set) var watchProgress: WatchProgress?
+    /// Goes up with every `watchProgress`, so stopping twice at one place counts twice.
+    public private(set) var watchStops = 0
 
     public let metadataSettings = MetadataSettings()
     /// Skip segment actions, online skip timings and the still watching check.
@@ -199,6 +204,14 @@ public final class AppModel {
         phase = .signedOut
         await previousHome.clear()
         await current?.signOut()
+    }
+
+    /// Call as the player closes, so Continue Watching and open title pages
+    /// show where it stopped at once.
+    public func playbackStopped(_ progress: WatchProgress) {
+        homeStore.apply(progress)
+        watchStops += 1
+        watchProgress = progress
     }
 
     /// Call after the player's final progress report reaches the server.

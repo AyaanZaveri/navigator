@@ -13,6 +13,7 @@ import app.navigator.core.StreamingQuality
 import app.navigator.core.player.PlayerTextCue
 import app.navigator.core.TrackPreferenceStore
 import app.navigator.core.TrackPreferences
+import app.navigator.core.WatchProgress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -138,6 +139,9 @@ interface PlayerEnvironment {
   suspend fun nextEpisodeAutoplay(): Boolean
 
   suspend fun setPlayed(itemID: String)
+
+  /** Shows where the title stopped on Home and its title page, before the server knows. */
+  fun playbackStopped(progress: WatchProgress)
 
   /** Tells Home and the title page under the player that progress moved. */
   fun watchProgressChanged()

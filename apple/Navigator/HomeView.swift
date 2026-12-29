@@ -82,7 +82,13 @@ struct HomeView: View {
             }
         }
         .onChange(of: playback.request) { previous, current in
-            guard previous != nil, current == nil, model.phase == .signedIn else { return }
+            // a downloaded title has no report to wait for.
+            guard previous?.downloadID != nil, current == nil, model.phase == .signedIn else { return }
+            Task { await model.homeStore.refresh() }
+        }
+        // the server has the player's last progress. at the close itself it still answers with the old position.
+        .onChange(of: model.watchProgressRevision) {
+            guard playback.request == nil, model.phase == .signedIn else { return }
             Task { await model.homeStore.refresh() }
         }
         #if os(iOS)

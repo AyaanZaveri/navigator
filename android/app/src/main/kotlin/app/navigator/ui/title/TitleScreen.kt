@@ -223,7 +223,8 @@ internal fun TitlePage(
     appModel.artworkURL(person.image, points = points, scale = density) ?: person.publicImage
   }
   PrefetchTitleRails(state, castImageURL)
-  // after playback, play moves to where you stopped (the server's next up).
+  // play shows where you stopped as the player closes. the server's copy follows its last report.
+  LaunchedEffect(model) { appModel.watchProgress.collect { model.playbackStopped(it) } }
   val seenWatchRevision = remember { mutableIntStateOf(watchRevision) }
   LaunchedEffect(watchRevision) {
     if (watchRevision == seenWatchRevision.intValue) return@LaunchedEffect

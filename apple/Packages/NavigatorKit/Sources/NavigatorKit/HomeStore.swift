@@ -149,6 +149,22 @@ public final class HomeStore {
         await remove(entry, since: request)
     }
 
+    /// Moves the title that just stopped to the front of Continue Watching, or
+    /// takes it out once watched.
+    // the refresh after the player's last report brings the server's list.
+    public func apply(_ progress: WatchProgress) {
+        guard isActive, var row = content?.continueWatching,
+              let index = row.firstIndex(where: { $0.playableItem.id == progress.itemID }) else { return }
+        if isRefreshing {
+            // it may have read the list from before this.
+            generation += 1
+            isRefreshing = false
+        }
+        let entry = row.remove(at: index)
+        if !progress.played { row.insert(entry.stopped(at: progress), at: 0) }
+        content?.continueWatching = row
+    }
+
     private func remove(_ entry: ContinueWatchingEntry, since request: Int) async {
         // An in-flight refresh may have fetched the old resume list.
         if isRefreshing || generation != request {

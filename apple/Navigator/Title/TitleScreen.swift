@@ -253,12 +253,14 @@ struct TitleScreen: View {
         .onChange(of: app.phase) {
             if app.phase == .signedIn { showsSignIn = false }
         }
-        // After playback, Play moves to where you stopped (the server's Next
-        // Up), not the episode the page was opened for.
+        // Play shows where you stopped as the player closes. The server's
+        // copy follows its last report.
+        .onChange(of: app.watchStops) {
+            if let progress = app.watchProgress { model.playbackStopped(progress) }
+        }
         .onChange(of: app.watchProgressRevision) {
             guard !model.isCatalog, let service = app.service else { return }
-            model.selectedEpisode = nil
-            Task { await model.load(service: service, metadata: metadata, warmOnly: true) }
+            Task { await model.reloadAfterPlayback(service: service, metadata: metadata) }
         }
         .onAppear {
             if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }

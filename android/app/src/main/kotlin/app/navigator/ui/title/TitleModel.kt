@@ -23,6 +23,8 @@ import app.navigator.core.SettingsStore
 import app.navigator.core.StartupCache
 import app.navigator.core.TitleDetails
 import app.navigator.core.TitleLayout
+import app.navigator.core.WatchProgress
+import app.navigator.core.applying
 import app.navigator.core.loadEpisodes
 import app.navigator.core.loadNextUpEpisode
 import app.navigator.core.loadRelatedItems
@@ -102,6 +104,9 @@ class TitleModel(
   /** The provider copy on screen came from this device or an earlier visit, so it still needs a refresh. */
   private var providerIsSaved = false
 
+  /** The page moved Play itself when the player closed. */
+  private var playMoved = false
+
   private var startKey: String? = null
   private var startJob: Job? = null
 
@@ -152,10 +157,21 @@ class TitleModel(
     }
   }
 
-  /** After playback, Play moves to where you stopped (the server's Next Up), not the episode the page opened for. */
+  /** Play shows where the player stopped at once. The server's copy follows in [reloadAfterPlayback]. */
+  fun playbackStopped(progress: WatchProgress) {
+    val stopped = current.stopping(progress) ?: return
+    playMoved = true
+    _state.value = stopped
+  }
+
+  /**
+   * Reads the server's copy after playback. Play stays on what stopped here;
+   * when this page could not tell, it follows the server's Next Up.
+   */
   fun reloadAfterPlayback(service: JellyfinService?, metadata: MetadataClient) {
     if (current.isCatalog || service == null) return
-    _state.update { it.copy(selectedEpisode = null) }
+    if (!playMoved) _state.update { it.copy(selectedEpisode = null) }
+    playMoved = false
     viewModelScope.launch { load(service, metadata, warmOnly = true) }
   }
 
@@ -523,6 +539,12 @@ internal object LibraryTitleMemory {
   fun store(snapshot: LibraryTitleSnapshot, id: String, revision: Int) {
     saved.remove(id)
     saved[id] = revision to snapshot
+  }
+
+  /** Brings the saved page of the title that just stopped up to date, so opening it again never shows the old position. */
+  @Synchronized
+  fun apply(progress: WatchProgress) {
+    for (entry in saved.entries) entry.value.second.applying(progress)?.let { entry.setValue(entry.value.first to it) }
   }
 
   /** When `prepare` loaded a page that has not opened yet, in `System.nanoTime()`. */

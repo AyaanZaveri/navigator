@@ -118,6 +118,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -216,11 +217,17 @@ fun HomeScreen() {
     }
   }
 
-  // closing the player sends its last progress; reload so Continue Watching matches.
-  LaunchedEffect(router) {
+  // the server has the player's last progress; reload so Continue Watching matches. at the close itself the
+  // server still answers with the old position. a downloaded title has no report to wait for.
+  LaunchedEffect(router, model) {
+    launch {
+      model.watchProgressRevision.drop(1).collect {
+        if (router.playback.request.value == null && model.phase.value == AppModel.Phase.signedIn) launch { model.homeStore.value.refresh() }
+      }
+    }
     var previous = router.playback.request.value
     router.playback.request.collect { current ->
-      if (previous != null && current == null && model.phase.value == AppModel.Phase.signedIn) {
+      if (previous?.downloadID != null && current == null && model.phase.value == AppModel.Phase.signedIn) {
         launch { model.homeStore.value.refresh() }
       }
       previous = current

@@ -17,6 +17,7 @@ import app.navigator.core.StreamingQuality
 import app.navigator.core.TrackPreferenceStore
 import app.navigator.core.TrackPreferences
 import app.navigator.core.TrickplayInfo
+import app.navigator.core.WatchProgress
 import app.navigator.core.player.PlayerTextCue
 import app.navigator.core.player.PlayerVideoFit
 import app.navigator.ui.navigation.PlaybackRequest
@@ -215,6 +216,12 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
   override suspend fun nextEpisode(item: MediaItem): MediaItem? = null
   override suspend fun nextEpisodeAutoplay(): Boolean = true
   override suspend fun setPlayed(itemID: String) = Unit
+  val stops = mutableListOf<WatchProgress>()
+
+  override fun playbackStopped(progress: WatchProgress) {
+    stops += progress
+  }
+
   override fun watchProgressChanged() {
     progressChanges += 1
   }
@@ -363,6 +370,23 @@ class PlayerModelTests {
     assertEquals(1, environment.homeReloads)
     assertEquals(1, environment.progressChanges)
     assertFalse(model.state.value.keepScreenOn)
+  }
+
+  @Test
+  fun closeSaysWhereItStoppedBeforeTheServerKnows() = runTest(dispatcher) {
+    val environment = FakeEnvironment(this)
+    val model = model(environment)
+    model.start()
+    play(3.0) { environment.engines.lastOrNull() }
+    val engine = environment.engines.single()
+    engine.seek(engine.snapshot().duration / 2)
+    play(1.0) { engine }
+    model.close()
+
+    val stop = environment.stops.single()
+    assertEquals(0.5, stop.positionSeconds / stop.durationSeconds, 0.05)
+    assertFalse(stop.played)
+    assertEquals(0, environment.progressChanges)
   }
 
   @Test
