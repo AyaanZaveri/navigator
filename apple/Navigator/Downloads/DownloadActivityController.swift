@@ -24,7 +24,7 @@ final class DownloadActivityController {
     private var batch = DownloadActivityBatch()
     private var activity: DownloadActivity?
     private var shown: DownloadActivityContent?
-    private var posters: (ids: [UUID], backdrop: URL?, count: Int, data: Data, hasBackdrop: Bool)?
+    private var posters: (ids: [UUID], backdrop: URL?, count: Int, images: DownloadActivityPoster.Encoded, hasBackdrop: Bool)?
     /// You swiped the card away, so it stays away until the next batch.
     private var isDismissed = false
     private var scheduled: Task<Void, Never>?
@@ -53,6 +53,9 @@ final class DownloadActivityController {
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.enterBackground() }
+        }
+        center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stopForForceQuit() }
         }
         center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.becomeActive() }
@@ -120,7 +123,7 @@ final class DownloadActivityController {
         }
         if let activity, activity.activityState == .active || activity.activityState == .stale {
             await loadPosters(for: content)
-            let hasNewPosters = posters != nil && activity.content.state.posters != posters?.data
+            let hasNewPosters = posters != nil && activity.content.state.posters != posters?.images.data
             guard force || hasNewPosters || shown.map({ content.isWorthSending(after: $0, now: now) }) ?? true else { return }
             shown = content
             await activity.update(card(content))
@@ -152,10 +155,12 @@ final class DownloadActivityController {
         await loadPosters(for: content)
         let final = card(content)
         await withBackgroundTime {
-            let alert = AlertConfiguration(
-                title: content.phase == .finished ? "Download finished" : "Download failed",
-                body: "\(content.title)", sound: .default
-            )
+            let title: LocalizedStringResource = switch (content.phase, content.fileCount) {
+            case (.finished, _): "Download finished"
+            case (_, 1): "Download failed"
+            default: "\(content.failedCount) of \(content.fileCount) downloads failed"
+            }
+            let alert = AlertConfiguration(title: title, body: "\(content.title)", sound: .default)
             await activity.update(final, alertConfiguration: alert)
             // an ended activity leaves the island at once, which would cut the alert short.
             try? await Task.sleep(for: .seconds(5))
@@ -220,6 +225,26 @@ final class DownloadActivityController {
         }
     }
 
+    /// You force quit the app, so iOS cancels its downloads. The card would
+    /// go on counting down, so it says that they stand still. Its button can
+    /// still resume them. iOS sends this only while the app runs; a suspended
+    /// app gets no word, and its card ends at the stale date.
+    private func stopForForceQuit() {
+        guard let activity, var last = batch.update(records: downloads.activityRecords, isStalled: downloads.isStalled),
+              !last.isFinal else { return }
+        last.phase = .paused
+        last.wait = nil
+        last.projection = nil
+        let final = card(last)
+        let ended = DispatchSemaphore(value: 0)
+        // off the main thread, which waits here. the process ends when this returns
+        Task.detached {
+            await activity.end(final, dismissalPolicy: .after(Date(timeIntervalSinceNow: 15 * 60)))
+            ended.signal()
+        }
+        _ = ended.wait(timeout: .now() + 2)
+    }
+
     private func becomeActive() {
         // a "Downloaded" card has done its job once the app is open.
         clearEndedCards()
@@ -253,6 +278,8 @@ final class DownloadActivityController {
         if let account = model.downloadAccount { downloads.activate(account: account) }
         isPerformingIntent = true
         defer { isPerformingIntent = false }
+        // after a force quit, iOS first says which files it stopped
+        if action == .resume { _ = await downloads.interruptedRecords() }
         let failed = (UserDefaults.standard.stringArray(forKey: Self.failedKey) ?? []).compactMap(UUID.init)
         let ids = batch.ids.isEmpty ? Set(failed) : batch.ids
         let records = downloads.records.filter { ids.contains($0.id) }
@@ -272,11 +299,13 @@ final class DownloadActivityController {
     private func card(_ content: DownloadActivityContent) -> ActivityContent<DownloadActivityAttributes.ContentState> {
         let state = DownloadActivityAttributes.ContentState(
             phase: .init(rawValue: content.phase.rawValue) ?? .downloading,
+            isLowData: content.wait == .lowData ? true : nil,
             title: content.title, detail: content.detail,
             fileCount: content.fileCount, finishedCount: content.finishedCount,
             totalBytes: content.totalBytes, fraction: content.fraction,
             runsFrom: content.projection?.lowerBound, endsAt: content.projection?.upperBound,
-            posters: posters?.data ?? activity?.content.state.posters,
+            posters: posters?.images.data ?? activity?.content.state.posters,
+            artwork: posters.map(\.images.artwork) ?? activity?.content.state.artwork,
             posterCount: posters?.count ?? activity?.content.state.posterCount ?? 1,
             hasBackdrop: posters?.hasBackdrop ?? activity?.content.state.hasBackdrop
         )
@@ -302,12 +331,12 @@ final class DownloadActivityController {
             if let image = await ImagePipeline.shared.image(for: url) { images.append(image) }
         }
         if images.count == 1, let backdropURL, let backdrop = await ImagePipeline.shared.image(for: backdropURL),
-           let data = await DownloadActivityPoster.encode(poster: images[0], backdrop: backdrop) {
-            posters = (available, backdropURL, 1, data, true)
+           let encoded = await DownloadActivityPoster.encode(poster: images[0], backdrop: backdrop) {
+            posters = (available, backdropURL, 1, encoded, true)
             return
         }
-        guard let data = await DownloadActivityPoster.encode(images) else { return }
-        posters = (available, backdropURL, images.count, data, false)
+        guard let encoded = await DownloadActivityPoster.encode(images) else { return }
+        posters = (available, backdropURL, images.count, encoded, false)
     }
 }
 #endif

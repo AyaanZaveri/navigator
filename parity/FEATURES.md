@@ -74,12 +74,12 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
-| `downloads.screen` | Downloads list and queue | yes | yes | |
-| `downloads.offline-title` | Downloaded title page that works offline | yes | yes | |
+| `downloads.screen` | Downloads list and queue | yes | partial | Android shows no reason for a failed file, names a whole show "Download failed" after one failure, and its percent for a show jumps back when an episode finishes. iOS gives a show one state (`DownloadSummary`). |
+| `downloads.offline-title` | Downloaded title page that works offline | yes | partial | Android cannot pause, resume or retry every file of a title at once, and removes all saved versions together. Its page also lacks Watched, Like, Shuffle, the collection and More like this, and its facts come from a cache that expires. iOS saves them with the files (`DownloadDetailsStore`), with the cast photos. After a change of metadata source to Jellyfin, iOS shows the server's own pictures for older downloads. |
 | `downloads.episode-batch` | Download several episodes at once | yes | yes | |
 | `downloads.storage` | Storage use in Settings | yes | yes | |
 | `downloads.network-policy` | Wait for Wi-Fi, pause in Low Data Mode | yes | yes | |
-| `downloads.background` | Downloads continue in the background | yes | yes | |
+| `downloads.background` | Downloads continue in the background | yes | yes | iOS stops them on a force quit. They continue when you open the app or tap the Live Activity's button. |
 | `downloads.notifications` | Download progress notification | yes | yes | iOS uses a Live Activity on the Lock Screen and in the Dynamic Island. |
 | `downloads.transcoded` | Download at a lower quality (server transcode) | no | no | Streamyfin has this. |
 
@@ -118,7 +118,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | `player.cast` | Google Cast (Chromecast) | no | no | |
 | `player.video-fit` | Cycle fit, fill and stretch | yes | yes | |
 | `player.orientation` | Landscape in the player on phones | yes | yes | |
-| `player.offline` | Play a download offline | yes | yes | |
+| `player.offline` | Play a download offline | yes | partial | On iOS the next episode follows a saved one, and skip buttons work when the server can be reached. Not on Android yet. |
 | `player.quality-picker` | Streaming quality in the player | yes | yes | |
 | `player.error-retry` | Error state with Try again | yes | yes | |
 | `player.loading-view` | Loading screen with artwork | yes | yes | |

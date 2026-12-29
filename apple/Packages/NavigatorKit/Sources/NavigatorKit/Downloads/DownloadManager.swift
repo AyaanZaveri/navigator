@@ -27,6 +27,12 @@ public final class DownloadManager {
     @ObservationIgnored private var progressSamples: [UUID: ProgressSample] = [:]
     @ObservationIgnored private var backgroundCompletions: [() -> Void] = []
     @ObservationIgnored private var lastProgressSave = Date.distantPast
+    @ObservationIgnored private var networkMonitor: DownloadNetworkMonitor?
+    @ObservationIgnored private var stallWatch: Task<Void, Never>?
+    /// Matches the saved records with the tasks iOS still has.
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    /// Why no file can move now, or nil when the downloads may use the network.
+    public private(set) var networkWait: DownloadWait?
     @ObservationIgnored private var storageAvailable = true
     private var allRecords: [UUID: DownloadRecord] = [:]
     private var account: DownloadAccount?
@@ -109,6 +115,10 @@ public final class DownloadManager {
         }
         #if !os(tvOS)
         if storageAvailable { attachSession() }
+        // an injected session has its own rules, and its tests set the network
+        if configuration == nil {
+            networkMonitor = DownloadNetworkMonitor { [weak self] in self?.networkChanged($0) }
+        }
         #endif
     }
 
@@ -188,10 +198,18 @@ public final class DownloadManager {
         return record.state == .paused || record.state == .failed || record.state == .waiting
     }
 
-    /// True for a file that an interrupted launch left waiting with no task.
-    /// It does not move again until you resume it.
+    /// True for a file that iOS stopped, such as when you force quit the app.
+    /// It has no task, so it does not move again until something resumes it.
     public func isStalled(_ id: UUID) -> Bool {
         !isPreviewing && allRecords[id]?.state == .waiting && tasks[id] == nil && retryTasks[id] == nil
+    }
+
+    /// The files that iOS stopped and you did not pause. The app resumes
+    /// them when it opens. Waits for the events iOS held back while the app
+    /// was closed, so a file that finished in that time is not started again.
+    public func interruptedRecords() async -> [DownloadRecord] {
+        await settling?.value
+        return records.filter { isStalled($0.id) }
     }
 
     public func resume(_ id: UUID, request: URLRequest) throws {
@@ -273,7 +291,56 @@ public final class DownloadManager {
                                durationSeconds: record.durationSeconds, container: record.container,
                                streams: record.streams, externalSubtitles: subtitles,
                                secondarySubtitleURLs: SecondarySubtitle.vttURLs(subtitles), chapters: record.chapters,
-                               technicalLine: record.technicalLine, hasSegments: false)
+                               technicalLine: record.technicalLine, hasSegments: nil)
+    }
+
+    /// The saved file that plays for an item, so the app uses no network for
+    /// something it has. `sourceID` asks for that version only. With several
+    /// versions saved, the one you watched last plays.
+    public func savedRecord(forItem itemID: String, sourceID: String? = nil) -> DownloadRecord? {
+        records
+            .filter { $0.item.id == itemID && (sourceID == nil || $0.mediaSourceID == sourceID) && localURL(for: $0.id) != nil }
+            .max { ($0.lastPlayedAt ?? .distantPast, $0.createdAt) < ($1.lastPlayedAt ?? .distantPast, $1.createdAt) }
+    }
+
+    /// The saved episode right after `item`. Only the next number of the same
+    /// season counts: with no server to ask, a gap could hide an episode, and
+    /// nothing says where a season ends.
+    public func savedEpisode(after item: MediaItem) -> DownloadRecord? {
+        guard item.kind == .episode, let seriesID = item.seriesID,
+              let season = item.seasonNumber, let number = item.episodeNumber else { return nil }
+        let next = records.first {
+            $0.item.kind == .episode && $0.item.seriesID == seriesID && $0.item.seasonNumber == season
+                && $0.item.episodeNumber == number + 1 && $0.state == .ready
+        }
+        return next.flatMap { savedRecord(forItem: $0.item.id) }
+    }
+
+    /// Takes over what you watched on another device since the last local play.
+    public func adoptProgress(_ remote: DownloadRemoteProgress, id: UUID) {
+        guard var record = ownRecord(id), remote.isNewer(than: record) else { return }
+        record.positionSeconds = max(0, min(remote.positionSeconds, record.durationSeconds ?? remote.positionSeconds))
+        record.isPlayed = remote.isPlayed
+        if let playedAt = remote.playedAt {
+            record.lastPlayedAt = playedAt
+            // it came from the server, so there is nothing to send back
+            record.progressSyncedAt = playedAt
+        }
+        allRecords[id] = record
+        saveBestEffort()
+    }
+
+    /// Marks saved files watched or not, also with no server. The next sync
+    /// tells the server. A file still on its way has nothing to mark.
+    public func setPlayed(_ played: Bool, ids: [UUID]) {
+        for id in ids {
+            if isPreviewing {
+                previewRecords[id]?.isPlayed = played
+                previewRecords[id]?.positionSeconds = 0
+            } else {
+                saveProgress(id: id, position: 0, played: played)
+            }
+        }
     }
 
     public func saveProgress(id: UUID, position: Double, played: Bool) {
@@ -322,10 +389,12 @@ public final class DownloadManager {
         let attempts = allRecords.values.compactMap { record in
             record.attempt.map { DownloadAttempt(id: record.id, generation: $0) }
         }
-        session.getAllTasks { [weak self] existing in
-            Task { @MainActor in
-                self?.reconcile(existing, attempts: attempts)
-            }
+        let holdsEvents = configuration.identifier != nil
+        settling = Task { [weak self] in
+            let existing = await session.allTasks
+            self?.reconcile(existing, attempts: attempts)
+            // a finished or cancelled task is not in that list. its event comes right after
+            if holdsEvents { try? await Task.sleep(for: .seconds(2)) }
         }
     }
 
@@ -337,6 +406,8 @@ public final class DownloadManager {
                 task.cancel()
                 continue
             }
+            // it ended while this list was on its way. its own event says what comes next
+            guard task.state != .completed, retryTasks[record.id] == nil else { continue }
             if record.state == .paused || (activationResolved && record.account != account) {
                 if let current = tasks[record.id], current.taskIdentifier != task.taskIdentifier {
                     task.cancel()
@@ -361,23 +432,23 @@ public final class DownloadManager {
                 task.resume()
             }
             var adopted = record
-            adopted.state = .transferring
+            let isDelayed = task.earliestBeginDate.map { $0 > Date() } == true && record.wait == .retry
+            // a file that moved when the app closed most likely still does. its next bytes will say
+            if !isDelayed, networkWait != nil || record.state != .transferring { hold(&adopted) }
+            if !isDelayed { adopted.errorMessage = nil }
             adopted.receivedBytes = max(0, task.countOfBytesReceived)
             adopted.bytesPerSecond = 0
-            adopted.errorMessage = nil
             allRecords[record.id] = adopted
         }
         for attempt in attempts {
             guard var record = allRecords[attempt.id], record.attempt == attempt.generation,
-                  record.state.acceptsTransferEvents, tasks[record.id] == nil else { continue }
+                  record.state.acceptsTransferEvents, tasks[record.id] == nil, retryTasks[record.id] == nil else { continue }
             recoverFile(for: record.id)
             record = allRecords[record.id] ?? record
             if record.state.acceptsTransferEvents {
                 // Keep the attempt. A pending daemon completion may arrive
                 // after this snapshot and still needs to be accepted.
-                record.state = .waiting
-                record.errorMessage = "Resume to continue the download."
-                record.bytesPerSecond = 0
+                interrupt(&record)
                 allRecords[record.id] = record
             }
         }
@@ -392,14 +463,14 @@ public final class DownloadManager {
            record.attempt != nil || record.state == .ready {
             // Only validated successful delegate events publish to this path.
             record.receivedBytes = size
+            if record.state != .ready { record.finishedAt = Date() }
             record.state = .ready
             record.errorMessage = nil
             record.attempt = nil
             record.credentialDigest = nil
             try? storage.storeResume(nil, for: record)
         } else if record.state == .queued, record.attempt == nil {
-            record.state = .waiting
-            record.errorMessage = "Resume to continue the download."
+            interrupt(&record)
         } else if record.state == .ready {
             record.state = .failed
             record.receivedBytes = 0
@@ -408,10 +479,74 @@ public final class DownloadManager {
         allRecords[id] = record
     }
 
+    // MARK: Waiting
+
+    /// Called when Wi-Fi comes or goes. iOS keeps the tasks and continues
+    /// them by itself, so only what the records say changes.
+    func networkChanged(_ wait: DownloadWait?) {
+        guard wait != networkWait else { return }
+        networkWait = wait
+        for (id, var record) in allRecords where tasks[id] != nil && record.state.acceptsTransferEvents {
+            // with the network back, a file that waits for its next try still does
+            if wait == nil, record.state != .waiting || record.wait == .retry { continue }
+            hold(&record)
+            progressSamples[id] = nil
+            allRecords[id] = record
+        }
+        saveBestEffort()
+    }
+
+    /// iOS has the file but no byte of it moves: it is in line behind other
+    /// files, or no network may carry it.
+    private func hold(_ record: inout DownloadRecord) {
+        record.state = networkWait == nil ? .queued : .waiting
+        record.wait = networkWait
+        record.bytesPerSecond = 0
+    }
+
+    /// No task is left, and you did not ask for that.
+    private func interrupt(_ record: inout DownloadRecord) {
+        record.state = .waiting
+        record.wait = .interrupted
+        record.errorMessage = nil
+        record.bytesPerSecond = 0
+    }
+
+    /// Bytes give a speed, but their absence sends no event. This looks for
+    /// it, so a transfer that stops does not keep its last speed on screen.
+    private func watchForStalls() {
+        guard stallWatch == nil else { return }
+        stallWatch = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: .seconds(3))
+            } while !Task.isCancelled && self?.clearStalls(now: Date()) == true
+            self?.stallWatch = nil
+        }
+    }
+
+    /// Returns true while a transfer still needs a look.
+    func clearStalls(now: Date) -> Bool {
+        var isMoving = false
+        for (id, var record) in allRecords where record.state == .transferring {
+            guard let sample = progressSamples[id] else { continue }
+            if now.timeIntervalSince(sample.date) < 6 {
+                isMoving = true
+                continue
+            }
+            progressSamples[id] = nil
+            record.bytesPerSecond = 0
+            // the last bytes can arrive after the news that the network is gone
+            if networkWait != nil { hold(&record) }
+            allRecords[id] = record
+        }
+        return isMoving
+    }
+
     // MARK: Transfer lifecycle
 
-    private func start(_ id: UUID, request: URLRequest, permitResume: Bool) throws {
-        guard var record = ownRecord(id) else { throw DownloadError.notFound }
+    /// `delay` asks iOS to begin later. It has an effect only in a background session.
+    private func start(_ id: UUID, request: URLRequest, permitResume: Bool, delay: TimeInterval? = nil) throws {
+        guard var record = transferRecord(id) else { throw DownloadError.notFound }
         attachSession()
         guard let session else { throw DownloadError.unavailableStorage }
         let original = record
@@ -423,9 +558,14 @@ public final class DownloadManager {
         let attempt = DownloadAttempt(id: record.id, generation: UUID())
         record.attempt = attempt.generation
         record.credentialDigest = digest
-        record.state = .transferring
-        record.errorMessage = nil
-        record.bytesPerSecond = 0
+        // iOS moves two files at a time and does not say which. the first bytes do
+        hold(&record)
+        if delay != nil, networkWait == nil {
+            record.state = .waiting
+            record.wait = .retry
+        }
+        // a retry keeps the reason for it
+        if delay == nil { record.errorMessage = nil }
         var request = request
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -451,6 +591,7 @@ public final class DownloadManager {
         if let expectedBytes = record.expectedBytes {
             task.countOfBytesClientExpectsToReceive = max(0, expectedBytes - record.receivedBytes)
         }
+        if let delay { task.earliestBeginDate = Date(timeIntervalSinceNow: delay) }
         task.taskDescription = attempt.description
         tasks[id] = task
         requests[id] = request
@@ -503,6 +644,7 @@ public final class DownloadManager {
         record.errorMessage = nil
         progressSamples[record.id] = ProgressSample(date: now, bytes: written)
         allRecords[record.id] = record
+        watchForStalls()
         if now.timeIntervalSince(lastProgressSave) > 3 {
             lastProgressSave = now
             saveBestEffort()
@@ -512,8 +654,9 @@ public final class DownloadManager {
     fileprivate func didWait(_ task: URLSessionTask) {
         guard let attempt = DownloadAttempt(task.taskDescription), var record = allRecords[attempt.id],
               record.attempt == attempt.generation, record.state.acceptsTransferEvents else { return }
+        // a background session never sends this. the network monitor does its work there
         record.state = .waiting
-        record.errorMessage = "Waiting for Wi-Fi or network access."
+        record.wait = networkWait ?? .wifi
         record.bytesPerSecond = 0
         allRecords[record.id] = record
         saveBestEffort()
@@ -536,6 +679,7 @@ public final class DownloadManager {
             // published to this path; that makes a crash before persist recoverable.
             try storage.publish(location, to: storage.mediaURL(record))
             record.state = .ready
+            record.finishedAt = Date()
             record.receivedBytes = size
             record.expectedBytes = size
             record.bytesPerSecond = 0
@@ -552,7 +696,7 @@ public final class DownloadManager {
             try? storage.storeResume(nil, for: record)
             let status = (task.response as? HTTPURLResponse)?.statusCode
             let retry = status == 429 || (status.map { (500...599).contains($0) } ?? false)
-            fail(record, error: error.localizedDescription, retryable: retry,
+            fail(record, error: error.localizedDescription, retryable: retry, request: task.originalRequest,
                  retryAfter: (task.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After"))
         } catch {
             resumedAttempts.remove(attempt)
@@ -583,11 +727,10 @@ public final class DownloadManager {
                                               .resourceUnavailable, .cannotDecodeRawData]
         let suspended = nsError?.userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] != nil
         if suspended || urlCode == .cancelled {
-            var paused = record
-            paused.state = .paused
-            paused.errorMessage = "Resume to continue the download."
-            paused.bytesPerSecond = 0
-            allRecords[record.id] = paused
+            // you did not pause it, so it must not say so. the app resumes it when it opens
+            var stopped = record
+            interrupt(&stopped)
+            allRecords[record.id] = stopped
             saveBestEffort()
             finishTracking(record.id)
             return
@@ -597,10 +740,13 @@ public final class DownloadManager {
         let transientNetworkError = urlCode.map { temporary.contains($0) } == true
         if wasResuming && !transientNetworkError { try? storage.storeResume(nil, for: record) }
         let retryable = transientNetworkError || (error != nil && wasResuming)
-        fail(record, error: "The download did not finish. Try again.", retryable: retryable)
+        fail(record, error: DownloadError.message(for: urlCode), retryable: retryable, request: task.originalRequest)
     }
 
-    private func fail(_ record: DownloadRecord, error: String, retryable: Bool, retryAfter: String? = nil) {
+    /// `original` is the task's own request. After iOS relaunches the app in
+    /// the background it is the only one there is.
+    private func fail(_ record: DownloadRecord, error: String, retryable: Bool, request original: URLRequest? = nil,
+                      retryAfter: String? = nil) {
         var updated = record
         updated.bytesPerSecond = 0
         updated.errorMessage = error
@@ -608,30 +754,27 @@ public final class DownloadManager {
         progressSamples[record.id] = nil
         let serverDelay = Self.retryDelay(retryAfter) ?? 0
         if retryable, updated.retryCount < 3, serverDelay <= 24 * 60 * 60,
-           let request = requests[record.id],
-           account == record.account, let generation = record.attempt {
+           let request = requests[record.id] ?? retryRequest(original, for: record),
+           transferRecord(record.id) != nil, let generation = record.attempt {
             updated.state = .waiting
+            updated.wait = .retry
             updated.retryCount += 1
             allRecords[record.id] = updated
             saveBestEffort()
             let delay = max(Double(1 << updated.retryCount) + Double.random(in: 0...0.5),
                             serverDelay)
+            if configuration.identifier != nil {
+                // iOS counts the delay. it suspends the app within seconds, and a
+                // timer in here would stop with it.
+                restart(record.id, request: request, delay: delay)
+                return
+            }
             retryTasks[record.id] = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                guard let self, self.ownRecord(record.id)?.attempt == generation,
-                      self.ownRecord(record.id)?.state == .waiting else { return }
+                guard let self, self.transferRecord(record.id)?.attempt == generation,
+                      self.transferRecord(record.id)?.state == .waiting else { return }
                 self.retryTasks[record.id] = nil
-                do {
-                    try self.start(record.id, request: request, permitResume: true)
-                } catch {
-                    if var failed = self.ownRecord(record.id) {
-                        failed.state = .failed
-                        failed.errorMessage = "The download could not restart."
-                        self.allRecords[record.id] = failed
-                        self.saveBestEffort()
-                        self.finishTracking(record.id)
-                    }
-                }
+                self.restart(record.id, request: request, delay: nil)
             }
             return
         }
@@ -639,6 +782,31 @@ public final class DownloadManager {
         allRecords[record.id] = updated
         saveBestEffort()
         finishTracking(record.id)
+    }
+
+    private func restart(_ id: UUID, request: URLRequest, delay: TimeInterval?) {
+        do {
+            try start(id, request: request, permitResume: true, delay: delay)
+        } catch {
+            guard var failed = allRecords[id] else { return }
+            failed.state = .failed
+            failed.bytesPerSecond = 0
+            failed.errorMessage = (error as? DownloadError)?.localizedDescription ?? "The download could not restart."
+            allRecords[id] = failed
+            saveBestEffort()
+            finishTracking(id)
+        }
+    }
+
+    /// The request of a task from an earlier run, for a new try. Nil when it
+    /// is not one that this record may send.
+    private func retryRequest(_ original: URLRequest?, for record: DownloadRecord) -> URLRequest? {
+        guard var request = original else { return nil }
+        // a continued task asks for the rest of the file. a new try can start over
+        for header in ["Range", "If-Range"] { request.setValue(nil, forHTTPHeaderField: header) }
+        guard DownloadValidation.isValidRequest(request, account: record.account, sourceID: record.mediaSourceID,
+                                                delivery: record.delivery) else { return nil }
+        return request
     }
 
     private static func retryDelay(_ header: String?) -> Double? {
@@ -706,11 +874,12 @@ public final class DownloadManager {
             )
             var record = DownloadRecord(plan: plan, createdAt: Date(timeIntervalSinceNow: Double(index - samples.count)))
             record.state = sample.state
+            if sample.state == .waiting { record.wait = sample.wait ?? .wifi }
             record.receivedBytes = Int64(Double(sample.expectedBytes) * min(1, max(0, sample.received)))
             record.bytesPerSecond = sample.state == .transferring ? sample.bytesPerSecond : 0
             record.positionSeconds = (sample.durationSeconds ?? 0) * min(1, max(0, sample.watched))
             record.isPlayed = sample.isPlayed
-            record.errorMessage = sample.state == .failed ? "The server stopped responding. Try again." : nil
+            record.errorMessage = sample.state == .failed ? "Could not reach the server." : nil
             previewRecords[record.id] = record
             previewArtwork[record.id] = sample.artwork
         }
@@ -871,6 +1040,12 @@ public final class DownloadManager {
     private func ownRecord(_ id: UUID) -> DownloadRecord? {
         guard let account, let record = allRecords[id], record.account == account else { return nil }
         return record
+    }
+
+    /// A record whose transfer may go on. iOS can wake the app for a transfer
+    /// before anything restores the account, and a retry must not wait for that.
+    private func transferRecord(_ id: UUID) -> DownloadRecord? {
+        activationResolved ? ownRecord(id) : allRecords[id]
     }
 
     private func requireStorage() throws {

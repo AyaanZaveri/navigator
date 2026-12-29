@@ -11,8 +11,10 @@ enum DownloadPhase: Equatable {
     /// Between the tap and the first byte, while the app checks permission
     /// and resolves the file.
     case preparing
+    /// In line behind other files, or before its first byte.
     case queued
-    case waiting
+    /// Nothing can move until the reason goes away.
+    case waiting(DownloadWait)
     /// The fraction is nil while the server has not reported a length.
     case transferring(Double?)
     case paused(Double?)
@@ -27,7 +29,9 @@ enum DownloadPhase: Equatable {
         let fraction = DownloadDisplay.fraction(record)
         switch record.state {
         case .queued: self = .queued
-        case .waiting: self = .waiting
+        // iOS stopped it and no task is left, so it stands still like a paused file
+        case .waiting where record.wait == .interrupted: self = .paused(fraction)
+        case .waiting: self = .waiting(record.wait ?? .wifi)
         case .transferring: self = .transferring(fraction)
         case .paused: self = .paused(fraction)
         case .failed: self = .failed
@@ -63,7 +67,10 @@ enum DownloadPhase: Equatable {
         case .none: "Download"
         case .preparing: "Starting"
         case .queued: "Queued"
-        case .waiting: "Waiting for network"
+        // "network" was wrong on cellular, where the phone has one
+        case .waiting(.wifi), .waiting(.interrupted): "Waiting for Wi-Fi"
+        case .waiting(.lowData): "Low Data Mode is on"
+        case .waiting(.retry): "Trying again soon"
         case .transferring: "Downloading"
         case .paused: "Paused"
         case .failed: "Download failed"
@@ -94,7 +101,7 @@ enum DownloadPhase: Equatable {
 }
 
 /// The one download control: a ring that fills with the transfer and holds
-/// a glyph for each state (arrow, percent, pause, retry, check). The same
+/// a glyph for each state (arrow, percent, stop, alert, check). The same
 /// ring appears on the title button, episode cards, stream rows and in
 /// Downloads.
 ///
@@ -138,30 +145,32 @@ struct DownloadRing: View {
     }
 
     /// Lucide strokes are in 24-unit grid space. This draws a glyph at 80%
-    /// of the ring's line, so the arrow, retry and check read at the ring's
-    /// weight instead of thinning out at small sizes.
+    /// of the ring's line, so the arrow and check read at the ring's weight
+    /// instead of thinning out at small sizes.
     private func glyphStroke(_ size: CGFloat) -> CGFloat {
         lineWidth * 0.8 * 24 / size
     }
 
-    private var arcColor: Color {
-        switch phase {
-        case .failed: Palette.destructive
-        default: tint
-        }
+    /// The mark's height, about half the ring. The gap needs a whole point, or
+    /// the dot joins the bar in the 11-point ring on a poster.
+    private var alertHeight: CGFloat { diameter * 0.5 }
+    private var alertGap: CGFloat { max(1, lineWidth * 0.7) }
+
+    private var trackColor: Color {
+        phase == .failed ? Palette.destructive : track ?? tint.opacity(0.18)
     }
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(track ?? tint.opacity(0.18), lineWidth: lineWidth)
-            if phase == .none {
-                // no arc once a download is cancelled or removed. the arc fades out where it
-                // stands; winding it back to zero read as the file un-downloading
+                .stroke(trackColor, lineWidth: lineWidth)
+            if phase == .none || phase == .failed {
+                // no arc once a download is cancelled, removed or failed. the arc fades out where
+                // it stands; winding it back to zero read as the file un-downloading
             } else if let fraction = phase.fraction {
                 Circle()
                     .trim(from: 0, to: fraction)
-                    .stroke(arcColor, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     // Progress arrives every half second. A linear fill of
                     // the same length keeps the arc moving without steps.
@@ -172,7 +181,7 @@ struct DownloadRing: View {
                                value: fraction)
                     .transition(.opacity)
             } else {
-                RingSpinner(color: arcColor, lineWidth: lineWidth)
+                RingSpinner(color: tint, lineWidth: lineWidth)
             }
             glyph
         }
@@ -184,7 +193,7 @@ struct DownloadRing: View {
     // MARK: Glyph
 
     private enum Glyph: Hashable {
-        case arrow, number, stop, retry, check, empty
+        case arrow, number, stop, alert, check, empty
     }
 
     private var glyphKind: Glyph {
@@ -192,7 +201,7 @@ struct DownloadRing: View {
         case .none: .arrow
         case .transferring(_?): showsNumber ? .number : .empty
         case .paused: .stop
-        case .failed: .retry
+        case .failed: .alert
         case .ready: .check
         case .preparing, .queued, .waiting, .transferring(nil): .empty
         }
@@ -230,10 +239,16 @@ struct DownloadRing: View {
                     .fill(tint)
                     .frame(width: stopSide, height: stopSide)
                     .transition(swap)
-            case .retry:
-                LucideIcon(.rotateCcw, size: iconSize * 0.9, strokeWidth: glyphStroke(iconSize * 0.9))
-                    .foregroundStyle(Palette.destructive)
-                    .transition(swap)
+            case .alert:
+                // lucide's circle-alert, with the ring as its circle. a retry
+                // arrow closed into a red swirl at 11 points, and it promised
+                // an action: a tap here opens the title or a menu
+                VStack(spacing: alertGap) {
+                    Capsule().frame(width: lineWidth, height: alertHeight - alertGap - lineWidth)
+                    Circle().frame(width: lineWidth, height: lineWidth)
+                }
+                .foregroundStyle(Palette.destructive)
+                .transition(swap)
             case .check:
                 LucideIcon(.check, size: iconSize, strokeWidth: glyphStroke(iconSize))
                     .foregroundStyle(tint)

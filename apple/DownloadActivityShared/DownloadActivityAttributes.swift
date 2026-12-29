@@ -21,7 +21,7 @@ struct DownloadActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         enum Phase: String, Codable {
             case downloading
-            /// No Wi-Fi, or a retry is due.
+            /// No network that the downloads may use.
             case waiting
             case paused
             case failed
@@ -29,6 +29,8 @@ struct DownloadActivityAttributes: ActivityAttributes {
         }
 
         var phase: Phase
+        /// While waiting: Wi-Fi is there, but it has Low Data Mode on.
+        var isLowData: Bool?
         /// The movie or show, such as "Severance". "3 downloads" for files of several titles.
         var title: String
         /// "S2 E3" for one episode, "3 episodes" for one show. Nil for a movie or a mixed batch.
@@ -47,12 +49,19 @@ struct DownloadActivityAttributes: ActivityAttributes {
         /// Tiny posters, side by side in one image of about 2 KB. One file
         /// header instead of three leaves more room for the pictures. The
         /// extension has no network, and the whole activity must stay under 4 KB.
+        /// The card draws these only when it cannot read `artwork`.
         var posters: Data?
+        /// The same pictures in full size: a file in `DownloadActivityArtwork`.
+        /// Nil in a build that has no App Group.
+        var artwork: String?
         /// How many posters the image holds, from 1 to 3. The first is in front.
         var posterCount = 1
         /// One title's image can also hold its backdrop, to the right of the
         /// poster. See `posterAspect` and `backdropAspect`.
         var hasBackdrop: Bool?
+
+        /// Files of a batch that ended without them.
+        var failedCount: Int { phase == .failed ? max(1, fileCount - finishedCount) : 0 }
 
         /// The range a `ProgressView(timerInterval:)` runs through.
         var projection: ClosedRange<Date>? {

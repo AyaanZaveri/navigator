@@ -17,7 +17,7 @@ appId: app.navigator.apple.downloadlab
     timeout: 15000
 - tapOn: "Fixture.*"
 - tapOn:
-    id: downloaded-title-play
+    id: title-play
 - extendedWaitUntil:
     visible:
       id: player-first-frame

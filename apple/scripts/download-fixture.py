@@ -20,6 +20,19 @@ USER = "11111111111111111111111111111111"
 PRIMARY = "22222222222222222222222222222222"
 ALTERNATE = "33333333333333333333333333333333"
 SERVER = "44444444444444444444444444444444"
+SHOW = "55555555555555555555555555555555"
+SEASON = "66666666666666666666666666666666"
+EPISODES = ["77777777777777777777777777777777", "88888888888888888888888888888888"]
+# what a title page shows, to test that a downloaded title keeps it offline
+FACTS = {
+    "Genres": ["Animation", "Mystery"], "OfficialRating": "PG", "CommunityRating": 7.4,
+    "People": [
+        {"Id": "99999999999999999999999999999991", "Name": "Colour Bars", "Role": "The picture", "Type": "Actor",
+         "PrimaryImageTag": "fixture-person"},
+        {"Id": "99999999999999999999999999999992", "Name": "Sine Wave", "Role": "The sound", "Type": "Actor"},
+        {"Id": "99999999999999999999999999999993", "Name": "Test Pattern", "Type": "Director"},
+    ],
+}
 TOKEN = "navigator-fixture-token"
 DURATION = 20
 TICKS = DURATION * 10_000_000
@@ -67,12 +80,15 @@ def generate(directory, name, size, frequency):
 class FixtureServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, rate, directory, fast_until=0):
+    def __init__(self, port, rate, directory, fast_until=0, fail_first=0):
         super().__init__(("127.0.0.1", port), FixtureHandler)
         self.payloads = {
             PRIMARY: generate(directory, "primary", "640x360", 440).read_bytes(),
             ALTERNATE: generate(directory, "alternate", "426x240", 660).read_bytes(),
         }
+        # a two-episode show, to test what follows a saved episode
+        self.payloads[EPISODES[0]] = self.payloads[ALTERNATE]
+        self.payloads[EPISODES[1]] = self.payloads[PRIMARY]
         poster = directory / "poster.jpg"
         subprocess.run([
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
@@ -82,33 +98,60 @@ class FixtureServer(ThreadingHTTPServer):
         self.rate = rate * 1024
         # share of each file sent at full speed before the rate limit applies
         self.fast_until = fast_until / 100
-        self.user_data = {"Key": "fixture-user-data", "Played": False, "PlaybackPositionTicks": 0,
-                          "PlayCount": 0, "IsFavorite": False, "ItemId": PRIMARY}
+        # downloads still to refuse with a 503, as a busy server does
+        self.failures_left = fail_first
+        self.user_data = {
+            identifier: {"Key": "fixture-user-data", "Played": False, "PlaybackPositionTicks": 0,
+                         "PlayCount": 0, "IsFavorite": False, "ItemId": identifier}
+            for identifier in (PRIMARY, ALTERNATE, SHOW, SEASON, *EPISODES)
+        }
         self.lock = threading.Lock()
 
     def user(self):
         return {"Id": USER, "Name": "fixture", "ServerId": SERVER,
                 "Policy": {**POLICY_DEFAULTS, "AuthenticationProviderId": "Default", "PasswordResetProviderId": "Default", "EnableContentDownloading": True, "IsDisabled": False}}
 
-    def item(self, identifier=PRIMARY):
+    def show_item(self, identifier):
+        base = {
+            "Id": identifier, "LocationType": "FileSystem", "IsFolder": identifier not in EPISODES,
+            "ProductionYear": 2026, "UserData": dict(self.user_data[identifier]),
+            "ImageTags": {"Primary": "fixture-poster"}, "BackdropImageTags": ["fixture-backdrop"],
+        }
+        if identifier == SHOW:
+            return {**base, **FACTS, "Name": "Navigator fixture show", "Type": "Series",
+                    "Overview": "Two synthetic episodes for offline playback testing.", "ProviderIds": {"Imdb": "tt99999998"}}
+        base |= {"SeriesId": SHOW, "SeriesName": "Navigator fixture show"}
+        if identifier == SEASON:
+            return {**base, "Name": "Season 1", "Type": "Season", "IndexNumber": 1}
+        number = EPISODES.index(identifier) + 1
         return {
-            "Id": identifier, "Name": "Navigator download fixture", "Type": "Movie",
+            **base, "Name": f"Episode {number}", "Type": "Episode", "MediaType": "Video", "VideoType": "VideoFile",
+            "SeasonId": SEASON, "ParentIndexNumber": 1, "IndexNumber": number, "CanDownload": True,
+            "RunTimeTicks": TICKS,
+        }
+
+    def item(self, identifier=PRIMARY):
+        if identifier in (SHOW, SEASON, *EPISODES):
+            return self.show_item(identifier)
+        return {
+            **FACTS, "Id": identifier, "Name": "Navigator download fixture", "Type": "Movie",
             "MediaType": "Video", "LocationType": "FileSystem", "VideoType": "VideoFile",
             "CanDownload": True, "IsFolder": False, "RunTimeTicks": TICKS,
             "Overview": "A synthetic video for offline playback testing.",
             "ProductionYear": 2026, "ProviderIds": {"Imdb": "tt99999999"},
             "ImageTags": {"Primary": "fixture-poster"}, "BackdropImageTags": ["fixture-backdrop"],
-            "UserData": dict(self.user_data), "Chapters": [
+            "UserData": dict(self.user_data[PRIMARY]), "Chapters": [
                 {"Name": "Start", "StartPositionTicks": 0, "ImageDateModified": UNSET_DATE},
                 {"Name": "Second half", "StartPositionTicks": TICKS // 2, "ImageDateModified": UNSET_DATE},
             ],
         }
 
-    def playback_info(self):
+    def playback_info(self, item=PRIMARY):
         sources = []
-        for identifier, title, width, height in (
-            (PRIMARY, "360p fixture", 640, 360), (ALTERNATE, "240p fixture", 426, 240)
-        ):
+        files = [(PRIMARY, "360p fixture", 640, 360), (ALTERNATE, "240p fixture", 426, 240)]
+        if item in EPISODES:
+            files = [(item, *(files[1] if item == EPISODES[0] else files[0])[1:])]
+        for identifier, title, width, height in files:
             sources.append({
                 **SOURCE_DEFAULTS, "Id": identifier, "Name": title, "Type": "Default", "Protocol": "File",
                 "Path": f"/fixture/{identifier}.mp4", "VideoType": "VideoFile", "Container": "mp4",
@@ -166,6 +209,12 @@ class FixtureHandler(BaseHTTPRequestHandler):
     def send_media(self, identifier):
         if not self.authenticated():
             return self.reply(403, {"Error": "Download permission required"})
+        if self.command == "GET":
+            with self.server.lock:
+                refuse = self.server.failures_left > 0
+                self.server.failures_left -= refuse
+            if refuse:
+                return self.reply(503, {"Error": "Busy"})
         payload = self.server.payloads[identifier]
         etag = '"' + hashlib.sha256(payload).hexdigest() + '"'
         total = len(payload)
@@ -225,21 +274,28 @@ class FixtureHandler(BaseHTTPRequestHandler):
             kind = query.get("includeitemtypes", "Movie")
             items = [self.server.item()] if "movie" in kind.lower() else []
             return self.reply(200, {"Items": items, "TotalRecordCount": len(items), "StartIndex": 0})
+        if path == f"/Shows/{SHOW}/Seasons":
+            return self.reply(200, {"Items": [self.server.item(SEASON)], "TotalRecordCount": 1})
+        if path == f"/Shows/{SHOW}/Episodes":
+            return self.reply(200, {"Items": [self.server.item(x) for x in EPISODES], "TotalRecordCount": len(EPISODES)})
         if path in ("/UserItems/Resume", "/Shows/NextUp") or path.endswith("/Similar"):
             return self.reply(200, {"Items": [], "TotalRecordCount": 0})
         if len(segments) >= 2 and segments[0] == "Items":
             identifier = segments[1].replace("-", "").lower()
-            if identifier in self.server.payloads:
+            if len(segments) == 4 and segments[2:] == ["Images", "Primary"] and any(
+                    identifier == person["Id"] and "PrimaryImageTag" in person for person in FACTS["People"]):
+                return self.reply(200, self.server.poster, "image/jpeg")
+            if identifier in self.server.user_data:
                 if len(segments) == 2:
                     return self.reply(200, self.server.item(identifier))
                 if segments[2] == "PlaybackInfo":
-                    return self.reply(200, self.server.playback_info())
-                if segments[2] == "Download":
+                    return self.reply(200, self.server.playback_info(identifier))
+                if segments[2] == "Download" and identifier in self.server.payloads:
                     return self.send_media(identifier)
                 if segments[2] == "Images" and len(segments) >= 4 and segments[3] in ("Primary", "Backdrop"):
                     return self.reply(200, self.server.poster, "image/jpeg")
                 if segments[2].lower() == "userdata":
-                    return self.reply(200, dict(self.server.user_data))
+                    return self.reply(200, dict(self.server.user_data[identifier]))
         if path.endswith("/Subtitles/2/Stream.vtt"):
             if not self.authenticated():
                 return self.reply(403, {})
@@ -251,15 +307,19 @@ class FixtureHandler(BaseHTTPRequestHandler):
         body = self.body()
         if path == "/Users/AuthenticateByName":
             return self.reply(200, {"User": self.server.user(), "AccessToken": TOKEN, "ServerId": SERVER})
+        identifier = path.strip("/").split("/")[1].replace("-", "").lower() if path.count("/") > 1 else ""
         if path.endswith("/PlaybackInfo"):
-            return self.reply(200, self.server.playback_info())
+            return self.reply(200, self.server.playback_info(identifier))
         if path.lower().endswith("/userdata"):
             if not self.authenticated():
                 return self.reply(403, {})
+            if identifier not in self.server.user_data:
+                return self.reply(404, {"Error": "Item not found"})
             with self.server.lock:
-                self.server.user_data.update({key: value for key, value in body.items()
-                                              if key in ("PlaybackPositionTicks", "Played", "LastPlayedDate")})
-                return self.reply(200, dict(self.server.user_data))
+                user_data = self.server.user_data[identifier]
+                user_data.update({key: value for key, value in body.items()
+                                  if key in ("PlaybackPositionTicks", "Played", "LastPlayedDate")})
+                return self.reply(200, dict(user_data))
         if path == "/Sessions/Logout":
             return self.reply(204, b"")
         # Stream playback/report requests are intentionally unsupported.
@@ -272,15 +332,19 @@ def main():
     parser.add_argument("--rate", type=int, default=256, help="KiB/s per media request, 0 for no artificial limit")
     parser.add_argument("--fast-until", type=int, default=0, metavar="PERCENT",
                         help="send each file up to this percent at full speed, then apply --rate")
+    parser.add_argument("--fail-first", type=int, default=0, metavar="COUNT",
+                        help="refuse this many downloads with a 503 before the first one works")
     args = parser.parse_args()
     if args.rate < 0:
         parser.error("Rate cannot be negative")
     if not 0 <= args.fast_until <= 100:
         parser.error("--fast-until must be from 0 to 100")
+    if args.fail_first < 0:
+        parser.error("--fail-first cannot be negative")
     with tempfile.TemporaryDirectory(prefix="navigator-offline-fixture-") as directory:
-        server = FixtureServer(args.port, args.rate, Path(directory), args.fast_until)
+        server = FixtureServer(args.port, args.rate, Path(directory), args.fast_until, args.fail_first)
         print(f"Server: http://127.0.0.1:{server.server_port}; user: fixture; password: empty", flush=True)
-        print(f"Title: {PRIMARY}; alternate: {ALTERNATE}", flush=True)
+        print(f"Title: {PRIMARY}; alternate: {ALTERNATE}; show: {SHOW}", flush=True)
         for identifier, payload in server.payloads.items():
             print(f"{identifier}: {len(payload)} bytes, SHA-256 {hashlib.sha256(payload).hexdigest()}", flush=True)
         try:

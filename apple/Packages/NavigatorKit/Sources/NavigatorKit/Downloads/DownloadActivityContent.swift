@@ -10,7 +10,7 @@ import Foundation
 public struct DownloadActivityContent: Equatable, Sendable {
     public enum Phase: String, Sendable {
         case downloading
-        /// No network that the downloads may use, or a retry is due.
+        /// No network that the downloads may use. `wait` says why.
         case waiting
         case paused
         case failed
@@ -18,6 +18,8 @@ public struct DownloadActivityContent: Equatable, Sendable {
     }
 
     public var phase: Phase
+    /// Set only while `phase` is `.waiting`.
+    public var wait: DownloadWait?
     /// The movie or show. "3 downloads" for files of different titles.
     public var title: String
     /// "S2 E3" for one episode, "3 episodes" for one show. Nil for a movie or a mixed batch.
@@ -35,13 +37,16 @@ public struct DownloadActivityContent: Equatable, Sendable {
     /// for each title, and three at most: more would not be readable.
     public var posterIDs: [UUID]
 
+    /// Files that need a retry once the batch is over.
+    public var failedCount: Int { phase == .failed ? fileCount - finishedCount : 0 }
+
     /// Nothing more happens without you, so the activity ends.
     public var isFinal: Bool { phase == .finished || phase == .failed }
 
     /// True when this differs enough from what the card shows to send it.
     /// The card moves by itself, so a small change in speed needs no update.
     public func isWorthSending(after shown: DownloadActivityContent, now: Date) -> Bool {
-        if phase != shown.phase || title != shown.title || detail != shown.detail || fileCount != shown.fileCount
+        if phase != shown.phase || wait != shown.wait || title != shown.title || detail != shown.detail || fileCount != shown.fileCount
             || finishedCount != shown.finishedCount || totalBytes != shown.totalBytes || posterIDs != shown.posterIDs {
             return true
         }
@@ -105,7 +110,7 @@ public struct DownloadActivityBatch: Codable, Equatable, Sendable {
         let lead = counted.first { $0.state == .transferring } ?? counted.first { $0.state != .ready } ?? counted[0]
         let names = Self.names(counted, lead: lead)
         let content = DownloadActivityContent(
-            phase: phase, title: names.title, detail: names.detail,
+            phase: phase, wait: phase == .waiting ? lead.wait ?? .wifi : nil, title: names.title, detail: names.detail,
             fileCount: counted.count, finishedCount: counted.count { $0.state == .ready },
             totalBytes: total, fraction: fraction,
             projection: phase == .downloading ? projection(received: received, total: total, fraction: fraction, now: now) : nil,
@@ -128,7 +133,9 @@ public struct DownloadActivityBatch: Codable, Equatable, Sendable {
 
     private static func phase(_ members: [DownloadRecord], isStalled: (UUID) -> Bool) -> DownloadActivityContent.Phase {
         let live = members.filter { isLive($0, isStalled: isStalled) }
-        if live.contains(where: { $0.state != .waiting }) { return .downloading }
+        // iOS starts the next try with the app suspended, so a card that says
+        // "trying again" would still say it while the file arrives.
+        if live.contains(where: { $0.state != .waiting || $0.wait == .retry }) { return .downloading }
         if !live.isEmpty { return .waiting }
         if members.contains(where: { $0.state == .paused || $0.state == .waiting }) { return .paused }
         return members.contains { $0.state == .failed } ? .failed : .finished

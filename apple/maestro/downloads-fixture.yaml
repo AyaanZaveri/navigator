@@ -62,5 +62,5 @@ env:
 # Play appears when the file is ready.
 - extendedWaitUntil:
     visible:
-      id: downloaded-title-play
+      id: title-play
     timeout: 60000

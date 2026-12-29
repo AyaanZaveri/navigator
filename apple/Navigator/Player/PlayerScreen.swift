@@ -70,7 +70,12 @@ struct PlayerScreen: View {
     private func advance(from old: PlayerModel, to next: PreparedEpisode) {
         guard old === model, let run else { return }
         old.close(advancing: true)
+        #if os(iOS)
+        let request = next.download.map { PlaybackRequest(download: $0) }
+            ?? PlaybackRequest(item: next.item, mediaSourceID: next.mediaSourceID)
+        #else
         let request = PlaybackRequest(item: next.item, mediaSourceID: next.mediaSourceID)
+        #endif
         let model = PlayerModel(request: request, appModel: appModel, run: run, prepared: next)
         wire(model)
         withAnimation(PlayerStyle.ease(0.24)) { self.model = model }

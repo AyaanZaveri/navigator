@@ -486,27 +486,9 @@ struct TitleScreen: View {
             if showsSections, model.isSeries, !model.seasons.isEmpty {
                 episodeRail(metrics: metrics)
             }
-            if showsLowerSections { lowerSections(metrics: metrics) }
-        }
-    }
-
-    @ViewBuilder
-    private func lowerSections(metrics: LayoutMetrics) -> some View {
-        if let cast = model.details?.cast, !cast.isEmpty {
-            CastRail(people: cast, metrics: metrics)
-        }
-        // the movie's collection, then titles like it, as on the web app.
-        if let collection = model.collection {
-            CollectionRail(collection: collection, metrics: metrics)
-        }
-        // a title the library turns out to have gets the library's own list.
-        if !model.related.isEmpty {
-            RelatedRail(items: model.related, metrics: metrics)
-        } else if !model.relatedCatalog.isEmpty, access != .checking {
-            RelatedRail(catalog: model.relatedCatalog, metrics: metrics)
-        }
-        if model.isSeries, let networks = model.details?.networks, !networks.isEmpty {
-            NetworkCredits(networks: networks, metrics: metrics)
+            if showsLowerSections {
+                TitleLowerSections(model: model, metrics: metrics, showsCatalog: access != .checking)
+            }
         }
     }
 
@@ -1030,6 +1012,37 @@ struct TitleToolbar: View {
                 .multilineTextAlignment(page.tablet ? .leading : .center)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("title-compact-name")
+        }
+    }
+}
+
+// MARK: Lower sections
+
+/// What stands under the actions and episodes of a title. The downloaded
+/// title page draws the same view, so both pages always list the same things.
+struct TitleLowerSections: View {
+    let model: TitleModel
+    let metrics: LayoutMetrics
+    /// False while the library is asked for the title, which has its own list.
+    var showsCatalog = true
+    var savedPhotos: [String: URL] = [:]
+
+    var body: some View {
+        if let cast = model.details?.cast, !cast.isEmpty {
+            CastRail(people: cast, metrics: metrics, savedPhotos: savedPhotos)
+        }
+        // the movie's collection, then titles like it, as on the web app.
+        if let collection = model.collection {
+            CollectionRail(collection: collection, metrics: metrics)
+        }
+        // a title the library turns out to have gets the library's own list.
+        if !model.related.isEmpty {
+            RelatedRail(items: model.related, metrics: metrics)
+        } else if !model.relatedCatalog.isEmpty, showsCatalog {
+            RelatedRail(catalog: model.relatedCatalog, metrics: metrics)
+        }
+        if model.isSeries, let networks = model.details?.networks, !networks.isEmpty {
+            NetworkCredits(networks: networks, metrics: metrics)
         }
     }
 }

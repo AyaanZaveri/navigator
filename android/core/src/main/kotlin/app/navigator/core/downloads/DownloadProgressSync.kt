@@ -29,7 +29,8 @@ public suspend fun JellyfinService.syncDownloadProgress(record: DownloadRecord) 
   val item = client.libraryApi.getItem(itemID, userID).content
   // the kotlin sdk decodes server dates into the device's zone as a LocalDateTime.
   val remote = item.userData?.lastPlayedDate?.jellyfinInstant()
-  if (remote != null && remote.isAfter(playedAt)) return
+  // either way the title page's saved details now hold an old position.
+  if (remote != null && remote.isAfter(playedAt)) return titleItems.clear()
   currentCoroutineContext().ensureActive()
 
   val update = UpdateUserItemDataDto(
@@ -40,6 +41,7 @@ public suspend fun JellyfinService.syncDownloadProgress(record: DownloadRecord) 
     playbackPositionTicks = if (record.isPlayed) 0L else PlaybackTicks.ticks(record.positionSeconds),
   )
   client.userDataApi.updateItemUserData(itemID, userID, update)
+  titleItems.clear()
 }
 
 /**

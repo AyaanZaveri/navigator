@@ -54,7 +54,7 @@ public enum DownloadArtwork: String, Codable, CaseIterable, Sendable {
     case logo
 
     /// The width to request from the server.
-    var maxWidth: Int {
+    public var maxWidth: Int {
         switch self {
         case .poster: 480
         case .still: 640
@@ -79,8 +79,18 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
     public var expectedBytes: Int64?
     public var receivedBytes: Int64 = 0
     public var bytesPerSecond: Double = 0
-    public var state: DownloadState = .queued
+    public var state: DownloadState = .queued {
+        // the reason belongs to the wait, so it goes when the wait does
+        didSet { if state != .waiting { wait = nil } }
+    }
+    /// Why the file does not move. Set only while `state` is `.waiting`.
+    public internal(set) var wait: DownloadWait?
+    /// Why the last try failed, as a sentence for people. Set while the file
+    /// has failed or waits for its next try.
     public var errorMessage: String?
+    /// When the file was saved. Nil before that, and for files that an older
+    /// version saved.
+    public internal(set) var finishedAt: Date?
     public let durationSeconds: Double?
     public let streams: [PlaybackStream]
     public let chapters: [PlaybackChapter]
@@ -128,11 +138,14 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, account, item, mediaSourceID, container, technicalLine, versionTitle
         case storedDelivery = "delivery"
-        case expectedBytes, receivedBytes, bytesPerSecond, state, errorMessage
+        case expectedBytes, receivedBytes, bytesPerSecond, state, wait, errorMessage, finishedAt
         case durationSeconds, streams, chapters, positionSeconds, isPlayed, createdAt
         case lastPlayedAt, progressSyncedAt, attempt, credentialDigest, retryCount
         case posterAvailable, artwork, subtitles, artworkTitle
     }
+
+    /// On its way with no help from you. A file that iOS stopped is not.
+    public var isLive: Bool { state.acceptsTransferEvents && wait != .interrupted }
 
     // The extension has no path separators or other user-supplied components.
     var mediaFileName: String {
@@ -171,6 +184,22 @@ public enum DownloadError: LocalizedError, Equatable, Sendable {
         case .emptyFile: "The server returned an empty file."
         case .unauthorized: "The server denied the download. Check your account."
         case .serverStatus(let status): "The server returned an error (\(status))."
+        }
+    }
+}
+
+extension DownloadError {
+    /// What a failed transfer says, in words that help you act.
+    static func message(for code: URLError.Code?) -> String {
+        switch code {
+        case .cannotConnectToHost?, .cannotFindHost?, .dnsLookupFailed?, .timedOut?: "Could not reach the server."
+        case .networkConnectionLost?, .notConnectedToInternet?: "The connection was lost."
+        case .secureConnectionFailed?, .serverCertificateUntrusted?, .serverCertificateHasBadDate?,
+             .serverCertificateNotYetValid?, .serverCertificateHasUnknownRoot?:
+            "Could not make a secure connection to the server."
+        case .cannotCreateFile?, .cannotWriteToFile?, .cannotOpenFile?, .cannotMoveFile?, .cannotCloseFile?:
+            "Could not save the file. Check your free storage."
+        default: "The download did not finish."
         }
     }
 }

@@ -118,6 +118,20 @@ struct PlaybackRequest: Identifiable, Hashable {
 }
 
 #if os(iOS)
+extension PlaybackRequest {
+    /// A saved file with its saved backdrop and logo, as the title page shows them.
+    @MainActor
+    init(download record: DownloadRecord) {
+        let downloads = DownloadManager.shared
+        let backdrop = downloads.artworkURL(for: record.id, kind: .backdrop)
+            ?? downloads.artworkURL(for: record.id, kind: .still)
+            ?? downloads.artworkURL(for: record.id)
+        let logo = downloads.artworkURL(for: record.id, kind: .logo)
+        self.init(item: record.item, mediaSourceID: record.mediaSourceID,
+                  artwork: backdrop.map { PlayerArtwork(backdrop: $0, logo: logo) }, downloadID: record.id)
+    }
+}
+
 /// What the live player opens: a channel and the list it came from.
 struct LiveRequest: Identifiable, Hashable {
     let channel: LiveChannel
@@ -134,6 +148,14 @@ struct RootView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
+
+    #if os(iOS)
+    /// Files that iOS stopped go on, and downloads with no saved facts get them.
+    private func continueDownloads() async {
+        await DownloadManager.shared.resumeInterrupted(service: model.service)
+        DownloadDetailsLoader.shared.fill(model)
+    }
+    #endif
 
     var body: some View {
         @Bindable var playback = playback
@@ -172,6 +194,7 @@ struct RootView: View {
             #if os(iOS)
             DownloadManager.shared.activate(account: model.service?.downloadAccount)
             DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
+            await continueDownloads()
             #endif
         }
         #if os(iOS)
@@ -185,7 +208,13 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
+                Task { await continueDownloads() }
             }
+        }
+        // the first try could not reach the server
+        .onChange(of: DownloadManager.shared.networkWait == nil) { _, hasNetwork in
+            guard hasNetwork, scenePhase == .active else { return }
+            Task { await continueDownloads() }
         }
         #endif
         .onChange(of: settings.channelLogoSource) { _, source in model.channelSource = source }

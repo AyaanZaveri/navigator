@@ -67,6 +67,10 @@ final class PlaybackPrefetch {
         prune()
         // play waits for these too, so they start with the lookup.
         service.sharedTrackPreferences()
+        #if os(iOS)
+        // play opens the saved file, so a stream for it would be wasted
+        if DownloadManager.shared.savedRecord(forItem: item.id, sourceID: sourceID) != nil { return }
+        #endif
         if entries[key] != nil { return }
         let name = item.name, source = sourceID ?? "default"
         Self.log.info("lookup start: \(name, privacy: .public) [\(source, privacy: .public)]")
@@ -240,6 +244,7 @@ final class NetworkConditions: @unchecked Sendable {
     private let lock = NSLock()
     private var constrained = false
     private var expensive = false
+    private var connected = true
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
@@ -247,6 +252,7 @@ final class NetworkConditions: @unchecked Sendable {
             self.lock.withLock {
                 self.constrained = path.isConstrained
                 self.expensive = path.isExpensive
+                self.connected = path.status == .satisfied
             }
         }
         monitor.start(queue: DispatchQueue(label: "navigator.prefetch.network", qos: .utility))
@@ -254,6 +260,8 @@ final class NetworkConditions: @unchecked Sendable {
 
     /// Low Data Mode is on.
     var isConstrained: Bool { lock.withLock { constrained } }
+    /// Some network is there. It may still not reach the server.
+    var isConnected: Bool { lock.withLock { connected } }
     /// Cellular or a personal hotspot.
     var isExpensive: Bool { lock.withLock { expensive } }
 }

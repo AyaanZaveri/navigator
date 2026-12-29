@@ -26,7 +26,7 @@ struct DownloadsSettingsSection: View {
         } header: {
             ListHeader("Downloads")
         } footer: {
-            ListFooter("Downloads use Wi-Fi and pause on a low data connection.")
+            ListFooter("Downloads use Wi-Fi. They wait on cellular, on a personal hotspot and in Low Data Mode.")
         }
         .groupedRows()
         .task(id: saved.count) { availableBytes = Self.availableCapacity() }

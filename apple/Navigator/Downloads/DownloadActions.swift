@@ -1,6 +1,7 @@
 #if os(iOS)
 import NavigatorKit
 import SwiftUI
+import UIKit
 
 // parity: downloads.background
 extension AppModel {
@@ -32,6 +33,7 @@ extension DownloadManager {
                metadata: MetadataClient? = nil) async throws {
         let plan = try await service.downloadPlan(for: item, mediaSourceID: sourceID, metadata: metadata)
         try enqueue(plan)
+        DownloadDetailsLoader.shared.fill()
     }
 
     /// Resumes or retries with a freshly signed request. A sample in the
@@ -41,6 +43,37 @@ extension DownloadManager {
         guard let service else { throw DownloadResumeError.signedOut }
         let request = try await service.downloadRequest(for: record)
         try resume(record.id, request: request)
+    }
+
+    /// Pauses every file of a title that is on its way.
+    func pause(_ title: DownloadTitle) {
+        for record in title.pending where DownloadRingAction(record, canResume: canResume(record.id)) == .pause {
+            pause(record.id)
+        }
+    }
+
+    /// Resumes or retries every file of a title that stands still. One file
+    /// that cannot start does not hold back the rest; its error comes last.
+    func resume(_ title: DownloadTitle, service: JellyfinService?) async throws {
+        var failure: (any Error)?
+        for record in title.pending where DownloadRingAction(record, canResume: canResume(record.id)) == .resume {
+            do { try await resume(record, service: service) } catch { failure = failure ?? error }
+        }
+        if let failure { throw failure }
+    }
+
+    /// Goes on with the files that iOS stopped, such as when you force quit
+    /// the app. You did not pause them, so you do not have to resume them.
+    /// A file that cannot start stays as it is until the next time.
+    func resumeInterrupted(service: JellyfinService?) async {
+        guard let service, !isPreviewing else { return }
+        let stopped = await interruptedRecords()
+        // iOS can start the app with nobody looking. a force quit means stop until you come
+        // back, and the "Paused" card it left cannot change from there
+        guard UIApplication.shared.applicationState != .background else { return }
+        for record in stopped where isStalled(record.id) {
+            try? await resume(record, service: service)
+        }
     }
 }
 
@@ -94,6 +127,31 @@ struct DownloadFinishHaptic: View {
                     : "\(ready.count) downloads finished").post()
             }
             .accessibilityHidden(true)
+    }
+}
+
+/// A title's menu buttons: pause while files move, and resume or retry the
+/// ones that stand still. Both show when a title has both.
+struct DownloadTransferButtons: View {
+    let title: DownloadTitle
+    let pause: () -> Void
+    let resume: () -> Void
+
+    @Environment(DownloadManager.self) private var downloads
+
+    var body: some View {
+        let actions = title.pending.map { ($0, DownloadRingAction($0, canResume: downloads.canResume($0.id))) }
+        let moving = actions.count { $0.1 == .pause }
+        let stopped = actions.filter { $0.1 == .resume }.map(\.0)
+        if moving > 0 {
+            Button(moving == 1 ? "Pause download" : "Pause downloads", systemImage: "pause.fill", action: pause)
+        }
+        if !stopped.isEmpty {
+            let retries = stopped.contains { $0.state == .failed }
+            Button(retries ? (stopped.count == 1 ? "Retry download" : "Retry downloads")
+                       : (stopped.count == 1 ? "Resume download" : "Resume downloads"),
+                   systemImage: retries ? "arrow.clockwise" : "arrow.down.circle", action: resume)
+        }
     }
 }
 

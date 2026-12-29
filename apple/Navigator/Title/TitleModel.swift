@@ -67,6 +67,11 @@ final class TitleModel {
     private var providerIsSaved = false
     /// A catalog page's provider has not answered yet, so a logo may come.
     private var awaitsCatalog: Bool
+    /// The facts on screen are the ones saved with a download. They have no
+    /// episodes or related titles, so they never replace a full saved page.
+    private var isDownloadCopy = false
+    /// The server answered during this visit, so the watched state is current.
+    private(set) var reachedServer = false
 
     /// A season picked in the season menu.
     var chosenSeason: Int?
@@ -292,9 +297,9 @@ final class TitleModel {
         usesLibraryMetadata = metadata.usesLibraryMetadata
         let scope = StartupCache.Scope(session: service.session)
         let revision = metadata.titleRevision
-        if details == nil,
+        if details == nil || isDownloadCopy,
            let saved = await StartupCache.shared.libraryTitle(id: summary.id, scope: scope, titleRevision: revision),
-           details == nil, !Task.isCancelled {
+           details == nil || isDownloadCopy, !Task.isCancelled {
             restore(saved)
         }
         // parity: title.recommendations
@@ -329,6 +334,7 @@ final class TitleModel {
     }
 
     private func restore(_ snapshot: LibraryTitleSnapshot) {
+        isDownloadCopy = false
         details = snapshot.details
         seasons = snapshot.seasons
         episodesBySeason = snapshot.episodesBySeason
@@ -342,13 +348,51 @@ final class TitleModel {
     /// Saves the loaded page for the next visit, after a load that reached
     /// the server.
     private func save(scope: StartupCache.Scope, revision: Int) {
-        guard !isCatalog, let details, !Task.isCancelled else { return }
+        guard !isCatalog, !isDownloadCopy, let details, !Task.isCancelled else { return }
+        #if os(iOS)
+        saveForDownload(scope: scope, revision: revision)
+        #endif
         let snapshot = LibraryTitleSnapshot(details: details, seasons: seasons, episodesBySeason: episodesBySeason,
                                             resume: resume, related: related, collection: collection)
         LibraryTitleMemory.store(snapshot, id: summary.id, revision: revision)
         let id = summary.id
         Task { try? await StartupCache.shared.saveLibraryTitle(snapshot, id: id, scope: scope, titleRevision: revision) }
     }
+
+    #if os(iOS)
+    // parity: downloads.offline-title
+    /// Draws the facts saved with a download, when nothing newer is here.
+    func restore(_ saved: DownloadDetails, titleRevision: Int) {
+        guard details == nil else { return }
+        details = saved.details
+        seasons = saved.seasons
+        seasonFacts = saved.seasonFacts
+        isDownloadCopy = true
+        // facts from the metadata source before this one still beat an empty page. with no
+        // revision, `load` keeps them until the new source answers
+        loadedRevision = saved.titleRevision == titleRevision ? titleRevision : nil
+    }
+
+    /// A title with files keeps its facts beside them, with no end date.
+    private func saveForDownload(scope: StartupCache.Scope, revision: Int) {
+        let downloads = DownloadManager.shared
+        guard let details, !downloads.isPreviewing,
+              let title = DownloadTitle.title(id: summary.id, in: downloads.records),
+              title.lead.account.server == scope.server, title.lead.account.userID == scope.userID else { return }
+        let saved = DownloadDetails(id: title.id, titleRevision: revision, details: details, seasons: seasons, seasonFacts: seasonFacts)
+        let account = title.lead.account
+        Task { try? await DownloadDetailsStore.shared.save(saved, account: account) }
+    }
+
+    /// TMDB's facts for the seasons a download has, which a warm load skips.
+    func loadSeasonFacts(for title: DownloadTitle, service: JellyfinService, metadata: MetadataClient) async {
+        guard isSeries, let tmdbID else { return }
+        for season in Set(title.records.compactMap(\.item.seasonNumber)).sorted() {
+            await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
+        }
+        saveForDownload(scope: StartupCache.Scope(session: service.session), revision: metadata.titleRevision)
+    }
+    #endif
 
     /// One publish per source: the server's details alone (Jellyfin), or
     /// together with the provider's title (Cinemeta or TMDB). The provider
@@ -374,6 +418,8 @@ final class TitleModel {
             guard !Task.isCancelled else { return }
             loaded.rottenTomatoesRating = details?.rottenTomatoesRating
             details = loaded
+            isDownloadCopy = false
+            reachedServer = true
             loadFailed = false
         } catch {
             if details == nil && !Task.isCancelled { loadFailed = true }

@@ -11,6 +11,8 @@ The store name is "Navigator: Video Player", because another app has the name "N
 3. In [Identifiers](https://developer.apple.com/account/resources/identifiers/list), register the App ID `app.navigator.apple`.
 4. In App Store Connect, open Apps and make a new iOS app with that bundle ID.
 
+The app and its Live Activity share the App Group `group.app.navigator.apple`. The script lets Xcode add it to the account during the next upload. If signing fails with an App Groups error, register the group in [Identifiers](https://developer.apple.com/account/resources/identifiers/list/applicationGroup) and add it to `app.navigator.apple` and `app.navigator.apple.downloadactivity`.
+
 ## Upload a build
 
 ```sh
