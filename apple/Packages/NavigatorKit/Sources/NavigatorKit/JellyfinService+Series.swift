@@ -98,7 +98,7 @@ public struct SeriesEpisode: Identifiable, Hashable, Codable, Sendable {
     public let lastEpisodeNumber: Int
     public let image: ImageRef?
     public let releaseDate: Date?
-    public private(set) var userData: LibraryUserData
+    public internal(set) var userData: LibraryUserData
     public let durationSeconds: Double
     public let isPlayable: Bool
 
