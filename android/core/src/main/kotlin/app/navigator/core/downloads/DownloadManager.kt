@@ -42,6 +42,7 @@ import okhttp3.Call
 import okhttp3.CookieJar
 import okhttp3.Headers
 import okhttp3.Headers.Companion.toHeaders
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -96,7 +97,29 @@ public class DownloadManager(
       return date?.let { max(0.0, secondsBetween(Instant.now(), it)) }
     }
 
-    private suspend fun sidecarData(session: OkHttpClient, request: Request, limit: Int): ByteArray? =
+    /**
+     * Where a picture's redirect may lead, or null to refuse it. Some servers,
+     * such as AIOStreams, keep no images: they answer every image request with
+     * a redirect to TMDB, Metahub or another public host. Another host gets a
+     * new request with nothing from the first one, so the account's token
+     * never leaves its server.
+     */
+    internal fun artworkRedirect(server: String, request: Request, next: HttpUrl, width: Int): Request? {
+      if (DownloadValidation.sameOrigin(server, next.toString())) return request.newBuilder().url(next).build()
+      val clean = Request.Builder().url(ArtworkURL.saved(next.toString(), width)).build()
+      return clean.takeIf { isAllowedArtworkRequest(server, it) }
+    }
+
+    /**
+     * [redirect] decides where a redirect may lead. Without it, the answer
+     * must come from the origin that was asked.
+     */
+    private suspend fun sidecarData(
+      session: OkHttpClient,
+      request: Request,
+      limit: Int,
+      redirect: ((Request, HttpUrl) -> Request?)? = null,
+    ): ByteArray? =
       withContext(Dispatchers.IO) {
         // Stream small metadata responses with a hard upper bound, never
         // hold an unbounded response in memory.
@@ -106,18 +129,25 @@ public class DownloadManager(
           var response = session.send(current)
           var hops = 0
           // the sidecar client follows no redirect by itself. like the swift delegate,
-          // a metadata request may only redirect within its own server origin.
+          // a subtitle may only redirect within its own server origin.
           while (response.code in downloadRedirectCodes && hops < maximumRedirects) {
             val next = response.header("Location")?.let { current.url.resolve(it) }
-            if (next == null || !DownloadValidation.sameOrigin(origin, next)) break
+            if (next == null) break
+            val following = if (redirect != null) {
+              redirect(current, next)
+            } else {
+              current.newBuilder().url(next).build().takeIf { DownloadValidation.sameOrigin(origin, next) }
+            }
+            if (following == null) break
             response.close()
-            current = current.newBuilder().url(next).build()
+            current = following
             response = session.send(current)
             hops += 1
           }
           response.use { http ->
             val length = http.body.contentLength()
-            if (http.code != 200 || !DownloadValidation.sameOrigin(origin, http.request.url) || length > limit) {
+            val expected = redirect != null || DownloadValidation.sameOrigin(origin, http.request.url)
+            if (http.code != 200 || !expected || length > limit) {
               return@withContext null
             }
             val data = ByteArrayOutputStream(min(limit.toLong(), max(0L, length)).toInt())
@@ -986,7 +1016,9 @@ public class DownloadManager(
           if (!isActive || synchronized(lock) { ownRecord(id) } == null) return@launch
           val request = plan.artworkRequests[kind] ?: continue
           if (!isAllowedArtworkRequest(plan.account.server, request)) continue
-          val data = sidecarData(sidecarSession, request, limit = 4 * 1024 * 1024) ?: continue
+          val data = sidecarData(sidecarSession, request, limit = 8 * 1024 * 1024) { from, next ->
+            artworkRedirect(plan.account.server, from, next, kind.maxWidth)
+          } ?: continue
           if (!isActive || !isImage(data)) continue
           synchronized(lock) {
             var record = ownRecord(id) ?: return@synchronized

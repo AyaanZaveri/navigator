@@ -2,7 +2,8 @@
 """Local Jellyfin-shaped server for testing original-file downloads.
 
 Generates two distinct synthetic MP4s using FFmpeg. Binds only to loopback.
-No real Jellyfin credentials, library content or remote requests are used.
+No real Jellyfin credentials or library content are used. With
+--redirect-images, the client loads its pictures from a public host.
 """
 import argparse
 import hashlib
@@ -34,6 +35,12 @@ FACTS = {
     ],
 }
 TOKEN = "navigator-fixture-token"
+# where --redirect-images sends each kind of picture
+PUBLIC_IMAGES = {
+    "Primary": "https://images.metahub.space/poster/medium/tt4154796/img",
+    "Backdrop": "https://images.metahub.space/background/medium/tt4154796/img",
+    "Logo": "https://images.metahub.space/logo/medium/tt4154796/img",
+}
 DURATION = 20
 TICKS = DURATION * 10_000_000
 
@@ -80,7 +87,7 @@ def generate(directory, name, size, frequency):
 class FixtureServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, rate, directory, fast_until=0, fail_first=0):
+    def __init__(self, port, rate, directory, fast_until=0, fail_first=0, redirect_images=False):
         super().__init__(("127.0.0.1", port), FixtureHandler)
         self.payloads = {
             PRIMARY: generate(directory, "primary", "640x360", 440).read_bytes(),
@@ -100,6 +107,9 @@ class FixtureServer(ThreadingHTTPServer):
         self.fast_until = fast_until / 100
         # downloads still to refuse with a 503, as a busy server does
         self.failures_left = fail_first
+        self.redirect_images = redirect_images
+        # the fixture has no logo of its own
+        self.image_tags = {"Primary": "fixture-poster"} | ({"Logo": "fixture-logo"} if redirect_images else {})
         self.user_data = {
             identifier: {"Key": "fixture-user-data", "Played": False, "PlaybackPositionTicks": 0,
                          "PlayCount": 0, "IsFavorite": False, "ItemId": identifier}
@@ -115,7 +125,7 @@ class FixtureServer(ThreadingHTTPServer):
         base = {
             "Id": identifier, "LocationType": "FileSystem", "IsFolder": identifier not in EPISODES,
             "ProductionYear": 2026, "UserData": dict(self.user_data[identifier]),
-            "ImageTags": {"Primary": "fixture-poster"}, "BackdropImageTags": ["fixture-backdrop"],
+            "ImageTags": self.image_tags, "BackdropImageTags": ["fixture-backdrop"],
         }
         if identifier == SHOW:
             return {**base, **FACTS, "Name": "Navigator fixture show", "Type": "Series",
@@ -139,7 +149,7 @@ class FixtureServer(ThreadingHTTPServer):
             "CanDownload": True, "IsFolder": False, "RunTimeTicks": TICKS,
             "Overview": "A synthetic video for offline playback testing.",
             "ProductionYear": 2026, "ProviderIds": {"Imdb": "tt99999999"},
-            "ImageTags": {"Primary": "fixture-poster"}, "BackdropImageTags": ["fixture-backdrop"],
+            "ImageTags": self.image_tags, "BackdropImageTags": ["fixture-backdrop"],
             "UserData": dict(self.user_data[PRIMARY]), "Chapters": [
                 {"Name": "Start", "StartPositionTicks": 0, "ImageDateModified": UNSET_DATE},
                 {"Name": "Second half", "StartPositionTicks": TICKS // 2, "ImageDateModified": UNSET_DATE},
@@ -292,6 +302,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
                     return self.reply(200, self.server.playback_info(identifier))
                 if segments[2] == "Download" and identifier in self.server.payloads:
                     return self.send_media(identifier)
+                if segments[2] == "Images" and len(segments) >= 4 and self.server.redirect_images and segments[3] in PUBLIC_IMAGES:
+                    return self.reply(302, b"", "text/plain", {"Location": PUBLIC_IMAGES[segments[3]]})
                 if segments[2] == "Images" and len(segments) >= 4 and segments[3] in ("Primary", "Backdrop"):
                     return self.reply(200, self.server.poster, "image/jpeg")
                 if segments[2].lower() == "userdata":
@@ -334,6 +346,8 @@ def main():
                         help="send each file up to this percent at full speed, then apply --rate")
     parser.add_argument("--fail-first", type=int, default=0, metavar="COUNT",
                         help="refuse this many downloads with a 503 before the first one works")
+    parser.add_argument("--redirect-images", action="store_true",
+                        help="answer image requests with a redirect to a public picture, as AIOStreams does (needs the internet)")
     args = parser.parse_args()
     if args.rate < 0:
         parser.error("Rate cannot be negative")
@@ -342,7 +356,7 @@ def main():
     if args.fail_first < 0:
         parser.error("--fail-first cannot be negative")
     with tempfile.TemporaryDirectory(prefix="navigator-offline-fixture-") as directory:
-        server = FixtureServer(args.port, args.rate, Path(directory), args.fast_until, args.fail_first)
+        server = FixtureServer(args.port, args.rate, Path(directory), args.fast_until, args.fail_first, args.redirect_images)
         print(f"Server: http://127.0.0.1:{server.server_port}; user: fixture; password: empty", flush=True)
         print(f"Title: {PRIMARY}; alternate: {ALTERNATE}; show: {SHOW}", flush=True)
         for identifier, payload in server.payloads.items():

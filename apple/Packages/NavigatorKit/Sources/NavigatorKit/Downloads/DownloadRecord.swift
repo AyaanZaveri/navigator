@@ -108,10 +108,17 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
     /// Saved artwork other than the poster. Optional so older manifests
     /// decode; they have only `posterAvailable`.
     var artwork: Set<DownloadArtwork>?
+    /// The metadata source the saved pictures came from
+    /// (`MetadataClient.titleRevision`), once every one of them arrived. Nil
+    /// while some are missing, and for older manifests.
+    public internal(set) var artworkRevision: Int?
+    /// Counts the times the pictures were replaced. It is part of their file
+    /// names, so no cache shows an old picture under the address of a new one.
+    var artworkVersion: Int?
     var subtitles: [SavedDownloadSubtitle] = []
     /// The provider title whose card art the Downloads card draws while
     /// online. Nil for library metadata and for older manifests.
-    public let artworkTitle: CatalogTitle?
+    public internal(set) var artworkTitle: CatalogTitle?
 
     init(plan: JellyfinDownloadPlan, id: UUID = UUID(), createdAt: Date = Date()) {
         self.id = id
@@ -141,7 +148,7 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
         case expectedBytes, receivedBytes, bytesPerSecond, state, wait, errorMessage, finishedAt
         case durationSeconds, streams, chapters, positionSeconds, isPlayed, createdAt
         case lastPlayedAt, progressSyncedAt, attempt, credentialDigest, retryCount
-        case posterAvailable, artwork, subtitles, artworkTitle
+        case posterAvailable, artwork, artworkRevision, artworkVersion, subtitles, artworkTitle
     }
 
     /// On its way with no help from you. A file that iOS stopped is not.

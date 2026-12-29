@@ -231,7 +231,7 @@ struct DownloadTransportTests {
         try store.prepareRecord(record.id)
         try Data(repeating: 42, count: 64).write(to: store.mediaURL(record))
         record.posterAvailable = true
-        try Data("poster".utf8).write(to: store.posterURL(record))
+        try Data("poster".utf8).write(to: store.artworkURL(record, kind: .poster))
         record.subtitles = [.init(streamIndex: 2, language: "en", title: "English", codec: "webvtt",
                                   isForced: false, isDefault: true)]
         try Data("WEBVTT\n".utf8).write(to: store.subtitleURL(record, index: 2))
