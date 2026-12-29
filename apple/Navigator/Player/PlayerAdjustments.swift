@@ -21,8 +21,8 @@ enum PlayerAdjustKind: Equatable {
 /// Brightness is the screen's own, so it goes back to the value from before
 /// the first swipe when the player closes or the app leaves the foreground.
 /// The player keeps the level the viewer chose and puts it back when the
-/// app or the player comes back, so the next swipe starts where the last
-/// one ended. Volume is the system media volume and stays, like the
+/// app or a player comes back within two hours, so the next swipe starts
+/// where the last one ended. Volume is the system media volume and stays, like the
 /// hardware buttons. It is set through a hidden `MPVolumeView`, which also
 /// keeps the system volume HUD away while the player draws its own. An
 /// output with a volume of its own ignores the system's, as some Bluetooth
@@ -44,6 +44,8 @@ final class PlayerAdjustments {
     /// volume a moment after the slider changes it, so a swipe that starts
     /// right after another one reads this instead.
     @ObservationIgnored private var lastVolume: (value: Double, at: TimeInterval)?
+    /// The last brightness this player set, and when, for the same reason.
+    @ObservationIgnored private var lastBrightness: (value: Double, at: TimeInterval)?
     // the view, not its slider: the system hides and lays out the slider
     // again when the audio output changes, so it is looked up for each change.
     @ObservationIgnored weak var volumeView: MPVolumeView?
@@ -58,21 +60,26 @@ final class PlayerAdjustments {
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored private var routeObserver: (any NSObjectProtocol)?
 
-    /// The brightness the viewer chose in a player, for the rest of the
-    /// app's run. Every player shares it, so a new episode keeps it too.
+    /// The brightness the viewer chose in a player. Every player shares it,
+    /// so a new episode keeps it too.
     private static var chosenBrightness: Double?
     /// The system brightness the player last gave back. If the screen no
     /// longer shows it, the viewer changed it outside the player (Control
     /// Center, Settings), and that choice wins over the player's.
     private static var restoredBrightness: Double?
+    /// When the player gave it back.
+    private static var restoredAt: Date?
 
     /// A full sweep takes three quarters of the video's height, so the whole
     /// range fits in one swipe that starts near either edge.
     static let travelFraction = 0.75
     /// The level shows this long after the finger lifts.
     static let lingerSeconds = 0.6
-    /// How long the volume this player set wins over the system's reading.
-    static let volumeSettleSeconds = 1.0
+    /// How long the value this player set wins over the system's reading.
+    static let settleSeconds = 1.0
+    /// How long a chosen brightness waits for the next player. The app can
+    /// stay in memory for days, and last night's dim screen is too dark at noon.
+    static let keepBrightnessSeconds = 2.0 * 60 * 60
 
     /// The engine on screen. The next episode's engine starts at full
     /// volume, so it takes over the level the last one had.
@@ -141,19 +148,26 @@ final class PlayerAdjustments {
 
     /// Gives the screen back the brightness it had before the first swipe.
     func restoreBrightness() {
-        guard let originalBrightness else { return }
-        Self.screen?.brightness = originalBrightness
+        // with no screen to set, keep the value: dropping it would leave the device dim.
+        guard let originalBrightness, let screen = Self.screen else { return }
+        screen.brightness = originalBrightness
         Self.restoredBrightness = originalBrightness
+        Self.restoredAt = .now
         self.originalBrightness = nil
+        lastBrightness = nil
     }
 
     /// Puts back the brightness the viewer chose, when the player opens or
     /// the app returns to the foreground with the player open.
     func reapplyChosenBrightness() {
         guard let chosen = Self.chosenBrightness, let screen = Self.screen else { return }
-        if originalBrightness == nil, let restored = Self.restoredBrightness, abs(Double(screen.brightness) - restored) > 0.05 {
-            Self.chosenBrightness = nil
-            return
+        if originalBrightness == nil, let restored = Self.restoredBrightness, let restoredAt = Self.restoredAt {
+            // a wall clock on purpose: it runs on while the device sleeps.
+            let away = Date.now.timeIntervalSince(restoredAt)
+            if abs(Double(screen.brightness) - restored) > 0.05 || away > Self.keepBrightnessSeconds {
+                Self.chosenBrightness = nil
+                return
+            }
         }
         if originalBrightness == nil { originalBrightness = Double(screen.brightness) }
         screen.brightness = chosen
@@ -162,9 +176,14 @@ final class PlayerAdjustments {
     private func current(_ kind: PlayerAdjustKind) -> Double {
         switch kind {
         case .brightness:
-            return Self.chosenBrightness ?? Double(Self.screen?.brightness ?? 0.5)
+            if let lastBrightness, ProcessInfo.processInfo.systemUptime - lastBrightness.at < Self.settleSeconds {
+                return lastBrightness.value
+            }
+            // the screen's own value, not the chosen one: auto-brightness moves on after a swipe. a bar
+            // that still stood at full on a screen the system had dimmed ignored every swipe up.
+            return Double(Self.screen?.brightness ?? 0.5)
         case .volume:
-            if let lastVolume, ProcessInfo.processInfo.systemUptime - lastVolume.at < Self.volumeSettleSeconds {
+            if let lastVolume, ProcessInfo.processInfo.systemUptime - lastVolume.at < Self.settleSeconds {
                 return lastVolume.value
             }
             return volume.heard(system: Self.systemVolume)
@@ -179,6 +198,7 @@ final class PlayerAdjustments {
             if originalBrightness == nil { originalBrightness = Double(screen.brightness) }
             screen.brightness = value
             Self.chosenBrightness = value
+            lastBrightness = (value, ProcessInfo.processInfo.systemUptime)
             return value
         case .volume:
             return applyVolume(value)
