@@ -118,6 +118,20 @@ struct PlaybackRequest: Identifiable, Hashable {
 }
 
 #if os(iOS)
+extension PlaybackRequest {
+    /// A saved file with its saved backdrop and logo, as the title page shows them.
+    @MainActor
+    init(download record: DownloadRecord) {
+        let downloads = DownloadManager.shared
+        let backdrop = downloads.artworkURL(for: record.id, kind: .backdrop)
+            ?? downloads.artworkURL(for: record.id, kind: .still)
+            ?? downloads.artworkURL(for: record.id)
+        let logo = downloads.artworkURL(for: record.id, kind: .logo)
+        self.init(item: record.item, mediaSourceID: record.mediaSourceID,
+                  artwork: backdrop.map { PlayerArtwork(backdrop: $0, logo: logo) }, downloadID: record.id)
+    }
+}
+
 /// What the live player opens: a channel and the list it came from.
 struct LiveRequest: Identifiable, Hashable {
     let channel: LiveChannel
