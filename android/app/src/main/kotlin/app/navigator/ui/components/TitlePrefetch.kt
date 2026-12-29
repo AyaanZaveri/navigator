@@ -34,12 +34,15 @@ import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlin.math.max
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * What a title page draws, so the page [TitlePrefetch] warms and the page
@@ -224,6 +227,10 @@ class TitlePrefetch {
   /** Library items found for catalog titles, per server. */
   private val libraryItems = HashMap<String, MediaItem>()
 
+  /** The questions to the server about one title that are still open. */
+  private val checks = HashMap<String, Deferred<LibraryAvailability>>()
+  private val checkSlots = Semaphore(CHECK_WIDTH)
+
   /** Catalog titles the library did not have when their card was on screen. */
   private val missing = HashSet<String>()
 
@@ -375,7 +382,13 @@ class TitlePrefetch {
     val found = async {
       request.item ?: run {
         val service = request.service ?: return@async null
-        catalog?.let { findLibraryItem(it, service) }
+        catalog?.let {
+          findLibraryItem(it, service) {
+            // a slow answer about one title must not keep the next one waiting.
+            provider.await()
+            detailsEnded()
+          }
+        }
       }
     }
 
@@ -427,10 +440,17 @@ class TitlePrefetch {
     loaded
   }
 
-  private suspend fun findLibraryItem(catalog: CatalogTitle, service: JellyfinService): MediaItem? {
+  private suspend fun findLibraryItem(catalog: CatalogTitle, service: JellyfinService, asksServer: suspend () -> Unit): MediaItem? {
     libraryItem(catalog, service)?.let { return it }
     // the index answers for every card at once. asking about one title at a time took a second each.
-    val availability = service.indexedAvailability(catalog)
+    var availability = service.indexedAvailability(catalog)
+    if (availability == LibraryAvailability.Missing) {
+      // servers that stream from add-ons list only a part of what they have. a page that trusted the list said
+      // "not in your library" until its own check found the title.
+      asksServer()
+      if (PlaybackPrefetch.shared?.isConstrained == true) return null
+      availability = checkSlots.withPermit { check(catalog, service) }
+    }
     remember(availability, catalog, service)
     val id = (availability as? LibraryAvailability.Available)?.itemID ?: return null
     val item = runCatchingCancellable { service.loadItem(id) }.getOrNull() ?: return null
@@ -446,7 +466,7 @@ class TitlePrefetch {
   suspend fun lookUp(title: CatalogTitle, service: JellyfinService, metadata: MetadataClient): LibraryLookup {
     libraryItem(title, service)?.let { return LibraryLookup.Found(it) }
     return runCatchingCancellable {
-      val availability = service.libraryAvailability(title)
+      val availability = check(title, service)
       remember(availability, title, service)
       when (availability) {
         LibraryAvailability.Missing -> LibraryLookup.Missing
@@ -458,6 +478,16 @@ class TitlePrefetch {
         }
       }
     }.getOrDefault(LibraryLookup.Failed)
+  }
+
+  /** Asks the server about one title. A page that opens while its card asks shares the answer. */
+  private suspend fun check(title: CatalogTitle, service: JellyfinService): LibraryAvailability {
+    val key = libraryKey(title, service)
+    checks[key]?.let { return it.await() }
+    val asked = scope.async { service.libraryAvailability(title) }
+    checks[key] = asked
+    asked.invokeOnCompletion { scope.launch { if (checks[key] === asked) checks.remove(key) } }
+    return asked.await()
   }
 
   private fun remember(availability: LibraryAvailability, title: CatalogTitle, service: JellyfinService) {
@@ -560,6 +590,9 @@ class TitlePrefetch {
      * slow pictures never keep the next title's details waiting.
      */
     private const val artWidth = 12
+
+    /** Cards asking the server about their own title at once. An open page never waits for one of these. */
+    private const val CHECK_WIDTH = 4
 
     /** Cards that appear within this time share one details request. */
     private const val GATHER_MILLIS = 40L

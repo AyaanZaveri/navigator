@@ -80,6 +80,9 @@ final class TitlePrefetch {
     /// Titles loading their art at once. Counted apart from the details, so
     /// slow pictures never keep the next title's details waiting.
     private static let artWidth = 12
+    /// Cards asking the server about their own title at once. An open page
+    /// never waits for one of these.
+    private static let checkWidth = 4
 
     private var queue: [Request] = []
     private var running: Set<String> = []
@@ -103,6 +106,10 @@ final class TitlePrefetch {
 
     /// Library items found for catalog titles, per server.
     private var libraryItems: [String: MediaItem] = [:]
+    /// The questions to the server about one title that are still open.
+    private var checks: [String: Task<LibraryAvailability, Never>] = [:]
+    private var checkSlots = checkWidth
+    private var checkWaiters: [CheckedContinuation<Void, Never>] = []
     /// Catalog titles the library did not have when their card was on screen.
     private var missing: Set<String> = []
     /// The backdrop each warmed page draws, decoded only when its card is
@@ -235,7 +242,13 @@ final class TitlePrefetch {
 
     /// False when the title's details did not load. Calls `detailsEnded`
     /// one time, when only the art is left.
-    private func run(_ request: Request, detailsEnded: () -> Void) async -> Bool {
+    private func run(_ request: Request, detailsEnded: @escaping () -> Void) async -> Bool {
+        var counted = true
+        func freeSlot() {
+            guard counted else { return }
+            counted = false
+            detailsEnded()
+        }
         // The plain logo needs only the IMDb ID, so it runs alongside.
         let knownTitle = request.catalog.flatMap { PlainLogoTitle(kind: $0.kind, imdbID: $0.id, tmdbID: $0.tmdbID) }
         let plain = Task { await Self.warmPlainLogo(knownTitle, request: request) }
@@ -250,7 +263,11 @@ final class TitlePrefetch {
         let found = Task { () -> MediaItem? in
             if let item = request.item { return item }
             guard let catalog, let service = request.service else { return nil }
-            return await self.findLibraryItem(catalog, service: service)
+            return await self.findLibraryItem(catalog, service: service) {
+                // a slow answer about one title must not keep the next one waiting.
+                _ = await provider.value
+                freeSlot()
+            }
         }
 
         // A title the library lacks opens as the catalog page: its art.
@@ -279,7 +296,7 @@ final class TitlePrefetch {
             }
             let details = model.loadedDetails
             loaded = details != nil
-            detailsEnded()
+            freeSlot()
             // beside the art: behind the backdrop's download it came too late for a quick tap.
             let glass = Task { if self.glass.contains(request.key) { await self.warmGlass(item, request: request) } }
             // a grid's item names no logo or backdrop. the page draws the details' ones.
@@ -292,7 +309,7 @@ final class TitlePrefetch {
             }
         } else {
             _ = await provider.value
-            detailsEnded()
+            freeSlot()
         }
         await catalogArt.value
         await requests.value
@@ -300,10 +317,19 @@ final class TitlePrefetch {
         return loaded
     }
 
-    private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService) async -> MediaItem? {
+    private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService, asksServer: () async -> Void) async -> MediaItem? {
         if let item = libraryItem(for: catalog, service: service) { return item }
         // the index answers for every card at once. asking about one title at a time took a second each.
-        let availability = await service.indexedAvailability(for: catalog)
+        var availability = await service.indexedAvailability(for: catalog)
+        if availability == .missing {
+            // servers that stream from add-ons list only a part of what they have. a page that trusted the list
+            // said "not in your library" until its own check found the title.
+            await asksServer()
+            guard !NetworkConditions.shared.isConstrained else { return nil }
+            await takeCheckSlot()
+            availability = await check(catalog, service: service)
+            freeCheckSlot()
+        }
         remember(availability, for: catalog, service: service)
         guard case let .available(id) = availability, let item = try? await service.loadItem(id: id) else { return nil }
         remember(item, for: catalog, service: service)
@@ -315,12 +341,35 @@ final class TitlePrefetch {
     /// finds what the index does not list yet.
     func lookUp(_ title: CatalogTitle, service: JellyfinService, metadata: MetadataClient) async -> LibraryLookup {
         if let item = libraryItem(for: title, service: service) { return .found(item) }
-        guard let availability = try? await service.libraryAvailability(for: title) else { return .failed }
+        let availability = await check(title, service: service)
         remember(availability, for: title, service: service)
         guard case let .available(id) = availability else { return availability == .missing ? .missing : .failed }
         guard let item = await TitleModel.prepare(id: id, for: title, service: service, metadata: metadata) else { return .failed }
         remember(item, for: title, service: service)
         return .found(item)
+    }
+
+    /// Asks the server about one title. A page that opens while its card asks
+    /// shares the answer.
+    private func check(_ title: CatalogTitle, service: JellyfinService) async -> LibraryAvailability {
+        let key = Self.libraryKey(title, service: service)
+        if let asked = checks[key] { return await asked.value }
+        let asked = Task { (try? await service.libraryAvailability(for: title)) ?? .unknown }
+        checks[key] = asked
+        defer { checks[key] = nil }
+        return await asked.value
+    }
+
+    private func takeCheckSlot() async {
+        if checkSlots > 0 {
+            checkSlots -= 1
+        } else {
+            await withCheckedContinuation { checkWaiters.append($0) }
+        }
+    }
+
+    private func freeCheckSlot() {
+        if checkWaiters.isEmpty { checkSlots += 1 } else { checkWaiters.removeFirst().resume() }
     }
 
     private func remember(_ availability: LibraryAvailability, for title: CatalogTitle, service: JellyfinService) {
