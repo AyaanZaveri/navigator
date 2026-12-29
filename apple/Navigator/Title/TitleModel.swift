@@ -71,9 +71,11 @@ final class TitleModel {
     /// A season picked in the season menu.
     var chosenSeason: Int?
     /// The episode the page was opened for (an episode route). Play starts
-    /// it until the page reloads after playback. Cards and Shuffle play an
-    /// episode without changing Play.
-    var selectedEpisode: EpisodeCoordinates?
+    /// it until an episode plays; then it is the one that stopped, or the
+    /// next one after a finished episode.
+    private(set) var selectedEpisode: EpisodeCoordinates?
+    /// The page moved Play itself when the player closed.
+    private var playMoved = false
     /// The card the rail scrolls to (episode route, Shuffle). Ordinary taps
     /// never move the rail.
     var railFocus: EpisodeCoordinates?
@@ -180,6 +182,36 @@ final class TitleModel {
         guard position > 0, duration > position else { return nil }
         return (position / duration, TimeLeftLabel(seconds: duration - position))
     }
+
+    // MARK: After the player closes
+
+    /// Play shows where the player stopped at once: it resumes the title or
+    /// episode that stopped, or starts the next episode after a finished one.
+    /// The server's copy follows in `reloadAfterPlayback`.
+    func playbackStopped(_ progress: WatchProgress) {
+        guard !isCatalog else { return }
+        if isSeries {
+            guard let change = progress.applied(to: episodesBySeason, seasons: seasons) else { return }
+            episodesBySeason = change.episodesBySeason
+            selectedEpisode = change.next?.coordinates
+        } else {
+            guard summary.id == progress.itemID, let details else { return }
+            self.details?.userData = details.userData.applying(progress)
+        }
+        playMoved = true
+    }
+
+    /// Reads the server's copy after playback. Play stays on what stopped
+    /// here; when this page could not tell, it follows the server's Next Up.
+    func reloadAfterPlayback(service: JellyfinService, metadata: MetadataClient) async {
+        if !playMoved { selectedEpisode = nil }
+        playMoved = false
+        await load(service: service, metadata: metadata, warmOnly: true)
+    }
+
+    /// Brings the saved page of the title that just stopped up to date, so
+    /// opening it again never shows the old position.
+    static func updateSaved(_ progress: WatchProgress) { LibraryTitleMemory.apply(progress) }
 
     // MARK: Watched
 
@@ -542,6 +574,12 @@ private enum LibraryTitleMemory {
         order.removeAll { $0 == id }
         order.append(id)
         while order.count > 240 { saved[order.removeFirst()] = nil }
+    }
+
+    static func apply(_ progress: WatchProgress) {
+        for (id, page) in saved {
+            if let snapshot = page.snapshot.applying(progress) { saved[id] = (page.revision, snapshot) }
+        }
     }
 
     static func markPrepared(id: String) { prepared[id] = .now }

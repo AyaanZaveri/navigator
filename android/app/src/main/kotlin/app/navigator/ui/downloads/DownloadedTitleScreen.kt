@@ -595,6 +595,7 @@ private fun DownloadedToolbar(
       fade = toolbar.paddingBottom.dp,
       target = blur,
       edge = HeaderEdge.hard,
+      overArtwork = true,
     )
     Box(
       Modifier

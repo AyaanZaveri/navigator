@@ -21,6 +21,9 @@ import app.navigator.core.TimeLeftLabel
 import app.navigator.core.TitleDetails
 import app.navigator.core.TitleFormat
 import app.navigator.core.TitlePerson
+import app.navigator.core.WatchProgress
+import app.navigator.core.applying
+import app.navigator.core.applyingTo
 import app.navigator.core.catalogSeasons
 import app.navigator.core.nextSeason
 import app.navigator.core.playEpisode
@@ -79,8 +82,8 @@ data class TitleState(
   val chosenSeason: Int? = null,
   /**
    * The episode the page was opened for (an episode route). Play starts it
-   * until the page reloads after playback. Cards and Shuffle play an
-   * episode without changing Play.
+   * until an episode plays; then it is the one that stopped, or the next
+   * one after a finished episode.
    */
   val selectedEpisode: EpisodeCoordinates? = null,
   /** The card the rail scrolls to (episode route, Shuffle). Ordinary taps never move the rail. */
@@ -215,6 +218,21 @@ data class TitleState(
 
   /** The synopsis, or null when there is none. */
   val overview: String? get() = (details?.overview ?: item.overview)?.takeIf { it.isNotEmpty() }
+
+  /**
+   * The state after a player closed, before the server's copy reloads: Play
+   * resumes the title or episode that stopped, or starts the next episode
+   * after a finished one. Null when [progress] is not about this page.
+   */
+  fun stopping(progress: WatchProgress): TitleState? {
+    if (isCatalog) return null
+    if (!isSeries) {
+      val details = details?.takeIf { summary.id == progress.itemID } ?: return null
+      return copy(details = details.copy(userData = details.userData.applying(progress)))
+    }
+    val change = progress.applyingTo(episodesBySeason, seasons) ?: return null
+    return copy(episodesBySeason = change.episodesBySeason, selectedEpisode = change.next?.coordinates)
+  }
 
   // MARK: snapshots
 

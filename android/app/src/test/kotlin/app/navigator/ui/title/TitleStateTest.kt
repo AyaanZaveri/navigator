@@ -15,6 +15,7 @@ import app.navigator.core.SeriesEpisode
 import app.navigator.core.SeriesSeason
 import app.navigator.core.TitleDetails
 import app.navigator.core.TitlePerson
+import app.navigator.core.WatchProgress
 import app.navigator.ui.navigation.TitleArtwork
 import java.time.Instant
 import kotlin.test.assertEquals
@@ -88,6 +89,41 @@ class TitleStateTest {
     episodes: Map<Int, List<SeriesEpisode>> = mapOf(1 to listOf(episode(1, 1), episode(1, 2)), 2 to listOf(episode(2, 1), episode(2, 2))),
     resume: SeriesEpisode? = null,
   ) = TitleState(summary = show, details = details(show), seasons = seasons.map { season(it) }, episodesBySeason = episodes, resume = resume)
+
+  // MARK: after the player closes
+
+  private fun stopped(id: String, position: Double, duration: Double = 2400.0) =
+    assertNotNull(WatchProgress.stopped(id, position = position, duration = duration))
+
+  @Test
+  fun `a movie shows where it stopped, and as watched at the end`() {
+    val state = TitleState(summary = movie, details = details(movie, position = 600.0))
+    val paused = assertNotNull(state.stopping(stopped("movie", position = 3000.0, duration = 6000.0)))
+    assertEquals(3000.0, paused.resumeSeconds)
+    assertEquals("50m left", paused.resumeProgress?.left?.label)
+    val finished = assertNotNull(state.stopping(stopped("movie", position = 5900.0, duration = 6000.0)))
+    assertNull(finished.resumeSeconds)
+    assertTrue(finished.isWatched)
+    assertNull(state.stopping(stopped("other", position = 3000.0, duration = 6000.0)))
+  }
+
+  @Test
+  fun `play stays on the episode that stopped, wherever next up is`() {
+    val state = series(resume = episode(2, 2))
+    val paused = assertNotNull(state.stopping(stopped("e1-1", position = 1200.0)))
+    assertEquals(EpisodeCoordinates(1, 1), paused.playEpisode?.coordinates)
+    assertEquals(1200.0, paused.resumeSeconds)
+    assertNull(state.stopping(stopped("e3-1", position = 1200.0)))
+  }
+
+  @Test
+  fun `a finished episode moves play to the next one, also into the next season`() {
+    assertEquals(EpisodeCoordinates(1, 2), series().stopping(stopped("e1-1", position = 2390.0))?.playEpisode?.coordinates)
+    assertEquals(EpisodeCoordinates(2, 1), series().stopping(stopped("e1-2", position = 2390.0))?.playEpisode?.coordinates)
+    // the next episode is not out yet, so the server decides.
+    val waiting = series(episodes = mapOf(1 to listOf(episode(1, 1), episode(1, 2, released = "2999-01-01T00:00:00Z"))))
+    assertNull(assertNotNull(waiting.stopping(stopped("e1-1", position = 2390.0))).selectedEpisode)
+  }
 
   // MARK: seasons and episodes
 

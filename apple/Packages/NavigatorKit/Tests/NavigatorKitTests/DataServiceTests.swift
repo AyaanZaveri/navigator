@@ -85,6 +85,12 @@ struct DataServiceTests {
         #expect(home.sections.last?.items.map(\.libraryItemID) == ["movie-41", "movie-42", "movie-43"])
         #expect(home.continueWatching.map(\.state) == [.resume, .nextUp])
         let next = try #require(home.continueWatching.last)
+        // the player closed on the next up episode: it leads the row at once, with its progress.
+        store.apply(WatchProgress(itemID: next.playableItem.id, positionSeconds: 300, durationSeconds: 1200, played: false))
+        let stopped = try #require(store.content?.continueWatching.first)
+        #expect(stopped.playableItem.id == next.playableItem.id)
+        #expect(stopped.progress == 0.25)
+        await store.refresh()
         try await store.removeFromContinueWatching(next)
         #expect(store.content?.continueWatching.map(\.state) == [.resume])
         let restored = HomeStore(library: library, metadata: metadata, cache: cache)

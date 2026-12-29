@@ -46,6 +46,20 @@ struct TitleLayoutTests {
         let square = TitleLayout.compactWordmark(safeWidth: 402, gutter: 16, roomy: false, aspect: 1.1, bounds: nil, leadingTablet: false)
         #expect(square.height == 44)
     }
+
+    @Test func compactWordmarkClearsAWideTrailingControl() {
+        // Ask and the picture in one 80-point pill, on a 448-point window.
+        let slot = TitleLayout.compactWordmark(safeWidth: 448, gutter: 16, roomy: false, aspect: 10, bounds: nil, leadingTablet: false, trailingControl: 80)
+        #expect(slot.inset == 108)
+        #expect(slot.width == 232)
+        // A control smaller than Back leaves the slot as it was.
+        let lone = TitleLayout.compactWordmark(safeWidth: 402, gutter: 16, roomy: false, aspect: 4, bounds: nil, leadingTablet: false, trailingControl: 40)
+        #expect(lone.inset == 76)
+        // A leading title clears Back only.
+        let tablet = TitleLayout.compactWordmark(safeWidth: 1032, gutter: 32, roomy: true, aspect: 2, bounds: nil, leadingTablet: true, trailingControl: 88)
+        #expect(tablet.inset == 92)
+        #expect(tablet.width == 280)
+    }
 }
 
 struct ArtworkToolbarTests {
@@ -138,6 +152,12 @@ struct CardLayoutTests {
 }
 
 struct EpisodeGlassTests {
+    @Test func countsTheCardsOnScreen() {
+        // One card and part of the next on phones, five on a big iPad.
+        #expect(EpisodeCardLayout(availableWidth: 402, fontScale: 1).visibleCards(availableWidth: 402) == 2)
+        #expect(EpisodeCardLayout(availableWidth: 1032, fontScale: 1).visibleCards(availableWidth: 1032) == 5)
+    }
+
     @Test func positionsMapOntoTheCard() {
         let end = 0.55
         #expect(EpisodeGlass.position(0, imageEnd: end) == 0)

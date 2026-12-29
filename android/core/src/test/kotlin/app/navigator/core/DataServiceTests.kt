@@ -103,6 +103,12 @@ class DataServiceTests {
       assertEquals(listOf<String?>(jf("movie-41"), jf("movie-42"), jf("movie-43")), home.sections.lastOrNull()?.items?.map { it.libraryItemID })
       assertEquals(listOf(ContinueWatchingEntry.State.resume, ContinueWatchingEntry.State.nextUp), home.continueWatching.map { it.state })
       val next = assertNotNull(home.continueWatching.lastOrNull())
+      // the player closed on the next up episode: it leads the row at once, with its progress.
+      store.apply(WatchProgress(next.playableItem.id, positionSeconds = 300.0, durationSeconds = 1200.0, played = false))
+      val stopped = assertNotNull(store.content.value?.continueWatching?.firstOrNull())
+      assertEquals(next.playableItem.id, stopped.playableItem.id)
+      assertEquals(0.25, stopped.progress)
+      store.refresh()
       store.removeFromContinueWatching(next)
       assertEquals(listOf(ContinueWatchingEntry.State.resume), store.content.value?.continueWatching?.map { it.state })
       val restored = HomeStore(library = library, metadata = metadata, cache = cache)

@@ -127,6 +127,9 @@ struct AccountPill: View {
     /// circle is concentric with the capsule's end.
     static let inset: CGFloat = 4
 
+    /// Two square slots with Ask, one without.
+    static func width(asks: Bool) -> CGFloat { AccountButton.size * (asks ? 2 : 1) }
+
     var body: some View {
         if let openAsk {
             pill(openAsk)

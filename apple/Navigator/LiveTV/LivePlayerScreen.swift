@@ -785,16 +785,24 @@ private struct LiveStatusText: View {
     let reduceMotion: Bool
 
     var body: some View {
-        Text(status.map { joins ? " · \($0.text)" : $0.text } ?? " ")
-            .playerFont(.metadata)
-            // a long channel name gets shorter, this never does.
-            .fixedSize()
-            .opacity(status == nil ? 0 : 1)
-            // leaves at once: the old channel's words would fade out under the new channel's name.
-            .animation(reduceMotion || status == nil ? nil : PlayerStyle.ease(0.18), value: status == nil)
-            .accessibilityLabel(status?.spoken ?? "")
-            .accessibilityIdentifier("live-player-quality")
-            .accessibilityHidden(status == nil)
+        HStack(spacing: 0) {
+            if joins, status != nil { Text(" · ").playerFont(.metadata) }
+            if case .connecting = status {
+                // the glint says that it is still trying. the words alone looked stuck.
+                ShimmerText(text: status?.text ?? "", playerFont: .metadata, color: .white.opacity(0.58), highlight: .white)
+            } else {
+                Text(status?.text ?? " ").playerFont(.metadata)
+            }
+        }
+        // a long channel name gets shorter, this never does.
+        .fixedSize()
+        .opacity(status == nil ? 0 : 1)
+        // leaves at once: the old channel's words would fade out under the new channel's name.
+        .animation(reduceMotion || status == nil ? nil : PlayerStyle.ease(0.18), value: status == nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status?.spoken ?? "")
+        .accessibilityIdentifier("live-player-quality")
+        .accessibilityHidden(status == nil)
     }
 }
 

@@ -165,6 +165,26 @@ public class HomeStore(
     remove(entry, since = request)
   }
 
+  /** Moves the title that just stopped to the front of Continue Watching, or takes it out once watched. */
+  // the refresh after the player's last report brings the server's list.
+  public fun apply(progress: WatchProgress) {
+    if (!isActive) return
+    val current = _content.value ?: return
+    val entry = current.continueWatching.firstOrNull { it.playableItem.id == progress.itemID } ?: return
+    if (_isRefreshing.value) {
+      // it may have read the list from before this.
+      generation += 1
+      _isRefreshing.value = false
+    }
+    val others = current.continueWatching.filterNot { it.id == entry.id }
+    val stopped = entry.copy(
+      state = ContinueWatchingEntry.State.resume,
+      positionSeconds = progress.positionSeconds,
+      durationSeconds = progress.durationSeconds,
+    )
+    _content.value = current.copy(continueWatching = if (progress.played) others else listOf(stopped) + others)
+  }
+
   private suspend fun remove(entry: ContinueWatchingEntry, since: Int) {
     // An in-flight refresh may have fetched the old resume list.
     if (_isRefreshing.value || generation != since) {

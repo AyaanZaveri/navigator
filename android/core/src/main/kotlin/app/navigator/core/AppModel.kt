@@ -9,6 +9,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -75,6 +78,11 @@ public class AppModel(
    * sent, so open title pages can reload what Play continues.
    */
   public val watchProgressRevision: StateFlow<Int> = _watchProgressRevision.asStateFlow()
+
+  private val _watchProgress = MutableSharedFlow<WatchProgress>(extraBufferCapacity = 8)
+
+  /** Where each title stopped, the moment its player closes and before the server knows. */
+  public val watchProgress: SharedFlow<WatchProgress> = _watchProgress.asSharedFlow()
 
   /** Skip segment actions, online skip timings and the still watching check. */
   public val playbackPreferences: PlaybackPreferences = PlaybackPreferences(defaults)
@@ -275,6 +283,12 @@ public class AppModel(
     _phase.value = Phase.signedOut
     previousHome.clear()
     current?.signOut()
+  }
+
+  /** Call as the player closes, so Continue Watching and open title pages show where it stopped at once. */
+  public fun playbackStopped(progress: WatchProgress) {
+    _homeStore.value.apply(progress)
+    _watchProgress.tryEmit(progress)
   }
 
   /** Call after the player's final progress report reaches the server. */

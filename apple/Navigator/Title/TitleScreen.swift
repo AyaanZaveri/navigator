@@ -36,6 +36,8 @@ struct TitleScreen: View {
     @Environment(AppRouter.self) private var router
     // a regular width ipad shows the floating tab bar, whose row back joins.
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Whether the account pill holds Ask, which makes it wider.
+    @Environment(\.openAskNavigator) private var openAsk
     @Environment(PlaybackController.self) private var playback
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
@@ -135,7 +137,8 @@ struct TitleScreen: View {
             let metrics = LayoutMetrics(container: proxy)
             let topInset = streams == nil ? proxy.safeAreaInsets.top : openTopInset
             let page = TitlePageGeometry(metrics: metrics, topInset: topInset, windowTopInset: windowTopInset,
-                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis)
+                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis,
+                                         trailingControl: TitleAccountControl.width(asks: openAsk != nil))
             ZStack(alignment: .top) {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -250,13 +253,7 @@ struct TitleScreen: View {
         .onChange(of: app.phase) {
             if app.phase == .signedIn { showsSignIn = false }
         }
-        // After playback, Play moves to where you stopped (the server's Next
-        // Up), not the episode the page was opened for.
-        .onChange(of: app.watchProgressRevision) {
-            guard !model.isCatalog, let service = app.service else { return }
-            model.selectedEpisode = nil
-            Task { await model.load(service: service, metadata: metadata, warmOnly: true) }
-        }
+        .modifier(TitleWatchProgress(model: model, metadata: metadata))
         .onAppear {
             if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }
         }
@@ -651,7 +648,7 @@ struct TitleScreen: View {
         var rail = EpisodeRail(
             model: model,
             metrics: metrics,
-            fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
+            fallback: EpisodeRail.fallbackStill(model, service: app.service, scale: displayScale),
             play: playEpisode,
             selectSeason: selectSeason
         )
@@ -840,7 +837,8 @@ struct TitlePageGeometry {
     let wordmarkSlot: CGSize
     let compact: (inset: Double, width: Double, height: Double)
 
-    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, tabBarOnTop: Bool = false, logo: WordmarkAnalysis?) {
+    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, tabBarOnTop: Bool = false, logo: WordmarkAnalysis?,
+         trailingControl: CGFloat) {
         self.metrics = metrics
         self.topInset = topInset
         let width = Double(metrics.width)
@@ -855,7 +853,8 @@ struct TitlePageGeometry {
         toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet,
                                  windowTopInset: windowTop, tabBarOnTop: tabBarOnTop)
         wordmarkSlot = Wordmark.detailSize(availableWidth: Double(bodyWidth), roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds)
-        var compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet)
+        var compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet,
+                                                   trailingControl: Double(trailingControl))
         if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet, tabBarOnTop: tabBarOnTop) {
             // The compact title shares the row with the centered tab bar, so
             // it stops 12 points before the bar.
@@ -994,7 +993,7 @@ struct TitleToolbar: View {
             BackControl(action: back)
                 .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
-            // mirrors back: the compact title already keeps the same room on both sides. the account
+            // mirrors back: the compact title keeps this pill's room on both sides. the account
             // pill (ask and the profile picture, or the picture alone) sits here as on the tab roots,
             // so the account is one tap away on title pages too.
             TitleAccountControl()
@@ -1105,6 +1104,29 @@ private struct CollectionRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-collection")
+    }
+}
+
+// MARK: After playback
+
+/// Play shows where you stopped as the player closes. The server's copy
+/// follows its last report.
+// apart from the page's body, which is as long as the type checker takes.
+private struct TitleWatchProgress: ViewModifier {
+    let model: TitleModel
+    let metadata: MetadataClient
+
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.watchStops) {
+                if let progress = app.watchProgress { model.playbackStopped(progress) }
+            }
+            .onChange(of: app.watchProgressRevision) {
+                guard !model.isCatalog, let service = app.service else { return }
+                Task { await model.reloadAfterPlayback(service: service, metadata: metadata) }
+            }
     }
 }
 

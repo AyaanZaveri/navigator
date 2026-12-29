@@ -107,7 +107,7 @@ public struct TitleDetails: Hashable, Codable, Sendable {
     public let studios: [TitleCompany]
     public let people: [TitlePerson]
     public let chapters: [TitleChapter]
-    public let userData: LibraryUserData
+    public var userData: LibraryUserData
     public let isPlayable: Bool
     public var metadata: CatalogTitle?
     public var rottenTomatoesRating: Int?

@@ -82,7 +82,13 @@ struct HomeView: View {
             }
         }
         .onChange(of: playback.request) { previous, current in
-            guard previous != nil, current == nil, model.phase == .signedIn else { return }
+            // a downloaded title has no report to wait for.
+            guard previous?.downloadID != nil, current == nil, model.phase == .signedIn else { return }
+            Task { await model.homeStore.refresh() }
+        }
+        // the server has the player's last progress. at the close itself it still answers with the old position.
+        .onChange(of: model.watchProgressRevision) {
+            guard playback.request == nil, model.phase == .signedIn else { return }
             Task { await model.homeStore.refresh() }
         }
         #if os(iOS)
@@ -207,9 +213,6 @@ private struct HomeFeed: View {
                         .padding(.top, firstRailGap)
                         .padding(.bottom, 16)
                     }
-                    #if os(iOS)
-                    favoriteChannels
-                    #endif
                     catalogs(content.sections)
                 } else if store.error == nil {
                     HomeLoadingRails(metrics: metrics, resume: signedIn)
@@ -238,24 +241,6 @@ private struct HomeFeed: View {
             Text(removalError ?? "")
         }
     }
-
-    #if os(iOS)
-    /// The channels the viewer picked, and nothing for one who picked none.
-    /// The hero stays with movies and shows: a program that ends in ten
-    /// minutes is not something to feature.
-    @ViewBuilder private var favoriteChannels: some View {
-        if signedIn, let live = model.liveTV, live.isAvailable, !live.favorites.isEmpty {
-            MediaSection(title: "Favorite Channels", id: "live", metrics: metrics, items: live.favorites,
-                         gutter: metrics.homeRailGutter) { channel in
-                LiveChannelCard(channel: channel, width: LiveChannelCard.width(metrics), lineup: live.favorites)
-            }
-            .padding(.top, firstRailGap)
-            .padding(.bottom, 16)
-            // what is on changes while the app is away or on another tab.
-            .task { await live.refreshFavorites() }
-        }
-    }
-    #endif
 
     private var resumeEntries: [ContinueWatchingEntry] {
         store.content?.continueWatching.filter { $0.state == .resume && !leaving.contains($0.id) } ?? []

@@ -18,6 +18,9 @@ import UIKit
 /// - The logo the page will draw, decoded, and a lighter copy of its
 ///   backdrop, which is decoded and blurred when the card is pressed.
 /// - In light mode, the plain logo (`PlainLogos`).
+/// - For a show in the library, the stills of the episode cards its page
+///   opens with. A press makes their glass; the few titles of the Home
+///   hero have theirs made at once.
 ///
 /// Lazy grids and rails make only the cards near the screen, so a card that
 /// appears is about to be seen. Cards that appear together ask the server
@@ -51,6 +54,9 @@ final class TitlePrefetch {
         /// Also loads a provider's Rotten Tomatoes score and full cast. Off
         /// for a grid, where a long scroll would spend MDBList's daily limit.
         var extras = true
+        /// Also makes the first episode cards' glass. About 2 MB for each
+        /// show, so only for the few titles of the Home hero.
+        var glass = false
 
         var key: String {
             let id = item.map { "item:\($0.id)" } ?? catalog.map { "\($0.kind.rawValue):\($0.id)" } ?? ""
@@ -74,6 +80,9 @@ final class TitlePrefetch {
     /// Titles loading their art at once. Counted apart from the details, so
     /// slow pictures never keep the next title's details waiting.
     private static let artWidth = 12
+    /// Cards asking the server about their own title at once. An open page
+    /// never waits for one of these.
+    private static let checkWidth = 4
 
     private var queue: [Request] = []
     private var running: Set<String> = []
@@ -97,6 +106,10 @@ final class TitlePrefetch {
 
     /// Library items found for catalog titles, per server.
     private var libraryItems: [String: MediaItem] = [:]
+    /// The questions to the server about one title that are still open.
+    private var checks: [String: Task<LibraryAvailability, Never>] = [:]
+    private var checkSlots = checkWidth
+    private var checkWaiters: [CheckedContinuation<Void, Never>] = []
     /// Catalog titles the library did not have when their card was on screen.
     private var missing: Set<String> = []
     /// The backdrop each warmed page draws, decoded only when its card is
@@ -104,8 +117,18 @@ final class TitlePrefetch {
     private var backdrops: [String: (url: URL, size: CGSize)] = [:]
     /// The logos still loading for each title.
     private var logos: [String: URL] = [:]
+    /// The titles whose card asked for the episode cards' glass.
+    private var glass: Set<String> = []
 
     func request(_ request: Request) {
+        if request.glass {
+            glass.insert(request.key)
+            // a rail card of the same show may have loaded its page already, without the glass.
+            // one that is not loaded yet makes its glass at the end of `run`'s details.
+            if let item = request.item ?? request.catalog.flatMap({ libraryItem(for: $0, service: request.service) }) {
+                Task { await warmGlass(item, request: request) }
+            }
+        }
         guard add(request) else { return }
         gatherAndPump()
     }
@@ -177,6 +200,9 @@ final class TitlePrefetch {
         if let logo = logos[request.key] {
             Task { _ = await ImagePipeline.shared.wordmark(for: logo, urgent: true) }
         }
+        if let service = request.service, let item = request.item ?? request.catalog.flatMap({ libraryItem(for: $0, service: service) }) {
+            Task { await EpisodeRail.warmOpening(item, service: service, revision: request.revision, scale: request.scale, renders: true) }
+        }
     }
 
     /// The library item found for a catalog title on this server, so its
@@ -205,8 +231,8 @@ final class TitlePrefetch {
             Task {
                 // a title that failed gets another chance when its card appears again.
                 let loaded = await run(next) {
-                    loadingDetails -= 1
-                    pump()
+                    self.loadingDetails -= 1
+                    self.pump()
                 }
                 if loaded { finished.insert(next.key) }
                 running.remove(next.key)
@@ -216,7 +242,13 @@ final class TitlePrefetch {
 
     /// False when the title's details did not load. Calls `detailsEnded`
     /// one time, when only the art is left.
-    private func run(_ request: Request, detailsEnded: () -> Void) async -> Bool {
+    private func run(_ request: Request, detailsEnded: @escaping () -> Void) async -> Bool {
+        var counted = true
+        func freeSlot() {
+            guard counted else { return }
+            counted = false
+            detailsEnded()
+        }
         // The plain logo needs only the IMDb ID, so it runs alongside.
         let knownTitle = request.catalog.flatMap { PlainLogoTitle(kind: $0.kind, imdbID: $0.id, tmdbID: $0.tmdbID) }
         let plain = Task { await Self.warmPlainLogo(knownTitle, request: request) }
@@ -231,7 +263,11 @@ final class TitlePrefetch {
         let found = Task { () -> MediaItem? in
             if let item = request.item { return item }
             guard let catalog, let service = request.service else { return nil }
-            return await self.findLibraryItem(catalog, service: service)
+            return await self.findLibraryItem(catalog, service: service) {
+                // a slow answer about one title must not keep the next one waiting.
+                _ = await provider.value
+                freeSlot()
+            }
         }
 
         // A title the library lacks opens as the catalog page: its art.
@@ -260,9 +296,12 @@ final class TitlePrefetch {
             }
             let details = model.loadedDetails
             loaded = details != nil
-            detailsEnded()
+            freeSlot()
+            // beside the art: behind the backdrop's download it came too late for a quick tap.
+            let glass = Task { if self.glass.contains(request.key) { await self.warmGlass(item, request: request) } }
             // a grid's item names no logo or backdrop. the page draws the details' ones.
             await warmArt(artwork: request.artwork, details: details, item: details?.item ?? item, request: request)
+            await glass.value
             // A library title learns its IMDb ID from its details.
             if knownTitle == nil, let details {
                 await Self.warmPlainLogo(PlainLogoTitle(kind: item.kind == .series ? .series : .movie,
@@ -270,7 +309,7 @@ final class TitlePrefetch {
             }
         } else {
             _ = await provider.value
-            detailsEnded()
+            freeSlot()
         }
         await catalogArt.value
         await requests.value
@@ -278,10 +317,19 @@ final class TitlePrefetch {
         return loaded
     }
 
-    private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService) async -> MediaItem? {
+    private func findLibraryItem(_ catalog: CatalogTitle, service: JellyfinService, asksServer: () async -> Void) async -> MediaItem? {
         if let item = libraryItem(for: catalog, service: service) { return item }
         // the index answers for every card at once. asking about one title at a time took a second each.
-        let availability = await service.indexedAvailability(for: catalog)
+        var availability = await service.indexedAvailability(for: catalog)
+        if availability == .missing {
+            // servers that stream from add-ons list only a part of what they have. a page that trusted the list
+            // said "not in your library" until its own check found the title.
+            await asksServer()
+            guard !NetworkConditions.shared.isConstrained else { return nil }
+            await takeCheckSlot()
+            availability = await check(catalog, service: service)
+            freeCheckSlot()
+        }
         remember(availability, for: catalog, service: service)
         guard case let .available(id) = availability, let item = try? await service.loadItem(id: id) else { return nil }
         remember(item, for: catalog, service: service)
@@ -293,12 +341,35 @@ final class TitlePrefetch {
     /// finds what the index does not list yet.
     func lookUp(_ title: CatalogTitle, service: JellyfinService, metadata: MetadataClient) async -> LibraryLookup {
         if let item = libraryItem(for: title, service: service) { return .found(item) }
-        guard let availability = try? await service.libraryAvailability(for: title) else { return .failed }
+        let availability = await check(title, service: service)
         remember(availability, for: title, service: service)
         guard case let .available(id) = availability else { return availability == .missing ? .missing : .failed }
         guard let item = await TitleModel.prepare(id: id, for: title, service: service, metadata: metadata) else { return .failed }
         remember(item, for: title, service: service)
         return .found(item)
+    }
+
+    /// Asks the server about one title. A page that opens while its card asks
+    /// shares the answer.
+    private func check(_ title: CatalogTitle, service: JellyfinService) async -> LibraryAvailability {
+        let key = Self.libraryKey(title, service: service)
+        if let asked = checks[key] { return await asked.value }
+        let asked = Task { (try? await service.libraryAvailability(for: title)) ?? .unknown }
+        checks[key] = asked
+        defer { checks[key] = nil }
+        return await asked.value
+    }
+
+    private func takeCheckSlot() async {
+        if checkSlots > 0 {
+            checkSlots -= 1
+        } else {
+            await withCheckedContinuation { checkWaiters.append($0) }
+        }
+    }
+
+    private func freeCheckSlot() {
+        if checkWaiters.isEmpty { checkSlots += 1 } else { checkWaiters.removeFirst().resume() }
     }
 
     private func remember(_ availability: LibraryAvailability, for title: CatalogTitle, service: JellyfinService) {
@@ -345,6 +416,17 @@ final class TitlePrefetch {
             if !ImagePipeline.shared.isMissing(backdrop) { break }
         }
         await logoTask.value
+        // not for a grid, where a long scroll would ask the server to resize two pictures for every show in it.
+        if request.extras, !glass.contains(request.key), !NetworkConditions.shared.isConstrained, let service = request.service {
+            await EpisodeRail.warmOpening(item, service: service, revision: request.revision, scale: request.scale, renders: false)
+        }
+    }
+
+    /// Makes the glass of the episode cards a show's page opens with. Does
+    /// nothing before the page's first load is in memory.
+    private func warmGlass(_ item: MediaItem, request: Request) async {
+        guard !NetworkConditions.shared.isConstrained, let service = request.service else { return }
+        await EpisodeRail.warmOpening(item, service: service, revision: request.revision, scale: request.scale, renders: true)
     }
 
     private func startArt() {
@@ -374,8 +456,8 @@ final class TitlePrefetch {
 extension View {
     /// Gets a title page ready while this card is on screen. See
     /// `TitlePrefetch`. Pass the catalog title, the library item, or both.
-    func prefetchesTitle(_ catalog: CatalogTitle?, item: MediaItem? = nil, artwork: TitleArtwork? = nil) -> some View {
-        modifier(TitlePrefetchModifier(catalog: catalog, item: item, artwork: artwork))
+    func prefetchesTitle(_ catalog: CatalogTitle?, item: MediaItem? = nil, artwork: TitleArtwork? = nil, glass: Bool = false) -> some View {
+        modifier(TitlePrefetchModifier(catalog: catalog, item: item, artwork: artwork, glass: glass))
     }
 }
 
@@ -383,6 +465,7 @@ private struct TitlePrefetchModifier: ViewModifier {
     let catalog: CatalogTitle?
     let item: MediaItem?
     let artwork: TitleArtwork?
+    let glass: Bool
 
     @Environment(AppModel.self) private var app
     @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
@@ -398,8 +481,10 @@ private struct TitlePrefetchModifier: ViewModifier {
 
     private var request: TitlePrefetch.Request? {
         guard catalog != nil || item != nil else { return nil }
-        return TitlePrefetch.Request(catalog: catalog, item: item, artwork: artwork, app: app, seerr: seerr,
-                                     light: colorScheme == .light, scale: displayScale)
+        var request = TitlePrefetch.Request(catalog: catalog, item: item, artwork: artwork, app: app, seerr: seerr,
+                                            light: colorScheme == .light, scale: displayScale)
+        request.glass = glass
+        return request
     }
 }
 

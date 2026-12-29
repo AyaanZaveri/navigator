@@ -123,7 +123,9 @@ import app.navigator.ui.components.elasticBackdrop
 import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.focusRing
 import app.navigator.ui.components.homeItem
+import app.navigator.ui.components.libraryPageItem
 import app.navigator.ui.components.loadHomeDetail
+import app.navigator.ui.components.rememberTitlePrefetch
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
@@ -388,6 +390,9 @@ internal fun HeroCarousel(
       for (index in composed) {
         val entry = items[index]
         key(entry.id) {
+          // as every card below does: the details, seasons and episodes, before the tap.
+          val shown = merged(entry).title
+          rememberTitlePrefetch(entry.title, item = entry.libraryPageItem, artwork = remember(shown) { catalogTitleArtwork(shown) }, glass = true)
           ProgressiveArtwork(
             sources = ArtworkURL.hero(merged(entry).title),
             quality = ArtworkQuality.carousel,

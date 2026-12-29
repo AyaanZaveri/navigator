@@ -1,11 +1,5 @@
 package app.navigator.ui.home
 
-import androidx.lifecycle.compose.LifecycleStartEffect
-import app.navigator.core.LiveChannel
-import app.navigator.ui.live.LiveChannelActionsHost
-import app.navigator.ui.live.LiveChannelCard
-import app.navigator.ui.live.liveChannelCardWidth
-import app.navigator.ui.live.rememberLiveChannelActions
 import app.navigator.ui.theme.ControlMetrics
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
@@ -124,6 +118,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -222,11 +217,17 @@ fun HomeScreen() {
     }
   }
 
-  // closing the player sends its last progress; reload so Continue Watching matches.
-  LaunchedEffect(router) {
+  // the server has the player's last progress; reload so Continue Watching matches. at the close itself the
+  // server still answers with the old position. a downloaded title has no report to wait for.
+  LaunchedEffect(router, model) {
+    launch {
+      model.watchProgressRevision.drop(1).collect {
+        if (router.playback.request.value == null && model.phase.value == AppModel.Phase.signedIn) launch { model.homeStore.value.refresh() }
+      }
+    }
     var previous = router.playback.request.value
     router.playback.request.collect { current ->
-      if (previous != null && current == null && model.phase.value == AppModel.Phase.signedIn) {
+      if (previous?.downloadID != null && current == null && model.phase.value == AppModel.Phase.signedIn) {
         launch { model.homeStore.value.refresh() }
       }
       previous = current
@@ -323,22 +324,12 @@ private fun HomeStoreFeed(
   // parity: browse.live-tv
   val live by container.appModel.liveTV.collectAsStateWithLifecycle()
   val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true && signedIn
-  val favorites = live?.let { it.favorites.collectAsStateWithLifecycle().value }.orEmpty()
-  val channelActions = rememberLiveChannelActions()
   val router = LocalAppRouter.current
-  // what is on changes while the app is away, on another tab or in the player.
-  val watching by router.playback.live.collectAsStateWithLifecycle()
-  LifecycleStartEffect(live, hasLiveTV, watching == null) {
-    val refresh = live?.takeIf { hasLiveTV && watching == null }?.let { scope.launch { it.refreshFavorites() } }
-    onStopOrDispose { refresh?.cancel() }
-  }
 
   HomeFeed(
     content = content,
     error = error,
     signedIn = signedIn,
-    channels = if (hasLiveTV) favorites else emptyList(),
-    channelCard = { channel -> LiveChannelCard(channel, liveChannelCardWidth(metrics), lineup = favorites, actions = channelActions) },
     openLiveTV = if (hasLiveTV) ({ router.select(AppTab.liveTV) }) else null,
     metrics = metrics,
     leaving = leaving,
@@ -375,8 +366,6 @@ private fun HomeStoreFeed(
     holdSkeleton = holdContent,
   )
 
-  LiveChannelActionsHost(channelActions)
-
   removalError?.let { message ->
     AlertDialog(
       onDismissRequest = { removalError = null },
@@ -407,9 +396,6 @@ internal fun HomeFeed(
   elasticEnabled: Boolean = true,
   loadingResume: Boolean = signedIn,
   holdSkeleton: Boolean = false,
-  /** The channels the viewer picked. A viewer who picked none gets no row. */
-  channels: List<LiveChannel> = emptyList(),
-  channelCard: @Composable (LiveChannel) -> Unit = {},
   /** Null where the server has no live TV. */
   openLiveTV: (() -> Unit)? = null,
 ) {
@@ -518,22 +504,6 @@ internal fun HomeFeed(
               remove = { onRemove(entry) },
             )
           }
-        }
-      }
-      if (channels.isNotEmpty()) {
-        item(key = "live", contentType = "live") {
-          MediaSection(
-            title = stringResource(R.string.live_favorite_channels),
-            id = "live",
-            metrics = metrics,
-            items = channels,
-            key = { it.id },
-            contentType = { "channel" },
-            gutter = metrics.homeRailGutter,
-            modifier = Modifier
-              .elasticContent(overscroll)
-              .padding(top = firstRailGap, bottom = 16.dp),
-          ) { channel -> channelCard(channel) }
         }
       }
       itemsIndexed(sections, key = { _, section -> "section-${section.id}" }, contentType = { _, _ -> "rail" }) { index, section ->

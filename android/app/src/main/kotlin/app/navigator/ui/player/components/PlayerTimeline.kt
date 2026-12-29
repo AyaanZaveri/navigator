@@ -338,31 +338,34 @@ fun PlayerTimeline(
             }
             .width(previewSize.width.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(PlayerTimelineMetrics.previewGroupGap),
         ) {
           if (state.chapters.isNotEmpty()) {
-            val chapterTitle = PlayerTimelineMath.activeChapterIndex(state.chapters, scrubSecondTime)
-              ?.let { index ->
-                // number untitled chapters, so the scrub label matches the drawer, iOS and desktop.
-                state.chapters.getOrNull(index)?.title?.trim()?.ifEmpty { stringResource(R.string.player_chapter_number, index + 1) }
-              }
+            // before the first chapter, its title shows, as on ios.
+            val chapter = PlayerTimelineMath.activeChapterIndex(state.chapters, scrubSecondTime) ?: 0
             Crossfade(
-              targetState = chapterTitle,
+              targetState = chapter,
               animationSpec = if (reduceMotion) snap() else Motion.systemEaseOut(120),
               label = "scrub chapter title",
-            ) { title ->
-              if (title != null) {
+            ) { index ->
+              // number untitled chapters, so the scrub label matches the drawer, iOS and desktop.
+              val title = state.chapters.getOrNull(index)?.title?.trim()?.ifEmpty { stringResource(R.string.player_chapter_number, index + 1) }
+              // crossfade lines its contents up at the start and is as wide as the longest. at the full
+              // preview width each title stays centered, and none moves when the other one leaves.
+              Box(
+                Modifier
+                  .fillMaxWidth()
+                  // the gap sits inside the fading layer, which would cut the shadow off at the text's edge.
+                  .padding(top = 2.dp, bottom = PlayerTimelineMetrics.previewGroupGap),
+                contentAlignment = Alignment.Center,
+              ) {
                 Text(
-                  text = title,
+                  text = title.orEmpty(),
                   style = PlayerType.status.copy(shadow = textShadow(alpha = 0.65f, radius = 3.dp, offsetY = 1.dp)),
                   color = Color.White,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   textAlign = TextAlign.Center,
-                  modifier = Modifier.widthIn(max = previewSize.width.dp),
                 )
-              } else {
-                Spacer(Modifier.height(0.dp))
               }
             }
           }
@@ -380,6 +383,7 @@ fun PlayerTimeline(
           // separate glass time pill centered under the image; exact finger time in tabular figures.
           Box(
             Modifier
+              .padding(top = PlayerTimelineMetrics.previewGroupGap)
               .clip(CircleShape)
               .videoGlass(veil = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
               .padding(horizontal = 10.dp, vertical = 5.dp),

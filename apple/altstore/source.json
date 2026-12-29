@@ -21,6 +21,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.5.0",
+          "buildVersion": "8",
+          "date": "2026-12-28T21:17:10Z",
+          "localizedDescription": "Live TV shows one row for each channel, in the color of its logo, and you can choose a version in the player. Title pages open with their artwork, episodes and cast ready. Downloads show their progress on the Lock Screen and in the Dynamic Island.",
+          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.0/Navigator-iOS-0.5.0-unsigned.ipa",
+          "size": 39782581,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "0.4.0",
           "buildVersion": "5",
           "date": "2026-12-24T06:43:06Z",
@@ -66,11 +75,11 @@
           "minOSVersion": "18.0"
         }
       ],
-      "version": "0.4.0",
-      "versionDate": "2026-12-24T06:43:06Z",
-      "versionDescription": "Watch live TV from your Jellyfin server with a full guide, favorites, closed captions and up to 30 minutes of rewind. Seerr works without a TMDB token, and its requests show real download progress. On iPad, page titles share the tab bar's row.",
-      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-iOS-0.4.0-unsigned.ipa",
-      "size": 38336877,
+      "version": "0.5.0",
+      "versionDate": "2026-12-28T21:17:10Z",
+      "versionDescription": "Live TV shows one row for each channel, in the color of its logo, and you can choose a version in the player. Title pages open with their artwork, episodes and cast ready. Downloads show their progress on the Lock Screen and in the Dynamic Island.",
+      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.0/Navigator-iOS-0.5.0-unsigned.ipa",
+      "size": 39782581,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -80,6 +89,17 @@
     }
   ],
   "news": [
+    {
+      "title": "Navigator 0.5.0",
+      "identifier": "navigator-0.5.0",
+      "caption": "One row for each channel in Live TV, faster title pages, and downloads on the Lock Screen.",
+      "date": "2026-12-28T21:17:10Z",
+      "tintColor": "#0E8F84",
+      "imageURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/header.png",
+      "notify": false,
+      "url": "https://github.com/AyaanZaveri/navigator/releases/tag/mobile-v0.5.0",
+      "appID": "app.navigator.apple.prototype"
+    },
     {
       "title": "Navigator 0.4.0",
       "identifier": "navigator-0.4.0",

@@ -1228,6 +1228,7 @@ private fun StreamToolbar(
         fade = toolbar.paddingBottom.dp,
         target = blur,
         edge = HeaderEdge.hard,
+        overArtwork = true,
       )
     }
     Row(

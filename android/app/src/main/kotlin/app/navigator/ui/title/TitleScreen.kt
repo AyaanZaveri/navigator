@@ -96,6 +96,7 @@ import app.navigator.ui.ask.ReportAskContext
 import app.navigator.ui.ask.page
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.AccountPill
+import app.navigator.ui.components.accountPillWidth
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.BlurTarget
@@ -111,6 +112,7 @@ import app.navigator.ui.components.MetadataLine
 import app.navigator.ui.components.PlainLogoTitle
 import app.navigator.ui.components.PrefetchCardArtwork
 import app.navigator.ui.components.ProgressiveArtwork
+import app.navigator.ui.components.TitlePrefetch
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.blurTarget
@@ -119,6 +121,7 @@ import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.rememberElasticOverscroll
+import app.navigator.ui.components.rememberTitleRequests
 import app.navigator.ui.components.wideCardArt
 import app.navigator.ui.downloads.records
 import app.navigator.ui.downloads.rememberDownloadManager
@@ -220,7 +223,8 @@ internal fun TitlePage(
     appModel.artworkURL(person.image, points = points, scale = density) ?: person.publicImage
   }
   PrefetchTitleRails(state, castImageURL)
-  // after playback, play moves to where you stopped (the server's next up).
+  // play shows where you stopped as the player closes. the server's copy follows its last report.
+  LaunchedEffect(model) { appModel.watchProgress.collect { model.playbackStopped(it) } }
   val seenWatchRevision = remember { mutableIntStateOf(watchRevision) }
   LaunchedEffect(watchRevision) {
     if (watchRevision == seenWatchRevision.intValue) return@LaunchedEffect
@@ -491,7 +495,8 @@ internal fun TitlePageContent(
   LaunchedEffect(logoURL) {
     if (logo == null && logoURL != null) logo = pipeline?.wordmark(logoURL, urgent = true)
   }
-  val page = remember(metrics, topInset, logo) { TitlePageGeometry(metrics, topInset, logo) }
+  val accountWidth = accountPillWidth()
+  val page = remember(metrics, topInset, logo, accountWidth) { TitlePageGeometry(metrics, topInset, logo, trailingControl = accountWidth) }
   val scroll = rememberScrollState()
   val header = remember(scroll) { TitleHeaderState(scroll) }
   val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight, enabled = elasticEnabled)
@@ -575,7 +580,13 @@ internal fun TitlePageContent(
 // MARK: geometry
 
 /** Sizes for one layout of the title page (`TitlePageGeometry` in Swift). */
-internal class TitlePageGeometry(val metrics: LayoutMetrics, val topInset: Dp, logo: WordmarkAnalysis?) {
+internal class TitlePageGeometry(
+  val metrics: LayoutMetrics,
+  val topInset: Dp,
+  logo: WordmarkAnalysis?,
+  /** The width of the control across from Back. The Downloads page has none, so Back alone sets the room. */
+  trailingControl: Dp = 0.dp,
+) {
   private val width = metrics.width.value.toDouble()
   private val height = metrics.height.value.toDouble()
   val roomy: Boolean = TitleLayout.isRoomy(width)
@@ -600,6 +611,7 @@ internal class TitlePageGeometry(val metrics: LayoutMetrics, val topInset: Dp, l
     aspect = logo?.aspect,
     bounds = logo?.bounds,
     leadingTablet = tablet,
+    trailingControl = trailingControl.value.toDouble(),
   )
 }
 
@@ -807,6 +819,7 @@ private fun TitleToolbar(
       fade = toolbar.paddingBottom.dp,
       target = blur,
       edge = HeaderEdge.hard,
+      overArtwork = true,
     )
     Box(
       Modifier
@@ -1019,6 +1032,9 @@ private fun Modifier.raise(amount: Dp): Modifier = layout { measurable, constrai
 /** Cast photos decoded ahead. They are small, about 0.3 MB each. */
 private const val DECODED_PHOTOS = 24
 
+/** Pages of the collection's movies to get ready. A few collections have dozens. */
+private const val COLLECTION_PAGES = 10
+
 /**
  * Loads the pictures of the rails under the fold as soon as the page knows
  * them: the cast photos, the collection and "More like this". The rails are
@@ -1045,6 +1061,13 @@ private fun PrefetchTitleRails(state: TitleState, castImageURL: (TitlePerson, Fl
   LaunchedEffect(state.collection, wideWidth, density) {
     val parts = state.collection?.parts ?: return@LaunchedEffect
     CardArtWarmer.warmWide(parts.map { wideCardArt(it.title, it.backdrop, (wideWidth.value * density).toDouble()) }, wideWidth, density)
+  }
+  // every page of the collection, not only the cards on screen: people go through the movies in order.
+  val requests = rememberTitleRequests()
+  LaunchedEffect(state.collection, requests) {
+    for (part in state.collection?.parts.orEmpty().take(COLLECTION_PAGES)) {
+      TitlePrefetch.shared.request(requests.of(CatalogEntry(title = part.title)))
+    }
   }
   val posterWidth = metrics.posterWidth
   LaunchedEffect(state.related, posterWidth, density, service) {

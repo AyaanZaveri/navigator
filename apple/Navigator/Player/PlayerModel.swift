@@ -523,6 +523,13 @@ final class PlayerModel {
             SkipSegmentPlan.completesItem(position: $0.ended ? $0.duration : $0.position, duration: $0.duration, creditsStart: creditsStart)
         } == true
         closed = true
+        // first, so the page under the player shows it before its own reload.
+        if let sample = schedule.lastSample,
+           let stopped = WatchProgress.stopped(itemID: item.id, position: qualityResume?.position ?? sample.position,
+                                               duration: sample.duration, ended: sample.ended, markedPlayed: markPlayed) {
+            TitleModel.updateSaved(stopped)
+            appModel.playbackStopped(stopped)
+        }
         resetAutoChapters()
         secondarySubtitle.cancel()
         loop?.cancel()

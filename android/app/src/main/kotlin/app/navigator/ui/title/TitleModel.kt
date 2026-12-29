@@ -4,6 +4,10 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.navigator.ui.components.CardArtWarmer
+import app.navigator.core.ImageRef
+import app.navigator.core.EpisodeCardLayout
+import app.navigator.core.ArtworkSize
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogTitle
@@ -19,6 +23,8 @@ import app.navigator.core.SettingsStore
 import app.navigator.core.StartupCache
 import app.navigator.core.TitleDetails
 import app.navigator.core.TitleLayout
+import app.navigator.core.WatchProgress
+import app.navigator.core.applying
 import app.navigator.core.loadEpisodes
 import app.navigator.core.loadNextUpEpisode
 import app.navigator.core.loadRelatedItems
@@ -98,6 +104,9 @@ class TitleModel(
   /** The provider copy on screen came from this device or an earlier visit, so it still needs a refresh. */
   private var providerIsSaved = false
 
+  /** The page moved Play itself when the player closed. */
+  private var playMoved = false
+
   private var startKey: String? = null
   private var startJob: Job? = null
 
@@ -148,10 +157,21 @@ class TitleModel(
     }
   }
 
-  /** After playback, Play moves to where you stopped (the server's Next Up), not the episode the page opened for. */
+  /** Play shows where the player stopped at once. The server's copy follows in [reloadAfterPlayback]. */
+  fun playbackStopped(progress: WatchProgress) {
+    val stopped = current.stopping(progress) ?: return
+    playMoved = true
+    _state.value = stopped
+  }
+
+  /**
+   * Reads the server's copy after playback. Play stays on what stopped here;
+   * when this page could not tell, it follows the server's Next Up.
+   */
   fun reloadAfterPlayback(service: JellyfinService?, metadata: MetadataClient) {
     if (current.isCatalog || service == null) return
-    _state.update { it.copy(selectedEpisode = null) }
+    if (!playMoved) _state.update { it.copy(selectedEpisode = null) }
+    playMoved = false
     viewModelScope.launch { load(service, metadata, warmOnly = true) }
   }
 
@@ -521,6 +541,12 @@ internal object LibraryTitleMemory {
     saved[id] = revision to snapshot
   }
 
+  /** Brings the saved page of the title that just stopped up to date, so opening it again never shows the old position. */
+  @Synchronized
+  fun apply(progress: WatchProgress) {
+    for (entry in saved.entries) entry.value.second.applying(progress)?.let { entry.setValue(entry.value.first to it) }
+  }
+
   /** When `prepare` loaded a page that has not opened yet, in `System.nanoTime()`. */
   private val prepared = HashMap<String, Long>()
 
@@ -584,6 +610,29 @@ class TitlePageRules(private val settings: SettingsStore) : TitlePageWarmer {
 
   override fun logoSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?): List<String> =
     TitleArtworkRules.logoSources(artwork, details, item, service)
+
+  override suspend fun warmEpisodes(
+    item: MediaItem,
+    service: JellyfinService,
+    revision: Int,
+    window: DpSize,
+    density: Float,
+    fontScale: Float,
+    renders: Boolean,
+  ) {
+    if (item.kind != MediaKind.series) return
+    val snapshot = LibraryTitleMemory.saved(item.id)?.takeIf { it.first == revision }?.second ?: return
+    val state = TitleState.initial(item, episode = null, catalog = null, liked = false).restoring(snapshot)
+    val width = window.width.value.toDouble()
+    val layout = EpisodeCardLayout(availableWidth = width, fontScale = fontScale.toDouble())
+    // the same addresses as the page's (`TitleScreen`), so its cards find them.
+    fun sized(image: ImageRef?, points: Double): String? =
+      image?.let { service.imageURL(it, maxWidth = ArtworkSize.tier(points * density)) }
+    val fallback = sized(state.item.backdrop, points = 272.0)
+    val stills = state.seasonEpisodes.take(layout.visibleCards(availableWidth = width))
+      .mapNotNull { episodeStill(sized(it.image, layout.width), state.catalogEpisode(it), fallback) }
+    if (renders) warmGlass(stills, focus = 0, layout, density) else CardArtWarmer.warmImages(stills, memory = 0)
+  }
 
   override fun estimatedBackdropSize(window: DpSize): DpSize {
     val width = window.width.value.toDouble()

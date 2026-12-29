@@ -64,7 +64,11 @@ public object TitleLayout {
 
   /**
    * The collapsed header's logo slot. It clears the 48-point Back control
-   * and its 12-point gap on both sides so the logo stays centered. The
+   * and its 12-point gap, and keeps the same room on both sides so the
+   * logo stays centered. [trailingControl] is the width of the control
+   * across from Back: the account pill is wider than Back when it holds
+   * Ask too, and a wide logo ran under it. A leading (tablet) title is
+   * not centered and ends far before the pill, so it clears Back only. The
    * height follows the logo's shape (`Wordmark.opticalHeight`): a 4:1
    * mark is 38 points tall on phones, a square stacked mark grows to the
    * 44-point Back control, and a very long mark shrinks to fit the width.
@@ -76,8 +80,9 @@ public object TitleLayout {
     aspect: Double?,
     bounds: WordmarkBounds?,
     leadingTablet: Boolean,
+    trailingControl: Double = 48.0,
   ): CompactWordmark {
-    val inset = gutter + 60
+    val inset = gutter + (if (leadingTablet) 48.0 else max(48.0, trailingControl)) + 12
     val maxWidth = if (leadingTablet) 280.0 else if (roomy) 360.0 else 300.0
     val width = max(1.0, min(safeWidth - 2 * inset, maxWidth))
     val reference = if (leadingTablet) 30.0 else 38.0
@@ -236,6 +241,10 @@ public data class EpisodeCardLayout private constructor(
   val titleLines: Int,
 ) {
   val height: Double get() = artworkHeight + copyHeight
+
+  /** How many cards show, whole or in part, when a rail in a page [availableWidth] wide is at its start. */
+  public fun visibleCards(availableWidth: Double): Int =
+    max(1, ceil((availableWidth - TitleLayout.gutter(width = availableWidth)) / (width + gap)).toInt())
 
   public companion object {
     public const val gap: Double = 12.0

@@ -14,11 +14,15 @@ struct TitleRailArt: ViewModifier {
     let metrics: LayoutMetrics
 
     @Environment(AppModel.self) private var app
+    @Environment(SeerrAccount.self) private var seerr: SeerrAccount?
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Cast photos decoded ahead. They are small, about 0.3 MB each.
     private static let decodedPhotos = 24
+    /// Pages of the collection's movies to get ready. A few collections have dozens.
+    private static let collectionPages = 10
 
     func body(content: Content) -> some View {
         let photos = photos
@@ -30,6 +34,13 @@ struct TitleRailArt: ViewModifier {
             .task(id: photos) { await CardArtWarmer.warm(images: photos, memory: Self.decodedPhotos) }
             .task(id: parts.map(\.id)) {
                 await CardArtWarmer.warm(landscape: parts, cardWidth: metrics.continueWidth, scale: displayScale)
+            }
+            // every page of the collection, not only the cards on screen: people go through the movies in order.
+            .task(id: parts.map(\.id)) {
+                for part in parts.prefix(Self.collectionPages) {
+                    TitlePrefetch.shared.request(.init(entry: CatalogEntry(title: part.title), app: app, seerr: seerr,
+                                                       light: colorScheme == .light, scale: displayScale))
+                }
             }
             .task(id: posters) { await CardArtWarmer.warm(images: posters) }
             .task(id: catalog.map(\.id)) {

@@ -123,7 +123,13 @@ extension AppModel {
     /// A sized server image URL. Requests a width tier for the physical
     /// pixel width, so the same card asks for the same URL every time.
     func artworkURL(_ ref: ImageRef?, points: CGFloat, scale: CGFloat) -> URL? {
-        guard let ref, let service else { return nil }
-        return service.imageURL(ref, maxWidth: ArtworkSize.tier(forPixels: points * scale))
+        service?.artworkURL(ref, points: points, scale: scale)
+    }
+}
+
+extension JellyfinService {
+    /// A server image sized for a view `points` wide.
+    func artworkURL(_ ref: ImageRef?, points: CGFloat, scale: CGFloat) -> URL? {
+        ref.flatMap { imageURL($0, maxWidth: ArtworkSize.tier(forPixels: points * scale)) }
     }
 }
