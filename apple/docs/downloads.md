@@ -65,7 +65,7 @@ The artwork is the progress. It starts gray and dim, and gains its color as the 
 - **Lock Screen, one title:** the backdrop runs off the leading edge and fades out before the text. Its color moves from left to right.
 - **Lock Screen, two or three titles:** a small fan of posters, with the moving file in front. The color rises from the bottom.
 - **Open island:** the poster, or the same fan.
-- **Small island:** the poster, and Navigator's mark, which fills from tail to tip. If the download pauses, fails or ends, a ring with a sign takes its place.
+- **Small island:** the poster, and Navigator's mark, which fills from tail to tip. If the download pauses, fails or ends, a ring with a sign takes its place. A failure shows an exclamation point in a closed red ring, as in the app. A retry arrow shows only on the button that retries.
 
 The card and the open island also show Navigator's mark, the size of the batch, the title and one line of status. It is the mark alone, not the app icon, because Apple asks for a logo without its container. The one button pauses, resumes or retries. With no artwork, a ring around the button shows the progress. A tap anywhere else opens the Downloads tab.
 

@@ -525,7 +525,7 @@ private struct DownloadActivityRing: View {
                 Circle().strokeBorder(color.opacity(0.07), lineWidth: line)
                 movingArc(range)
             } else {
-                Circle().strokeBorder(color.opacity(0.18), lineWidth: line)
+                Circle().strokeBorder(color.opacity(kind == .alert ? 1 : 0.18), lineWidth: line)
                 Circle()
                     .inset(by: line / 2)
                     .trim(from: 0, to: state.stillFraction(isStale: isStale))
@@ -575,6 +575,15 @@ private struct DownloadActivityRing: View {
                         .frame(width: unit * 6.5, height: unit * 20)
                 }
             }
+        } else if kind == .alert {
+            // the app's failed ring, with the same proportions
+            let height = diameter * 0.5
+            let gap = max(1, line * 0.7)
+            VStack(spacing: gap) {
+                Capsule().frame(width: line, height: height - gap - line)
+                Circle().frame(width: line, height: line)
+            }
+            .foregroundStyle(color)
         } else if let kind {
             // half the ring, at 80% of its line, as in the app. retry fills more of its grid than
             // the others, and a heavy line closes its arrowhead, so it is smaller and lighter
@@ -588,7 +597,8 @@ private struct DownloadActivityRing: View {
 
     private var kind: DownloadActivityGlyph.Kind? {
         switch (state.phase, glyph) {
-        case (.failed, _): .retry
+        case (.failed, .action): .retry
+        case (.failed, .state): .alert
         case (.finished, _): .check
         case (.paused, .action): .arrow
         case (.downloading, .action), (.waiting, .action): .pause
@@ -658,7 +668,7 @@ private struct DownloadActivityButton: View {
 /// The ring's Lucide glyphs on their 24-unit grid. The app's `LucideIcon`
 /// needs NavigatorKit, which the extension does not link.
 private struct DownloadActivityGlyph: Shape {
-    enum Kind { case arrow, pause, retry, check }
+    enum Kind { case arrow, pause, retry, alert, check }
     let kind: Kind
 
     func path(in rect: CGRect) -> Path {
@@ -670,7 +680,7 @@ private struct DownloadActivityGlyph: Shape {
         case .arrow:
             line((12, 5), (12, 19))
             line((19, 12), (12, 19), (5, 12))
-        case .pause: break // drawn solid by the ring
+        case .pause, .alert: break // drawn solid by the ring
         case .retry:
             line((3, 3), (3, 8), (8, 8))
             path.move(to: CGPoint(x: 3, y: 12))
