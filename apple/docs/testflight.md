@@ -11,7 +11,7 @@ The store name is "Navigator: Video Player", because another app has the name "N
 3. In [Identifiers](https://developer.apple.com/account/resources/identifiers/list), register the App ID `app.navigator.apple`.
 4. In App Store Connect, open Apps and make a new iOS app with that bundle ID.
 
-The app and its Live Activity share the App Group `group.app.navigator.apple`. The script lets Xcode add it to the account during the next upload. If signing fails with an App Groups error, register the group in [Identifiers](https://developer.apple.com/account/resources/identifiers/list/applicationGroup) and add it to `app.navigator.apple` and `app.navigator.apple.downloadactivity`.
+The app and its Live Activity share the App Group `group.app.navigator.apple`. It was registered in [Identifiers](https://developer.apple.com/account/resources/identifiers/list/applicationGroup) on 2026-12-29 and assigned to `app.navigator.apple` and `app.navigator.apple.downloadactivity`. The script cannot do this: Xcode turns on App Groups for both IDs, but it does not make or assign the group. If signing fails with an App Groups error, check that both IDs still show one enabled group.
 
 ## Upload a build
 
@@ -22,6 +22,8 @@ apple/scripts/testflight.sh <version> <build>
 The script builds the last commit. It leaves out changes that are not committed, and tells you so.
 
 Use a higher build number for each upload. Apple refuses a number that it already has for that version. Add `--no-upload` to get a signed IPA only. The script needs about 4 GB of free space and deletes its files at the end.
+
+An upload takes about two minutes. If the log stops at "Starting upload" for much longer and App Store Connect shows no build, stop the script and run it again with the same number.
 
 ## Encryption question
 
