@@ -150,7 +150,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     #if os(iOS)
-    /// Files that iOS stopped go on, and downloads with no saved facts get them.
+    /// Files that iOS stopped go on, and downloads get the facts and pictures they do not have.
     private func continueDownloads() async {
         await DownloadManager.shared.resumeInterrupted(service: model.service)
         DownloadDetailsLoader.shared.fill(model)
@@ -211,6 +211,8 @@ struct RootView: View {
                 Task { await continueDownloads() }
             }
         }
+        // downloads show the metadata source you chose, as every other page does
+        .onChange(of: model.metadataSettings.titleRevision) { DownloadDetailsLoader.shared.fill(model) }
         // the first try could not reach the server
         .onChange(of: DownloadManager.shared.networkWait == nil) { _, hasNetwork in
             guard hasNetwork, scenePhase == .active else { return }

@@ -128,6 +128,12 @@ final class ImagePipeline {
         return await PosterCrop.crop(backdrop)
     }
 
+    /// Puts a saved copy of `url` in memory, so what asks for it needs no network.
+    func adopt(_ file: URL, for url: URL) async {
+        guard cached(url) == nil, let loaded = await Self.fetch(file) else { return }
+        images.setObject(loaded.image, forKey: url as NSURL, cost: loaded.image.memoryCost)
+    }
+
     func image(for url: URL, urgent: Bool = false) async -> UIImage? {
         await load(url, urgent: urgent)?.image
     }

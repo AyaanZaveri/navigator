@@ -121,9 +121,10 @@ struct DownloadTitle: Identifiable {
 /// A downloaded title as a Home poster card: the textless poster or a
 /// backdrop cropped to 2:3 under the progressive blur, the logo and the
 /// first genre. While files download, a small ring and the percent take the
-/// genre's place. Online, the art comes from the chosen metadata source, as
-/// on Home's `MediaCard`; offline, the saved files stand in. Without
-/// either, the plain poster shows with the same status at its foot.
+/// genre's place. The art, name and genre come from the chosen metadata
+/// source, as on Home's `MediaCard`, so a card is the same card on both
+/// pages: with Jellyfin as the source that is the server's plain poster,
+/// with the status at its foot. Offline, the saved files stand in.
 struct DownloadShelfCard: View {
     let title: DownloadTitle
     let width: CGFloat
@@ -150,8 +151,10 @@ struct DownloadShelfCard: View {
     /// The art on screen. It changes only once the next art has loaded, so
     /// the card never blanks or shows a half-built poster.
     @State private var shownArt: PosterArt?
-    /// The title on the server, for `serverArt`.
-    @State private var serverItem: MediaItem?
+    /// The facts saved with the files, which follow the metadata source.
+    @State private var facts: DownloadDetails?
+    /// The lookup for `foundArtwork` has answered.
+    @State private var lookupSettled = false
 
     private var phase: DownloadPhase { title.phase }
     private var showsStatus: Bool { phase != .ready || holdsRing }
@@ -224,18 +227,44 @@ struct DownloadShelfCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .task(id: artworkLookupID) { await findArtwork() }
         .task(id: artCandidates) {
-            if wantsServerArt, serverItem == nil {
-                serverItem = await DownloadDetailsStore.shared.details(id: title.id, account: title.lead.account)?.details.item
-            }
+            if facts == nil { await readFacts() }
             await settle(artCandidates)
         }
         .task(id: savedArt) { await standIn() }
+        .onChange(of: DownloadDetailsLoader.shared.saves) { Task { await readFacts() } }
     }
 
-    /// The provider title, unless the library's own metadata is chosen.
+    private func readFacts() async {
+        guard !downloads.isPreviewing else { return }
+        facts = await DownloadDetailsStore.shared.details(id: title.id, account: title.lead.account)
+    }
+
+    /// The facts of the chosen source. The record's own are from the day of
+    /// the download, and stand in until these are saved.
+    private var current: TitleDetails? {
+        facts.flatMap { $0.titleRevision == metadataSettings?.titleRevision ? $0.details : nil }
+    }
+
+    private var name: String {
+        let name = current.map { $0.metadata?.name ?? $0.item.name } ?? ""
+        return name.isEmpty ? title.name : name
+    }
+
+    private var genre: String? { current?.genres.first { !$0.isEmpty } ?? title.genre }
+
+    private var year: Int? { title.isSeries ? nil : current?.metadata?.year ?? current?.item.year ?? title.year }
+
+    private var usesLibrary: Bool { metadataSettings?.preferences.usesLibraryMetadata == true }
+
+    /// The provider's title, unless the library's own metadata is chosen. A
+    /// file saved from another source knows only the title's IMDb ID, which
+    /// is enough to find its card art.
     private var catalogTitle: CatalogTitle? {
-        guard metadataSettings?.preferences.usesLibraryMetadata != true else { return nil }
-        return title.artworkTitle
+        guard !usesLibrary else { return nil }
+        if let provided = current?.metadata { return provided.cardArt }
+        if let saved = title.artworkTitle { return saved }
+        guard let id = facts?.details.imdbID, id.hasPrefix("tt") else { return nil }
+        return CatalogTitle(id: id, kind: title.isSeries ? .series : .movie, name: title.name)
     }
 
     private var cachedArtwork: CardArtwork? {
@@ -243,55 +272,56 @@ struct DownloadShelfCard: View {
         return metadataSettings?.client.cachedCardArtwork(for: catalogTitle)
     }
 
-    /// True when Jellyfin is the source, but the files were saved with the
-    /// pictures of another one.
-    private var wantsServerArt: Bool {
-        metadataSettings?.preferences.usesLibraryMetadata == true && title.artworkTitle != nil
+    /// The server's own poster, as Home and Library draw it when Jellyfin is
+    /// the source. Not needed when the files already have it.
+    private var serverArt: PosterArt? {
+        // files with no provider title were saved with the server's pictures
+        guard usesLibrary, title.artworkTitle != nil || title.artwork(.poster, in: downloads) == nil,
+              let poster = facts?.details.item.poster.flatMap({ app.service?.imageURL($0, maxWidth: DownloadArtwork.poster.maxWidth) })
+        else { return nil }
+        return PosterArt(sources: [poster], logo: nil, composed: false)
     }
 
-    /// The server's own art, in the order a download saved from it has.
-    private var serverArt: [PosterArt] {
-        guard wantsServerArt, let serverItem, let service = app.service else { return [] }
-        func url(_ image: ImageRef?, _ kind: DownloadArtwork) -> URL? {
-            image.flatMap { service.imageURL($0, maxWidth: kind.maxWidth) }
-        }
-        var art: [PosterArt] = []
-        if let logo = url(serverItem.logo, .logo), let crop = url(serverItem.backdrop, .backdrop).flatMap(PosterCrop.url(backdrop:)) {
-            art.append(PosterArt(sources: [crop], logo: logo, composed: true))
-        }
-        if let poster = url(serverItem.poster, .poster) {
-            art.append(PosterArt(sources: [poster], logo: nil, composed: false))
-        }
-        return art
+    /// Whether the cards of the chosen source put a logo over a textless
+    /// picture, as `MediaCard` does. The others show the poster as it is.
+    private var composesPosters: Bool {
+        guard let catalogTitle else { return false }
+        return !MetadataClient.needsCardArtwork(catalogTitle) || looksUpArtwork
+    }
+
+    private var looksUpArtwork: Bool {
+        guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle) else { return false }
+        return metadataSettings?.client.findsCardArtwork == true
     }
 
     /// The art saved with the files.
     private var savedArt: [PosterArt] {
-        var art: [PosterArt] = []
-        if let logo = title.artwork(.logo, in: downloads),
-           let crop = title.artwork(.backdrop, in: downloads).flatMap(PosterCrop.url(backdrop:)) {
-            art.append(PosterArt(sources: [crop], logo: logo, composed: true))
-        }
-        let plain = [title.artwork(.poster, in: downloads), title.artwork(.still, in: downloads)].compactMap { $0 }
-        art.append(PosterArt(sources: plain, logo: nil, composed: false))
-        return art
+        let posters = [title.artwork(.poster, in: downloads), title.artwork(.still, in: downloads)].compactMap { $0 }
+        let plain = PosterArt(sources: posters, logo: nil, composed: false)
+        // a crop needs a logo, as on home: a scene with the title as text reads worse than the
+        // studio poster
+        guard let logo = title.artwork(.logo, in: downloads),
+              let crop = title.artwork(.backdrop, in: downloads).flatMap(PosterCrop.url(backdrop:)) else { return [plain] }
+        let composed = PosterArt(sources: [crop], logo: logo, composed: true)
+        // a saved textless poster has no title on it, so it cannot stand alone
+        let needsLogo = composesPosters || title.artworkTitle?.textlessPoster != nil || posters.isEmpty
+        return needsLogo ? [composed, plain] : [plain, composed]
     }
 
-    /// The art in order of preference: the chosen source's composed poster,
-    /// the saved backdrop under the saved logo, then the plain poster. A crop
-    /// needs a logo, as on Home: a scene with the title as text reads worse
-    /// than the studio poster.
+    /// The art in order of preference: what the title's card shows on Home
+    /// with the chosen source, then the art saved with the files.
     private var artCandidates: [PosterArt] {
-        var candidates = serverArt
-        if let catalogTitle, let composed = MediaCard.composed(title: catalogTitle, found: foundArtwork ?? cachedArtwork) {
-            candidates.append(PosterArt(sources: [composed.poster], logo: composed.logo.map(ArtworkURL.cardLogo), composed: true))
+        var candidates: [PosterArt] = []
+        if let serverArt { candidates.append(serverArt) }
+        if let catalogTitle {
+            let provider = ArtworkURL.candidates([catalogTitle.poster], usage: .poster, pixelWidth: width * displayScale)
+            if let composed = MediaCard.composed(title: catalogTitle, found: foundArtwork ?? cachedArtwork) {
+                candidates.append(PosterArt(sources: [composed.poster], logo: composed.logo.map(ArtworkURL.cardLogo), composed: true))
+            } else if !provider.isEmpty, lookupSettled || !looksUpArtwork {
+                candidates.append(PosterArt(sources: provider, logo: nil, composed: false))
+            }
         }
-        candidates += savedArt
-        let provider = catalogTitle?.poster.map {
-            ArtworkURL.candidates([$0], usage: .poster, pixelWidth: width * displayScale)
-        } ?? []
-        candidates[candidates.count - 1].sources.insert(contentsOf: provider, at: 0)
-        return candidates
+        return candidates + savedArt
     }
 
     /// The art on screen: what settled, else composed art already in
@@ -346,15 +376,19 @@ struct DownloadShelfCard: View {
     /// A Cinemeta title looks up its textless poster and logo, sharing
     /// Home's cache, so the card matches the title's card on Home.
     private func findArtwork() async {
+        // another source starts over, so its card never keeps this one's picture
+        foundArtwork = nil
+        lookupSettled = false
         guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle),
               let client = metadataSettings?.client, client.findsCardArtwork else { return }
         if let cached = client.cachedCardArtwork(for: catalogTitle) {
             foundArtwork = cached
-            return
+        } else {
+            let found = await client.sharedCardArtwork(for: catalogTitle)
+            guard !Task.isCancelled else { return }
+            foundArtwork = found
         }
-        let found = await client.sharedCardArtwork(for: catalogTitle)
-        guard !Task.isCancelled else { return }
-        foundArtwork = found
+        lookupSettled = true
     }
 
     /// The logo with the genre, or the download status, under it.
@@ -362,7 +396,7 @@ struct DownloadShelfCard: View {
         VStack(spacing: (width * 0.055).rounded()) {
             TitleWordmark(
                 url: logo,
-                title: title.name,
+                title: name,
                 slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
                 alignment: .bottom,
                 fallbackRole: .resumeWordmarkFallback,
@@ -426,7 +460,7 @@ struct DownloadShelfCard: View {
     private var bandLabel: BandLabel? {
         if phase != .ready { return .progress }
         if holdsRing { return .finished }
-        return title.genre.map(BandLabel.genre)
+        return genre.map(BandLabel.genre)
     }
 
     /// A soft spring with a little overshoot, so a new label lands and
@@ -486,7 +520,7 @@ struct DownloadShelfCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(title.name)
+            Text(name)
                 .navigatorFont(.cardTitle)
                 .foregroundStyle(Palette.foreground)
                 .lineLimit(1)
@@ -505,15 +539,15 @@ struct DownloadShelfCard: View {
     /// sizes live on the title's page and in Settings.
     private var subtitle: Text {
         if title.isSeries { return Text(DownloadDisplay.episodes(title.records.count)) }
-        return Text(title.year.map(String.init) ?? "")
+        return Text(year.map(String.init) ?? "")
     }
 
     private var spokenLabel: String {
-        var parts = [title.name]
-        if let genre = title.genre { parts.append(genre) }
+        var parts = [name]
+        if let genre { parts.append(genre) }
         if title.isSeries {
             parts.append(DownloadDisplay.episodes(title.records.count))
-        } else if let year = title.year {
+        } else if let year {
             parts.append(String(year))
         }
         if phase != .ready { parts.append(phase == .failed ? title.status : phase.spokenValue) }
