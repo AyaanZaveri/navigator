@@ -242,8 +242,9 @@ private extension DownloadActivityAttributes.ContentState {
     func status(isStale: Bool) -> Text {
         switch phase {
         case .downloading:
-            // the time ran out with no news from the app: all we know is that it is not done
-            if isStale { return Text("Still downloading") }
+            // the time ran out with no news from the app: all we know is that it is not done.
+            // it may be slow, out of wi-fi, or stopped by a force quit, so claim none of them
+            if isStale { return Text("Not finished yet") }
             guard let endsAt = projection?.upperBound else { return Text("Downloading") }
             // ios marks a state stale no sooner than 2 minutes after its update, so a countdown
             // this short could run out first
@@ -255,9 +256,12 @@ private extension DownloadActivityAttributes.ContentState {
                                             maxFieldCount: 2, sign: .never))
             return Text("\(left) left")
         // the network can come back while the app is suspended, so an old wait may be over
-        case .waiting: return Text(isStale ? "Open Navigator to check" : "Waiting for network")
+        case .waiting:
+            if isStale { return Text("Open Navigator to check") }
+            return Text(isLowData == true ? "Low Data Mode is on" : "Waiting for Wi-Fi")
         case .paused: return Text("Paused")
-        case .failed: return Text("Download failed")
+        // one bad episode must not read as if the whole batch failed
+        case .failed: return fileCount > 1 ? Text("\(failedCount) failed") : Text("Download failed")
         case .finished: return Text("Downloaded")
         }
     }
@@ -286,6 +290,13 @@ private extension DownloadActivityAttributes.ContentState {
         }
     }
 
+    /// How much color the artwork has when nothing moves. In a batch with a
+    /// failure, the files that arrived keep theirs.
+    func stillColor(isStale: Bool) -> Double {
+        guard phase == .failed, fileCount > 0 else { return stillFraction(isStale: isStale) }
+        return Double(finishedCount) / Double(fileCount)
+    }
+
     var backdrop: CGImage? {
         guard hasBackdrop == true, let posters, let strip = UIImage(data: posters)?.cgImage else { return nil }
         let start = (CGFloat(strip.height) * DownloadActivityAttributes.posterAspect).rounded()
@@ -304,7 +315,7 @@ private extension DownloadActivityAttributes.ContentState {
         switch phase {
         case .downloading, .waiting, .finished: Text("Pause download")
         case .paused: Text("Resume download")
-        case .failed: Text("Retry download")
+        case .failed: Text(failedCount > 1 ? "Retry downloads" : "Retry download")
         }
     }
 }
@@ -421,7 +432,7 @@ private struct DownloadActivityReveal<Artwork: View>: View {
             DownloadActivityWipe(range: range, length: length, thickness: thickness, degrees: rises ? -90 : 0)
                 .frame(width: rises ? size.width : length, height: rises ? length : size.height)
         } else {
-            let still = length * state.stillFraction(isStale: isStale)
+            let still = length * state.stillColor(isStale: isStale)
             Rectangle()
                 .frame(width: rises ? size.width : still, height: rises ? still : size.height)
                 .frame(width: size.width, height: size.height, alignment: edge)

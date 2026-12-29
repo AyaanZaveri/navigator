@@ -141,22 +141,16 @@ struct DownloadsScreen: View {
 
     private func pause(_ title: DownloadTitle) {
         haptics.play(.selection)
-        for record in title.pending where DownloadRingAction(record, canResume: downloads.canResume(record.id)) == .pause {
-            downloads.pause(record.id)
-        }
+        downloads.pause(title)
     }
 
     private func resume(_ title: DownloadTitle) {
         haptics.play(.selection)
-        let stopped = title.pending.filter { DownloadRingAction($0, canResume: downloads.canResume($0.id)) == .resume }
         Task {
-            for record in stopped {
-                do {
-                    try await downloads.resume(record, service: app.service)
-                } catch {
-                    errorMessage = error.localizedDescription
-                    return
-                }
+            do {
+                try await downloads.resume(title, service: app.service)
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }
@@ -195,9 +189,10 @@ enum DownloadRemoval {
 
     static func action(_ title: DownloadTitle) -> String {
         if cancels(title) {
-            return title.records.count == 1 ? "Cancel download" : "Cancel \(DownloadDisplay.episodes(title.records.count))"
+            return title.records.count == 1 ? "Cancel download" : "Cancel \(count(title))"
         }
-        return title.isSeries ? "Remove \(DownloadDisplay.episodes(title.records.count))" : "Remove download"
+        if title.isSeries { return "Remove \(DownloadDisplay.episodes(title.records.count))" }
+        return title.records.count == 1 ? "Remove download" : "Remove \(DownloadDisplay.versions(title.records.count))"
     }
 
     static func keep(_ title: DownloadTitle) -> String {
@@ -209,11 +204,16 @@ enum DownloadRemoval {
         if cancels(title) {
             return title.records.count == 1
                 ? "Stop downloading \(title.lead.item.name) and delete the partial file?"
-                : "Stop downloading \(DownloadDisplay.episodes(title.records.count)) of \(title.name) and delete the partial files?"
+                : "Stop downloading \(count(title)) of \(title.name) and delete the partial files?"
         }
-        return title.isSeries
-            ? "Deletes \(DownloadDisplay.episodes(title.records.count)) from this device. You can download them again later."
+        return title.isSeries || title.records.count > 1
+            ? "Deletes \(count(title)) from this device. You can download them again later."
             : "Deletes the file from this device. You can download it again later."
+    }
+
+    /// "3 episodes" of a show, "2 versions" of a movie.
+    private static func count(_ title: DownloadTitle) -> String {
+        title.isSeries ? DownloadDisplay.episodes(title.records.count) : DownloadDisplay.versions(title.records.count)
     }
 }
 
@@ -242,6 +242,11 @@ enum DownloadDisplay {
         String(AttributedString(localized: "^[\(count) episode](inflect: true)").characters)
     }
 
+    /// "1 version" or "2 versions".
+    static func versions(_ count: Int) -> String {
+        String(AttributedString(localized: "^[\(count) version](inflect: true)").characters)
+    }
+
     static func bytes(_ value: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file)
     }
@@ -255,10 +260,37 @@ enum DownloadDisplay {
         return text
     }
 
+    /// Why a file does not move, for the head of its menu. Nil when it
+    /// moves, or when you paused it.
+    static func reason(_ record: DownloadRecord) -> String? {
+        switch (record.state, record.wait) {
+        case (.failed, _), (.waiting, .retry?): record.errorMessage
+        case (.waiting, .interrupted?): "Stopped when the app closed."
+        case (.waiting, .lowData?): "Continues when Low Data Mode is off."
+        case (.waiting, _): "Continues on Wi-Fi."
+        default: nil
+        }
+    }
+
+    /// The first reason among a title's files, a failed one before the rest.
+    static func reason(_ title: DownloadTitle) -> String? {
+        let failed = title.pending.filter { $0.state == .failed }
+        return (failed + title.pending).lazy.compactMap(reason).first
+    }
+
+    /// "2160p HEVC Dolby Vision", or the server's name for the version.
+    static func version(_ record: DownloadRecord) -> String? {
+        [record.technicalLine, record.versionTitle].lazy.compactMap { $0?.isEmpty == false ? $0 : nil }.first
+    }
+
     /// "25.6 MB/s" while bytes are arriving, otherwise nil.
     static func speed(_ record: DownloadRecord?) -> String? {
-        guard let record, record.state == .transferring else { return nil }
-        let speed = record.bytesPerSecond
+        speed(record.map { [$0] } ?? [])
+    }
+
+    /// The speed of several files together.
+    static func speed(_ records: [DownloadRecord]) -> String? {
+        let speed = records.reduce(0) { $0 + ($1.state == .transferring ? $1.bytesPerSecond : 0) }
         guard speed.isFinite, speed > 0, speed < Double(Int64.max) else { return nil }
         return "\(bytes(Int64(speed)))/s"
     }

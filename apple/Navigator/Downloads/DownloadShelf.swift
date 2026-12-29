@@ -41,24 +41,25 @@ struct DownloadTitle: Identifiable {
     /// The newest file, so a title you just downloaded moves to the front.
     var added: Date { records.map(\.createdAt).max() ?? .distantPast }
 
-    /// One phase for the whole title. Transfers show their combined
-    /// progress by bytes. Otherwise a paused or failed file shows, and the
-    /// title is ready only when every file is.
+    /// One phase for the whole title, by the rules in `DownloadSummary`.
     var phase: DownloadPhase {
-        let pending = pending
-        guard !pending.isEmpty else { return .ready }
-        let active = pending.filter { $0.state == .transferring || $0.state == .queued || $0.state == .waiting }
-        if !active.isEmpty {
-            if active.allSatisfy({ $0.state != .transferring }) {
-                return active.contains { $0.state == .waiting } ? .waiting : .queued
-            }
-            let expected = pending.compactMap(\.expectedBytes).reduce(0, +)
-            guard expected > 0 else { return .transferring(nil) }
-            let received = pending.reduce(Int64(0)) { $0 + min($1.receivedBytes, $1.expectedBytes ?? $1.receivedBytes) }
-            return .transferring(min(1, Double(received) / Double(expected)))
+        let summary = DownloadSummary(records)
+        return switch summary.state {
+        case .queued: .queued
+        case .waiting(let wait): .waiting(wait)
+        case .transferring: .transferring(summary.fraction)
+        case .paused: .paused(summary.fraction)
+        case .failed: .failed
+        case .ready: .ready
         }
-        if pending.contains(where: { $0.state == .failed }) { return .failed }
-        return .paused(DownloadDisplay.fraction(pending[0]))
+    }
+
+    /// The phase in words. "2 failed" for a title with several files, so one
+    /// bad episode does not read as if the whole show failed.
+    var status: String {
+        let phase = phase
+        guard phase == .failed, records.count > 1 else { return phase.label }
+        return "\(records.count { $0.state == .failed }) failed"
     }
 
     /// What Play starts: the movie, or the first ready episode you have not
@@ -424,7 +425,7 @@ struct DownloadShelfCard: View {
         // The ring's stop square already names the state, and the card's
         // spoken label still says it.
         case .paused: phase.percent.map { "\($0)%" } ?? "Paused"
-        case .failed: "Failed"
+        case .failed: title.records.count > 1 ? title.status : "Failed"
         case .queued: "Queued"
         case .waiting: "Waiting"
         case .ready, .none: "Downloaded"
@@ -465,7 +466,7 @@ struct DownloadShelfCard: View {
         } else if let year = title.year {
             parts.append(String(year))
         }
-        if phase != .ready { parts.append(phase.spokenValue) }
+        if phase != .ready { parts.append(phase == .failed ? title.status : phase.spokenValue) }
         return parts.joined(separator: ", ")
     }
 
@@ -478,15 +479,10 @@ struct DownloadShelfCard: View {
             }
         }
         // a transfer can be paused or picked up again from here, as on the title page
-        switch transferAction {
-        case .pause?:
-            Button(title.pending.count == 1 ? "Pause download" : "Pause downloads", systemImage: "pause.fill", action: pause)
-        case .resume?:
-            Button(title.pending.contains { $0.state == .failed } ? "Retry download" : "Resume download",
-                   systemImage: title.pending.contains { $0.state == .failed } ? "arrow.clockwise" : "arrow.down.circle",
-                   action: resume)
-        default:
-            EmptyView()
+        if let reason = DownloadDisplay.reason(title) {
+            Section(reason) { DownloadTransferButtons(title: title, pause: pause, resume: resume) }
+        } else {
+            DownloadTransferButtons(title: title, pause: pause, resume: resume)
         }
         Button(title.isSeries ? "Show episodes" : "Show download", systemImage: "info.circle", action: open)
         // "remove" for a file still on its way read as if it were saved; it cancels it
@@ -496,13 +492,6 @@ struct DownloadShelfCard: View {
             DestructiveMenuLabel(DownloadRemoval.action(title),
                                  systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
         }
-    }
-
-    /// Pause while any file is moving, else resume or retry a stopped one.
-    private var transferAction: DownloadRingAction? {
-        let actions = title.pending.map { DownloadRingAction($0, canResume: downloads.canResume($0.id)) }
-        if actions.contains(.pause) { return .pause }
-        return actions.contains(.resume) ? .resume : nil
     }
 }
 

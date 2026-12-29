@@ -1,7 +1,32 @@
 import Foundation
 import JellyfinAPI
 
+/// What the server knows about a title that is also saved here.
+public struct DownloadRemoteProgress: Equatable, Sendable {
+    public var positionSeconds: Double
+    public var isPlayed: Bool
+    /// Nil when the server keeps no date.
+    public var playedAt: Date?
+
+    /// With no local play yet, the record holds the position from the day it
+    /// was saved, so any answer is newer.
+    func isNewer(than record: DownloadRecord) -> Bool {
+        guard let local = record.lastPlayedAt else { return true }
+        return playedAt.map { $0 > local } ?? false
+    }
+}
+
 extension JellyfinService {
+    /// Where you are in a downloaded title according to the server.
+    public func remoteProgress(for record: DownloadRecord) async throws -> DownloadRemoteProgress {
+        guard record.account == downloadAccount else { throw DownloadResolutionError.wrongAccount }
+        let data = try await client.send(Paths.getItem(itemID: record.item.id, userID: session.userID)).value.userData
+        let position = PlaybackTicks.seconds(data?.playbackPositionTicks)
+        // a title you watch again is played and has a position
+        return DownloadRemoteProgress(positionSeconds: position, isPlayed: data?.isPlayed == true && position == 0,
+                                      playedAt: data?.lastPlayedDate)
+    }
+
     /// Reconcile a local play with the live item. A more recent playback on
     /// another device wins. Apply absolute fields, not a synthetic playback
     /// session or play-count increment.
@@ -78,6 +103,9 @@ public final class DownloadProgressSync {
             if self.generation == generation { task = nil }
         }
     }
+
+    /// Waits for the uploads that `flush` started.
+    public func finish() async { await task?.value }
 
     public func stop() {
         generation = UUID()

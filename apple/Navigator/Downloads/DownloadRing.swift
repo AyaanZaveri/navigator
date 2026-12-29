@@ -11,8 +11,10 @@ enum DownloadPhase: Equatable {
     /// Between the tap and the first byte, while the app checks permission
     /// and resolves the file.
     case preparing
+    /// In line behind other files, or before its first byte.
     case queued
-    case waiting
+    /// Nothing can move until the reason goes away.
+    case waiting(DownloadWait)
     /// The fraction is nil while the server has not reported a length.
     case transferring(Double?)
     case paused(Double?)
@@ -27,7 +29,9 @@ enum DownloadPhase: Equatable {
         let fraction = DownloadDisplay.fraction(record)
         switch record.state {
         case .queued: self = .queued
-        case .waiting: self = .waiting
+        // iOS stopped it and no task is left, so it stands still like a paused file
+        case .waiting where record.wait == .interrupted: self = .paused(fraction)
+        case .waiting: self = .waiting(record.wait ?? .wifi)
         case .transferring: self = .transferring(fraction)
         case .paused: self = .paused(fraction)
         case .failed: self = .failed
@@ -63,7 +67,10 @@ enum DownloadPhase: Equatable {
         case .none: "Download"
         case .preparing: "Starting"
         case .queued: "Queued"
-        case .waiting: "Waiting for network"
+        // "network" was wrong on cellular, where the phone has one
+        case .waiting(.wifi), .waiting(.interrupted): "Waiting for Wi-Fi"
+        case .waiting(.lowData): "Low Data Mode is on"
+        case .waiting(.retry): "Trying again soon"
         case .transferring: "Downloading"
         case .paused: "Paused"
         case .failed: "Download failed"

@@ -172,6 +172,7 @@ struct RootView: View {
             #if os(iOS)
             DownloadManager.shared.activate(account: model.service?.downloadAccount)
             DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
+            await DownloadManager.shared.resumeInterrupted(service: model.service)
             #endif
         }
         #if os(iOS)
@@ -185,7 +186,13 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
+                Task { await DownloadManager.shared.resumeInterrupted(service: model.service) }
             }
+        }
+        // the first try could not reach the server
+        .onChange(of: DownloadManager.shared.networkWait == nil) { _, hasNetwork in
+            guard hasNetwork, scenePhase == .active else { return }
+            Task { await DownloadManager.shared.resumeInterrupted(service: model.service) }
         }
         #endif
         .onChange(of: settings.channelLogoSource) { _, source in model.channelSource = source }

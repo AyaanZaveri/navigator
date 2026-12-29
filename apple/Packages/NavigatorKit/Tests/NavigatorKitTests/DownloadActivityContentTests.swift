@@ -146,6 +146,36 @@ struct DownloadActivityContentTests {
         #expect(phase([.ready, .ready]) == .finished)
     }
 
+    @Test func aWaitSaysWhyButARetryStillDownloads() throws {
+        var batch = DownloadActivityBatch()
+        var records = [episode(1), episode(2)]
+        let shown = try next(&batch, records, at: start)
+        for index in records.indices {
+            records[index].state = .waiting
+            records[index].wait = .wifi
+        }
+        let waiting = try next(&batch, records, at: start)
+        #expect(waiting.phase == .waiting)
+        #expect(waiting.wait == .wifi)
+        #expect(waiting.isWorthSending(after: shown, now: start))
+        records[0].wait = .retry
+        let retrying = try next(&batch, records, at: start)
+        #expect(retrying.phase == .downloading)
+        #expect(retrying.wait == nil)
+    }
+
+    @Test func aFinishedBatchCountsWhatFailed() throws {
+        var batch = DownloadActivityBatch()
+        var records = [episode(1), episode(2), episode(3)]
+        _ = try next(&batch, records, at: start)
+        records[0].state = .ready
+        records[1].state = .failed
+        records[2].state = .ready
+        let content = try next(&batch, records, at: start)
+        #expect(content.phase == .failed)
+        #expect(content.failedCount == 1)
+    }
+
     @Test func aPausedFileLeavesTheTimeLeftAlone() throws {
         var batch = DownloadActivityBatch()
         var records = [episode(1, received: 500), episode(2)]

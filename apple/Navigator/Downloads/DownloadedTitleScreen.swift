@@ -246,8 +246,8 @@ struct DownloadedTitleScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
             // The title page's action row: Play, then one round button.
-            // A movie still on its way has no Play yet, so its Download
-            // pill shows the transfer instead.
+            // With nothing to play yet, the Download pill shows the
+            // transfer instead: a movie's own, or one for all the files.
             Group {
                 if let next = title.next {
                     HStack(spacing: Spacing.s) {
@@ -255,8 +255,10 @@ struct DownloadedTitleScreen: View {
                             .frame(width: roomy ? nil : Self.playWidth(title, bodyWidth: page.bodyWidth))
                         manageButton(title)
                     }
-                } else if !title.isSeries {
+                } else if title.records.count == 1, !title.isSeries {
                     TitleDownloadButton(item: title.lead.item, state: downloadState)
+                } else {
+                    transferPill(title)
                 }
             }
             .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
@@ -384,40 +386,134 @@ struct DownloadedTitleScreen: View {
     }
 
     /// The title's download ring beside Play. It shows the combined
-    /// progress, or a check once every file is saved, and opens a menu to
-    /// remove the files.
+    /// progress, or a check once every file is saved, and opens the menu.
     private func manageButton(_ title: DownloadTitle) -> some View {
         Menu {
-            // the whole title's files, where you remove them
-            Section(Self.saved(title.records, episodes: title.isSeries)) {
-                Button(role: .destructive) {
-                    removal = title
-                } label: {
-                    DestructiveMenuLabel(DownloadRemoval.action(title),
-                                         systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
-                }
-            }
+            manageMenu(title)
         } label: {
             DownloadRing(phase: title.phase, diameter: ControlMetrics.iconSize + 2)
         }
         .menuStyle(.button)
         .glassIconButton()
-        // the confirmation comes out of the button that asked for it
-        .confirmationDialog(DownloadRemoval.title(title), isPresented: Binding(
-            get: { removal != nil },
-            set: { if !$0 { removal = nil } }
-        ), titleVisibility: .visible, presenting: removal) { title in
-            Button(DownloadRemoval.action(title), role: .destructive) {
-                removal = nil
-                DownloadMotion.remove(title.records.map(\.id), from: downloads, reduceMotion: reduceMotion, haptics: haptics)
-            }
-            Button(DownloadRemoval.keep(title), role: .cancel) {}
-        } message: { title in
-            Text(DownloadRemoval.message(title))
-        }
+        .modifier(removalDialog(of: title))
         .accessibilityLabel("Manage download")
-        .accessibilityValue(title.phase.spokenValue)
+        .accessibilityValue(title.phase == .failed ? title.status : title.phase.spokenValue)
         .accessibilityIdentifier("downloaded-title-manage")
+    }
+
+    /// The same menu on the Download pill, in Play's place until the first
+    /// file is saved.
+    private func transferPill(_ title: DownloadTitle) -> some View {
+        let isResuming = title.records.contains { resuming.contains($0.id) }
+        let phase = isResuming && !title.phase.isActive ? .preparing : title.phase
+        return Menu {
+            manageMenu(title)
+        } label: {
+            DownloadPillLabel(phase: phase, speed: DownloadDisplay.speed(title.records), failure: title.status)
+        }
+        .menuStyle(.button)
+        .pillButton(.secondary)
+        .modifier(removalDialog(of: title))
+        .accessibilityLabel(phase == .failed ? title.status : phase.label)
+        .accessibilityValue(phase.percent.map { "\($0) percent" } ?? "")
+        .accessibilityHint("Shows download options")
+        .accessibilityIdentifier("downloaded-title-transfer")
+    }
+
+    /// Pause, resume and remove for the whole title. A movie saved in
+    /// several versions lists each one, because they are different files.
+    @ViewBuilder
+    private func manageMenu(_ title: DownloadTitle) -> some View {
+        if !title.isSeries, title.records.count > 1 {
+            ForEach(title.records) { version in
+                Section(Self.versionLine(version)) {
+                    let action = DownloadRingAction(version, canResume: downloads.canResume(version.id))
+                    Button(action.title(for: version), systemImage: Self.symbol(action, record: version)) {
+                        perform(action, on: version)
+                    }
+                    let one = DownloadTitle(id: title.id, isSeries: false, records: [version])
+                    removeButton(one, label: version.state == .ready ? "Remove this version" : "Cancel this version")
+                }
+            }
+            Section { removeButton(title) }
+        } else {
+            if let reason = DownloadDisplay.reason(title) {
+                Section(reason) { transferButtons(title) }
+            } else {
+                transferButtons(title)
+            }
+            Section(title.isSeries ? Self.saved(title.records, episodes: true) : Self.versionLine(title.lead)) {
+                removeButton(title)
+            }
+        }
+    }
+
+    private func transferButtons(_ title: DownloadTitle) -> some View {
+        DownloadTransferButtons(title: title) {
+            haptics.play(.selection)
+            downloads.pause(title)
+        } resume: {
+            for record in title.pending where downloads.canResume(record.id) { resume(record) }
+        }
+    }
+
+    private func removeButton(_ title: DownloadTitle, label: String? = nil) -> some View {
+        Button(role: .destructive) {
+            removal = title
+        } label: {
+            DestructiveMenuLabel(label ?? DownloadRemoval.action(title),
+                                 systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
+        }
+    }
+
+    /// "2160p HEVC Dolby Vision · 21 GB".
+    private static func versionLine(_ record: DownloadRecord) -> String {
+        [DownloadDisplay.version(record), saved([record], episodes: false)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The confirmation, which comes out of the button that asked for it.
+    private func removalDialog(of title: DownloadTitle) -> RemovalDialog {
+        RemovalDialog(removal: $removal, whole: title) { removed in
+            DownloadMotion.remove(removed.records.map(\.id), from: downloads, reduceMotion: reduceMotion, haptics: haptics)
+        }
+    }
+
+    private struct RemovalDialog: ViewModifier {
+        @Binding var removal: DownloadTitle?
+        /// The title with all its files. `removal` can hold one version of a movie.
+        let whole: DownloadTitle
+        let remove: (DownloadTitle) -> Void
+
+        func body(content: Content) -> some View {
+            content.confirmationDialog(title(removal ?? whole), isPresented: Binding(
+                get: { removal != nil },
+                set: { if !$0 { removal = nil } }
+            ), titleVisibility: .visible, presenting: removal) { title in
+                Button(isOneOfSeveral(title) ? "Remove version" : DownloadRemoval.action(title), role: .destructive) {
+                    removal = nil
+                    remove(title)
+                }
+                Button(DownloadRemoval.keep(title), role: .cancel) {}
+            } message: { title in
+                Text(message(title))
+            }
+        }
+
+        /// One saved version of a movie goes and the others stay.
+        private func isOneOfSeveral(_ title: DownloadTitle) -> Bool {
+            title.records.count < whole.records.count && !DownloadRemoval.cancels(title)
+        }
+
+        private func title(_ title: DownloadTitle) -> String {
+            isOneOfSeveral(title) ? "Remove this version?" : DownloadRemoval.title(title)
+        }
+
+        private func message(_ title: DownloadTitle) -> String {
+            guard isOneOfSeveral(title), let version = DownloadDisplay.version(title.lead) else {
+                return DownloadRemoval.message(title)
+            }
+            return "Deletes \(version) from this device. Your other versions stay."
+        }
     }
 
     /// A ready episode plays when you tap it. One on its way shows its
