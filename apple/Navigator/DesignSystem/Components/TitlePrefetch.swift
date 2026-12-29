@@ -231,8 +231,8 @@ final class TitlePrefetch {
             Task {
                 // a title that failed gets another chance when its card appears again.
                 let loaded = await run(next) {
-                    loadingDetails -= 1
-                    pump()
+                    self.loadingDetails -= 1
+                    self.pump()
                 }
                 if loaded { finished.insert(next.key) }
                 running.remove(next.key)

@@ -253,15 +253,7 @@ struct TitleScreen: View {
         .onChange(of: app.phase) {
             if app.phase == .signedIn { showsSignIn = false }
         }
-        // Play shows where you stopped as the player closes. The server's
-        // copy follows its last report.
-        .onChange(of: app.watchStops) {
-            if let progress = app.watchProgress { model.playbackStopped(progress) }
-        }
-        .onChange(of: app.watchProgressRevision) {
-            guard !model.isCatalog, let service = app.service else { return }
-            Task { await model.reloadAfterPlayback(service: service, metadata: metadata) }
-        }
+        .modifier(TitleWatchProgress(model: model, metadata: metadata))
         .onAppear {
             if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }
         }
@@ -1112,6 +1104,29 @@ private struct CollectionRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-collection")
+    }
+}
+
+// MARK: After playback
+
+/// Play shows where you stopped as the player closes. The server's copy
+/// follows its last report.
+// apart from the page's body, which is as long as the type checker takes.
+private struct TitleWatchProgress: ViewModifier {
+    let model: TitleModel
+    let metadata: MetadataClient
+
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: app.watchStops) {
+                if let progress = app.watchProgress { model.playbackStopped(progress) }
+            }
+            .onChange(of: app.watchProgressRevision) {
+                guard !model.isCatalog, let service = app.service else { return }
+                Task { await model.reloadAfterPlayback(service: service, metadata: metadata) }
+            }
     }
 }
 
