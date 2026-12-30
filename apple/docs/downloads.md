@@ -113,7 +113,7 @@ iOS never says that a background transfer waits for a network. `DownloadNetworkM
 
 ## Local tests
 
-The fixture server creates two different MP4 files, a poster and an external subtitle. It supports the Jellyfin login, item, playback-info, permission, download and user-data routes needed by the app. It listens only on loopback. It rejects network playback routes, so an offline playback test cannot silently stream the source. With `--redirect-images` it answers image requests with a redirect to a public picture, as AIOStreams does. Use that mode to check the shelf, the page and the Live Activity: a server that sends its images itself does not show the same faults.
+The fixture server creates two different MP4 files, a poster and an external subtitle. It supports the Jellyfin login, item, playback-info, permission, download and user-data routes needed by the app. It listens only on loopback. It rejects network playback routes, so an offline playback test cannot silently stream the source. With `--redirect-images` it answers image requests with a redirect to a public picture, as AIOStreams does. The movie and the show then have the names and IDs of real titles, so you can change the metadata source too. Use that mode to check the shelf, the page and the Live Activity: a server that sends its images itself does not show the same faults.
 
 Requires Swift and Python 3.9+, and FFmpeg to generate the synthetic videos.
 

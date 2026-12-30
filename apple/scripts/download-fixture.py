@@ -35,11 +35,16 @@ FACTS = {
     ],
 }
 TOKEN = "navigator-fixture-token"
-# where --redirect-images sends each kind of picture
+# --redirect-images names the two titles after real ones, so TMDB and Cinemeta know them too
+PUBLIC_TITLES = {
+    PRIMARY: {"Name": "Avengers: Endgame", "ProductionYear": 2019, "ProviderIds": {"Imdb": "tt4154796", "Tmdb": "299534"}},
+    SHOW: {"Name": "Severance", "ProductionYear": 2022, "ProviderIds": {"Imdb": "tt11280740", "Tmdb": "95396"}},
+}
+# where it sends each kind of picture
 PUBLIC_IMAGES = {
-    "Primary": "https://images.metahub.space/poster/medium/tt4154796/img",
-    "Backdrop": "https://images.metahub.space/background/medium/tt4154796/img",
-    "Logo": "https://images.metahub.space/logo/medium/tt4154796/img",
+    "Primary": "https://images.metahub.space/poster/medium/{imdb}/img",
+    "Backdrop": "https://images.metahub.space/background/medium/{imdb}/img",
+    "Logo": "https://images.metahub.space/logo/medium/{imdb}/img",
 }
 DURATION = 20
 TICKS = DURATION * 10_000_000
@@ -121,6 +126,16 @@ class FixtureServer(ThreadingHTTPServer):
         return {"Id": USER, "Name": "fixture", "ServerId": SERVER,
                 "Policy": {**POLICY_DEFAULTS, "AuthenticationProviderId": "Default", "PasswordResetProviderId": "Default", "EnableContentDownloading": True, "IsDisabled": False}}
 
+    def public_title(self, identifier):
+        """The real title an item stands for, with redirected pictures."""
+        if not self.redirect_images:
+            return {}
+        return PUBLIC_TITLES[SHOW if identifier in (SHOW, SEASON, *EPISODES) else PRIMARY]
+
+    def public_image(self, identifier, kind):
+        title = self.public_title(identifier)
+        return PUBLIC_IMAGES[kind].format(imdb=title["ProviderIds"]["Imdb"]) if title and kind in PUBLIC_IMAGES else None
+
     def show_item(self, identifier):
         base = {
             "Id": identifier, "LocationType": "FileSystem", "IsFolder": identifier not in EPISODES,
@@ -129,8 +144,9 @@ class FixtureServer(ThreadingHTTPServer):
         }
         if identifier == SHOW:
             return {**base, **FACTS, "Name": "Navigator fixture show", "Type": "Series",
-                    "Overview": "Two synthetic episodes for offline playback testing.", "ProviderIds": {"Imdb": "tt99999998"}}
-        base |= {"SeriesId": SHOW, "SeriesName": "Navigator fixture show"}
+                    "Overview": "Two synthetic episodes for offline playback testing.", "ProviderIds": {"Imdb": "tt99999998"},
+                    **self.public_title(SHOW)}
+        base |= {"SeriesId": SHOW, "SeriesName": self.public_title(SHOW).get("Name", "Navigator fixture show")}
         if identifier == SEASON:
             return {**base, "Name": "Season 1", "Type": "Season", "IndexNumber": 1}
         number = EPISODES.index(identifier) + 1
@@ -154,6 +170,7 @@ class FixtureServer(ThreadingHTTPServer):
                 {"Name": "Start", "StartPositionTicks": 0, "ImageDateModified": UNSET_DATE},
                 {"Name": "Second half", "StartPositionTicks": TICKS // 2, "ImageDateModified": UNSET_DATE},
             ],
+            **self.public_title(PRIMARY),
         }
 
     def playback_info(self, item=PRIMARY):
@@ -302,8 +319,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
                     return self.reply(200, self.server.playback_info(identifier))
                 if segments[2] == "Download" and identifier in self.server.payloads:
                     return self.send_media(identifier)
-                if segments[2] == "Images" and len(segments) >= 4 and self.server.redirect_images and segments[3] in PUBLIC_IMAGES:
-                    return self.reply(302, b"", "text/plain", {"Location": PUBLIC_IMAGES[segments[3]]})
+                if segments[2] == "Images" and len(segments) >= 4 and (public := self.server.public_image(identifier, segments[3])):
+                    return self.reply(302, b"", "text/plain", {"Location": public})
                 if segments[2] == "Images" and len(segments) >= 4 and segments[3] in ("Primary", "Backdrop"):
                     return self.reply(200, self.server.poster, "image/jpeg")
                 if segments[2].lower() == "userdata":
