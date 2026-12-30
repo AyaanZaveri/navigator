@@ -130,11 +130,7 @@ extension HomeView {
             let hero = content.featured.first.map(merged)
             let backdrop = hero.flatMap { ArtworkURL.hero($0).first }
             let resumes = content.continueWatching.filter { $0.state == .resume }.prefix(3).map { merged($0.entry) }
-            // the first source each continue watching card tries, as ContinueCard orders them.
-            let resumeBackdrops = resumes.compactMap {
-                (ArtworkURL.candidates([$0.textlessBackdrop], usage: .episode)
-                    + ArtworkURL.candidates([$0.backdrop, $0.poster], usage: .episode)).first
-            }
+            let resumeBackdrops = resumes.compactMap(resumeBackdrop)
             let logos = Array(Set([hero?.logo].compactMap { $0 } + resumes.compactMap {
                 $0.logo ?? URL(string: "https://images.metahub.space/logo/medium/\($0.id)/img")
             }))
@@ -145,13 +141,14 @@ extension HomeView {
             let warm = Task {
                 await withTaskGroup(of: Void.self) { group in
                     if let backdrop {
-                        group.addTask { await ProgressiveArtwork.prewarm(backdrop, quality: .carousel, size: heroSize) }
+                        group.addTask { await ProgressiveArtwork.prewarm(backdrop, quality: .carousel, size: heroSize, urgent: true) }
                     }
                     for url in resumeBackdrops {
                         group.addTask { await ProgressiveArtwork.prewarm(url, quality: .resume, size: resumeSize) }
                     }
                     for logo in logos {
-                        group.addTask { _ = await ImagePipeline.shared.wordmark(for: logo) }
+                        let urgent = logo == hero?.logo
+                        group.addTask { _ = await ImagePipeline.shared.wordmark(for: logo, urgent: urgent) }
                     }
                 }
             }
@@ -168,6 +165,12 @@ extension HomeView {
         // opacity only, so it fades under reduce motion too.
         withAnimation(Motion.easeOut(0.3)) { launched = true }
     }
+}
+
+/// The first source a Continue Watching card tries, as ContinueCard orders them.
+@MainActor private func resumeBackdrop(_ title: CatalogTitle) -> URL? {
+    (ArtworkURL.candidates([title.textlessBackdrop], usage: .episode)
+        + ArtworkURL.candidates([title.backdrop, title.poster], usage: .episode)).first
 }
 
 /// The launch cover: the loading hero and rails, laid out as the feed draws
@@ -201,6 +204,10 @@ private struct HomeFeed: View {
     /// Continue Watching cards hidden while their removal is sent.
     @State private var leaving: Set<ContinueWatchingEntry.ID> = []
     @State private var removalError: String?
+    @State private var heroDrawn = false
+    /// The pictures at the top have loaded, or had their time.
+    @State private var topReady = false
+    @State private var topHold: UUID?
     let store: HomeStore
     let signedIn: Bool
     let metrics: LayoutMetrics
@@ -243,6 +250,17 @@ private struct HomeFeed: View {
         .ignoresSafeArea(edges: [.top, .bottom])
         #endif
         .accessibilityIdentifier("home")
+        .onChange(of: topStep, initial: true) { holdBelow() }
+        .task(id: topStep) {
+            guard !topReady, topStep == .firstRow else { return }
+            await warmFirstRow()
+            if !Task.isCancelled { finishTop() }
+        }
+        .task(id: topStep == .rows) {
+            guard !topReady, topStep != .rows, (try? await Task.sleep(for: Self.topWait)) != nil else { return }
+            finishTop()
+        }
+        .onDisappear { finishTop() }
         .alert("Could not update Continue Watching", isPresented: Binding(
             get: { removalError != nil },
             set: { if !$0 { removalError = nil } }
@@ -250,6 +268,53 @@ private struct HomeFeed: View {
             Button("OK") { removalError = nil }
         } message: {
             Text(removalError ?? "")
+        }
+    }
+
+    /// What the pictures at the top still wait for.
+    private enum TopStep {
+        case rows, hero, resume, firstRow
+    }
+
+    /// How long the top may keep everything out of sight waiting for its pictures.
+    private static let topWait: Duration = .seconds(3)
+
+    private var topStep: TopStep {
+        guard let content = store.content, !content.featured.isEmpty || !loads(.recent) else { return .rows }
+        if !content.featured.isEmpty, !heroDrawn { return .hero }
+        return loads(.continueWatching) ? .resume : .firstRow
+    }
+
+    /// The hero's picture, then the first row's, load before anything out of
+    /// sight: the title pages of every card, the posters further down, the
+    /// other slides and the start of the hero's video. Together those are many
+    /// times the size of what is on screen, and on a phone's connection the
+    /// hero's picture came last. Nothing waits before there are rows, so a
+    /// Home that fails to load never holds up another tab.
+    private func holdBelow() {
+        guard !topReady, topHold == nil, topStep != .rows else { return }
+        topHold = TitlePrefetch.shared.hold()
+    }
+
+    private func finishTop() {
+        if let topHold { TitlePrefetch.shared.release(topHold) }
+        topHold = nil
+        if topStep != .rows { topReady = true }
+    }
+
+    /// Waits for the pictures of the row under the hero: Continue Watching, or
+    /// the first rail where nothing is being watched. The cards load the same
+    /// addresses, so this joins their downloads.
+    private func warmFirstRow() async {
+        let metadata = model.metadataSettings.client
+        let size = CGSize(width: metrics.continueWidth, height: (metrics.continueWidth * 9 / 16).rounded())
+        let backdrops = resumeEntries.prefix(3).compactMap { entry in
+            resumeBackdrop(CatalogTitle.merge(entry.entry.title, entry.entry.memoryDetail(metadata: metadata)) ?? entry.entry.title)
+        }
+        let posters = resumeEntries.isEmpty ? (store.content?.sections.first?.items.prefix(4).compactMap(\.title.poster) ?? []) : []
+        await withTaskGroup(of: Void.self) { group in
+            for url in backdrops { group.addTask { await ProgressiveArtwork.prewarm(url, quality: .resume, size: size) } }
+            for url in posters { group.addTask { _ = await ImagePipeline.shared.image(for: url) } }
         }
     }
 
@@ -296,7 +361,7 @@ private struct HomeFeed: View {
 
     @ViewBuilder private var hero: some View {
         if let featured = store.content?.featured, !featured.isEmpty {
-            HeroCarousel(items: featured, metrics: metrics, signIn: signIn)
+            HeroCarousel(items: featured, metrics: metrics, signIn: signIn, loadsAhead: topReady) { heroDrawn = true }
         } else if store.error != nil {
             HomeMessage(
                 title: signedIn ? "Could not load your library" : "Featured titles are unavailable",
@@ -345,7 +410,8 @@ private struct HomeFeed: View {
         }
         .padding(.top, sections.isEmpty && !loading ? 0 : firstRailGap)
         .padding(.bottom, Spacing.s)
-        .task(id: "\(sections.map(\.id))-\(sections.map(\.items.count))-\(model.metadataSettings.tmdbRevision)") {
+        .task(id: "\(sections.map(\.id))-\(sections.map(\.items.count))-\(model.metadataSettings.tmdbRevision)-\(topReady)") {
+            guard topReady else { return }
             await warmPosters(sections)
         }
     }

@@ -37,6 +37,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +99,7 @@ import app.navigator.ui.components.NavigatorButton
 import app.navigator.ui.components.PosterCardSkeleton
 import app.navigator.ui.components.PosterGridMath
 import app.navigator.ui.components.TabRootHeader
+import app.navigator.ui.components.TitlePrefetch
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.homeItem
@@ -112,6 +115,8 @@ import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -120,8 +125,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** How long the top of Home may keep everything out of sight waiting for its pictures. */
+private const val TOP_WAIT = 3_000L
+
+/** Stores whose top pictures have loaded. Kept past the page, which is made again when a pushed page pops. */
+private val toppedStores: MutableSet<HomeStore> = Collections.newSetFromMap(WeakHashMap())
 
 /** Set once Home has offered sign in, as Swift's `@AppStorage`; swiping the sheet away is final. */
 private const val signInOfferedKey = "navigator.jellyfin-sign-in-offered"
@@ -193,25 +206,24 @@ fun HomeScreen() {
     // do not appear a moment after it. same fallback as ContinueCard.
     val resumes = content.continueWatching.take(3).map { merged(it.entry) }
     val logos = (listOfNotNull(hero?.logo) + resumes.map(::continueLogo)).distinct()
-    // the first source each continue watching card tries, as ContinueCard orders them.
-    val resumeBackdrops = resumes.mapNotNull { title ->
-      (
-        ArtworkURL.candidates(listOf(title.textlessBackdrop), ArtworkURL.Usage.episode) +
-          ArtworkURL.candidates(listOf(title.backdrop, title.poster), ArtworkURL.Usage.episode)
-        ).firstOrNull()
-    }
+    val resumeBackdrops = resumes.mapNotNull(::resumeBackdrop)
     val resumeSize = DpSize(metrics.continueWidth, (metrics.continueWidth.value * 9 / 16).roundToInt().dp)
     // parts still on their way: nothing was saved, so the artwork is not on the phone either. waiting for it
     // here would only hold back the rows.
     if ((shown !== next || !launched) && url != null && metrics.width > 0.dp && content.pending.isEmpty()) {
       // a store swap can wait longer: the old rows stay on screen meanwhile.
-      withTimeoutOrNull(if (launched) 1_500 else 800) {
-        coroutineScope {
-          launch { ProgressiveArtwork.prewarm(url, ArtworkQuality.carousel, DpSize(metrics.width, metrics.heroHeight), density) }
-          resumeBackdrops.forEach { launch { ProgressiveArtwork.prewarm(it, ArtworkQuality.resume, resumeSize, density) } }
-          logos.forEach { logo -> launch { ImagePipeline.shared?.let { if (it.image(logo) != null) it.wordmark(logo) } } }
+      // only the wait ends at the limit. stopping the downloads threw away what had arrived, and the rows began them again.
+      val warm = launch {
+        launch {
+          ProgressiveArtwork.prewarm(url, ArtworkQuality.carousel, DpSize(metrics.width, metrics.heroHeight), density, urgent = true)
+        }
+        resumeBackdrops.forEach { launch { ProgressiveArtwork.prewarm(it, ArtworkQuality.resume, resumeSize, density) } }
+        logos.forEach { logo ->
+          val urgent = logo == hero.logo
+          launch { ImagePipeline.shared?.let { if (it.image(logo, urgent) != null) it.wordmark(logo, urgent) } }
         }
       }
+      withTimeoutOrNull(if (launched) 1_500 else 800) { warm.join() }
     }
     // at launch the rows compose under the opaque skeleton while the
     // artwork warms; the first of them take hundreds of milliseconds on a
@@ -298,6 +310,7 @@ private fun HomeStoreFeed(
   var leaving by remember { mutableStateOf(emptySet<String>()) }
   var removalError by remember { mutableStateOf<String?>(null) }
   val haptics = LocalHaptics.current
+  val density = LocalDensity.current.density
 
   // saves the provider copies and card artwork the cards load with the rows,
   // a moment after the last one lands, so the next cold launch draws the
@@ -310,18 +323,41 @@ private fun HomeStoreFeed(
       }
   }
 
+  // the hero's picture, then the first row's, load before anything out of sight: the title pages of every card,
+  // the posters further down, the other slides and the start of the hero's video. together those are many times the
+  // size of what is on screen, and on a phone's connection the hero's picture came last.
+  var topReady by remember(store) { mutableStateOf(store in toppedStores) }
+  var heroDrawn by remember(store) { mutableStateOf(false) }
+  val hasHero = content?.featured?.isNotEmpty() == true
+  // nothing waits before there are rows, so a home that fails to load never holds up another tab.
+  val hasTop = hasHero || (content != null && HomePart.recent !in content.pending)
+  // taken as the rows compose, before their cards ask for anything.
+  DisposableEffect(hasTop && !topReady) {
+    val hold = if (hasTop && !topReady) TitlePrefetch.shared.hold() else null
+    onDispose { hold?.let(TitlePrefetch.shared::release) }
+  }
+  LaunchedEffect(store, hasTop) {
+    if (topReady || !hasTop) return@LaunchedEffect
+    withTimeoutOrNull(TOP_WAIT) {
+      if (hasHero) snapshotFlow { heroDrawn }.first { it }
+      val rows = store.content.filterNotNull().first { HomePart.continueWatching !in it.pending }
+      warmFirstRow(rows, container.metadataSettings.titleRevision.value, metrics, density)
+    }
+    toppedStores += store
+    topReady = true
+  }
+
   // decodes each rail's first posters and logos and downloads the rest, so
   // a card that scrolls in draws its logo with its poster. a second pass
   // picks up card art that landed after the rows published.
-  val density = LocalDensity.current.density
   val tmdbRevision by container.metadataSettings.tmdbRevision.collectAsStateWithLifecycle()
   val warmRows = remember(content, preferences.usesLibraryMetadata) {
     content?.sections.orEmpty()
       .filterNot { HomeSections.showsServerArtwork(it, preferences.usesLibraryMetadata) }
       .map { section -> section.items.map { it.title } }
   }
-  LaunchedEffect(warmRows, tmdbRevision, metrics.posterWidth) {
-    if (warmRows.isEmpty()) return@LaunchedEffect
+  LaunchedEffect(warmRows, tmdbRevision, metrics.posterWidth, topReady) {
+    if (warmRows.isEmpty() || !topReady) return@LaunchedEffect
     val findsCardArtwork = container.metadataSettings.client.findsCardArtwork
     CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density, findsCardArtwork)
     delay(4_000)
@@ -371,6 +407,8 @@ private fun HomeStoreFeed(
     // the held snapshot says so, and with no snapshot a signed-in home expects one.
     loadingResume = signedIn && storeContent?.let { it.continueWatching.isNotEmpty() || HomePart.continueWatching in it.pending } != false,
     holdSkeleton = holdContent,
+    loadsAhead = topReady,
+    onHeroArtwork = { heroDrawn = true },
   )
 
   removalError?.let { message ->
@@ -380,6 +418,31 @@ private fun HomeStoreFeed(
       title = { Text(stringResource(R.string.home_remove_failed)) },
       text = { Text(message) },
     )
+  }
+}
+
+/** The first source a Continue Watching card tries, as ContinueCard orders them. */
+private fun resumeBackdrop(title: CatalogTitle): String? =
+  (
+    ArtworkURL.candidates(listOf(title.textlessBackdrop), ArtworkURL.Usage.episode) +
+      ArtworkURL.candidates(listOf(title.backdrop, title.poster), ArtworkURL.Usage.episode)
+    ).firstOrNull()
+
+/**
+ * Waits for the pictures of the row under the hero: Continue Watching, or the first rail where nothing is being
+ * watched. The cards load the same addresses, so this joins their downloads.
+ */
+private suspend fun warmFirstRow(content: LibraryHomeContent, titleRevision: Int, metrics: LayoutMetrics, density: Float) = coroutineScope {
+  val resumes = content.continueWatching.take(3)
+  val size = DpSize(metrics.continueWidth, (metrics.continueWidth.value * 9 / 16).roundToInt().dp)
+  for (entry in resumes) {
+    val title = entry.entry.title
+    val merged = CatalogTitle.merge(title, HomeDetailCache.shared.cached(title.kind, title.id, titleRevision)) ?: title
+    resumeBackdrop(merged)?.let { launch { ProgressiveArtwork.prewarm(it, ArtworkQuality.resume, size, density) } }
+  }
+  if (resumes.isEmpty()) {
+    val posters = HomeSections.catalogs(content.sections).firstOrNull()?.items.orEmpty().take(4).mapNotNull { it.title.poster }
+    for (poster in posters) launch { ImagePipeline.shared?.download(poster) }
   }
 }
 
@@ -405,6 +468,9 @@ internal fun HomeFeed(
   holdSkeleton: Boolean = false,
   /** Null where the server has no live TV. */
   openLiveTV: (() -> Unit)? = null,
+  /** False while the pictures at the top load. */
+  loadsAhead: Boolean = true,
+  onHeroArtwork: () -> Unit = {},
 ) {
   val router = if (LocalInspectionMode.current) null else LocalAppRouter.current
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -458,6 +524,8 @@ internal fun HomeFeed(
             signIn = signIn,
             scrolled = scrolled,
             overscroll = overscroll,
+            loadsAhead = loadsAhead,
+            onArtwork = onHeroArtwork,
           )
           HomeHeroState.error -> HomeMessage(
             title = stringResource(if (signedIn) R.string.home_error_library else R.string.home_error_featured),
