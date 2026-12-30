@@ -29,11 +29,19 @@ struct HomeView: View {
         return shownStore
     }
 
+    /// Whether the new store has enough to show. At launch any part of Home
+    /// takes over from the skeleton. A store that replaces another waits for
+    /// all of it, because the old rows are on screen meanwhile.
+    private var hasRows: Bool {
+        guard let content = model.homeStore.content else { return false }
+        return !launched || content.pending.isEmpty
+    }
+
     /// The skeleton draws a Continue Watching row only where one will land:
     /// the saved rows say so, and before they load a signed-in Home expects one.
     private var expectsResume: Bool {
         guard model.phase != .signedOut else { return false }
-        guard let content = displayedStore.content else { return true }
+        guard let content = displayedStore.content, !content.pending.contains(.continueWatching) else { return true }
         return content.continueWatching.contains { $0.state == .resume }
     }
 
@@ -67,7 +75,7 @@ struct HomeView: View {
         .background(Palette.background.ignoresSafeArea())
         .task(id: ObjectIdentifier(model.homeStore)) { await model.homeStore.load() }
         .onChange(of: ObjectIdentifier(displayedStore), initial: true) { shownStore = displayedStore }
-        .task(id: WarmKey(store: ObjectIdentifier(model.homeStore), hasContent: model.homeStore.content != nil)) {
+        .task(id: WarmKey(store: ObjectIdentifier(model.homeStore), hasRows: hasRows)) {
             await warmFirstHero()
         }
         .onChange(of: model.homeStore.error != nil, initial: true) { _, failed in
@@ -99,7 +107,7 @@ struct HomeView: View {
 
 private struct WarmKey: Hashable {
     let store: ObjectIdentifier
-    let hasContent: Bool
+    let hasRows: Bool
 }
 
 extension HomeView {
@@ -109,10 +117,11 @@ extension HomeView {
     /// on the first frame instead of a moment after it. A store swap waits at
     /// most 1.5 seconds, while the old rows stay on screen; launch waits at
     /// most 0.8 seconds under the skeleton. Then the new rows show anyway.
+    /// A first load shows its parts as they arrive, so it does not wait.
     fileprivate func warmFirstHero() async {
         let next = model.homeStore
-        guard let content = next.content, readyStore != ObjectIdentifier(next) else { return }
-        if shownStore !== next || !launched, let metrics = warmMetrics {
+        guard hasRows, let content = next.content, readyStore != ObjectIdentifier(next) else { return }
+        if content.pending.isEmpty, shownStore !== next || !launched, let metrics = warmMetrics {
             let metadata = model.metadataSettings.client
             // the provider copy in memory, as the hero and cards draw it.
             func merged(_ entry: CatalogEntry) -> CatalogTitle {
@@ -203,7 +212,7 @@ private struct HomeFeed: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 hero
-                if let content = store.content {
+                if store.content != nil || store.error == nil {
                     if signedIn, !resumeEntries.isEmpty {
                         MediaSection(title: "Continue Watching", id: "continue", metrics: metrics, items: resumeEntries,
                                      gutter: metrics.homeRailGutter) { entry in
@@ -212,12 +221,14 @@ private struct HomeFeed: View {
                         }
                         .padding(.top, firstRailGap)
                         .padding(.bottom, 16)
+                    } else if signedIn, loads(.continueWatching) {
+                        HomeLoadingResume(metrics: metrics)
                     }
-                    catalogs(content.sections)
-                } else if store.error == nil {
-                    HomeLoadingRails(metrics: metrics, resume: signedIn)
+                    catalogs(store.content?.sections ?? [])
                 }
             }
+            // a part that lands crossfades with its loading shape.
+            .animation(reduceMotion ? nil : Motion.easeOut(0.3), value: store.content?.pending)
             #if os(iOS)
             // over the hero and scrolling away with it, like the hero's own
             // controls; a fixed button would sit on the rails with no header.
@@ -240,6 +251,11 @@ private struct HomeFeed: View {
         } message: {
             Text(removalError ?? "")
         }
+    }
+
+    /// True while a first load still waits for this part and nothing has failed: Home draws its loading shape.
+    private func loads(_ part: HomePart) -> Bool {
+        store.error == nil && store.content?.pending.contains(part) != false
     }
 
     private var resumeEntries: [ContinueWatchingEntry] {
@@ -290,7 +306,7 @@ private struct HomeFeed: View {
                     .navigatorButton(.primary)
                     .accessibilityIdentifier("home-retry")
             }
-        } else if store.content == nil {
+        } else if loads(.recent) {
             HomeLoadingHero(metrics: metrics)
         } else {
             HomeMessage(
@@ -310,7 +326,8 @@ private struct HomeFeed: View {
     }
 
     private func catalogs(_ sections: [CatalogSection]) -> some View {
-        VStack(alignment: .leading, spacing: railGap) {
+        let loading = loads(.recent) || loads(.catalogs)
+        return VStack(alignment: .leading, spacing: railGap) {
             ForEach(sections) { section in
                 MediaSection(title: section.name, id: railID(section), metrics: metrics,
                              items: section.items, gutter: metrics.homeRailGutter) { entry in
@@ -324,8 +341,9 @@ private struct HomeFeed: View {
                 // Mobile rails keep 4 points under the cards for the press lift.
                 .padding(.bottom, 4)
             }
+            if loading { HomeLoadingPosters(metrics: metrics) }
         }
-        .padding(.top, sections.isEmpty ? 0 : firstRailGap)
+        .padding(.top, sections.isEmpty && !loading ? 0 : firstRailGap)
         .padding(.bottom, Spacing.s)
         .task(id: "\(sections.map(\.id))-\(sections.map(\.items.count))-\(model.metadataSettings.tmdbRevision)") {
             await warmPosters(sections)
@@ -436,19 +454,38 @@ private struct HomeLoadingRails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if resume {
-                HomeLoadingRail(metrics: metrics, cardWidth: metrics.continueWidth) {
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .fill(Palette.skeleton)
-                        .frame(width: metrics.continueWidth, height: (metrics.continueWidth * 9 / 16).rounded())
-                }
+            if resume { HomeLoadingResume(metrics: metrics) }
+            HomeLoadingPosters(metrics: metrics)
                 .padding(.top, metrics.homeFirstRailGap)
-                .padding(.bottom, 16)
-            }
-            HomeLoadingRail(metrics: metrics, cardWidth: metrics.posterWidth) {
-                PosterCardSkeleton(width: metrics.posterWidth)
-            }
-            .padding(.top, metrics.homeFirstRailGap)
+        }
+    }
+}
+
+/// The Continue Watching row while it loads.
+private struct HomeLoadingResume: View {
+    let metrics: LayoutMetrics
+
+    var body: some View {
+        HomeLoadingRail(metrics: metrics, cardWidth: metrics.continueWidth) {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .fill(Palette.skeleton)
+                .frame(width: metrics.continueWidth, height: (metrics.continueWidth * 9 / 16).rounded())
+        }
+        .padding(.top, metrics.homeFirstRailGap)
+        .padding(.bottom, 16)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading Continue Watching")
+        .accessibilityIdentifier("home-loading-continue")
+    }
+}
+
+/// A poster row while it loads.
+private struct HomeLoadingPosters: View {
+    let metrics: LayoutMetrics
+
+    var body: some View {
+        HomeLoadingRail(metrics: metrics, cardWidth: metrics.posterWidth) {
+            PosterCardSkeleton(width: metrics.posterWidth)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading catalogs")

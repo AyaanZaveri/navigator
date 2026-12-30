@@ -79,6 +79,7 @@ import app.navigator.core.CatalogTitle
 import app.navigator.core.ContinueWatchingEntry
 import app.navigator.core.HapticFeedback
 import app.navigator.core.HomeDetailCache
+import app.navigator.core.HomePart
 import app.navigator.core.HomeStore
 import app.navigator.core.LibraryHomeContent
 import app.navigator.core.MediaItem
@@ -131,8 +132,10 @@ private const val signInOfferedKey = "navigator.jellyfin-sign-in-offered"
  * carousel under the status bar, Continue Watching and the catalog rails
  * from `AppModel.homeStore`.
  *
+ * - With no saved rows, each part shows as it arrives, over loading shapes
+ *   for the parts still on their way.
  * - Signing in or out, or a setting that changes the rows, swaps in a new
- *   store. Home keeps the old rows until the new store has content and its
+ *   store. Home keeps the old rows until the new store has every part and its
  *   first hero backdrop is warm (at most 1.5 seconds), then crossfades.
  * - Signed out, Home offers sign in once, on the first launch; Play on any
  *   title offers it again. Phones get a bottom sheet, roomy windows a dialog.
@@ -161,21 +164,23 @@ fun HomeScreen() {
   // saved with the page: navigation 3 rebuilds home when a pushed page
   // pops, and a fresh false would flash the skeleton over loaded rows.
   var launched by rememberSaveable { mutableStateOf(false) }
+  // at launch the first part that lands is enough. a store swap has the old rows to show, so it waits for all of them.
+  val hasRows = nextContent?.let { !launched || it.pending.isEmpty() } == true
   val displayed = HomeSections.displayedStore(
     shown = shown,
     next = next,
     shownHasContent = shown?.content?.value != null,
-    nextHasContent = nextContent != null,
+    nextHasContent = hasRows,
     nextHasError = nextError != null,
     ready = readyStore,
   )
   SideEffect { if (shown !== displayed) shown = displayed }
 
   LaunchedEffect(next) { next.load() }
-  LaunchedEffect(next, nextContent != null) {
+  LaunchedEffect(next, hasRows) {
     // makes the new store's first backdrop ready to draw whole, so the
     // crossfade lands on artwork and not on a blank hero.
-    val content = next.content.value ?: return@LaunchedEffect
+    val content = next.content.value?.takeIf { hasRows } ?: return@LaunchedEffect
     if (readyStore === next) return@LaunchedEffect
     // the provider's backdrop when its copy is cached, as the hero draws it.
     val revision = container.metadataSettings.titleRevision.value
@@ -196,7 +201,9 @@ fun HomeScreen() {
         ).firstOrNull()
     }
     val resumeSize = DpSize(metrics.continueWidth, (metrics.continueWidth.value * 9 / 16).roundToInt().dp)
-    if ((shown !== next || !launched) && url != null && metrics.width > 0.dp) {
+    // parts still on their way: nothing was saved, so the artwork is not on the phone either. waiting for it
+    // here would only hold back the rows.
+    if ((shown !== next || !launched) && url != null && metrics.width > 0.dp && content.pending.isEmpty()) {
       // a store swap can wait longer: the old rows stay on screen meanwhile.
       withTimeoutOrNull(if (launched) 1_500 else 800) {
         coroutineScope {
@@ -362,7 +369,7 @@ private fun HomeStoreFeed(
     elasticEnabled = elasticEnabled,
     // the skeleton draws a continue watching row only where one will land:
     // the held snapshot says so, and with no snapshot a signed-in home expects one.
-    loadingResume = signedIn && storeContent?.continueWatching?.isNotEmpty() != false,
+    loadingResume = signedIn && storeContent?.let { it.continueWatching.isNotEmpty() || HomePart.continueWatching in it.pending } != false,
     holdSkeleton = holdContent,
   )
 
@@ -409,6 +416,8 @@ internal fun HomeFeed(
   val sections = remember(content) { content?.let { HomeSections.catalogs(it.sections) }.orEmpty() }
   val firstRailGap = HomeSections.firstRailGap(metrics)
   val railGap = HomeSections.railGap(metrics)
+  // a row that lands draws at once, and its loading shape dissolves off it.
+  val loadingFade = Motion.reveal<Float>()
   // read only while drawing the hero backdrop, so scrolling never recomposes the feed.
   val scrolled = remember(listState) {
     { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f }
@@ -440,39 +449,47 @@ internal fun HomeFeed(
     contentPadding = PaddingValues(bottom = clearance + Spacing.s),
   ) {
     item(key = "hero", contentType = "hero") {
-      when (heroState) {
-        HomeHeroState.carousel -> HeroCarousel(
-          heroBlur = heroBlur,
-          items = content?.featured.orEmpty(),
-          metrics = metrics,
-          signIn = signIn,
-          scrolled = scrolled,
-          overscroll = overscroll,
-        )
-        HomeHeroState.error -> HomeMessage(
-          title = stringResource(if (signedIn) R.string.home_error_library else R.string.home_error_featured),
-          message = stringResource(R.string.home_error_message),
-          modifier = Modifier.elasticContent(overscroll),
-        ) {
-          NavigatorButton(onClick = onRetry, modifier = Modifier.testTag("home-retry")) {
-            Text(stringResource(R.string.home_retry))
-          }
-        }
-        // the skeleton draws above the list (below), so it can fade out over the rows.
-        HomeHeroState.loading -> Spacer(Modifier.fillMaxWidth().height(metrics.heroHeight))
-        HomeHeroState.empty -> HomeMessage(
-          title = stringResource(if (signedIn) R.string.home_empty_library else R.string.home_empty_public),
-          message = if (signedIn) stringResource(R.string.home_empty_library_message) else null,
-          modifier = Modifier.elasticContent(overscroll),
-          // a server with only channels is not empty.
-          action = openLiveTV?.let { open ->
-            {
-              NavigatorButton(onClick = open, modifier = Modifier.testTag("home-open-live-tv")) {
-                Text(stringResource(R.string.live_open))
-              }
+      Box {
+        when (heroState) {
+          HomeHeroState.carousel -> HeroCarousel(
+            heroBlur = heroBlur,
+            items = content?.featured.orEmpty(),
+            metrics = metrics,
+            signIn = signIn,
+            scrolled = scrolled,
+            overscroll = overscroll,
+          )
+          HomeHeroState.error -> HomeMessage(
+            title = stringResource(if (signedIn) R.string.home_error_library else R.string.home_error_featured),
+            message = stringResource(R.string.home_error_message),
+            modifier = Modifier.elasticContent(overscroll),
+          ) {
+            NavigatorButton(onClick = onRetry, modifier = Modifier.testTag("home-retry")) {
+              Text(stringResource(R.string.home_retry))
             }
-          },
-        )
+          }
+          // the loading shapes draw above it: here once a row has landed, or with the whole skeleton (below).
+          HomeHeroState.loading -> Spacer(Modifier.fillMaxWidth().height(metrics.heroHeight))
+          HomeHeroState.empty -> HomeMessage(
+            title = stringResource(if (signedIn) R.string.home_empty_library else R.string.home_empty_public),
+            message = if (signedIn) stringResource(R.string.home_empty_library_message) else null,
+            modifier = Modifier.elasticContent(overscroll),
+            // a server with only channels is not empty.
+            action = openLiveTV?.let { open ->
+              {
+                NavigatorButton(onClick = open, modifier = Modifier.testTag("home-open-live-tv")) {
+                  Text(stringResource(R.string.live_open))
+                }
+              }
+            },
+          )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+          visible = heroState == HomeHeroState.loading && content != null,
+          enter = EnterTransition.None,
+          exit = fadeOut(Motion.reveal()),
+          label = "hero skeleton",
+        ) { HomeLoadingHero(metrics, Modifier.elasticContent(overscroll)) }
       }
     }
 
@@ -505,6 +522,13 @@ internal fun HomeFeed(
             )
           }
         }
+      } else if (signedIn && HomeSections.loads(HomePart.continueWatching, content, error)) {
+        item(key = "continue-loading", contentType = "loading") {
+          HomeLoadingResume(
+            metrics,
+            Modifier.animateItem(null, null, loadingFade).elasticContent(overscroll).padding(top = firstRailGap, bottom = 16.dp),
+          )
+        }
       }
       itemsIndexed(sections, key = { _, section -> "section-${section.id}" }, contentType = { _, _ -> "rail" }) { index, section ->
         val serverArtwork = HomeSections.showsServerArtwork(section, usesLibraryMetadata)
@@ -533,6 +557,17 @@ internal fun HomeFeed(
           )
         }
       }
+      if (HomeSections.loads(HomePart.recent, content, error) || HomeSections.loads(HomePart.catalogs, content, error)) {
+        item(key = "rail-loading", contentType = "loading") {
+          HomeLoadingRail(
+            metrics,
+            Modifier
+              .animateItem(null, null, loadingFade)
+              .elasticContent(overscroll)
+              .padding(top = if (sections.isEmpty()) firstRailGap else railGap, bottom = 4.dp),
+          )
+        }
+      }
     }
   }
 
@@ -540,7 +575,7 @@ internal fun HomeFeed(
   // off them: one crossfade, not a hard cut. it adds no wait, since the
   // rows are already drawn underneath.
   AnimatedVisibility(
-    visible = heroState == HomeHeroState.loading || holdSkeleton,
+    visible = (content == null && error == null) || holdSkeleton,
     enter = EnterTransition.None,
     exit = fadeOut(Motion.reveal()),
     label = "home skeleton",

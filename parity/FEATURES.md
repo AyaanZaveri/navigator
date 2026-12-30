@@ -29,7 +29,7 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
 | `home.hero` | Hero carousel | yes | yes | Each slide gets its title page ready, as the cards do, with the finished pictures (still and blur) of the episode cards a show opens with. |
-| `home.rails` | Home rails and pull to refresh | yes | yes | When the player closes, its title moves to the front of Continue Watching with the new progress, or leaves it once watched. The server's list follows the last progress report. |
+| `home.rails` | Home rails and pull to refresh | yes | yes | With nothing saved, the hero, Continue Watching and the catalogs each show as they arrive. When the player closes, its title moves to the front of Continue Watching with the new progress, or leaves it once watched. The server's list follows the last progress report. |
 | `home.continue-watching-menu` | Card menu: go to the title, remove from Continue Watching | yes | yes | Every title card holds the same way through one shared component (Swift `.titleCardMenu`, Kotlin `Modifier.titleCardMenu`): Home, Search and title page posters, and every Library cell. Go to and Play, or Go to Collection for a box set. |
 | `home.library-only` | Only library titles on Home | yes | yes | |
 

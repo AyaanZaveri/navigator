@@ -307,7 +307,8 @@ class DataServiceTests {
   }
 }
 
-private object DataFixture {
+/** The server and providers these tests talk to. [HomeLoadTests] puts its own timing on it. */
+internal object DataFixture {
   val http = StubHttp { request -> response(request) }
 
   private fun jellyfin(json: String, items: Boolean = true): String =
@@ -315,7 +316,7 @@ private object DataFixture {
 
   private fun userData(json: String): String = JellyfinSdkFixtures.complete(json, UserItemDataDto.serializer())
 
-  private fun response(request: StubRequest): StubResponse {
+  fun response(request: StubRequest): StubResponse {
     fun value(key: String): String? = request.query(key)?.let(::undashed)
     val path = undashed(request.path)
     val method = request.method
