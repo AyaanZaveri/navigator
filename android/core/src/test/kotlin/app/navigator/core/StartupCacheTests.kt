@@ -208,6 +208,32 @@ class StartupCacheTests {
   }
 
   @Test
+  fun `a home too large to save whole keeps its catalog setting`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val movies = (0 until 60_000).associate { "tt$it" to "library-item-$it" }
+      val title = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Title")
+      val content = LibraryHomeContent(
+        featured = listOf(CatalogEntry(title = title, libraryItemID = "id")),
+        index = JellyfinLibraryIndex(movies = movies, updatedAt = Instant.now()),
+      )
+      cache.saveHomeRecord(
+        StartupCache.HomeRecord(
+          scope = StartupCache.Scope.publicDiscovery, revision = 0, updatedAt = Instant.now(), content = content,
+          hiddenEpisodeIDs = emptyList(), libraryOnly = false,
+        ),
+      )
+      val saved = assertNotNull(cache.homeRecord(StartupCache.Scope.publicDiscovery, titleRevision = 0))
+      assertEquals(content.featured, saved.content.featured)
+      assertNull(saved.content.index)
+      assertEquals(false, saved.libraryOnly)
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
   fun `a cards copy does not pass for a whole page`() {
     val card = CatalogTitle(
       id = "tt1", kind = CatalogKind.movie, name = "Movie", overview = "Overview", backdrop = "https://image.tmdb.org/t/p/original/a.jpg",

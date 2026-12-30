@@ -103,8 +103,9 @@ public actor StartupCache {
         } catch CacheError.entryTooLarge {
             var compact = record.content
             compact.index = nil
+            // without the setting the rows were saved under, the next launch would not use them.
             try write(HomeRecord(scope: record.scope, revision: record.revision, updatedAt: record.updatedAt,
-                                 content: compact, hiddenEpisodeIDs: record.hiddenEpisodeIDs), to: url)
+                                 content: compact, hiddenEpisodeIDs: record.hiddenEpisodeIDs, libraryOnly: record.libraryOnly), to: url)
         }
     }
 

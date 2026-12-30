@@ -161,6 +161,22 @@ struct StartupCacheTests {
         #expect(names.contains(CardArtworkCache.fileName))
     }
 
+    @Test func aHomeTooLargeToSaveWholeKeepsItsCatalogSetting() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let movies = Dictionary(uniqueKeysWithValues: (0..<60_000).map { ("tt\($0)", "library-item-\($0)") })
+        let title = CatalogTitle(id: "tt1", kind: .movie, name: "Title")
+        let content = LibraryHomeContent(featured: [CatalogEntry(title: title, libraryItemID: "id")],
+                                         index: JellyfinLibraryIndex(movies: movies, updatedAt: .now))
+        try await cache.saveHomeRecord(.init(scope: .publicDiscovery, revision: 0, updatedAt: .now, content: content,
+                                             hiddenEpisodeIDs: [], libraryOnly: false))
+        let saved = try #require(await cache.homeRecord(scope: .publicDiscovery, titleRevision: 0))
+        #expect(saved.content.featured == content.featured)
+        #expect(saved.content.index == nil)
+        #expect(saved.libraryOnly == false)
+    }
+
     @Test func aCardsCopyDoesNotPassForAWholePage() {
         var title = CatalogTitle(id: "tt1", kind: .movie, name: "Movie")
         title.overview = "Overview"
