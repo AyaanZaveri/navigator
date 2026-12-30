@@ -117,6 +117,8 @@ struct LiveGuide: View {
     let refresh: () async -> Void
     let watch: (LiveChannel, [LiveChannel]) -> Void
     let showInfo: (LiveProgramInfo) -> Void
+    /// Opens what a search found for later.
+    let showLater: () -> Void
 
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
@@ -141,25 +143,32 @@ struct LiveGuide: View {
         // Resolve each logo once, before the two scroll views build their columns.
         let places = places(total: total)
         ScrollView {
-            HStack(alignment: .top, spacing: -LiveGuideLayout.tuck) {
-                // the logos lie over the programs, which slide under them.
-                channels(places, total: total).zIndex(1)
-                ScrollView(.horizontal) {
-                    programs(places, total: total)
+            VStack(alignment: .leading, spacing: Spacing.l) {
+                HStack(alignment: .top, spacing: -LiveGuideLayout.tuck) {
+                    // the logos lie over the programs, which slide under them.
+                    channels(places, total: total).zIndex(1)
+                    ScrollView(.horizontal) {
+                        programs(places, total: total)
+                    }
+                    .scrollPosition($sideways)
+                    .scrollIndicators(.hidden)
+                    .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.x) } action: { _, x in
+                        if scroll.move(to: x, slot: layout.x(LiveGuideTimeline.slot)) { haptics.play(.guideTime) }
+                    }
+                    // a tick for each half hour that passes the logos, and on
+                    // through a fling until it stops, as a picker wheel does.
+                    .onScrollPhaseChange { _, phase in
+                        scroll.follow(phase)
+                        if phase == .interacting { haptics.prepare(.guideTime) }
+                    }
+                    .onScrollGeometryChange(for: CGRect.self) { $0.bounds } action: { _, bounds in
+                        scroll.updateWindows(x: bounds.minX, width: bounds.width, slot: layout.x(LiveGuideTimeline.slot))
+                    }
                 }
-                .scrollPosition($sideways)
-                .scrollIndicators(.hidden)
-                .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.x) } action: { _, x in
-                    if scroll.move(to: x, slot: layout.x(LiveGuideTimeline.slot)) { haptics.play(.guideTime) }
-                }
-                // a tick for each half hour that passes the logos, and on
-                // through a fling until it stops, as a picker wheel does.
-                .onScrollPhaseChange { _, phase in
-                    scroll.follow(phase)
-                    if phase == .interacting { haptics.prepare(.guideTime) }
-                }
-                .onScrollGeometryChange(for: CGRect.self) { $0.bounds } action: { _, bounds in
-                    scroll.updateWindows(x: bounds.minX, width: bounds.width, slot: layout.x(LiveGuideTimeline.slot))
+                if store.hasLater {
+                    Button("Show later programs", action: showLater)
+                        .navigatorButton(.secondary)
+                        .accessibilityIdentifier("live-show-later")
                 }
             }
             .padding(.leading, layout.gutter)

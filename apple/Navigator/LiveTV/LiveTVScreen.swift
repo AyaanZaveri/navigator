@@ -154,8 +154,16 @@ private struct LiveTVBrowser: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, gutter)
-        // the field has to be there before it can take the keyboard.
-        .onAppear { editing = true }
+        // the field has to be there before it can take the keyboard. it also
+        // appears when the viewer comes back to this tab, to see what was found.
+        .onAppear { if query.isEmpty { editing = true } }
+    }
+
+    /// Search lists later programs with their times.
+    private func showLater() {
+        haptics.play(.selection)
+        router.liveSearch = term
+        router.tab = .search
     }
 
     private func endSearch() {
@@ -263,7 +271,7 @@ private struct LiveTVBrowser: View {
                 }
             } else {
                 LiveGuide(store: guide, layout: layout, bottomInset: bottomInset + Spacing.xxl, isLeaving: !guide.isSearch && guide !== live.guide,
-                          refresh: { if guide.isSearch { await guide.reload() } else { await live.refresh() } }, watch: watch, showInfo: { info = $0 })
+                          refresh: { if guide.isSearch { await guide.reload() } else { await live.refresh() } }, watch: watch, showInfo: { info = $0 }, showLater: showLater)
                     .background(Palette.background)
                     // another group starts at its top and at now.
                     .id(guide.id)

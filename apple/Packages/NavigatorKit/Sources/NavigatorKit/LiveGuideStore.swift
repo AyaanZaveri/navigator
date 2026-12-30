@@ -51,8 +51,10 @@ public final class LiveGuideStore {
     @ObservationIgnored private var readsText = false
     /// The names that several of the channels found have.
     @ObservationIgnored private var sharedNames: Set<String> = []
-    /// When the program that was looked for starts, if nothing before it fits.
+    /// When the first program that was looked for starts, if nothing is on now.
     @ObservationIgnored public private(set) var opensAt: Date?
+    /// The search found programs that start later than those in the rows.
+    public private(set) var hasLater = false
     public private(set) var phase = Phase.loading
     /// How many rows the list has so far. Nil until the first page arrives.
     public private(set) var total: Int?
@@ -153,12 +155,10 @@ public final class LiveGuideStore {
     }
 
     /// Takes what else the same search found, at the end.
-    func add(_ results: LiveSearchResults, isWaiting: Bool) {
-        let found = results.rows, known = earlier
-        if rows.rows.isEmpty {
-            readsText = !results.hasNames
-            opensAt = results.channels.isEmpty && results.airing.isEmpty ? results.later.first?.program?.start : nil
-        }
+    func add(_ results: LiveSearchResults, isWaiting: Bool, now: Date = .now) {
+        let answer = results.rows(now: now), found = answer.channels, known = earlier
+        if rows.rows.isEmpty { (readsText, opensAt) = (!results.hasNames, answer.opensAt) }
+        hasLater = answer.hasLater
         sharedNames = results.sharedNames
         take(LiveChannelPage(channels: found, total: taken + found.count), limit: found.count)
         next = taken

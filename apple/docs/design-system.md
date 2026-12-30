@@ -539,7 +539,9 @@ and the rows do not move. Each letter swaps the rows at once, with no dissolve:
 a fade on every key would never end. The rows keep everything they have in the
 guide. A later program that fits has the full color of its row and the semibold
 title, as the one that is on has. If nothing before it fits, the guide opens at
-its time, and the header has its Now button.
+its time, and the header has its Now button. A row whose program is hours to the
+right looks like a mistake, so it is left out, and "Show later programs" under
+the rows opens them in Search, where each card has its time.
 
 The live player opens from the selected row. The guide fades to the channel's
 color at 40% over black while the phone turns. Once the phone settles, the

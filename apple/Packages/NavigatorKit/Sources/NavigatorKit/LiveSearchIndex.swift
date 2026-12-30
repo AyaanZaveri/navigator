@@ -70,9 +70,32 @@ public struct LiveSearchResults: Equatable, Sendable {
         return namesakes + airing + others + later
     }
 
-    /// The channels of every part, for the guide. A word in a description counts only when no name has it.
-    var rows: [LiveChannel] {
-        LiveChannelMerger(channels.map(\.channel) + (airing + later).filter { $0.isMention != hasNames }.map(\.channel)).rows
+    /// The later programs by the clock, those with the search only in their description last.
+    public var timetable: [LiveSearchHit] {
+        [false, true].flatMap { mention in
+            later.filter { $0.isMention == mention }.sorted { ($0.program?.start ?? .distantPast) < ($1.program?.start ?? .distantPast) }
+        }
+    }
+
+    /// What a guide shows of a search.
+    struct GuideRows {
+        var channels: [LiveChannel]
+        /// When the guide starts, if nothing fits now.
+        var opensAt: Date?
+        /// Programs start later than the first screen shows.
+        var hasLater: Bool
+    }
+
+    /// The channels whose name fits, and those with a program that fits in the part of the guide a phone shows: from
+    /// now, or from the first time that something fits.
+    // a row whose program is hours to the right looks like a mistake. a word in a description counts only when no name has it.
+    func rows(now: Date) -> GuideRows {
+        let first = channels + airing.filter { $0.isMention != hasNames }
+        let next = later.filter { $0.isMention != hasNames }.sorted { ($0.program?.start ?? now) < ($1.program?.start ?? now) }
+        let opensAt = first.isEmpty ? next.first?.program?.start : nil
+        let end = (opensAt ?? LiveGuideTimeline.start(for: now)).addingTimeInterval(45 * 60)
+        let near = next.prefix { ($0.program?.start ?? now) < end }
+        return GuideRows(channels: LiveChannelMerger((first + near).map(\.channel)).rows, opensAt: opensAt, hasLater: near.count < next.count)
     }
 
     /// These and what the others have more, at the end of each part, so that

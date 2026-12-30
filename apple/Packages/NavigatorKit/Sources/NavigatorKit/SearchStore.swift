@@ -184,10 +184,11 @@ public final class SearchStore {
                        index: JellyfinLibraryIndex? = nil) async {
         generation += 1
         let request = generation
-        filter = .all
         error = nil
         partial = [:]
         let term = query.nonBlank ?? ""
+        // a viewer who looks for a channel types on in the same filter.
+        if filter != .live || term.isEmpty { filter = .all }
         results = SearchResults(term: term)
         isSearching = !term.isEmpty
         phase = term.isEmpty ? .idle : .loading

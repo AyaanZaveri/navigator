@@ -181,6 +181,7 @@ struct LiveSearchIndexTests {
         #expect(lakers.airing.map(\.channel.id) == ["2"])
         #expect(lakers.airing[0].channel.current?.name == "NBA: Rockets at Lakers")
         #expect(lakers.later.map(\.program?.name) == ["Lakers Tonight", "Movie"])
+        #expect(lakers.timetable.map(\.program?.name) == ["Lakers Tonight", "Movie"])
         // a word in a description stays out of the row over the titles.
         #expect(lakers.highlights.map(\.channel.id) == ["2", "8", "1"])
         #expect(await search(index, "1987").highlights.map(\.program?.name) == ["Movie"])
@@ -346,6 +347,21 @@ struct LiveSearchStoreTests {
         last.cancel()
     }
 
+    @Test func theLiveFilterStaysWhileTheViewerTypes() async {
+        let titles = SearchStore()
+        for (filter, next) in [(SearchFilter.live, SearchFilter.live), (.movie, .all)] {
+            titles.selectFilter(filter)
+            // ends before anything is asked.
+            let task = Task { await titles.search("lake") }
+            await until { titles.results.term == "lake" }
+            #expect(titles.filter == next)
+            task.cancel()
+            await task.value
+            await titles.search("")
+            #expect(titles.filter == .all)
+        }
+    }
+
     @Test func aFirstSearchWaitsForTheServer() async {
         let server = Server([LiveChannel(id: "3", name: "US: ESPN News")], programs: [program("Tennis", -1, 1, on: "3")])
         await server.find([LiveChannel(id: "3", name: "US: ESPN News")])
@@ -399,8 +415,9 @@ struct LiveGuideFilterTests {
         let task = Task { await model.filterGuide("espn") }
         await until { model.found != nil }
         let found = try #require(model.found)
-        // the channel, what is on now, and what comes later.
-        #expect(names(found) == ["US: ESPN", "US: TNT", "US: Bravo"])
+        // the channel and what is on now. a program of tonight is not on the first screen.
+        #expect(names(found) == ["US: ESPN", "US: TNT"])
+        #expect(found.hasLater)
         #expect(found.phase == .loaded)
         #expect(found.opensAt == nil)
         // what is on is there before any schedule.
@@ -418,13 +435,23 @@ struct LiveGuideFilterTests {
         #expect(names(model.guide).count == 4)
     }
 
+    @Test func aProgramThatStartsSoonIsInTheGuide() async throws {
+        let model = try await model([("News", -1, 1, "2"), ("ESPN Classics", 0.1, 1, "3")])
+        let task = Task { await model.filterGuide("espn") }
+        await until { model.found != nil }
+        #expect(names(model.found) == ["US: ESPN", "US: TBS"])
+        #expect(model.found?.hasLater == false)
+        task.cancel()
+    }
+
     @Test func aGuideWithOnlyLaterProgramsOpensAtTheFirst() async throws {
-        let model = try await model([("News", -1, 1, "2"), ("Jeopardy!", 5, 6, "2"), ("Jeopardy!", 7, 8, "3")])
+        let model = try await model([("News", -1, 1, "2"), ("Jeopardy!", 5.5, 6, "3"), ("Jeopardy!", 5, 5.5, "2"), ("Jeopardy!", 9, 10, "4")])
         let task = Task { await model.filterGuide("jeopardy") }
         await until { model.found != nil }
         let found = try #require(model.found)
         #expect(names(found) == ["US: TNT", "US: TBS"])
         #expect(abs(try #require(found.opensAt).timeIntervalSinceNow - 5 * 3600) < 60)
+        #expect(found.hasLater)
         task.cancel()
     }
 

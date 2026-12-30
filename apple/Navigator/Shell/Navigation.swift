@@ -92,6 +92,8 @@ extension PlayerArtwork {
 @Observable
 final class AppRouter {
     var tab: AppTab = .home
+    /// A search for live TV that another page hands to Search.
+    var liveSearch: String?
     private var paths: [AppTab: NavigationPath] = [:]
     @ObservationIgnored let playback: PlaybackController
 

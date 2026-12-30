@@ -20,6 +20,8 @@ struct SearchView: View {
     @FocusState private var editing: Bool
     #if os(iOS)
     @State private var info: LiveProgramInfo?
+    /// A search that came for its later programs.
+    @State private var laterFirst: String?
     @State private var scrolled = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -73,6 +75,13 @@ struct SearchView: View {
             await model.liveTV?.search(term)
         }
         .sheet(item: $info) { LiveProgramSheet(info: $0) }
+        .onChange(of: router.liveSearch, initial: true) { _, term in
+            guard let term else { return }
+            store.selectFilter(.live)
+            query = term
+            laterFirst = term
+            router.liveSearch = nil
+        }
         #endif
         .onChange(of: term) { scrollPosition.scrollTo(edge: .top) }
         .onChange(of: router.tab) { _, tab in
@@ -177,7 +186,8 @@ struct SearchView: View {
     /// chips arrive.
     @ViewBuilder private func typeChips(_ phase: SearchStore.Phase) -> some View {
         if showsFilters(phase) {
-            let ready = hasFilters
+            // live tv has its answer before the titles do.
+            let ready = hasFilters || showsLiveOnly
             HStack(spacing: Spacing.s) {
                 ForEach(filters, id: \.self) { filter in
                     let (label, spoken) = filterNames(filter)
@@ -263,6 +273,9 @@ struct SearchView: View {
     private func selectFilter(_ filter: SearchFilter) {
         guard filter != store.filter else { return }
         store.selectFilter(filter)
+        #if os(iOS)
+        laterFirst = nil
+        #endif
         scrollPosition.scrollTo(edge: .top)
     }
 
@@ -384,9 +397,10 @@ struct SearchView: View {
             } else {
                 let names = live.results.sharedNames
                 VStack(alignment: .leading, spacing: Spacing.xxl) {
+                    if laterFirst == term { liveSection("Later", live.results.timetable, names: names, layout: layout) }
                     liveSection("Channels", live.results.channels, names: names, layout: layout)
                     liveSection("On now", live.results.airing, names: names, layout: layout)
-                    liveSection("Later", live.results.later, names: names, layout: layout)
+                    if laterFirst != term { liveSection("Later", live.results.timetable, names: names, layout: layout) }
                 }
                 .accessibilityIdentifier("search-live-results")
             }
