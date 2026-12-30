@@ -179,49 +179,103 @@ enum LiveTime {
     }
 }
 
-/// A channel as a rail card on Home and in Search: its logo, its name and
-/// what is on now.
-struct LiveChannelCard: View {
-    let channel: LiveChannel
+// parity: search.live-tv
+/// A channel or a program in Search: the channel's logo and name, and under
+/// it what is on or when the program comes. What is on opens the channel, and
+/// what is not on yet opens its info.
+// the channel has the first line for both, as in the guide. a program that led its card would make every second card read the other way around.
+struct LiveSearchCard: View {
+    let hit: LiveSearchHit
     let width: CGFloat
+    /// Another card has the same name, so this one says where its channel is from.
+    let isNameShared: Bool
     /// The channels beside it, for channel up and down in the player.
     let lineup: [LiveChannel]
-    var onOpen: (() -> Void)?
+    let showInfo: (LiveProgramInfo) -> Void
+    let onOpen: () -> Void
 
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
 
+    private var channel: LiveChannel { hit.channel }
+    private var program: LiveProgram? { hit.program ?? channel.current }
+    private var name: String {
+        if program == nil, let event = channel.event { return event.feed }
+        return isNameShared ? channel.nameWithCountry : channel.name
+    }
+
+    /// "9:00 PM · Jeopardy!" for a later program.
+    private var detail: String? {
+        guard let program else { return channel.event?.name }
+        return hit.isLater ? "\(LiveTime.clock(program.start)) · \(program.name)" : program.name
+    }
+
     var body: some View {
         Button {
-            haptics.play(.impact)
-            onOpen?()
-            playback.watch(channel, lineup: lineup)
+            onOpen()
+            if hit.isLater, let program {
+                haptics.play(.selection)
+                showInfo(LiveProgramInfo(channel: channel, program: program, lineup: lineup))
+            } else {
+                haptics.play(.impact)
+                playback.watch(channel, lineup: lineup)
+            }
         } label: {
             VStack(alignment: .leading, spacing: Spacing.s) {
-                LiveChannelLogo(channel: channel, size: CGSize(width: width, height: (width * 9 / 16).rounded()))
+                LiveChannelLogo(channel: channel, size: CGSize(width: width, height: Self.tileHeight(width)))
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(channel.name)
+                    Text(name)
                         .navigatorFont(.cardTitle)
                         .foregroundStyle(Palette.foreground)
-                    // a space holds the line, so cards with and without a program line up.
-                    Text(channel.current?.name ?? " ")
+                        .lineLimit(1)
+                    // both lines keep their place, so the row is as high with short titles as with long ones.
+                    Text(detail ?? " ")
                         .navigatorFont(.cardSubtitle)
                         .foregroundStyle(Palette.mutedForeground)
+                        .lineLimit(2, reservesSpace: true)
                 }
-                .lineLimit(1)
             }
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
         .cardButton()
-        .liveChannelMenu(channel, lineup: { lineup })
-        .accessibilityLabel([channel.name, channel.current?.name].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint("Watch channel")
+        .liveChannelMenu(channel, lineup: { lineup }, showInfo: program.map { program in
+            { showInfo(LiveProgramInfo(channel: channel, program: program, lineup: lineup)) }
+        })
+        .accessibilityLabel([name, detail].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint(hit.isLater ? "Show program info" : "Watch channel")
         .accessibilityIdentifier("live-card-\(channel.id)")
     }
 
     /// Two and a bit on a phone, so the rail shows that it scrolls.
     static func width(_ metrics: LayoutMetrics) -> CGFloat { metrics.isRoomy ? 200 : 156 }
+
+    static func tileHeight(_ width: CGFloat) -> CGFloat { (width * 9 / 16).rounded() }
+}
+
+/// Holds the place of a `LiveSearchCard` that is on its way.
+struct LiveSearchCardSkeleton: View {
+    let width: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
+                .fill(Palette.skeleton)
+                .frame(width: width, height: LiveSearchCard.tileHeight(width))
+            // the card's own text, so the bars grow with the text size.
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(" ").navigatorFont(.cardTitle).overlay(alignment: .leading) { bar(width: width * 0.6, height: 12) }
+                Text(" ").navigatorFont(.cardSubtitle).lineLimit(2, reservesSpace: true)
+                    .overlay(alignment: .topLeading) { Text(" ").navigatorFont(.cardSubtitle).overlay(alignment: .leading) { bar(width: width * 0.8, height: 10) } }
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+
+    private func bar(width: CGFloat, height: CGFloat) -> some View {
+        Capsule().fill(Palette.skeleton).frame(width: width, height: height)
+    }
 }
 
 /// Press and hold on a channel: watch it, read about the program, or

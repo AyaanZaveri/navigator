@@ -5,6 +5,8 @@ public enum SearchFilter: String, CaseIterable, Codable, Sendable {
     case all
     case movie
     case series
+    /// Channels and programs. They are in `LiveSearchStore`, and no title is one.
+    case live
 }
 
 public struct SearchResults: Equatable, Sendable {
@@ -36,6 +38,7 @@ public struct SearchResults: Equatable, Sendable {
         case .all: all
         case .movie: all.filter { $0.title.kind == .movie }
         case .series: all.filter { $0.title.kind == .series }
+        case .live: []
         }
     }
 

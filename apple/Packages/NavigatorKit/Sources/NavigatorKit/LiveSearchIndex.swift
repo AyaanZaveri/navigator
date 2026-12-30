@@ -1,0 +1,671 @@
+import Foundation
+
+// parity: search.live-tv
+/// Something on live TV that fits a search: a channel by its name, or a
+/// program and the channel it is on.
+public struct LiveSearchHit: Identifiable, Hashable, Sendable {
+    /// With what is on it now, when that is known.
+    public var channel: LiveChannel
+    /// The program that fits. Nil when the channel's name does.
+    public let program: LiveProgram?
+    /// The program is not on yet.
+    public let isLater: Bool
+    /// The channel is called what the viewer typed: "espn" is ESPN and ESPN2.
+    let isNamesake: Bool
+    /// Only the program's description has the search in it.
+    let isMention: Bool
+
+    init(channel: LiveChannel, program: LiveProgram? = nil, isLater: Bool = false, isNamesake: Bool = false, isMention: Bool = false) {
+        self.channel = channel
+        self.program = program
+        self.isLater = isLater
+        self.isNamesake = isNamesake
+        self.isMention = isMention
+    }
+
+    public var id: String { program.map { "\(channel.identity):\(Int($0.start.timeIntervalSince1970))" } ?? channel.identity }
+}
+
+/// What a search finds on live TV, the best first in each part.
+public struct LiveSearchResults: Equatable, Sendable {
+    public internal(set) var term = ""
+    /// Channels with the search in their name.
+    public internal(set) var channels: [LiveSearchHit] = []
+    /// Programs that are on now, on other channels than those.
+    public internal(set) var airing: [LiveSearchHit] = []
+    /// Programs of the next day.
+    public internal(set) var later: [LiveSearchHit] = []
+
+    static let limit = 60
+    static let highlightLimit = 20
+
+    public var isEmpty: Bool { channels.isEmpty && airing.isEmpty && later.isEmpty }
+    /// Something has the search in its name, and not only in its description.
+    public var hasNames: Bool { !channels.isEmpty || (airing + later).contains { !$0.isMention } }
+
+    /// The names that more than one channel here has: ten countries have an ESPN, with one logo.
+    public var sharedNames: Set<String> {
+        let owners = Dictionary(grouping: (channels + airing + later).map(\.channel), by: \.name)
+        return Set(owners.filter { Set($0.value.map(\.identity)).count > 1 }.keys)
+    }
+
+    /// The best of every part, for one row over the titles: the channels of
+    /// that name, what is on now, other channels, and what comes later.
+    // one show is on many local stations at once, so it gets two places. a word in a description is no
+    // answer to a search for a film, so it waits in the filter unless there is nothing else.
+    public var highlights: [LiveSearchHit] {
+        var times: [String: Int] = [:]
+        func best(_ programs: [LiveSearchHit]) -> [LiveSearchHit] {
+            Array(programs.filter { hit in
+                guard let name = hit.program?.name, hit.isMention != hasNames else { return false }
+                times[name, default: 0] += 1
+                return times[name, default: 0] <= 2
+            }.prefix(Self.highlightLimit / 2))
+        }
+        // a part never takes the whole row: "arsenal" is in the names of thirty channels.
+        let namesakes = channels.filter(\.isNamesake).prefix(Self.highlightLimit / 2)
+        let airing = best(airing), later = best(later).prefix(Self.highlightLimit / 4)
+        let shown = Set(namesakes.map(\.id))
+        let others = channels.filter { !shown.contains($0.id) }.prefix(max(0, Self.highlightLimit - namesakes.count - airing.count - later.count))
+        return namesakes + airing + others + later
+    }
+
+    /// The channels of every part, for the guide. A word in a description counts only when no name has it.
+    var rows: [LiveChannel] {
+        LiveChannelMerger(channels.map(\.channel) + (airing + later).filter { $0.isMention != hasNames }.map(\.channel)).rows
+    }
+
+    /// These and what the others have more, at the end of each part, so that
+    /// nothing moves under the viewer's finger.
+    func adding(_ more: LiveSearchResults) -> LiveSearchResults {
+        func joined(_ old: [LiveSearchHit], _ new: [LiveSearchHit], besides shown: Set<String> = []) -> [LiveSearchHit] {
+            let known = Set(old.map(\.id))
+            return Array((old + new.filter { !known.contains($0.id) && !shown.contains($0.channel.identity) }).prefix(Self.limit))
+        }
+        var all = self
+        all.channels = joined(channels, more.channels)
+        all.airing = joined(airing, more.airing, besides: Set(all.channels.map(\.channel.identity)))
+        all.later = joined(later, more.later)
+        return all
+    }
+}
+
+/// Every channel of the server and what is on in the next day, on this
+/// device, so a search answers at each key.
+// a server needs seconds to search thirty thousand channels, and most have no search for programs at all.
+public actor LiveSearchIndex {
+    /// What the network is good for now. All of it is about 10 MB a day for the largest providers.
+    public enum Network: Sendable {
+        /// Low Data Mode.
+        case nothing
+        /// Cellular or a hotspot: only for a viewer who searches.
+        case metered
+        case free
+    }
+
+    /// How often each part loads again.
+    struct Ages {
+        var channels: TimeInterval = 24 * 3600
+        var programs: TimeInterval = 6 * 3600
+    }
+
+    static let pageSize = 500
+    static let scheduleBatch = 40
+    /// How far ahead a search looks.
+    static let ahead: TimeInterval = 24 * 3600
+    /// The guide on screen reads from the same server, so this leaves it room.
+    private static let requestLimit = 2
+
+    private let source: any LiveTVSource
+    private let base: URL?
+    private let network: @Sendable () -> Network
+    private let ages: Ages
+    private let rests: [Duration]
+    private let pageSize: Int
+
+    private var list = LiveChannelList()
+    /// A newer list while it loads. The old one answers until it is whole.
+    private var incoming: LiveChannelList?
+    /// What is on, by a channel's identity.
+    private var book = LiveProgramBook()
+    /// When all the programs were read.
+    private var bookDate: Date?
+    /// The channels whose programs are in the chosen guide and not in `book`.
+    private var held: [String: EPGListing]?
+    /// The ones that were when the book was read.
+    private var skipped: Set<String> = []
+    private var loading: Task<Void, Never>?
+    private var filling: Task<Void, Never>?
+    private var restsUntil = Date.distantPast
+    private var isOpen = false
+    private var isClosed = false
+    private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
+
+    /// `file` is where it stays between launches, without an extension.
+    public init(source: any LiveTVSource, file: URL? = nil, network: @escaping @Sendable () -> Network = { .free }) {
+        self.init(source: source, file: file, network: network, ages: Ages())
+    }
+
+    init(source: any LiveTVSource, file: URL?, network: @escaping @Sendable () -> Network = { .free }, ages: Ages,
+         rests: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], pageSize: Int = LiveSearchIndex.pageSize) {
+        self.source = source
+        base = file
+        self.network = network
+        self.ages = ages
+        self.rests = rests
+        self.pageSize = pageSize
+    }
+
+    /// It has every channel, so what it does not find is not there.
+    public var isComplete: Bool { list.isWhole }
+    /// It knows what is on.
+    var hasPrograms: Bool { bookDate != nil }
+
+    // MARK: Life
+
+    /// Reads the saved index and brings it up to date. Goes on after it
+    /// returns. `forSearch` is for a viewer who is about to search; without it
+    /// only what is old loads, and nothing stays in memory.
+    public func prepare(forSearch: Bool, now: Date = .now) async {
+        guard !isClosed else { return }
+        if forSearch { isOpen = true } else if isFresh(now: now) { return }
+        await load()
+        guard filling == nil, now >= restsUntil, !isClosed else { return }
+        let network = network()
+        guard network == .free || (network == .metered && forSearch) else { return }
+        filling = Task {
+            await fill(now: now)
+            filling = nil
+            // it is on disk now.
+            if !isOpen, base != nil { (list, book, bookDate, held, loading) = (LiveChannelList(), LiveProgramBook(), nil, nil, nil) }
+        }
+    }
+
+    /// Ends the work and forgets everything, for a sign-out.
+    public func close() async {
+        isClosed = true
+        filling?.cancel()
+        await filling?.value
+        (list, incoming, book, bookDate, held) = (LiveChannelList(), nil, LiveProgramBook(), nil, nil)
+        for file in files { try? FileManager.default.removeItem(at: file) }
+        for listener in listeners.values { listener.finish() }
+    }
+
+    /// The names or the guide's source changed.
+    public func relist() {
+        held = nil
+        tell()
+    }
+
+    /// Says when a search can find more than before.
+    func changes() -> AsyncStream<Void> {
+        let id = UUID()
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            listeners[id] = continuation
+            continuation.onTermination = { [weak self] _ in Task { await self?.forget(id) } }
+        }
+    }
+
+    private func forget(_ id: UUID) { listeners[id] = nil }
+    private func tell() { for listener in listeners.values { listener.yield() } }
+
+    /// For the tests.
+    func wait() async { await filling?.value }
+
+    // MARK: Files
+
+    private var listFile: URL? { base?.appendingPathExtension("channels") }
+    private var files: [URL] { [listFile, base?.appendingPathExtension("txt"), base?.appendingPathExtension("tsv")].compactMap { $0 } }
+
+    private func isFresh(now: Date) -> Bool {
+        func date(_ file: URL?) -> Date? { try? file?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        guard let list = date(listFile), let book = date(base?.appendingPathExtension("tsv")) else { return false }
+        return now.timeIntervalSince(list) < ages.channels && now.timeIntervalSince(book) < ages.programs
+    }
+
+    private func load() async {
+        if loading == nil {
+            loading = Task {
+                guard let base, let listFile, let saved = await LiveChannelList.open(listFile), !isClosed, list.channels.isEmpty else { return }
+                list = saved
+                guard let programs = LiveProgramBook.open(base) else { return }
+                book = programs
+                bookDate = try? base.appendingPathExtension("tsv").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            }
+        }
+        await loading?.value
+    }
+
+    private func save(programs: Bool) async {
+        guard let base, let listFile, !isClosed else { return }
+        if programs, let saved = try? book.compacted().save(to: base) { book = saved }
+        await list.save(to: listFile)
+        // a sign-out came in between.
+        if isClosed { for file in files { try? FileManager.default.removeItem(at: file) } }
+    }
+
+    // MARK: Filling
+
+    private func fill(now: Date) async {
+        let isFirst = !list.isWhole
+        // the guide of a day runs out long before the list does.
+        if !isFirst { await readPrograms(now: now) }
+        if isFirst || now.timeIntervalSince(list.date) >= ages.channels {
+            guard await readList(tells: isFirst) else {
+                restsUntil = .now.addingTimeInterval(60)
+                return
+            }
+        }
+        await readPrograms(now: now)
+    }
+
+    /// Reads the server's list to its end. False when it had to stop.
+    private func readList(tells: Bool) async -> Bool {
+        if list.isWhole { incoming = LiveChannelList() }
+        defer { incoming = nil }
+        // a server can give less than it is asked for, so the first answer says how long a page is.
+        var next = (incoming ?? list).read
+        guard let first = await page(from: next, count: pageSize, whole: false) else { return false }
+        take(first)
+        var listed = first.total, step = max(1, min(first.read, pageSize))
+        if first.read == 0 { listed = next }
+        next += first.read
+        var pages = 1
+        while next < listed {
+            // side by side, and added in the server's order.
+            let starts = (0..<Self.requestLimit).map { next + $0 * step }.filter { $0 < listed }
+            let size = step
+            let answers = await withTaskGroup(of: (Int, LiveChannelPage?).self) { group in
+                for start in starts { group.addTask { (start, await self.page(from: start, count: size, whole: true)) } }
+                var answers: [Int: LiveChannelPage] = [:]
+                for await (start, page) in group { answers[start] = page }
+                return answers
+            }
+            for start in starts {
+                guard let page = answers[start] else { await keepPart(); return false }
+                take(page)
+                next = start + page.read
+                // some servers count only a page ahead.
+                listed = page.read < size ? next : max(page.total, next)
+                if page.read < size { break }
+            }
+            step = size
+            pages += starts.count
+            if tells { tell() }
+            // half of a first list is better than none at the next launch.
+            if pages % 16 < starts.count, incoming == nil { await save(programs: false) }
+            if Task.isCancelled { return false }
+        }
+        if var whole = incoming {
+            whole.finish()
+            list = whole
+        } else {
+            list.finish()
+        }
+        held = nil
+        await save(programs: false)
+        tell()
+        return true
+    }
+
+    private func keepPart() async { if incoming == nil { await save(programs: false) } }
+
+    /// Some of the list. `whole` asks again until all of it is there. Nil when the server does not answer.
+    private func page(from start: Int, count: Int, whole: Bool) async -> LiveChannelPage? {
+        var all: LiveChannelPage?
+        for wait in [.zero] + rests {
+            if wait > .zero, (try? await Task.sleep(for: wait)) == nil { return nil }
+            do {
+                repeat {
+                    let have = all?.read ?? 0
+                    let answer = try await source.liveChannels(in: .all, startIndex: start + have, limit: count - have)
+                    all = LiveChannelPage(channels: (all?.channels ?? []) + answer.channels, total: answer.total, read: have + answer.read)
+                    if answer.read == 0 { break }
+                } while whole && (all?.read ?? 0) < count && start + (all?.read ?? 0) < (all?.total ?? 0)
+                return all
+            } catch {}
+        }
+        return nil
+    }
+
+    private func take(_ page: LiveChannelPage) {
+        for channel in page.channels {
+            // a program from the list stands in until the channel's schedule is here.
+            if let current = channel.current, book.places[channel.identity] == nil { book.put([current], for: channel.identity) }
+        }
+        if incoming != nil { incoming?.append(page) } else { list.append(page) }
+    }
+
+    /// Reads the next day of every channel that has a guide.
+    private func readPrograms(now: Date) async {
+        let held = await heldChannels()
+        // the viewer went back to the server's guide, and the book has holes where the other one was.
+        if skipped.contains(where: { held[$0] == nil }) { bookDate = nil }
+        guard bookDate.map({ now.timeIntervalSince($0) >= ages.programs }) ?? true else { return }
+        let wanted = list.schedules.filter { held[$0.identity] == nil }
+        let batches = stride(from: 0, to: wanted.count, by: Self.scheduleBatch).map { Array(wanted[$0..<min(wanted.count, $0 + Self.scheduleBatch)]) }
+        var waiting = Array(batches.indices), done: Set<String> = [], failures = 0
+        await withTaskGroup(of: (Int, [LiveProgram]?).self) { group in
+            var running = 0
+            while true {
+                // a server in trouble is left alone.
+                while running < Self.requestLimit, failures < 3, !waiting.isEmpty, !Task.isCancelled {
+                    let batch = waiting.removeFirst(), ids = batches[batch].map(\.channelID)
+                    group.addTask { [source] in (batch, try? await source.livePrograms(channelIDs: ids, from: now, to: now.addingTimeInterval(Self.ahead))) }
+                    running += 1
+                }
+                guard let (batch, programs) = await group.next() else { return }
+                running -= 1
+                if let programs {
+                    let found = Dictionary(grouping: programs, by: \.channelID)
+                    for schedule in batches[batch] {
+                        // no answer for it leaves what the list said is on.
+                        if let programs = found[schedule.channelID] { book.put(programs, for: schedule.identity) }
+                        done.insert(schedule.identity)
+                    }
+                    tell()
+                } else {
+                    failures += 1
+                    waiting.append(batch)
+                }
+            }
+        }
+        guard !Task.isCancelled, !isClosed, waiting.isEmpty else {
+            // the programs from before stay, and the next search asks again.
+            restsUntil = .now.addingTimeInterval(60)
+            return
+        }
+        book.places = book.places.filter { done.contains($0.key) }
+        (bookDate, skipped) = (.now, Set(held.keys))
+        await save(programs: true)
+    }
+
+    private func heldChannels() async -> [String: EPGListing] {
+        if let held { return held }
+        guard let text = source as? any LiveGuideText else { return [:] }
+        let found = await text.held(for: Array(list.identities))
+        held = found
+        return found
+    }
+
+    // MARK: Search
+
+    /// What this device knows, at once.
+    func search(_ term: String, hidden: Set<String>, favorites: Set<String>, now: Date = .now) async -> LiveSearchResults {
+        guard let query = LiveQuery(term) else { return LiveSearchResults(term: term) }
+        let until = now.addingTimeInterval(Self.ahead)
+        let held = await heldChannels()
+        var programs = await Self.matches(query, in: book, now: now, until: until)
+        if !held.isEmpty, let text = source as? any LiveGuideText {
+            let owners = Dictionary(grouping: held.keys, by: { held[$0]?.id ?? "" })
+            programs.removeAll { held[$0.key] != nil }
+            for match in await text.matches(query, on: Array(Set(held.values)), now: now, until: until) {
+                programs += (owners[match.key] ?? []).map { LiveProgramBook.Match(key: $0, program: match.program, rank: match.rank) }
+            }
+        }
+        let found = await Self.pick(query, term: term, from: list, programs: programs, hidden: hidden, favorites: favorites, now: now)
+        return await named(found, term: term, now: now)
+    }
+
+    /// The same for what a server found by itself.
+    func results(_ term: String, channels: [LiveChannel], programs: [LiveProgram], hidden: Set<String>, favorites: Set<String>,
+                 now: Date = .now) async -> LiveSearchResults {
+        guard let query = LiveQuery(term) else { return LiveSearchResults(term: term) }
+        let until = now.addingTimeInterval(Self.ahead)
+        // the programs only have the ID of their channel.
+        let ids = Set(programs.map(\.channelID))
+        var found = LiveChannelList()
+        let owners = ids.isEmpty ? [] : list.channels.filter { ids.contains($0.id) }
+        found.append(LiveChannelPage(channels: channels + owners, total: 0))
+        let identities = Dictionary(owners.map { ($0.id, $0.identity) }, uniquingKeysWith: { first, _ in first })
+        var own = LiveProgramBook()
+        for (channel, programs) in Dictionary(grouping: programs, by: \.channelID) { if let key = identities[channel] { own.put(programs, for: key) } }
+        let matches = await Self.matches(query, in: own, now: now, until: until)
+        let answered = Set(channels.map(\.id))
+        let picked = await Self.pick(query, term: term, from: found, programs: matches, hidden: hidden, favorites: favorites, now: now, answered: answered)
+        return await named(picked, term: term, now: now)
+    }
+
+    private struct Picks: Sendable {
+        /// Every copy of each channel, and whether it is called what the viewer typed.
+        var channels: [(versions: [LiveChannel], isNamesake: Bool)] = []
+        var airing: [(versions: [LiveChannel], match: LiveProgramBook.Match)] = []
+        var later: [(versions: [LiveChannel], match: LiveProgramBook.Match)] = []
+    }
+
+    // off the actor, so a search does not wait for the list to load, or the other way around.
+    @concurrent
+    private static func matches(_ query: LiveQuery, in book: LiveProgramBook, now: Date, until: Date) async -> [LiveProgramBook.Match] {
+        book.matches(query, on: book.places.keys, now: now, until: until)
+    }
+
+    /// Sorts what fits. The server's `answered` channels count even when no word of them starts with the search.
+    @concurrent
+    private static func pick(_ query: LiveQuery, term: String, from list: LiveChannelList, programs: [LiveProgramBook.Match], hidden: Set<String>,
+                             favorites: Set<String>, now: Date, answered: Set<String> = []) async -> Picks {
+        /// What is on these days comes first, then the best fit, a favorite, a channel before a feed for one event, and the server's order.
+        struct Place: Comparable {
+            var days = 0, fit: Int, isOther: Bool, isFeed = false, start = 0.0, row: Int
+            private var order: [Double] { [Double(days), Double(fit), isOther ? 1 : 0, isFeed ? 1 : 0, start, Double(row)] }
+            static func < (one: Place, other: Place) -> Bool { one.order.lexicographicallyPrecedes(other.order) }
+        }
+        let events = LiveEventName(now: now)
+        var places: [String: Place] = [:]
+        for (row, channel) in list.channels.enumerated() {
+            if row % 512 == 0, Task.isCancelled { return Picks() }
+            let isAnswer = answered.contains(channel.id)
+            guard let fit = channel.number == term ? .exact : query.fit(channel.serverName, inside: true) ?? (isAnswer ? .inside : nil),
+                  !channel.isIn(hidden) else { continue }
+            let isFeed = channel.identity.hasPrefix("id:")
+            // some of the feeds with one match have a name that looks like a channel's.
+            guard let days = isFeed || channel.serverName.contains(" vs") ? events.days(until: channel.serverName) : 0 else { continue }
+            // the marks before a name are not its start: "US: ESPN".
+            var best = min(fit, query.fit(channel.plainName) ?? fit)
+            // the server lists the viewer's own ESPN2 before the ESPN of ten other countries, and only those with a guide are sure to be a channel of that name.
+            if best == .exact, !channel.airs { best = .start }
+            let place = Place(days: days, fit: best.rawValue, isOther: !favorites.contains(channel.identity), isFeed: isFeed, row: row)
+            if places[channel.identity].map({ place < $0 }) ?? true { places[channel.identity] = place }
+        }
+        var picks = Picks(), names: Set<String> = []
+        for (identity, place) in places.sorted(by: { $0.value < $1.value }) {
+            let versions = list.versions(of: identity).filter { !$0.isIn(hidden) }
+            // a provider can list one event many times, each with an ID of its own.
+            guard let first = versions.first, names.insert(first.serverName).inserted else { continue }
+            picks.channels.append((versions, place.fit <= LiveQuery.Fit.start.rawValue && !place.isFeed))
+            if picks.channels.count == LiveSearchResults.limit { break }
+        }
+        let shown = Set(picks.channels.map { $0.versions[0].identity })
+        var sorted: [(place: Place, versions: [LiveChannel], match: LiveProgramBook.Match)] = []
+        for match in programs {
+            let versions = list.versions(of: match.key).filter { !$0.isIn(hidden) }
+            guard let first = versions.first else { continue }
+            let isLater = match.program.start > now
+            // its card is there already, with the program under the name.
+            if !isLater, shown.contains(match.key) { continue }
+            sorted.append((Place(fit: isLater ? max(1, match.rank.rawValue) : match.rank.rawValue, isOther: !favorites.contains(match.key),
+                                 start: isLater ? match.program.start.timeIntervalSince1970 : 0, row: list.row(of: first.identity) ?? 0), versions, match))
+        }
+        for (_, versions, match) in sorted.sorted(by: { $0.place < $1.place }) {
+            if match.program.start > now {
+                if picks.later.count < LiveSearchResults.limit { picks.later.append((versions, match)) }
+            } else if picks.airing.count < LiveSearchResults.limit {
+                picks.airing.append((versions, match))
+            }
+        }
+        return picks
+    }
+
+    /// The picks as the app names them, each with what is on it now.
+    private func named(_ picks: Picks, term: String, now: Date) async -> LiveSearchResults {
+        var channels: [String: LiveChannel] = [:]
+        for versions in picks.channels.map(\.versions) + picks.airing.map(\.versions) + picks.later.map(\.versions) where channels[versions[0].identity] == nil {
+            guard var row = LiveChannelMerger(await source.named(versions)).rows.first else { continue }
+            // the list can be a day old, and the book knows the time.
+            row.current = row.current ?? book.airing(on: row.identity, at: now)?.on(row.id)
+            channels[row.identity] = row
+        }
+        func hits(_ picks: [(versions: [LiveChannel], match: LiveProgramBook.Match)], isLater: Bool) -> [LiveSearchHit] {
+            picks.compactMap { versions, match in
+                guard var channel = channels[versions[0].identity] else { return nil }
+                let program = match.program.on(channel.id)
+                if !isLater { channel.current = program }
+                return LiveSearchHit(channel: channel, program: program, isLater: isLater, isMention: match.rank == .overview)
+            }
+        }
+        var results = LiveSearchResults()
+        results.term = term
+        results.channels = picks.channels.compactMap { versions, isNamesake in
+            channels[versions[0].identity].map { LiveSearchHit(channel: $0, isNamesake: isNamesake) }
+        }
+        results.airing = hits(picks.airing, isLater: false)
+        results.later = hits(picks.later, isLater: true)
+        return results
+    }
+}
+
+/// Reads the names of feeds that carry one event: "US (ESPN+ 009) | Dayton vs. George Mason (2026-12-30 12:00:10)".
+// providers leave them in the list for months after the event.
+struct LiveEventName {
+    /// Days since 1970.
+    private let today: Int
+
+    /// Providers write times of the US and of Europe without saying which, so a day ends late.
+    init(now: Date) { today = Int((now.timeIntervalSince1970 / 3600 - 12) / 24) }
+
+    static let someDay = 1000
+
+    /// 0 for one of these days or without a date, and `someDay` for a free slot. Nil when the event is over.
+    func days(until name: String) -> Int? {
+        // "SEC+ / ACC extra 34: NO EVENT".
+        if name.contains(/(?i)\bno (scheduled )?(event|game)/) { return Self.someDay }
+        guard let away = day(in: name) else { return 0 }
+        return away < 0 ? nil : away <= 2 ? 0 : away
+    }
+
+    /// How many days from now the date in a name is.
+    private func day(in name: String) -> Int? {
+        if let date = name.firstMatch(of: /\b(20\d\d)-(\d\d)-(\d\d)\b/) { return since(date.1, date.2, date.3) }
+        if let date = name.firstMatch(of: /\b(\d\d)-(\d\d)-(20\d\d)\b/) { return since(date.3, date.2, date.1) }
+        let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+        let found = name.firstMatch(of: /(?i)\b(\d{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/).map { ($0.1, $0.2) }
+            ?? name.firstMatch(of: /(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})\b/).map { ($0.2, $0.1) }
+        guard let found, let day = Int(found.0), let month = months.firstIndex(of: found.1.lowercased()) else { return nil }
+        // no year, so it is the nearest one.
+        let year = Int(Double(today) / 365.2425) + 1970
+        return (year - 1...year + 1).map { Self.day($0, month + 1, day) - today }.min { abs($0) < abs($1) }
+    }
+
+    private func since(_ year: Substring, _ month: Substring, _ day: Substring) -> Int? {
+        guard let year = Int(year), let month = Int(month), let day = Int(day) else { return nil }
+        return Self.day(year, month, day) - today
+    }
+
+    /// Days since 1970, with the year counted from March so that a leap day comes last.
+    static func day(_ year: Int, _ month: Int, _ day: Int) -> Int {
+        let year = month <= 2 ? year - 1 : year
+        return 365 * year + year / 4 - year / 100 + year / 400 + (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1 - 719_468
+    }
+}
+
+/// The server's whole channel list, with the copies of each channel.
+struct LiveChannelList: Sendable {
+    /// Where to read a channel's programs.
+    struct Schedule: Sendable {
+        let identity: String
+        let channelID: String
+    }
+
+    private(set) var channels: [LiveChannel] = []
+    /// How much of the server's list it has.
+    private(set) var read = 0
+    private(set) var isWhole = false
+    private(set) var date = Date.distantPast
+    /// The first copy of each channel, and for each row the one after it.
+    private var first: [String: Int] = [:]
+    private var last: [String: Int] = [:]
+    private var next: [Int] = []
+
+    var identities: some Collection<String> { first.keys }
+
+    mutating func append(_ page: LiveChannelPage) {
+        read += page.read
+        for var channel in page.channels {
+            let airs = channel.airs
+            // it is over in an hour. the book has the programs.
+            channel.current = nil
+            channel.airs = airs
+            let row = channels.count
+            if let last = last[channel.identity] { next[last] = row } else { first[channel.identity] = row }
+            last[channel.identity] = row
+            next.append(row)
+            channels.append(channel)
+        }
+    }
+
+    mutating func finish(at date: Date = .now) { (isWhole, self.date) = (true, date) }
+
+    func row(of identity: String) -> Int? { first[identity] }
+
+    func versions(of identity: String) -> [LiveChannel] {
+        guard var row = first[identity] else { return [] }
+        var versions = [channels[row]]
+        while next[row] != row {
+            row = next[row]
+            versions.append(channels[row])
+        }
+        return versions
+    }
+
+    /// The copy of each channel that has a guide.
+    var schedules: [Schedule] {
+        var seen: Set<String> = []
+        return channels.compactMap { $0.airs && seen.insert($0.identity).inserted ? Schedule(identity: $0.identity, channelID: $0.id) : nil }
+    }
+
+    // MARK: File
+
+    /// What was read from the names is only good for the app and the region that read them.
+    private static let reader = "1 \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") \(Locale.current.region?.identifier ?? "")"
+
+    @concurrent
+    func save(to file: URL) async {
+        var text = "\(Self.reader)\t\(read)\t\(isWhole ? 1 : 0)\t\(date.timeIntervalSince1970)\n"
+        text.reserveCapacity(channels.count * 220)
+        func add(_ field: String) {
+            text += LiveProgramBook.plain(field)
+            text += "\t"
+        }
+        for channel in channels {
+            for field in [channel.id, channel.serverName, channel.plainName, channel.identity, channel.number ?? "", channel.logo?.tag ?? "", channel.group ?? ""] { add(field) }
+            text += "\(channel.quality.size?.rawValue ?? -1)\t\(channel.isFavorite ? 1 : 0)\t\(channel.airs ? 1 : 0)\n"
+        }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(text.utf8).write(to: file, options: .atomic)
+    }
+
+    @concurrent
+    static func open(_ file: URL) async -> LiveChannelList? {
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n")
+        guard let head = lines.first?.split(separator: "\t"), head.count == 4, let read = Int(head[1]), let date = Double(head[3]) else { return nil }
+        let isSame = head[0] == reader
+        var list = LiveChannelList()
+        let channels = lines.dropFirst().compactMap { line -> LiveChannel? in
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard fields.count == 10 else { return nil }
+            let logo = fields[5].nonBlank.map { ImageRef(itemID: fields[0], kind: .primary, tag: $0) }
+            guard isSame else {
+                // a new version can know the names better.
+                var channel = LiveChannel(id: fields[0], name: fields[1], number: fields[4].nonBlank, logo: logo, isFavorite: fields[8] == "1", group: fields[6].nonBlank)
+                channel.airs = fields[9] == "1"
+                return channel
+            }
+            return LiveChannel(id: fields[0], serverName: fields[1], plainName: fields[2], identity: fields[3],
+                               quality: ChannelQuality(size: Int(fields[7]).flatMap(ChannelQuality.Size.init)), number: fields[4].nonBlank, logo: logo,
+                               isFavorite: fields[8] == "1", group: fields[6].nonBlank, airs: fields[9] == "1")
+        }
+        list.append(LiveChannelPage(channels: channels, total: 0, read: read))
+        if head[2] == "1" { list.finish(at: Date(timeIntervalSince1970: date)) }
+        return list
+    }
+}

@@ -473,6 +473,15 @@ A chip whose label has a mark of its own needs no check (`checks: false`). Live
 TV's groups have the flag or the icon that the group list gives them
 (`LiveGroupMark`). The fill shows the selected one, and the row never moves.
 
+Search has a Live TV chip and a Live TV row over the titles, only on a server
+with live TV. The row is always first and one row high, so a viewer learns where
+it is, and the titles stay on the first screen. From the first letter it is
+there as a skeleton with "Titles" under it. Nothing opens over titles that are
+already on screen: an answer that comes late waits in the Live TV filter. A
+`LiveSearchCard` is the 16:9 logo tile with the channel's name and two lines for
+the program, which keep their place when they are empty. Channels with the same
+name and logo add their country to the name, never a badge.
+
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in
 Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it

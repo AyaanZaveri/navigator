@@ -19,6 +19,9 @@ public final class LiveTVModel {
     /// The favorite channels, each with what is on now.
     public private(set) var favorites: [LiveChannel] = []
 
+    /// Channels and programs in Search.
+    public let finder: LiveSearchStore
+
     public let source: any LiveTVSource
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let accountKey: String
@@ -55,8 +58,9 @@ public final class LiveTVModel {
 
     public init(source: any LiveTVSource, accountKey: String, defaults: UserDefaults = .standard,
                 groupRetries: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], closingTime: Duration = .seconds(2),
-                guideLife: Duration = .seconds(600)) {
+                guideLife: Duration = .seconds(600), index: LiveSearchIndex? = nil) {
         self.source = source
+        finder = LiveSearchStore(source: source, index: index ?? LiveSearchIndex(source: source))
         self.closingTime = closingTime
         self.guideLife = guideLife
         pictures = defaults.data(forKey: "livetv.pictures.\(accountKey)").flatMap { try? JSONDecoder().decode([String: PlayerVideoFacts].self, from: $0) } ?? [:]
@@ -199,11 +203,17 @@ public final class LiveTVModel {
 
     // MARK: Search and versions
 
-    /// Channels whose name matches, one for all the copies of each.
-    public func search(_ term: String, limit: Int = 20) async throws -> [LiveChannel] {
-        let found = await source.named(try await find(Self.spellings(of: term)).filter { !$0.isIn(hiddenGroups) })
-        return Array(LiveChannelMerger(found).rows.bestMatches(for: term).prefix(limit))
+    /// Finds channels and programs for as long as its task runs.
+    public func search(_ term: String) async {
+        await finder.search(term, hidden: hiddenGroups, favorites: Set(favorites.map(\.identity)))
     }
+
+    /// Gets the search ready: all of it when the viewer is about to use it,
+    /// and only what is old when nobody waits.
+    public func prepareSearch(opened: Bool) async { await finder.index.prepare(forSearch: opened) }
+
+    /// Ends the work for a user who signs out, and removes what it saved.
+    public func close() async { await finder.index.close() }
 
     /// Every one of the server's channels that shows the same as this one,
     /// the ones to try first at the start.
@@ -211,21 +221,10 @@ public final class LiveTVModel {
     public func versions(of channel: LiveChannel) async -> [LiveChannel] {
         var merged = LiveChannelMerger([channel])
         if let row = guide.row(like: channel.identity) { merged.add(row) }
-        if let found = try? await find(Self.clues(to: merged.rows[0].versions)) {
+        if let found = try? await LiveSearchStore.find(Self.clues(to: merged.rows[0].versions), in: source) {
             for copy in found where copy.identity == channel.identity && !copy.isIn(hiddenGroups) { merged.add(copy) }
         }
         return merged.rows[0].bestFirst
-    }
-
-    /// The answers to some searches, in order.
-    private func find(_ terms: [String]) async throws -> [LiveChannel] {
-        let source = source
-        return try await withThrowingTaskGroup(of: (Int, [LiveChannel]).self) { group in
-            for (index, term) in terms.enumerated() { group.addTask { (index, try await source.searchLiveChannels(term)) } }
-            var answers: [Int: [LiveChannel]] = [:]
-            for try await (index, found) in group { answers[index] = found }
-            return answers.sorted { $0.key < $1.key }.flatMap(\.value)
-        }
     }
 
     /// What to search for to find every copy of a channel.
@@ -446,6 +445,7 @@ public final class LiveTVModel {
     /// The names or the guide data of the channels changed.
     public func relist() async {
         kept = []
+        await finder.index.relist()
         async let favorites: Void = refreshFavorites()
         await guide.relist()
         await favorites

@@ -20,13 +20,8 @@ public actor EPGSchedules {
     static let wholeBytes = 40_000_000
     static let strangerLimit = 100
 
-    /// One country's programs on disk, and where each channel's are.
-    struct Book: Sendable {
-        var data: Data
-        var places: [String: Range<Int>]
-    }
-
-    private var books: [String: Book] = [:]
+    /// By country.
+    private var books: [String: LiveProgramBook] = [:]
     private var loads: [String: Task<Void, Never>] = [:]
     /// Not to ask again before this time.
     private var rests: [String: Date] = [:]
@@ -43,8 +38,7 @@ public actor EPGSchedules {
     /// file is not here, which starts to load: `changes()` says when it is in.
     func programs(for listing: EPGListing, from: Date, to: Date) async -> [LiveProgram] {
         await prepare(listing.country)
-        guard let book = books[listing.country], let place = book.places[listing.id] else { return [] }
-        return Self.programs(in: book.data[place], listing: listing, from: from, to: to)
+        return books[listing.country]?.programs(on: listing.id, prefix: LiveProgram.listedPrefix).filter { $0.end > from && $0.start <= to } ?? []
     }
 
     /// The country's file is here and has programs for the channel.
@@ -55,8 +49,35 @@ public actor EPGSchedules {
 
     /// The program on a channel at one time.
     func airing(on listing: EPGListing, at date: Date) -> LiveProgram? {
-        guard let book = books[listing.country], let place = book.places[listing.id] else { return nil }
-        return Self.lines(book.data[place]).lazy.compactMap { Self.program($0, listing: listing) }.first { $0.isAiring(at: date) }
+        books[listing.country]?.airing(on: listing.id, at: date, prefix: LiveProgram.listedPrefix)
+    }
+
+    // MARK: Search
+
+    /// The ones with programs on this device. Loads nothing from the network.
+    func held(_ listings: [String: EPGListing]) -> [String: EPGListing] {
+        for country in Set(listings.values.map(\.country)) where books[country] == nil && loads[country] == nil {
+            books[country] = LiveProgramBook.open(folder.appending(path: country))
+        }
+        return listings.filter { books[$0.value.country]?.places[$0.value.id] != nil }
+    }
+
+    /// Gets the programs of a country ready for a search.
+    func keep(_ country: String) async { await prepare(country) }
+
+    /// The programs that fit a search, with their listing's ID as the key.
+    func matches(_ query: LiveQuery, on listings: [EPGListing], now: Date, until: Date) async -> [LiveProgramBook.Match] {
+        let books = books
+        return await Self.matches(query, on: Dictionary(grouping: listings, by: \.country), in: books, now: now, until: until)
+    }
+
+    /// Off the actor: a guide on screen asks it for programs all the time.
+    @concurrent
+    private static func matches(_ query: LiveQuery, on listings: [String: [EPGListing]], in books: [String: LiveProgramBook], now: Date,
+                                until: Date) async -> [LiveProgramBook.Match] {
+        listings.flatMap { country, listings in
+            books[country]?.matches(query, on: listings.map(\.id), prefix: LiveProgram.listedPrefix, now: now, until: until) ?? []
+        }
     }
 
     /// Says when a country's programs arrive.
@@ -78,7 +99,7 @@ public actor EPGSchedules {
         var age: TimeInterval?
         if let saved = try? base.appendingPathExtension("tsv").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
             age = Date.now.timeIntervalSince(saved)
-            if books[country] == nil { books[country] = Self.open(base) }
+            if books[country] == nil { books[country] = LiveProgramBook.open(base) }
         }
         if let age, age < Self.lifetime, books[country] != nil {
             rests[country] = .now.addingTimeInterval(Self.lifetime - age)
@@ -90,7 +111,7 @@ public actor EPGSchedules {
     private func load(_ country: String, to base: URL) async {
         defer { loads[country] = nil }
         let ids = await directory.scheduleIDs(in: country)
-        var book: Book?
+        var book: LiveProgramBook?
         if !ids.isEmpty {
             for address in EPGDirectory.addresses(country) where book == nil { book = try? await Self.download(address, ids: ids, to: base) }
         }
@@ -105,7 +126,7 @@ public actor EPGSchedules {
 
     /// Reads the programs to keep out of the file while it comes in.
     @concurrent
-    private static func download(_ url: URL, ids: Set<String>, to base: URL) async throws -> Book {
+    private static func download(_ url: URL, ids: Set<String>, to base: URL) async throws -> LiveProgramBook {
         let setup = URLSessionConfiguration.ephemeral
         setup.allowsExpensiveNetworkAccess = false
         setup.allowsConstrainedNetworkAccess = false
@@ -125,32 +146,6 @@ public actor EPGSchedules {
         }
         try reader.add(piece)
         return try reader.save(to: base)
-    }
-
-    private static func open(_ base: URL) -> Book? {
-        guard let text = try? String(contentsOf: base.appendingPathExtension("tsv"), encoding: .utf8),
-              let data = try? Data(contentsOf: base.appendingPathExtension("txt"), options: .mappedIfSafe) else { return nil }
-        var places: [String: Range<Int>] = [:]
-        for line in text.split(separator: "\n") {
-            let fields = line.split(separator: "\t")
-            guard fields.count == 3, let from = Int(fields[1]), let to = Int(fields[2]), from < to, to <= data.count else { continue }
-            places[String(fields[0])] = from..<to
-        }
-        return places.isEmpty ? nil : Book(data: data, places: places)
-    }
-
-    private static func programs(in text: Data, listing: EPGListing, from: Date, to: Date) -> [LiveProgram] {
-        lines(text).compactMap { program($0, listing: listing) }.filter { $0.end > from && $0.start <= to }
-    }
-
-    private static func lines(_ text: Data) -> [Substring] { String(decoding: text, as: UTF8.self).split(separator: "\n") }
-
-    private static func program(_ line: Substring, listing: EPGListing) -> LiveProgram? {
-        let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
-        guard fields.count == 5, let start = Double(fields[0]).map(Date.init(timeIntervalSince1970:)),
-              let end = Double(fields[1]).map(Date.init(timeIntervalSince1970:)) else { return nil }
-        return LiveProgram(id: "\(LiveProgram.listedPrefix)\(listing.id):\(fields[0])", channelID: listing.id, name: String(fields[2]),
-                           episodeTitle: String(fields[3]).nonBlank, overview: String(fields[4]).nonBlank, start: start, end: end)
     }
 }
 
@@ -179,16 +174,7 @@ final class GuideReader {
         try autoreleasepool { try filter?.write(piece.dropFirst(start)) }
     }
 
-    /// Each file is whole or not there, and the index goes last.
-    func save(to base: URL) throws -> EPGSchedules.Book {
-        try FileManager.default.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = base.appendingPathExtension("txt"), index = base.appendingPathExtension("tsv")
-        try? FileManager.default.removeItem(at: index)
-        try scanner.kept.write(to: data, options: .atomic)
-        let rows = scanner.places.map { "\($0.key)\t\($0.value.lowerBound)\t\($0.value.upperBound)\n" }
-        try Data(rows.joined().utf8).write(to: index, options: .atomic)
-        return EPGSchedules.Book(data: try Data(contentsOf: data, options: .mappedIfSafe), places: scanner.places)
-    }
+    func save(to base: URL) throws -> LiveProgramBook { try LiveProgramBook(data: scanner.kept, places: scanner.places).save(to: base) }
 }
 
 /// Finds the programs in a guide file that comes in pieces, and keeps those of
@@ -204,7 +190,6 @@ final class ProgramScanner {
     private let ids: Set<String>
     private let window: ClosedRange<Date>
     private var rest: [UInt8] = []
-    private static let maxOverview = 300
 
     init(ids: Set<String>, window: ClosedRange<Date>) {
         self.ids = ids
@@ -240,12 +225,8 @@ final class ProgramScanner {
         // the file lists a channel's programs together. one that comes back later keeps its first run.
         let from = places[id]?.lowerBound ?? kept.count
         guard places[id].map({ $0.upperBound == kept.count }) ?? true else { return }
-        var overview = Self.element("desc", in: bytes, from: head) ?? ""
-        if overview.count > Self.maxOverview {
-            let cut = overview.prefix(Self.maxOverview)
-            overview = String(cut[..<(cut.lastIndex(of: " ") ?? cut.endIndex)]) + "…"
-        }
-        kept.append(contentsOf: "\(Int(start))\t\(Int(end))\t\(name)\t\(Self.element("sub-title", in: bytes, from: head) ?? "")\t\(overview)\n".utf8)
+        kept.append(contentsOf: LiveProgramBook.line(start: Int(start), end: Int(end), name: name, episode: Self.element("sub-title", in: bytes, from: head) ?? "",
+                                                     overview: Self.element("desc", in: bytes, from: head) ?? "").utf8)
         places[id] = from..<kept.count
     }
 
@@ -303,10 +284,7 @@ final class ProgramScanner {
         }
         guard let year = number(0, 4), let month = number(4, 2), let day = number(6, 2), let hour = number(8, 2), let minute = number(10, 2),
               let second = number(12, 2), (1...12).contains(month) else { return nil }
-        // days since 1970, with the year counted from March so that a leap day comes last.
-        let shifted = month <= 2 ? year - 1 : year
-        let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
-        let days = 365 * shifted + shifted / 4 - shifted / 100 + shifted / 400 + dayOfYear - 719_468
+        let days = LiveEventName.day(year, month, day)
         var seconds = days * 86400 + hour * 3600 + minute * 60 + second
         if bytes.count >= 20, let hours = number(16, 2), let minutes = number(18, 2) {
             seconds -= (bytes[15] == UInt8(ascii: "-") ? -1 : 1) * (hours * 3600 + minutes * 60)

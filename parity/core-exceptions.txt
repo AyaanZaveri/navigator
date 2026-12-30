@@ -8,7 +8,12 @@ apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadActivityConte
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadDetailsStore.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadNetwork.swift  # skip: watches for Wi-Fi beside the background URLSession; Android's DownloadNetworkPolicy is in the app
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadSummary.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveProgramBook.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveQuery.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveSearchIndex.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveSearchStore.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/NetworkConditions.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
 android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
@@ -49,6 +54,8 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::aP
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourcePassesAServerThatSortsAndCountsNames  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresNameBounds  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveTVTests.kt::a name that starts with the search comes first  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo

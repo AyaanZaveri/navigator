@@ -264,6 +264,24 @@ extension JellyfinService: LiveTVSource {
         return (try await client.send(request).value.items ?? []).compactMap(\.channel)
     }
 
+    /// Programs by name. A plain server searches its whole guide; AIOStreams
+    /// has no such search and answers with an empty list.
+    public func searchLivePrograms(_ term: String) async throws -> [LiveProgram] {
+        let request = Request<LiveRows>(path: "/Items", query: [
+            ("userId", session.userID),
+            ("searchTerm", term),
+            ("includeItemTypes", "LiveTvProgram"),
+            ("recursive", "true"),
+            ("fields", "Overview"),
+            ("enableImages", "false"),
+            ("enableUserData", "false"),
+            // it has what is over too, and says nothing about the order.
+            ("limit", "200"),
+            ("enableTotalRecordCount", "false"),
+        ])
+        return (try await client.send(request).value.items ?? []).compactMap(\.program)
+    }
+
     /// The provider behind a channel. AIOStreams names it on the stream; a
     /// plain server can only say what the stream is called.
     public func liveOrigin(channelID: String) async throws -> LiveOrigin? {
