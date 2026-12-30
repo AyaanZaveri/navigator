@@ -381,7 +381,10 @@ final class TitleModel {
               title.lead.account.server == scope.server, title.lead.account.userID == scope.userID else { return }
         let saved = DownloadDetails(id: title.id, titleRevision: revision, details: details, seasons: seasons, seasonFacts: seasonFacts)
         let account = title.lead.account
-        Task { try? await DownloadDetailsStore.shared.save(saved, account: account) }
+        Task {
+            try? await DownloadDetailsStore.shared.save(saved, account: account)
+            DownloadDetailsLoader.shared.didSave()
+        }
     }
 
     /// TMDB's facts for the seasons a download has, which a warm load skips.

@@ -30,7 +30,8 @@ enum DownloadActivityPoster {
             [DownloadActivityAttributes.posterAspect, DownloadActivityAttributes.backdropAspect]
                 .map { CGSize(width: (height * $0).rounded(), height: height) }
         }
-        for height: CGFloat in [132, 116, 100, 84] {
+        // the smallest sizes always fit. a soft picture beats a card with none
+        for height: CGFloat in [132, 116, 100, 84, 66, 48] {
             guard let strip = strip([poster, backdrop], tiles: tiles(height)) else { return nil }
             if let data = fit(strip, limit: 2400) {
                 return Encoded(data: data, artwork: share([poster, backdrop], tiles: tiles(sharpBackdropHeight)))
@@ -44,7 +45,7 @@ enum DownloadActivityPoster {
         guard !images.isEmpty else { return nil }
         func tiles(_ width: CGFloat) -> [CGSize] { images.map { _ in CGSize(width: width, height: width * 1.5) } }
         // a busy poster that does not fit drops detail before it drops quality.
-        let widths: [CGFloat] = images.count == 1 ? [120, 100, 80] : [80, 64, 48]
+        let widths: [CGFloat] = images.count == 1 ? [120, 100, 80, 60, 40] : [80, 64, 48, 32]
         for width in widths {
             guard let strip = strip(images, tiles: tiles(width)) else { return nil }
             if let data = fit(strip, limit: byteLimit(images.count)) {
@@ -55,12 +56,12 @@ enum DownloadActivityPoster {
     }
 
     nonisolated private static func share(_ images: [UIImage], tiles: [CGSize]) -> String? {
-        strip(images, tiles: tiles).flatMap { heic($0, quality: 0.8) }.flatMap(DownloadActivityArtwork.save)
+        strip(images, tiles: tiles).flatMap { encoded($0, quality: 0.8) }.flatMap(DownloadActivityArtwork.save)
     }
 
     nonisolated private static func fit(_ strip: CGImage, limit: Int) -> Data? {
         for quality in stride(from: 0.6, through: 0.2, by: -0.05) {
-            if let data = heic(strip, quality: quality), data.count <= limit { return data }
+            if let data = encoded(strip, quality: quality), data.count <= limit { return data }
         }
         return nil
     }
@@ -89,9 +90,15 @@ enum DownloadActivityPoster {
         }.cgImage
     }
 
-    nonisolated private static func heic(_ image: CGImage, quality: Double) -> Data? {
+    /// HEIC, which is half the size. Its encoder is hardware that can be
+    /// busy or missing, and JPEG always works.
+    nonisolated private static func encoded(_ image: CGImage, quality: Double) -> Data? {
+        encoded(image, as: .heic, quality: quality) ?? encoded(image, as: .jpeg, quality: quality)
+    }
+
+    nonisolated private static func encoded(_ image: CGImage, as type: UTType, quality: Double) -> Data? {
         let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, UTType.heic.identifier as CFString, 1, nil)
+        guard let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil)
         else { return nil }
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         return CGImageDestinationFinalize(destination) ? data as Data : nil

@@ -22,6 +22,9 @@ public struct JellyfinDownloadPlan: Sendable {
     /// The metadata provider's title, so the Downloads card draws the same
     /// textless poster and logo as Home's cards while online.
     public let artworkTitle: CatalogTitle?
+    /// See `DownloadRecord.artworkRevision`. Nil when the chosen source did
+    /// not answer, so the server's pictures only stand in.
+    public let artworkRevision: Int?
 
     public var posterRequest: URLRequest? { artworkRequests[.poster] }
 
@@ -30,7 +33,7 @@ public struct JellyfinDownloadPlan: Sendable {
                 durationSeconds: Double?, streams: [PlaybackStream], chapters: [PlaybackChapter],
                 request: URLRequest, posterRequest: URLRequest? = nil,
                 artworkRequests: [DownloadArtwork: URLRequest] = [:], subtitleRequests: [DownloadSubtitlePlan] = [],
-                delivery: DownloadDelivery = .serverFile, artworkTitle: CatalogTitle? = nil) {
+                delivery: DownloadDelivery = .serverFile, artworkTitle: CatalogTitle? = nil, artworkRevision: Int? = nil) {
         self.account = account
         self.item = item
         self.mediaSourceID = mediaSourceID
@@ -48,7 +51,17 @@ public struct JellyfinDownloadPlan: Sendable {
         self.artworkRequests = artwork
         self.subtitleRequests = subtitleRequests
         self.artworkTitle = artworkTitle?.cardArt
+        self.artworkRevision = artworkRevision
     }
+}
+
+/// The pictures of a saved file from the metadata source in use now, for a
+/// download whose own pictures did not arrive or came from another source.
+public struct DownloadArtworkPlan: Sendable {
+    let account: DownloadAccount
+    let requests: [DownloadArtwork: URLRequest]
+    let title: CatalogTitle?
+    let revision: Int?
 }
 
 public struct DownloadSubtitlePlan: Sendable {
@@ -111,12 +124,15 @@ extension JellyfinService {
     /// The artwork saved with a download. A movie saves its own poster,
     /// backdrop and logo. An episode saves its own still, and the series
     /// poster, backdrop and logo, so Downloads can show the show offline.
-    static func downloadArtwork(for item: MediaItem, detail: BaseItemDto) -> [DownloadArtwork: ImageRef] {
+    static func downloadArtwork(for item: MediaItem, detail: BaseItemDto, series: BaseItemDto? = nil) -> [DownloadArtwork: ImageRef] {
         let mapped = mediaItem(detail)
+        let show = series.flatMap(mediaItem)
         var artwork: [DownloadArtwork: ImageRef] = [:]
-        artwork[.poster] = item.poster ?? mapped?.poster
-        artwork[.backdrop] = item.backdrop ?? mapped?.backdrop
-        artwork[.logo] = item.logo ?? mapped?.logo
+        // not every server repeats the show's images on its episodes. then the episode's poster
+        // is its own still, so the show's comes first
+        artwork[.poster] = item.poster ?? show?.poster ?? mapped?.poster
+        artwork[.backdrop] = item.backdrop ?? show?.backdrop ?? mapped?.backdrop
+        artwork[.logo] = item.logo ?? show?.logo ?? mapped?.logo
         if item.kind == .episode, let tag = detail.imageTags?["Primary"] {
             artwork[.still] = ImageRef(itemID: item.id, kind: .primary, tag: tag)
         }
@@ -294,33 +310,13 @@ extension JellyfinService {
         }
         // Artwork is saved as a local sidecar. Do not retain online image refs
         // in records that must work without a server.
-        var artworkRequests: [DownloadArtwork: URLRequest] = [:]
-        for (kind, image) in Self.downloadArtwork(for: item, detail: detail) {
-            guard Self.downloadUUID(image.itemID) != nil,
-                  let url = imageURL(image, maxWidth: kind.maxWidth) else { continue }
-            artworkRequests[kind] = downloadMediaRequest(url)
-        }
-        if let providerTitle {
-            let posterURL = ArtworkURL.candidates([providerTitle.textlessPoster, providerTitle.poster],
-                                                  usage: .poster,
-                                                  pixelWidth: Double(DownloadArtwork.poster.maxWidth)).first
-            let backdropURL = ArtworkURL.hero(providerTitle).first
-            let logoURL = providerTitle.logo
-            let stillURL = snapshot.kind == .episode
-                ? ArtworkURL.candidates([providerEpisode?.thumbnail], usage: .episode).first
-                : nil
-            let providerArtwork: [(DownloadArtwork, URL?)] = [
-                (.poster, posterURL),
-                (.backdrop, backdropURL),
-                (.logo, logoURL),
-                (.still, stillURL),
-            ]
-            for (kind, url) in providerArtwork {
-                if let url, let request = Self.publicArtworkRequest(url) {
-                    artworkRequests[kind] = request
-                }
-            }
-        }
+        let artworkRequests = self.artworkRequests(for: item, detail: detail, series: seriesDetail,
+                                                   title: providerTitle, episode: providerEpisode)
+        // with no answer about the show, nobody knows whether the source has it
+        let knowsTitle = snapshot.kind == .movie || seriesDetail != nil || !usesProviderMetadata
+        let artworkRevision = knowsTitle ? metadata.flatMap {
+            Self.artworkRevision(of: $0, imdbID: snapshot.kind == .movie ? detail.imdbID : seriesDetail?.imdbID, title: providerTitle)
+        } : nil
         snapshot.poster = nil
         snapshot.backdrop = nil
         snapshot.logo = nil
@@ -363,8 +359,66 @@ extension JellyfinService {
             expectedBytes: expectedBytes,
             durationSeconds: duration > 0 ? duration : nil, streams: streams, chapters: chapters,
             request: mediaRequest, artworkRequests: artworkRequests, subtitleRequests: subtitles, delivery: delivery,
-            artworkTitle: providerTitle
+            artworkTitle: providerTitle, artworkRevision: artworkRevision
         )
+    }
+
+    /// The pictures of a file that is already saved. They follow the source
+    /// in use now, as the title page does.
+    public func downloadArtwork(for record: DownloadRecord, metadata: MetadataClient) async throws -> DownloadArtworkPlan {
+        guard record.account == downloadAccount else { throw DownloadResolutionError.wrongAccount }
+        let item = record.item
+        let detail = try await client.send(Paths.getItem(itemID: item.id, userID: session.userID)).value
+        var series: BaseItemDto?
+        if item.kind == .episode, let seriesID = item.seriesID ?? detail.seriesID {
+            series = try await client.send(Paths.getItem(itemID: seriesID, userID: session.userID)).value
+        }
+        let imdbID = item.kind == .episode ? series?.imdbID : detail.imdbID
+        var title: CatalogTitle?
+        if !metadata.usesLibraryMetadata, let imdbID {
+            title = try? await metadata.title(kind: item.kind == .episode ? .series : .movie, imdbID: imdbID)
+            try Task.checkCancellation()
+        }
+        let coordinates = item.seasonNumber.flatMap { season in
+            item.episodeNumber.flatMap { EpisodeCoordinates(season: season, episode: $0) }
+        }
+        let episode = coordinates.flatMap { wanted in title?.episodes?.first { $0.coordinates == wanted } }
+        return DownloadArtworkPlan(
+            account: record.account,
+            requests: artworkRequests(for: item, detail: detail, series: series, title: title, episode: episode),
+            title: title?.cardArt,
+            revision: Self.artworkRevision(of: metadata, imdbID: imdbID, title: title)
+        )
+    }
+
+    /// The server's pictures, with the chosen source's own in their place
+    /// where it has them.
+    private func artworkRequests(for item: MediaItem, detail: BaseItemDto, series: BaseItemDto?,
+                                 title: CatalogTitle?, episode: CatalogEpisode?) -> [DownloadArtwork: URLRequest] {
+        var requests: [DownloadArtwork: URLRequest] = [:]
+        for (kind, image) in Self.downloadArtwork(for: item, detail: detail, series: series) {
+            guard Self.downloadUUID(image.itemID) != nil,
+                  let url = imageURL(image, maxWidth: kind.maxWidth) else { continue }
+            requests[kind] = downloadMediaRequest(url)
+        }
+        guard let title else { return requests }
+        let provided: [(DownloadArtwork, URL?)] = [
+            (.poster, ArtworkURL.candidates([title.textlessPoster, title.poster], usage: .poster,
+                                            pixelWidth: Double(DownloadArtwork.poster.maxWidth)).first),
+            (.backdrop, ArtworkURL.hero(title).first),
+            (.logo, title.logo),
+            (.still, item.kind == .episode ? ArtworkURL.candidates([episode?.thumbnail], usage: .episode).first : nil),
+        ]
+        for (kind, url) in provided {
+            if let url, let request = Self.publicArtworkRequest(url) { requests[kind] = request }
+        }
+        return requests
+    }
+
+    /// Nil when the source should know the title but did not answer. Then the
+    /// server's pictures stand in, and the source is asked again later.
+    private static func artworkRevision(of metadata: MetadataClient, imdbID: String?, title: CatalogTitle?) -> Int? {
+        metadata.usesLibraryMetadata || imdbID == nil || title != nil ? metadata.titleRevision : nil
     }
 
     /// Resolve fresh authorization for the same file, including policy checks.

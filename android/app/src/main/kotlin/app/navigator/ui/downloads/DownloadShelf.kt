@@ -361,13 +361,19 @@ private fun ShelfPoster(
   val backdropCrop = title.artwork(DownloadArtwork.backdrop, artwork)?.let(PosterCrop::url)
   val savedPoster = title.artwork(DownloadArtwork.poster, artwork)
   val savedStill = title.artwork(DownloadArtwork.still, artwork)
-  // the art in order of preference: the provider's composed poster, the saved backdrop under the
-  // saved logo, then the plain poster. a crop needs a logo, as on home: a scene with the title as
-  // text reads worse than the studio poster.
-  val candidates = remember(catalogTitle, found, logoURL, backdropCrop, savedPoster, savedStill, width, density) {
+  // whether home's card for this title puts a logo over a textless picture. the others show the
+  // poster as it is, as every card does with jellyfin as the source.
+  val composesPosters = catalogTitle != null &&
+    (!needsCardArtwork(catalogTitle) || container?.metadataSettings?.client?.findsCardArtwork == true)
+  // a saved textless poster has no title on it, so it cannot stand alone.
+  val needsLogo = composesPosters || title.artworkTitle?.textlessPoster != null || (savedPoster == null && savedStill == null)
+  // the art in order of preference: what the title's card shows on home, then the saved art. a crop
+  // needs a logo, as on home: a scene with the title as text reads worse than the studio poster.
+  val candidates = remember(catalogTitle, found, logoURL, backdropCrop, savedPoster, savedStill, needsLogo, width, density) {
     buildList {
       composedArtwork(catalogTitle, found)?.let { add(PosterArt(listOf(it.poster), it.logo?.let(ArtworkURL::cardLogo), composed = true)) }
-      if (logoURL != null && backdropCrop != null) add(PosterArt(listOf(backdropCrop), logoURL, composed = true))
+      val crop = if (logoURL != null && backdropCrop != null) PosterArt(listOf(backdropCrop), logoURL, composed = true) else null
+      if (needsLogo && crop != null) add(crop)
       val provider = catalogTitle?.poster?.let { ArtworkURL.candidates(listOf(it), ArtworkURL.Usage.poster, pixelWidth = (width.value * density).toDouble()) }.orEmpty()
       add(PosterArt(provider + listOfNotNull(savedPoster, savedStill), logo = null, composed = false))
     }

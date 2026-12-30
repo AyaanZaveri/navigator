@@ -335,7 +335,10 @@ final class DownloadActivityController {
             posters = (available, backdropURL, 1, encoded, true)
             return
         }
-        guard let encoded = await DownloadActivityPoster.encode(images) else { return }
+        guard let encoded = await DownloadActivityPoster.encode(images) else {
+            log.error("The Live Activity has no picture: \(images.count) of \(available.count) posters opened")
+            return
+        }
         posters = (available, backdropURL, images.count, encoded, false)
     }
 }

@@ -923,51 +923,54 @@ public final class DownloadManager {
 
     // MARK: Optional metadata assets
 
+    private func openSidecarSession() -> URLSession {
+        if let sidecarSession { return sidecarSession }
+        let config = URLSessionConfiguration.ephemeral
+        // the video waits for wi-fi, but a few small pictures do not, as everywhere else in the app.
+        // a file that waits had no poster on the lock screen
+        config.allowsConstrainedNetworkAccess = configuration.allowsConstrainedNetworkAccess
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.httpCookieAcceptPolicy = .never
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 60
+        if let protocolClasses = configuration.protocolClasses {
+            config.protocolClasses = protocolClasses
+        }
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: .main)
+        sidecarSession = session
+        return session
+    }
+
     private func fetchSidecars(for id: UUID, plan: JellyfinDownloadPlan) {
         guard !plan.artworkRequests.isEmpty || !plan.subtitleRequests.isEmpty else { return }
-        if sidecarSession == nil {
-            let config = URLSessionConfiguration.ephemeral
-            config.allowsCellularAccess = configuration.allowsCellularAccess
-            config.allowsExpensiveNetworkAccess = configuration.allowsExpensiveNetworkAccess
-            config.allowsConstrainedNetworkAccess = configuration.allowsConstrainedNetworkAccess
-            config.httpShouldSetCookies = false
-            config.httpCookieStorage = nil
-            config.httpCookieAcceptPolicy = .never
-            config.urlCredentialStorage = nil
-            config.timeoutIntervalForResource = 60
-            if let protocolClasses = configuration.protocolClasses {
-                config.protocolClasses = protocolClasses
-            }
-            sidecarSession = URLSession(configuration: config, delegate: delegate, delegateQueue: .main)
-        }
-        guard let sidecarSession else { return }
+        let sidecarSession = openSidecarSession()
         sidecarTasks[id] = Task { [weak self] in
             // Sequential subtitle requests avoid Jellyfin's concurrent
             // extraction edge cases. Media transfer does not wait for them.
             defer { self?.sidecarTasks[id] = nil }
+            var isComplete = true
             // The poster first: Downloads shows it while the rest arrive.
             for kind in DownloadArtwork.allCases {
                 guard !Task.isCancelled, self?.ownRecord(id) != nil else { return }
-                guard var request = plan.artworkRequests[kind],
-                      Self.isAllowedArtworkRequest(request, server: plan.account.server) else { continue }
-                request.httpShouldHandleCookies = false
-                guard let data = await Self.sidecarData(session: sidecarSession, request: request, limit: 4 * 1024 * 1024),
-                      !Task.isCancelled, Self.isImage(data), let self, var record = self.ownRecord(id) else { continue }
-                do {
-                    try self.storage.storeSidecar(data, at: self.storage.artworkURL(record, kind: kind))
-                    if kind == .poster {
-                        record.posterAvailable = true
-                    } else {
-                        record.artwork = (record.artwork ?? []).union([kind])
-                    }
-                    self.allRecords[id] = record
-                    self.saveBestEffort()
-                } catch {}
+                guard let request = plan.artworkRequests[kind] else { continue }
+                let answer = await Self.picture(kind, session: sidecarSession, request: request, server: plan.account.server)
+                guard !Task.isCancelled else { return }
+                switch answer {
+                case .saved(let data): if self?.storeArtwork(data, kind: kind, id: id) != true { isComplete = false }
+                case .none: break
+                case .failed: isComplete = false
+                }
+            }
+            if isComplete, let self, var record = self.ownRecord(id) {
+                record.artworkRevision = plan.artworkRevision
+                self.allRecords[id] = record
+                self.saveBestEffort()
             }
             for subtitle in plan.subtitleRequests {
                 guard !Task.isCancelled, self?.ownRecord(id) != nil else { return }
                 guard let origin = subtitle.request.url, DownloadValidation.sameOrigin(plan.account.server, origin),
-                      let data = await Self.sidecarData(session: sidecarSession, request: subtitle.request, limit: 4 * 1024 * 1024),
+                      case .data(let data) = await Self.sidecarData(session: sidecarSession, request: subtitle.request, limit: 4 * 1024 * 1024),
                       !Task.isCancelled, Self.isWebVTT(data), let self, var record = self.ownRecord(id) else { continue }
                 do {
                     try self.storage.storeSidecar(data, at: self.storage.subtitleURL(record, index: subtitle.streamIndex))
@@ -980,6 +983,82 @@ public final class DownloadManager {
                 } catch {}
             }
         }
+    }
+
+    private func storeArtwork(_ data: Data, kind: DownloadArtwork, id: UUID) -> Bool {
+        guard var record = ownRecord(id) else { return false }
+        do {
+            try storage.storeSidecar(data, at: storage.artworkURL(record, kind: kind))
+        } catch {
+            return false
+        }
+        if kind == .poster {
+            record.posterAvailable = true
+        } else {
+            record.artwork = (record.artwork ?? []).union([kind])
+        }
+        allRecords[id] = record
+        saveBestEffort()
+        return true
+    }
+
+    /// Whether a download's pictures did not all arrive, or came from another
+    /// metadata source than `revision`.
+    public func needsArtwork(_ id: UUID, revision: Int) -> Bool {
+        guard !isPreviewing, sidecarTasks[id] == nil, let record = ownRecord(id) else { return false }
+        return record.artworkRevision != revision
+    }
+
+    /// Loads the pictures of `plan` and puts them in place of the saved ones,
+    /// all at once, so a card never mixes two sources. When some do not
+    /// arrive, the saved ones stay.
+    public func replaceArtwork(of id: UUID, with plan: DownloadArtworkPlan) async {
+        guard sidecarTasks[id] == nil, ownRecord(id)?.account == plan.account else { return }
+        let session = openSidecarSession()
+        let task = Task { [weak self] in
+            defer { self?.sidecarTasks[id] = nil }
+            var pictures: [DownloadArtwork: Data] = [:]
+            var isComplete = plan.revision != nil
+            for kind in DownloadArtwork.allCases {
+                guard let request = plan.requests[kind] else { continue }
+                let answer = await Self.picture(kind, session: session, request: request, server: plan.account.server)
+                guard !Task.isCancelled else { return }
+                switch answer {
+                case .saved(let data): pictures[kind] = data
+                case .none: break
+                case .failed: isComplete = false
+                }
+            }
+            self?.commitArtwork(pictures, isComplete: isComplete, plan: plan, id: id)
+        }
+        sidecarTasks[id] = task
+        await task.value
+    }
+
+    private func commitArtwork(_ pictures: [DownloadArtwork: Data], isComplete: Bool, plan: DownloadArtworkPlan, id: UUID) {
+        guard let old = ownRecord(id) else { return }
+        var record = old
+        if isComplete { record.artworkRevision = plan.revision }
+        // an incomplete set is still better than an empty card. a source with no poster is not
+        // better than the poster we have
+        let replaces = pictures[.poster] != nil ? isComplete || !old.posterAvailable : !old.posterAvailable && !pictures.isEmpty
+        if replaces {
+            record.artworkVersion = (old.artworkVersion ?? 0) + 1
+            do {
+                for (kind, data) in pictures { try storage.storeSidecar(data, at: storage.artworkURL(record, kind: kind)) }
+            } catch {
+                for kind in pictures.keys { try? storage.removeFile(storage.artworkURL(record, kind: kind)) }
+                return
+            }
+            record.posterAvailable = pictures[.poster] != nil
+            record.artwork = Set(pictures.keys).subtracting([.poster])
+            record.artworkTitle = plan.title
+        }
+        guard record != old else { return }
+        allRecords[id] = record
+        // the old files go only once no saved record names them
+        guard (try? persist()) != nil, replaces else { return }
+        for kind in DownloadArtwork.allCases { try? storage.removeFile(storage.artworkURL(old, kind: kind)) }
     }
 
     /// Artwork may come from the signed-in Jellyfin server or from a
@@ -1002,25 +1081,57 @@ public final class DownloadManager {
         }
     }
 
+    private enum Picture {
+        case saved(Data)
+        /// The server has no such picture, or it is not one we can use.
+        case none
+        /// No answer for now. Worth another try later.
+        case failed
+    }
+
+    private static func picture(_ kind: DownloadArtwork, session: URLSession, request: URLRequest, server: URL) async -> Picture {
+        guard isAllowedArtworkRequest(request, server: server) else { return .none }
+        var request = request
+        request.httpShouldHandleCookies = false
+        let redirects = ArtworkRedirects(server: server, width: kind.maxWidth)
+        switch await sidecarData(session: session, request: request, limit: 8 * 1024 * 1024, redirects: redirects) {
+        case .data(let data): return isImage(data) ? .saved(data) : .none
+        case .status(let status):
+            return (300..<500).contains(status) && ![401, 403, 408, 425, 429].contains(status) ? .none : .failed
+        case .tooLarge: return .none
+        case .failed: return .failed
+        }
+    }
+
+    private enum SidecarAnswer {
+        case data(Data)
+        case status(Int)
+        case tooLarge
+        case failed
+    }
+
+    /// `redirects` decides where a picture may come from. Without it, the
+    /// answer must come from the address that was asked.
     @concurrent
-    private static func sidecarData(session: URLSession, request: URLRequest, limit: Int) async -> Data? {
+    private static func sidecarData(session: URLSession, request: URLRequest, limit: Int,
+                                    redirects: ArtworkRedirects? = nil) async -> SidecarAnswer {
         // Stream small metadata responses with a hard upper bound, never
         // hold an unbounded response in memory.
         do {
-            let (bytes, response) = try await session.bytes(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let origin = request.url, let final = http.url,
-                  DownloadValidation.sameOrigin(origin, final),
-                  http.expectedContentLength <= Int64(limit) else { return nil }
+            let (bytes, response) = try await session.bytes(for: request, delegate: redirects)
+            guard let http = response as? HTTPURLResponse, let origin = request.url, let final = http.url else { return .failed }
+            guard http.statusCode == 200 else { return .status(http.statusCode) }
+            guard redirects != nil || DownloadValidation.sameOrigin(origin, final) else { return .failed }
+            guard http.expectedContentLength <= Int64(limit) else { return .tooLarge }
             var data = Data()
             data.reserveCapacity(min(limit, max(0, Int(http.expectedContentLength))))
             for try await byte in bytes {
-                guard data.count < limit else { return nil }
+                guard data.count < limit else { return .tooLarge }
                 data.append(byte)
             }
-            return data.isEmpty ? nil : data
+            return data.isEmpty ? .failed : .data(data)
         } catch {
-            return nil
+            return .failed
         }
     }
 
@@ -1074,6 +1185,37 @@ public final class DownloadManager {
         let margin = Int64(64 * 1024 * 1024)
         guard available > margin, outstanding <= available - margin,
               (bytes ?? 0) <= available - margin - outstanding else { throw DownloadError.insufficientSpace }
+    }
+}
+
+/// Follows a picture to where it really is. Some servers, such as AIOStreams,
+/// keep no images: they answer every image request with a redirect to TMDB,
+/// Metahub or another public host. The app's own image loader follows it, and
+/// a download must save the same picture.
+///
+/// Another host gets a new request with nothing from the first one, so the
+/// account's token never leaves its server.
+final class ArtworkRedirects: NSObject, URLSessionTaskDelegate {
+    private let server: URL
+    private let width: Int
+
+    init(server: URL, width: Int) {
+        self.server = server
+        self.width = width
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        Self.next(request, server: server, width: width)
+    }
+
+    static func next(_ request: URLRequest, server: URL, width: Int) -> URLRequest? {
+        guard let url = request.url else { return nil }
+        if DownloadValidation.sameOrigin(server, url) { return request }
+        var clean = URLRequest(url: ArtworkURL.saved(url, width: width), cachePolicy: request.cachePolicy,
+                               timeoutInterval: request.timeoutInterval)
+        clean.httpShouldHandleCookies = false
+        return DownloadManager.isAllowedArtworkRequest(clean, server: server) ? clean : nil
     }
 }
 

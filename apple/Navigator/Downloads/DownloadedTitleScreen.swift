@@ -81,6 +81,7 @@ struct DownloadedTitleScreen: View {
             #endif
             let model = model ?? TitleModel(summary: title.summary)
             if let saved = await DownloadDetailsStore.shared.details(id: titleID, account: title.lead.account) {
+                await DownloadDetailsLoader.restorePlainLogo(title, details: saved.details)
                 model.restore(saved, titleRevision: metadata.titleRevision)
             }
             self.model = model
@@ -135,25 +136,31 @@ struct DownloadedTitleScreen: View {
         return model?.details?.metadata
     }
 
-    /// Set when Jellyfin is the source, but the files were saved with the
-    /// pictures of another one. The server's own then come first, as on the
-    /// title page.
-    private var serverArt: MediaItem? {
-        guard providerMetadata == nil, metadataSettings?.preferences.usesLibraryMetadata == true,
-              DownloadTitle.title(id: titleID, in: downloads.records(for: app.downloadAccount))?.artworkTitle != nil else { return nil }
-        return model?.details?.item
+    /// The server's own picture, as on the title page, when Jellyfin is the
+    /// source and the files do not have it.
+    private func serverArt(_ kind: DownloadArtwork) -> URL? {
+        guard metadataSettings?.preferences.usesLibraryMetadata == true, let item = model?.details?.item,
+              let title = DownloadTitle.title(id: titleID, in: downloads.records(for: app.downloadAccount)) else { return nil }
+        // files with no provider title were saved with the server's pictures
+        guard title.artworkTitle != nil || title.artwork(kind, in: downloads) == nil else { return nil }
+        let image = switch kind {
+        case .poster: item.poster
+        case .backdrop: item.backdrop
+        case .logo: item.logo
+        case .still: nil as ImageRef?
+        }
+        return image.flatMap { app.service?.imageURL($0, maxWidth: kind == .logo ? 1280 : kind.maxWidth) }
     }
 
     /// The logo of the chosen source. The saved one stands in until it loads.
     private var onlineLogo: URL? {
-        providerMetadata?.logo ?? serverArt?.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
+        providerMetadata?.logo ?? serverArt(.logo)
     }
 
     private func displayName(_ title: DownloadTitle) -> String {
-        if let name = providerMetadata?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            return name
-        }
-        return title.name
+        // the record's name is the one of the source on the day of the download
+        let name = (providerMetadata?.name ?? model?.details?.item.name)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? title.name : name
     }
 
     private func logoURL(_ title: DownloadTitle) -> URL? {
@@ -164,25 +171,17 @@ struct DownloadedTitleScreen: View {
         return title.artwork(.logo, in: downloads)
     }
 
-    private func plainLogoTitle(_ title: DownloadTitle) -> PlainLogoTitle? {
-        guard let provider = providerMetadata else { return nil }
-        return PlainLogoTitle(kind: title.isSeries ? .series : .movie,
-                              imdbID: model?.details?.imdbID ?? provider.id,
-                              tmdbID: provider.tmdbID ?? model?.details?.tmdbID)
-    }
-
     private func backdropSources(_ title: DownloadTitle) -> [URL] {
         var sources: [URL] = []
         if let provider = providerMetadata {
             sources.append(contentsOf: ArtworkURL.hero(provider))
         }
-        if let backdrop = serverArt?.backdrop, let url = app.service?.imageURL(backdrop, maxWidth: DownloadArtwork.backdrop.maxWidth) {
-            sources.append(url)
-        }
         let local = [
+            serverArt(.backdrop),
             title.artwork(.backdrop, in: downloads),
             title.artwork(.still, in: downloads),
             title.artwork(.poster, in: downloads),
+            serverArt(.poster),
         ].compactMap { $0 }
         for url in local where !sources.contains(url) {
             sources.append(url)
@@ -199,7 +198,9 @@ struct DownloadedTitleScreen: View {
                                          trailingControl: TitleAccountControl.width(asks: openAsk != nil))
             let name = displayName(title)
             let logo = logoURL(title)
-            let plain = plainLogoTitle(title)
+            // the title page's identity, with every source. without it, light mode kept the
+            // colored logo here
+            let plain = model?.plainLogoTitle
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     hero(title, name: name, logo: logo, plainTitle: plain, page: page)
@@ -217,7 +218,7 @@ struct DownloadedTitleScreen: View {
             }
             .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) {
                 TitleToolbar(header: header, page: page, title: name, logoURL: logo,
-                             plainTitle: plain, waitsForPlainTitle: false, back: { dismiss() })
+                             plainTitle: plain, waitsForPlainTitle: plain == nil && isLoadingDetails, back: { dismiss() })
             }
             .ignoresSafeArea(edges: .top)
         }
@@ -226,7 +227,7 @@ struct DownloadedTitleScreen: View {
     private func hero(_ title: DownloadTitle, name: String, logo: URL?, plainTitle: PlainLogoTitle?,
                       page: TitlePageGeometry) -> some View {
         return TitleIdentity(header: header, url: logo, title: name, plainTitle: plainTitle,
-                             waitsForPlainTitle: false,
+                             waitsForPlainTitle: plainTitle == nil && isLoadingDetails,
                              waitsForLogo: logo == nil && loadingProviderLogo,
                              page: page)
             .padding(.top, page.topInset + 48)
