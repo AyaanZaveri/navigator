@@ -483,6 +483,8 @@ public class LiveTVModel(
     }
     // the favorites guide lists by the server's order, so it loads again.
     drop { it.group == LiveChannelGroup.Favorites }
+    // the saved ones are from before the change.
+    source.saveLiveChannels(emptyList(), LiveChannelGroup.Favorites)
     if (_selected.value == LiveChannelGroup.Favorites) _guide.value.reload()
     if (favorite) refreshFavorites()
   }

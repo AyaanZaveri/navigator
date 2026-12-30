@@ -3,6 +3,8 @@ package app.navigator.core
 import java.text.Normalizer
 import java.time.Instant
 import java.util.Locale
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -367,7 +369,60 @@ public interface LiveTVSource {
 
   /** The provider behind a channel, when the server says. */
   public suspend fun liveOrigin(channelID: String): LiveOrigin? = null
+
+  /** The first channels the group had the last time, to show until the server answers. */
+  public suspend fun savedLiveChannels(group: LiveChannelGroup): List<LiveChannel> = emptyList()
+
+  public suspend fun saveLiveChannels(channels: List<LiveChannel>, group: LiveChannelGroup) {}
 }
+
+/** A channel as the server listed it, for the next launch. */
+// the name is read again when it comes back, so a better reader of names needs no new file.
+@Serializable
+private class SavedLiveChannel(
+  val id: String,
+  val name: String,
+  val number: String? = null,
+  val logo: ImageRef? = null,
+  val isFavorite: Boolean = false,
+  val group: String? = null,
+  val airs: Boolean = false,
+  val current: Program? = null,
+) {
+  @Serializable
+  class Program(
+    val id: String,
+    val name: String,
+    val episodeTitle: String? = null,
+    val overview: String? = null,
+    @Serializable(with = StartupCache.InstantSerializer::class)
+    val start: Instant,
+    @Serializable(with = StartupCache.InstantSerializer::class)
+    val end: Instant,
+  )
+
+  constructor(channel: LiveChannel) : this(
+    id = channel.id, name = channel.serverName, number = channel.number, logo = channel.logo, isFavorite = channel.isFavorite,
+    group = channel.group, airs = channel.airs,
+    current = channel.current?.let { Program(it.id, it.name, it.episodeTitle, it.overview, it.start, it.end) },
+  )
+
+  val channel: LiveChannel
+    get() = LiveChannel(
+      id = id, name = name, number = number, logo = logo, isFavorite = isFavorite, group = group,
+      current = current?.let { LiveProgram(it.id, channelID = id, name = it.name, episodeTitle = it.episodeTitle, overview = it.overview, start = it.start, end = it.end) },
+    ).copy(airs = airs)
+}
+
+public suspend fun StartupCache.liveChannels(group: LiveChannelGroup, scope: StartupCache.Scope, now: Instant = Instant.now()): List<LiveChannel> =
+  screen("live.${group.id}", ListSerializer(SavedLiveChannel.serializer()), scope, now).orEmpty().map { it.channel }
+
+public suspend fun StartupCache.saveLiveChannels(
+  channels: List<LiveChannel>,
+  group: LiveChannelGroup,
+  scope: StartupCache.Scope,
+  now: Instant = Instant.now(),
+): Unit = saveScreen(channels.map(::SavedLiveChannel), "live.${group.id}", ListSerializer(SavedLiveChannel.serializer()), scope, now)
 
 // MARK: Guide layout
 

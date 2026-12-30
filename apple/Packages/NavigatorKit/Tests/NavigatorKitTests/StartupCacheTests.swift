@@ -225,4 +225,23 @@ struct StartupCacheTests {
         #expect(await cache.libraryViews(scope: account) == nil)
         #expect(await cache.libraryPage(query, scope: account) == nil)
     }
+
+    @Test func theGuideOpensWithTheChannelsItHadTheLastTime() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let program = LiveProgram(id: "p", channelID: "1", name: "News", episodeTitle: "Tonight", overview: "The day.",
+                                  start: Date(timeIntervalSince1970: 1_800_000_000), end: Date(timeIntervalSince1970: 1_800_003_600))
+        var renamed = LiveChannel(id: "1", name: "CA | News One [HD]", number: "4", logo: ImageRef(itemID: "1", kind: .primary, tag: "t"),
+                                  isFavorite: true, current: program, group: "NEWS")
+        let listed = renamed
+        renamed.name = "News One"
+        let quiet = LiveChannel(id: "2", name: "Quiet")
+        try await cache.saveLiveChannels([renamed, quiet], in: .named("NEWS"), scope: .publicDiscovery)
+        // the server's name comes back, since the viewer can choose another source of names.
+        #expect(await cache.liveChannels(in: .named("NEWS"), scope: .publicDiscovery) == [listed, quiet])
+        #expect(await cache.liveChannels(in: .all, scope: .publicDiscovery).isEmpty)
+        try await cache.clearHome(scope: .publicDiscovery)
+        #expect(await cache.liveChannels(in: .named("NEWS"), scope: .publicDiscovery).isEmpty)
+    }
 }

@@ -278,4 +278,31 @@ class StartupCacheTests {
       directory.deleteRecursively()
     }
   }
+
+  @Test
+  fun `the guide opens with the channels it had the last time`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val account = scope("A")
+      val news = LiveChannelGroup.Named("NEWS")
+      val program = LiveProgram(
+        id = "p", channelID = "1", name = "News", episodeTitle = "Tonight", overview = "The day.",
+        start = Instant.ofEpochSecond(1_800_000_000), end = Instant.ofEpochSecond(1_800_003_600),
+      )
+      val listed = LiveChannel(
+        id = "1", name = "CA | News One [HD]", number = "4", logo = ImageRef(itemID = "1", kind = ImageRef.Kind.primary, tag = "t"),
+        isFavorite = true, current = program, group = "NEWS",
+      )
+      val quiet = LiveChannel(id = "2", name = "Quiet")
+      cache.saveLiveChannels(listOf(listed.copy(name = "News One"), quiet), news, account)
+      // the server's name comes back, since the viewer can choose another source of names.
+      assertEquals(listOf(listed, quiet), cache.liveChannels(news, account))
+      assertTrue(cache.liveChannels(LiveChannelGroup.All, account).isEmpty())
+      cache.clearHome(account)
+      assertTrue(cache.liveChannels(news, account).isEmpty())
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
 }

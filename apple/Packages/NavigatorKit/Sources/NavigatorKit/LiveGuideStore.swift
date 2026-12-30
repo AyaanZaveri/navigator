@@ -52,6 +52,8 @@ public final class LiveGuideStore {
     /// A reload's rows. The old ones stay until these are as many.
     @ObservationIgnored private var incoming = LiveChannelMerger()
     @ObservationIgnored private var isReloading = false
+    /// The rows are those of the last visit, and the first answer takes their place.
+    @ObservationIgnored private var showsSaved = false
     private var programs: [String: [LiveProgram]] = [:]
     /// The schedule chunks each channel has. The views draw these and the
     /// programs, so nothing leaves them before a new answer is in.
@@ -166,14 +168,43 @@ public final class LiveGuideStore {
         }
     }
 
-    /// Loads the first channels. Does nothing once they are there.
+    /// Loads the first channels. Does nothing once they are there. Those of
+    /// the last visit show until the server answers.
     public func start() async {
         guard total == nil, pageRequests == 0 else { return }
         readAt = .now
         phase = .loading
         next = opening
         pageRequests = 1
+        // side by side, so reading the file adds no wait.
+        Task { await showSaved() }
         await loadPage(0, limit: opening)
+    }
+
+    /// Puts the last visit's rows in the guide as if a reload was replacing them.
+    private func showSaved() async {
+        let mine = reading
+        let saved = await source.savedLiveChannels(in: group).filter { !$0.isIn(hidden) }
+        guard !saved.isEmpty else { return }
+        var page = await named(LiveChannelPage(channels: saved, total: 0, read: 0))
+        // the server was faster.
+        guard mine == reading, total == nil else { return }
+        for index in page.channels.indices where page.channels[index].current?.isAiring(at: .now) == false {
+            page.channels[index].current = nil
+        }
+        let known = earlier
+        take(page, limit: 0)
+        earlier = known
+        (isReloading, showsSaved) = (true, true)
+        // what was on may have changed, so the server's word replaces it.
+        isStale.formUnion(programs.keys.filter { loadedChunks[$0] == nil })
+        // a failed first request is tried again under these rows.
+        listed = max(listed, 1)
+        if pageRequests == 0 {
+            next = taken
+            retryPages()
+        }
+        loadNext()
     }
 
     /// Loads the group again and keeps the old rows until the new ones are as many.
@@ -193,7 +224,7 @@ public final class LiveGuideStore {
         absences = 0
         askAgain()
         readAgain(from: 0)
-        (incoming, isReloading) = (LiveChannelMerger(), true)
+        (incoming, isReloading, showsSaved) = (LiveChannelMerger(), true, false)
         if total == nil { phase = .loading }
         let size = step ?? pageSize
         // no other page until this one is in.
@@ -201,8 +232,10 @@ public final class LiveGuideStore {
         // the schedules on screen need not wait for the channels.
         loadNext()
         do {
-            let page = await named(try await source.liveChannels(in: group, startIndex: 0, limit: size))
+            let answer = try await source.liveChannels(in: group, startIndex: 0, limit: size)
+            let page = await named(answer)
             guard mine == generation else { return }
+            remember(answer)
             changedFavorites = [:]
             pageRequests = 0
             next = size
@@ -233,7 +266,8 @@ public final class LiveGuideStore {
             return channel
         })
         revision += 1
-        if isReloading { return await reload() }
+        // the first answer is still on its way, and gets the new names when it lands.
+        if isReloading, !showsSaved { return await reload() }
         askAgain()
         // a page that waits for the one before it still has the old names.
         if !early.isEmpty { readAgain(from: taken) }
@@ -418,8 +452,10 @@ public final class LiveGuideStore {
     private func loadPage(_ start: Int, limit: Int) async {
         let mine = reading
         do {
-            let answer = await named(try await source.liveChannels(in: group, startIndex: start, limit: limit))
+            let page = try await source.liveChannels(in: group, startIndex: start, limit: limit)
+            let answer = await named(page)
             guard mine == reading else { return }
+            if start == 0 { remember(page) }
             pageRequests -= 1
             pageFailures = 0
             early[start] = (answer, limit)
@@ -435,6 +471,12 @@ public final class LiveGuideStore {
                 retryPages()
             }
         }
+    }
+
+    /// Keeps the first screen for the next launch, as the server listed it.
+    private func remember(_ page: LiveChannelPage) {
+        let first = Array(page.channels.prefix(opening))
+        Task { [source, group] in await source.saveLiveChannels(first, in: group) }
     }
 
     /// Adds a page to the end of the rows.
@@ -486,7 +528,7 @@ public final class LiveGuideStore {
         if isDone { earlier = nil }
         if let total, isReloading, !isDone, list.rows.count < total { incoming = list } else {
             rows = list
-            isReloading = false
+            (isReloading, showsSaved) = (false, false)
             revision += 1
             total = rows.rows.isEmpty || isDone ? rows.rows.count : rows.rows.count + Self.waitingRows
             phase = rows.rows.isEmpty && !isDone ? .loading : .loaded

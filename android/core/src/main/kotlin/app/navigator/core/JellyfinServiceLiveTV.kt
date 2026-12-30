@@ -160,6 +160,14 @@ public class JellyfinLiveTVSource(public val service: JellyfinService) : LiveTVS
   override suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> =
     service.livePrograms(channelIDs, from = from, to = to)
 
+  override suspend fun savedLiveChannels(group: LiveChannelGroup): List<LiveChannel> =
+    StartupCache.shared.liveChannels(group, StartupCache.Scope(service.session))
+
+  override suspend fun saveLiveChannels(channels: List<LiveChannel>, group: LiveChannelGroup) {
+    // a failed save only means the next launch waits for the server again.
+    runCatchingCancellable { StartupCache.shared.saveLiveChannels(channels, group, StartupCache.Scope(service.session)) }
+  }
+
   override suspend fun setLiveFavorite(favorite: Boolean, channelID: String) {
     service.setLiveFavorite(favorite, channelID = channelID)
   }

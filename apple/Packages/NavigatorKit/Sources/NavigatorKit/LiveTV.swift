@@ -168,7 +168,7 @@ extension [LiveChannel] {
 }
 
 /// One program in a channel's schedule.
-public struct LiveProgram: Identifiable, Hashable, Sendable {
+public struct LiveProgram: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public var channelID: String
     public var name: String
@@ -336,6 +336,9 @@ public protocol LiveTVSource: Sendable {
     func searchLiveChannels(_ term: String) async throws -> [LiveChannel]
     /// The provider behind a channel, when the server says.
     func liveOrigin(channelID: String) async throws -> LiveOrigin?
+    /// The first channels the group had the last time, to show until the server answers.
+    func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel]
+    func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async
 }
 
 extension LiveTVSource {
@@ -347,6 +350,49 @@ extension LiveTVSource {
     public func named(_ channels: [LiveChannel]) async -> [LiveChannel] { channels }
     public func searchLiveChannels(_ term: String) async throws -> [LiveChannel] { [] }
     public func liveOrigin(channelID: String) async throws -> LiveOrigin? { nil }
+    public func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel] { [] }
+    public func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async {}
+}
+
+/// A channel as the server listed it, for the next launch.
+// the name is read again when it comes back, so a better reader of names needs no new file.
+private struct SavedLiveChannel: Codable, Sendable {
+    let id: String
+    let name: String
+    let number: String?
+    let logo: ImageRef?
+    let isFavorite: Bool
+    let group: String?
+    let airs: Bool
+    let current: LiveProgram?
+
+    init(_ channel: LiveChannel) {
+        id = channel.id
+        name = channel.serverName
+        number = channel.number
+        logo = channel.logo
+        isFavorite = channel.isFavorite
+        group = channel.group
+        airs = channel.airs
+        current = channel.current
+    }
+
+    var channel: LiveChannel {
+        var channel = LiveChannel(id: id, name: name, number: number, logo: logo, isFavorite: isFavorite, current: current, group: group)
+        channel.airs = airs
+        return channel
+    }
+}
+
+public extension StartupCache {
+    func liveChannels(in group: LiveChannelGroup, scope: Scope, now: Date = .now) -> [LiveChannel] {
+        let saved: [SavedLiveChannel]? = screen("live.\(group.id)", scope: scope, now: now)
+        return saved?.map(\.channel) ?? []
+    }
+
+    func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup, scope: Scope, now: Date = .now) throws {
+        try saveScreen(channels.map(SavedLiveChannel.init), "live.\(group.id)", scope: scope, now: now)
+    }
 }
 
 // MARK: Guide layout
