@@ -22,7 +22,6 @@ struct SearchView: View {
     @State private var info: LiveProgramInfo?
     /// A search that came for its later programs.
     @State private var laterFirst: String?
-    @State private var scrolled = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
@@ -35,12 +34,6 @@ struct SearchView: View {
             let shown = phase(for: request)
             #if os(iOS)
             page(layout: layout, phase: shown, discoveryReady: finishedDiscovery?.revision == discovery.revision)
-                .onScrollGeometryChange(for: Bool.self) { geometry in
-                    geometry.contentOffset.y > -geometry.contentInsets.top + 1
-                } action: { _, away in
-                    scrolled = away
-                }
-                .tabRootCollapses(scrolled)
                 // the field and the chips stay put, as live tv's groups do, and
                 // the results scroll under them.
                 .modifier(PinnedOnTop { header(layout: layout, phase: shown) })

@@ -38,9 +38,8 @@ fun Modifier.tabRootTitleLine(): Modifier = heightIn(min = ControlMetrics.minHei
 // parity: platform.page-headers
 /**
  * A tab root's large title in its pinned header row. It keeps its size
- * when the page scrolls: unlike the ios bar, which shrinks it to the inline
- * size, an android top bar keeps a fixed title, so the header never changes
- * shape under the finger.
+ * when the page scrolls, as on ios. The buttons beside it hold the row's
+ * height, so a smaller title would give the page no more room.
  */
 @Composable
 fun TabRootTitle(title: String, modifier: Modifier = Modifier) {
