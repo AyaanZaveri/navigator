@@ -9,7 +9,10 @@ import Synchronization
 /// before it publishes its rows (`MetadataClient.prefetchCardArtwork`), so
 /// cards never show the plain poster and then swap.
 public final class CardArtworkCache: Sendable {
-    public static let shared = CardArtworkCache(file: URL.cachesDirectory.appending(path: "Navigator/Startup/card-artwork.json"))
+    public static let shared = CardArtworkCache(file: StartupCache.sharedDirectory.appending(path: fileName))
+
+    /// The file name in the startup cache directory.
+    static let fileName = "card-artwork.json"
 
     static let maxEntries = 4000
     static let maxAge: TimeInterval = 30 * 24 * 60 * 60

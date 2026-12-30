@@ -122,6 +122,45 @@ struct StartupCacheTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path()).count == 2)
     }
 
+    @Test func theSavedHomeMovesOutOfTheCachesFolderOnce() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appending(path: "Caches/Startup")
+        let kept = root.appending(path: "Support/Startup")
+        let title = CatalogTitle(id: "tt1", kind: .movie, name: "Title")
+        let saved = LibraryHomeContent(featured: [CatalogEntry(title: title, libraryItemID: "id")])
+        try await StartupCache(directory: old).saveHome(saved, scope: .publicDiscovery)
+        StartupCache.move(from: old, to: kept)
+        #expect(await StartupCache(directory: kept).home(scope: .publicDiscovery) == saved)
+        #expect(!FileManager.default.fileExists(atPath: old.path()))
+        #expect(try kept.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        // a folder left behind by an older version never replaces the newer files.
+        try await StartupCache(directory: old).saveHome(LibraryHomeContent(), scope: .publicDiscovery)
+        StartupCache.move(from: old, to: kept)
+        #expect(await StartupCache(directory: kept).home(scope: .publicDiscovery) == saved)
+    }
+
+    @Test func filesTooOldToUseAreDeleted() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let old = Date.now.addingTimeInterval(-StartupCache.maxAge - 60)
+        for name in ["home-gone-0.json", "titles-gone-0.json", CardArtworkCache.fileName] {
+            let file = directory.appending(path: name)
+            try Data("[]".utf8).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path())
+        }
+        try Data("[]".utf8).write(to: directory.appending(path: "home-recent-0.json"))
+        let details = TitleDetails(catalog: CatalogTitle(id: "tt1", kind: .movie, name: "a"),
+                                   item: MediaItem(id: "a", kind: .movie, name: "a"))
+        try await StartupCache(directory: directory).saveLibraryTitle(.init(details: details), id: "a", scope: .publicDiscovery)
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path())
+        #expect(names.count == 3)
+        #expect(names.contains("home-recent-0.json"))
+        // it keeps its entries for longer than the others and drops the old ones itself.
+        #expect(names.contains(CardArtworkCache.fileName))
+    }
+
     @Test func aCardsCopyDoesNotPassForAWholePage() {
         var title = CatalogTitle(id: "tt1", kind: .movie, name: "Movie")
         title.overview = "Overview"

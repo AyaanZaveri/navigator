@@ -227,12 +227,16 @@ public class StartupCache(private val directory: File) {
     file("$LIBRARY_TITLE_PREFIX${id.sha256Hex().take(24)}", scope, revision)
 
   /**
-   * Deletes the oldest pages past the limit, and the single file older
-   * versions kept every page in.
+   * Deletes the oldest pages past the limit, the single file older versions
+   * kept every page in, and what is too old to use.
    */
+  // the system never clears this folder, so an account or source nobody uses any more must not stay in it.
   private suspend fun pruneLibraryTitles(): Unit = withContext(Dispatchers.IO) {
-    val files = directory.listFiles().orEmpty()
-    files.filter { it.name.startsWith("library-titles-") }.forEach { it.delete() }
+    val oldest = System.currentTimeMillis() - (maxAge * 1_000).toLong()
+    val (expired, files) = directory.listFiles().orEmpty()
+      // card artwork stays usable for longer and drops its own old entries.
+      .partition { it.name.startsWith("library-titles-") || (it.name != CardArtworkCache.fileName && it.lastModified() < oldest) }
+    expired.forEach { it.delete() }
     files.filter { it.name.startsWith(LIBRARY_TITLE_PREFIX) }.map { it to it.lastModified() }
       .sortedByDescending { it.second }.drop(MAX_LIBRARY_TITLES).forEach { it.first.delete() }
   }
@@ -349,19 +353,32 @@ public class StartupCache(private val directory: File) {
     @Volatile private var configured: StartupCache? = null
 
     /**
-     * The app-wide cache. Swift keeps it in Caches/Navigator/Startup; the
-     * app calls `configureShared` at launch with its cache directory.
+     * The app-wide cache. Swift keeps it in Application Support; the app
+     * calls `configureShared` at launch with its directory.
      */
     public val shared: StartupCache
       get() = configured ?: error(
         "StartupCache.shared is not configured. Call StartupCache.configureShared(directory) at app launch.",
       )
 
-    /** Sets the directory of `shared`, such as `File(context.cacheDir, "Navigator/Startup")`. */
-    public fun configureShared(directory: File) {
+    /**
+     * Sets the directory of `shared`, such as `File(context.noBackupFilesDir, "Navigator/Startup")`.
+     * [previous] is where older versions kept the files. They move once.
+     */
+    // not the cache folder: android empties that every minute while storage is low, and then each
+    // launch had no saved home to draw and showed the skeleton until the server had answered.
+    public fun configureShared(directory: File, previous: File? = null) {
+      if (previous != null) move(previous, directory)
       configured = StartupCache(directory)
       // card artwork keeps its own file beside the home records and starts loading now.
       CardArtworkCache.shared.configure(File(directory, CardArtworkCache.fileName))
+    }
+
+    /** Both folders are on the app's own volume, so this is a rename. A failure only means one slower launch. */
+    internal fun move(previous: File, directory: File) {
+      if (directory.exists() || !previous.isDirectory) return
+      directory.absoluteFile.parentFile?.mkdirs()
+      previous.renameTo(directory)
     }
 
     /** How long a saved entry stays usable, in seconds. */

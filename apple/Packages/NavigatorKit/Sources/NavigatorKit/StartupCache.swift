@@ -47,7 +47,15 @@ public actor StartupCache {
         }
     }
 
-    public static let shared = StartupCache(directory: URL.cachesDirectory.appending(path: "Navigator/Startup"))
+    public static let shared = StartupCache(directory: sharedDirectory)
+    /// Where the app keeps the saved Home, titles and card art.
+    // not caches: ios empties that folder while storage is low, and then each launch had no saved
+    // home to draw and showed the skeleton until the server had answered.
+    static let sharedDirectory: URL = {
+        let directory = URL.applicationSupportDirectory.appending(path: "Navigator/Startup", directoryHint: .isDirectory)
+        move(from: URL.cachesDirectory.appending(path: "Navigator/Startup", directoryHint: .isDirectory), to: directory)
+        return directory
+    }()
     public static let maxAge: TimeInterval = 7 * 24 * 60 * 60
 
     private enum CacheError: Error { case entryTooLarge }
@@ -195,17 +203,42 @@ public actor StartupCache {
 
     private static let libraryTitlePrefix = "library-title-"
 
-    /// Deletes the oldest pages past the limit, and the single file older
-    /// versions kept every page in.
+    /// Deletes the oldest pages past the limit, the single file older versions
+    /// kept every page in, and what is too old to use.
+    // the system never clears this folder, so an account or source nobody uses any more must not stay in it.
     private func pruneLibraryTitles() {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files where file.lastPathComponent.hasPrefix("library-titles-") { try? FileManager.default.removeItem(at: file) }
-        let pages = files.filter { $0.lastPathComponent.hasPrefix(Self.libraryTitlePrefix) }
-        guard pages.count > Self.maxLibraryTitles else { return }
-        let dated = pages.map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) }
-        for (file, _) in dated.sorted(by: { $0.1 > $1.1 }).dropFirst(Self.maxLibraryTitles) {
+        let oldest = Date.now.addingTimeInterval(-Self.maxAge)
+        var pages: [(URL, Date)] = []
+        for file in files {
+            let name = file.lastPathComponent
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            // card artwork stays usable for longer and drops its own old entries.
+            if name.hasPrefix("library-titles-") || (name != CardArtworkCache.fileName && modified < oldest) {
+                try? FileManager.default.removeItem(at: file)
+            } else if name.hasPrefix(Self.libraryTitlePrefix) {
+                pages.append((file, modified))
+            }
+        }
+        for (file, _) in pages.sorted(by: { $0.1 > $1.1 }).dropFirst(Self.maxLibraryTitles) {
             try? FileManager.default.removeItem(at: file)
         }
+    }
+
+    /// Both folders are in the app's own container, so this is a rename. A
+    /// failure only means one slower launch.
+    static func move(from previous: URL, to directory: URL) {
+        let files = FileManager.default
+        guard !files.fileExists(atPath: directory.path()) else { return }
+        try? files.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if (try? files.moveItem(at: previous, to: directory)) == nil {
+            try? files.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        // it loads again from the server, so it does not belong in a backup.
+        var url = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 
     public func clearHome(scope: Scope) throws {

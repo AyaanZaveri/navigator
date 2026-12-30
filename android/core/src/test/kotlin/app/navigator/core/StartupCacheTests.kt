@@ -162,6 +162,52 @@ class StartupCacheTests {
   }
 
   @Test
+  fun `the saved home moves out of the caches folder once`() = runTest {
+    val root = temporaryDirectory()
+    try {
+      val old = File(root, "caches/Startup")
+      val kept = File(root, "support/Startup")
+      val title = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Title")
+      val saved = LibraryHomeContent(featured = listOf(CatalogEntry(title = title, libraryItemID = "id")))
+      StartupCache(directory = old).saveHome(saved, scope = scope("A"))
+      StartupCache.move(old, kept)
+      assertEquals(saved, StartupCache(directory = kept).home(scope = scope("A")))
+      assertFalse(old.exists())
+      // a folder left behind by an older version never replaces the newer files.
+      StartupCache(directory = old).saveHome(LibraryHomeContent(), scope = scope("A"))
+      StartupCache.move(old, kept)
+      assertEquals(saved, StartupCache(directory = kept).home(scope = scope("A")))
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `files too old to use are deleted`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      directory.mkdirs()
+      val old = System.currentTimeMillis() - (StartupCache.maxAge * 1_000).toLong() - 60_000
+      for (name in listOf("home-gone-0.json", "titles-gone-0.json", CardArtworkCache.fileName)) {
+        File(directory, name).apply { writeText("[]") }.setLastModified(old)
+      }
+      File(directory, "home-recent-0.json").writeText("[]")
+      val details = TitleDetails(
+        catalog = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "a"),
+        item = MediaItem(id = "a", kind = MediaKind.movie, name = "a"),
+      )
+      StartupCache(directory = directory).saveLibraryTitle(LibraryTitleSnapshot(details = details), id = "a", scope = scope("A"))
+      val names = directory.listFiles().orEmpty().map { it.name }
+      assertEquals(3, names.size)
+      assertTrue("home-recent-0.json" in names)
+      // it keeps its entries for longer than the others and drops the old ones itself.
+      assertTrue(CardArtworkCache.fileName in names)
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
   fun `a cards copy does not pass for a whole page`() {
     val card = CatalogTitle(
       id = "tt1", kind = CatalogKind.movie, name = "Movie", overview = "Overview", backdrop = "https://image.tmdb.org/t/p/original/a.jpg",

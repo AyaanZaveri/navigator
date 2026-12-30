@@ -128,7 +128,7 @@ class AppContainer(
       val secureStore = KeystoreSecureStore.create(app)
       // core types that default to `SecureStore.default` (a `KeychainStore()`, say) now use the keystore.
       SecureStore.default = secureStore
-      StartupCache.configureShared(File(app.cacheDir, "Navigator/Startup"))
+      StartupCache.configureShared(File(app.noBackupFilesDir, "Navigator/Startup"), previous = File(app.cacheDir, "Navigator/Startup"))
       SkipTimingCache.configureShared(File(app.cacheDir, "Navigator/SkipTimings"))
       SkipTimingProviders.appVersion = BuildConfig.VERSION_NAME
       // the android build of the jellyfin sdk throws without a context, so every server call failed.
