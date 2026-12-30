@@ -1,6 +1,9 @@
 package app.navigator.ui.search
 
 import androidx.compose.ui.unit.dp
+import app.navigator.core.LiveSearchResults
+import app.navigator.core.LiveSearchHit
+import app.navigator.core.LiveChannel
 import app.navigator.R
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
@@ -77,6 +80,33 @@ class SearchLogicTest {
     assertEquals(SearchEmptyState(R.string.search_failed_title, R.string.search_failed_hint, retry = true, showAll = false), SearchEmptyState.of(Phase.failed))
     assertEquals(SearchEmptyState(R.string.search_filtered_title, R.string.search_filtered_hint, retry = false, showAll = true), SearchEmptyState.of(Phase.filteredEmpty))
     assertEquals(SearchEmptyState(R.string.search_empty_title, R.string.search_empty_hint, retry = false, showAll = false), SearchEmptyState.of(Phase.empty))
+  }
+
+  @Test
+  fun `live TV adds its chip and its words`() {
+    val results = SearchResults(term = "espn")
+    assertEquals(listOf(SearchFilter.all, SearchFilter.movie, SearchFilter.series), FilterLabel.all(results).map { it.filter })
+    val hit = LiveSearchHit(LiveChannel(id = "1", name = "ESPN"))
+    assertEquals(
+      FilterLabel(SearchFilter.live, R.string.search_filter_live, 1),
+      FilterLabel.all(results, LiveSearchResults(term = "espn", channels = listOf(hit))).last(),
+    )
+    assertEquals(R.string.search_nothing_title, SearchEmptyState.of(Phase.empty, hasLiveTV = true).title)
+  }
+
+  @Test
+  fun `the live rail is there from the first letter and never comes late`() {
+    val hit = LiveSearchHit(LiveChannel(id = "1", name = "ESPN"))
+    val found = LiveSearchResults(term = "espn", channels = listOf(hit))
+    fun rail(live: LiveShown, titles: Phase = Phase.results, filter: SearchFilter = SearchFilter.all) = live.hasRail("espn", filter, titles)
+    assertTrue(rail(LiveShown(isWaiting = true)))
+    assertTrue(rail(LiveShown(found)))
+    assertFalse(rail(LiveShown(found), filter = SearchFilter.movie))
+    assertFalse(rail(LiveShown(found, isLate = true)))
+    assertTrue(rail(LiveShown(found, isLate = true), titles = Phase.empty))
+    assertFalse(rail(LiveShown()))
+    assertTrue(LiveShown().isAlone("espn", SearchFilter.live))
+    assertFalse(LiveShown().isAlone("", SearchFilter.live))
   }
 
   @Test

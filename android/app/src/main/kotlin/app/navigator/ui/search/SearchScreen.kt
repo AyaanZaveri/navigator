@@ -41,12 +41,14 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,6 +97,7 @@ import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveSearchHit
 import app.navigator.core.Lucide
 import app.navigator.core.MetadataProvider
 import app.navigator.core.SearchFilter
@@ -124,13 +127,17 @@ import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.live.LiveChannelActionsHost
-import app.navigator.ui.live.LiveChannelCard
-import app.navigator.ui.live.liveChannelCardWidth
+import app.navigator.ui.live.LiveProgramInfo
+import app.navigator.ui.live.LiveProgramSheet
+import app.navigator.ui.live.LiveSearchCard
+import app.navigator.ui.live.LiveSearchCardSkeleton
+import app.navigator.ui.live.liveSearchCardWidth
 import app.navigator.ui.live.rememberLiveChannelActions
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
 import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
@@ -139,7 +146,7 @@ import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlinx.coroutines.launch
 
-// parity: search.titles
+// parity: search.titles, search.live-tv
 /**
  * The Search tab root, ported from `SearchView.swift`.
  *
@@ -183,14 +190,34 @@ fun SearchScreen() {
   LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
   LaunchedEffect(request) { model.search(request) }
 
-  // parity: browse.live-tv
-  val live by container.appModel.liveTV.collectAsStateWithLifecycle()
-  val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
+  // parity: search.live-tv
+  val liveModel by container.appModel.liveTV.collectAsStateWithLifecycle()
+  val hasLiveTV = liveModel?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
+  val live = liveModel.takeIf { hasLiveTV }
   val hiddenGroups = live?.let { it.hiddenGroups.collectAsStateWithLifecycle().value }.orEmpty()
-  val channels by model.channels.collectAsStateWithLifecycle()
-  val channelRequest = ChannelRequest(term = term, live = live.takeIf { hasLiveTV }, hidden = hiddenGroups)
-  LaunchedEffect(channelRequest) { model.searchChannels(channelRequest) }
+  // its own request: live tv must not wait for the catalogs, and a server without it is never asked.
+  val liveRequest = LiveSearchRequest(term = term, live = live, hidden = hiddenGroups)
+  LaunchedEffect(liveRequest) { model.searchLive(liveRequest) }
+  val liveShown = live?.finder?.let { finder ->
+    val found by finder.results.collectAsStateWithLifecycle()
+    // read so that the skeleton goes when the first answer is empty.
+    val waiting by finder.isWaiting.collectAsStateWithLifecycle()
+    val late by finder.isLate.collectAsStateWithLifecycle()
+    remember(found, waiting, late, term) { LiveShown(found, isWaiting = finder.isWaiting(forTerm = term), isLate = late) }
+  }
   val channelActions = rememberLiveChannelActions()
+  var programInfo by remember { mutableStateOf<LiveProgramInfo?>(null) }
+  // a search that came for its later programs.
+  var laterFirst by rememberSaveable { mutableStateOf<String?>(null) }
+  val handed by router.liveSearch.collectAsStateWithLifecycle()
+  LaunchedEffect(handed) {
+    val search = handed ?: return@LaunchedEffect
+    store.selectFilter(SearchFilter.live)
+    query.setTextAndPlaceCursorAtEnd(search)
+    laterFirst = search
+    router.tookLiveSearch()
+  }
+  programInfo?.let { LiveProgramSheet(it, channelActions) { programInfo = null } }
   LiveChannelActionsHost(channelActions)
 
   val shownPhase = SearchQuery.phase(request, results.term, lastSearch, storePhase)
@@ -229,6 +256,7 @@ fun SearchScreen() {
     discoveryFailed = discoveryFailed,
     gridState = gridState,
     onFilter = { selected ->
+      if (selected != filter) laterFirst = null
       store.selectFilter(selected)
       scope.launch { gridState.scrollToItem(0) }
     },
@@ -244,13 +272,24 @@ fun SearchScreen() {
       router.select(AppTab.home)
     },
     onOpen = { focusManager.clearFocus() },
-    hasLiveTV = hasLiveTV,
-    channels = channels,
-    channelCard = { channel, width ->
-      LiveChannelCard(channel, width, lineup = channels, actions = channelActions, onOpen = { focusManager.clearFocus() })
+    live = liveShown,
+    laterFirst = laterFirst == term,
+    liveCard = { hit, width, names, lineup ->
+      LiveSearchCard(
+        hit,
+        width,
+        isNameShared = hit.channel.name in names,
+        lineup = lineup,
+        actions = channelActions,
+        showInfo = { programInfo = it },
+        onOpen = { focusManager.clearFocus() },
+      )
     },
   )
 }
+
+/** A live TV card: the hit, its width, the names that several channels have, and the channels beside it. */
+internal typealias LiveCardContent = @Composable (LiveSearchHit, Dp, Set<String>, List<LiveChannel>) -> Unit
 
 /**
  * Search's layout, apart from where its state comes from, so previews can
@@ -276,18 +315,21 @@ internal fun SearchContent(
   onRetryDiscovery: () -> Unit,
   onBrowse: () -> Unit,
   onOpen: () -> Unit,
-  hasLiveTV: Boolean = false,
-  channels: List<LiveChannel> = emptyList(),
-  channelCard: @Composable (LiveChannel, Dp) -> Unit = { _, _ -> },
+  live: LiveShown? = null,
+  laterFirst: Boolean = false,
+  liveCard: LiveCardContent = { _, _, _, _ -> },
 ) {
   val palette = NavigatorTheme.palette
-  val showsChannels = term.isNotEmpty() && channels.isNotEmpty() && filter == SearchFilter.all
-  // the grid holds its first visible item in place, so a channel rail that
-  // came after the titles landed above the top, where nobody saw it.
-  val channelsShown = remember { mutableStateOf(showsChannels) }
+  val showsLiveOnly = live?.isAlone(term, filter) == true
+  val showsRail = live?.hasRail(term, filter, storePhase) == true
+  // the grid holds its first visible item in place, so a live tv rail that
+  // came after the titles landed above the top, where nobody saw it. the
+  // same for a part, such as Later, that a new answer puts before the others.
+  val top: Any = if (showsLiveOnly) live.results to laterFirst else showsRail
+  val shownTop = remember { mutableStateOf(top) }
   SideEffect {
-    if (channelsShown.value != showsChannels) {
-      channelsShown.value = showsChannels
+    if (shownTop.value != top) {
+      shownTop.value = top
       if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) gridState.requestScrollToItem(0)
     }
   }
@@ -313,7 +355,9 @@ internal fun SearchContent(
       }
     }
   }
-  val slot = SearchQuery.filterSlot(term, results.term, storePhase, shownPhase)
+  val titlesSlot = SearchQuery.filterSlot(term, results.term, storePhase, shownPhase)
+  // live tv has its answer before the titles do.
+  val slot = if (showsLiveOnly && titlesSlot == FilterSlot.skeleton) FilterSlot.filter else titlesSlot
 
   // the grid runs under the pinned title, field and chips and blurs there as it scrolls, as on library and
   // downloads. before, it stopped at a hard line under the field.
@@ -367,70 +411,55 @@ internal fun SearchContent(
           )
         }
       }
-      if (showsChannels) {
-        // one row, however many match, so the titles stay on the first screen.
-        fullRow("channels") {
-          MediaSection(
-            title = stringResource(R.string.live_search_channels),
-            id = "search-channels",
-            metrics = metrics,
-            items = channels,
-            key = { it.id },
-            contentType = { "channel" },
-            gutter = layout.gutter,
-            modifier = Modifier.bleed(layout.gutter).padding(bottom = Spacing.xxl),
-          ) { channel -> channelCard(channel, liveChannelCardWidth(metrics)) }
-        }
-        if (shownPhase == SearchStore.Phase.results || shownPhase == SearchStore.Phase.loading) {
-          fullRow("titles-heading") {
-            Text(
-              stringResource(R.string.live_search_titles),
-              modifier = Modifier.padding(bottom = Spacing.m).semantics { heading() },
-              style = TypeRole.sectionTitle.style,
-              color = palette.foreground,
-            )
-          }
+      if (live != null && showsRail) {
+        liveRail(live, metrics, layout.gutter, liveCard)
+        if (results.term != term || storePhase == SearchStore.Phase.results || storePhase == SearchStore.Phase.loading) {
+          fullRow("titles-heading") { SectionTitle(R.string.search_live_titles, Modifier.padding(bottom = Spacing.m)) }
         }
       }
-      when (shownPhase) {
-        SearchStore.Phase.idle -> {
-          val items = discovery?.items.orEmpty()
-          when {
-            !discoveryReady -> skeletons(layout, R.string.search_loading_discovery, "search-loading-discovery")
-            items.isNotEmpty() -> {
-              cards(items, layout, onOpen)
-              if (discoveryFailed) discoveryRetry(R.string.search_discovery_refresh_failed, onRetryDiscovery)
+      if (live != null && showsLiveOnly) {
+        liveResults(live, laterFirst, layout, liveCard, onShowAll = { onFilter(SearchFilter.all) }, onRetry, onBrowse)
+      } else {
+        when (shownPhase) {
+          SearchStore.Phase.idle -> {
+            val items = discovery?.items.orEmpty()
+            when {
+              !discoveryReady -> skeletons(layout, R.string.search_loading_discovery, "search-loading-discovery")
+              items.isNotEmpty() -> {
+                cards(items, layout, onOpen)
+                if (discoveryFailed) discoveryRetry(R.string.search_discovery_refresh_failed, onRetryDiscovery)
+              }
+              discoveryFailed -> discoveryRetry(R.string.search_discovery_unavailable, onRetryDiscovery)
+              else -> fullRow("discovery-empty") {
+                Text(
+                  stringResource(R.string.search_discovery_empty),
+                  style = TypeRole.caption.style,
+                  color = palette.mutedForeground,
+                )
+              }
             }
-            discoveryFailed -> discoveryRetry(R.string.search_discovery_unavailable, onRetryDiscovery)
-            else -> fullRow("discovery-empty") {
-              Text(
-                stringResource(R.string.search_discovery_empty),
-                style = TypeRole.caption.style,
-                color = palette.mutedForeground,
+          }
+          SearchStore.Phase.results -> {
+            val entries = results.items(filter)
+            cards(entries, layout, onOpen, placeholders = SearchQuery.trailingPlaceholders(entries.size, layout.columns, isSearching))
+            if (isSearching) {
+              fullRow("loading-more") {
+                val label = stringResource(R.string.search_loading_more)
+                StatusLabel(label, "search-loading-more")
+              }
+            }
+          }
+          SearchStore.Phase.loading -> skeletons(layout, R.string.search_loading, "search-loading")
+          SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty ->
+            // live tv above is an answer; "No titles found" under it reads as a failure.
+            if (shownPhase != SearchStore.Phase.empty || !showsRail) fullRow("empty-state") {
+              SearchEmptyStateView(
+                state = SearchEmptyState.of(shownPhase, hasLiveTV = live != null),
+                onRetry = onRetry,
+                onShowAll = { onFilter(SearchFilter.all) },
+                onBrowse = onBrowse,
               )
             }
-          }
-        }
-        SearchStore.Phase.results -> {
-          val entries = results.items(filter)
-          cards(entries, layout, onOpen, placeholders = SearchQuery.trailingPlaceholders(entries.size, layout.columns, isSearching))
-          if (isSearching) {
-            fullRow("loading-more") {
-              val label = stringResource(R.string.search_loading_more)
-              StatusLabel(label, "search-loading-more")
-            }
-          }
-        }
-        SearchStore.Phase.loading -> skeletons(layout, R.string.search_loading, "search-loading")
-        SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty ->
-          // the channels above are an answer; "No titles found" under them reads as a failure.
-          if (shownPhase != SearchStore.Phase.empty || !showsChannels) fullRow("empty-state") {
-          SearchEmptyStateView(
-            state = SearchEmptyState.of(shownPhase),
-            onRetry = onRetry,
-            onShowAll = { onFilter(SearchFilter.all) },
-            onBrowse = onBrowse,
-          )
         }
       }
     }
@@ -444,10 +473,11 @@ internal fun SearchContent(
     )
     SearchHeader(
       layout = layout,
-      placeholder = stringResource(if (hasLiveTV) R.string.live_search_placeholder else R.string.search_field_placeholder),
+      placeholder = stringResource(if (live != null) R.string.search_field_placeholder_live else R.string.search_field_placeholder),
       query = query,
       slot = slot,
       results = results,
+      live = live,
       filter = filter,
       onFilter = onFilter,
       onSubmit = onSubmit,
@@ -482,6 +512,7 @@ private fun SearchHeader(
   query: TextFieldState,
   slot: FilterSlot,
   results: SearchResults,
+  live: LiveShown?,
   filter: SearchFilter,
   onFilter: (SearchFilter) -> Unit,
   onSubmit: () -> Unit,
@@ -507,7 +538,7 @@ private fun SearchHeader(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         SearchField(query, placeholder, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
-        TypeChips(slot, results, filter, onFilter, PaddingValues())
+        TypeChips(slot, results, live, filter, onFilter, PaddingValues())
       }
     } else {
       SearchField(
@@ -517,7 +548,7 @@ private fun SearchHeader(
         onFocusChanged,
         Modifier.padding(horizontal = layout.gutter).padding(top = Spacing.m).width(layout.fieldWidth),
       )
-      TypeChips(slot, results, filter, onFilter, PaddingValues(horizontal = layout.gutter), Modifier.padding(top = Spacing.m))
+      TypeChips(slot, results, live, filter, onFilter, PaddingValues(horizontal = layout.gutter), Modifier.padding(top = Spacing.m))
     }
   }
 }
@@ -531,13 +562,14 @@ private fun SearchHeader(
 private fun TypeChips(
   slot: FilterSlot,
   results: SearchResults,
+  live: LiveShown?,
   selected: SearchFilter,
   onSelect: (SearchFilter) -> Unit,
   padding: PaddingValues,
   modifier: Modifier = Modifier,
 ) {
   if (slot == FilterSlot.none) return
-  val labels = FilterLabel.all(results)
+  val labels = FilterLabel.all(results, live?.results)
   val skeleton = slot == FilterSlot.skeleton
   val groupLabel = stringResource(R.string.search_filters_label)
   Row(
@@ -554,7 +586,8 @@ private fun TypeChips(
       if (skeleton) {
         FilterChipPlaceholder(text)
       } else {
-        val spoken = pluralStringResource(R.plurals.search_filter_spoken, label.count, text, label.count)
+        val plural = if (label.filter == SearchFilter.live) R.plurals.search_filter_live_spoken else R.plurals.search_filter_spoken
+        val spoken = pluralStringResource(plural, label.count, text, label.count)
         FilterChip(
           selected = label.filter == selected,
           onToggle = { onSelect(label.filter) },
@@ -759,6 +792,119 @@ private fun SearchEmptyStateView(state: SearchEmptyState, onRetry: () -> Unit, o
       }
     }
   }
+}
+
+// MARK: Live TV
+
+/** The place of each card that has not arrived, in the rail and in the grid. */
+private const val LIVE_RAIL_SKELETONS = 6
+private const val LIVE_GRID_SKELETONS = 12
+
+/** One row over the titles, however many channels match, so the titles stay on the first screen. */
+private fun LazyGridScope.liveRail(live: LiveShown, metrics: LayoutMetrics, gutter: Dp, card: LiveCardContent) {
+  fullRow("live-rail") {
+    val width = liveSearchCardWidth(metrics)
+    // the rail runs to the screen edges and brings its own gutter.
+    val modifier = Modifier.bleed(gutter).padding(bottom = Spacing.xxl)
+    val title = stringResource(R.string.search_live_rail)
+    if (live.isWaiting) {
+      MediaSection(
+        title = title,
+        id = "search-live-loading",
+        metrics = metrics,
+        items = (0 until LIVE_RAIL_SKELETONS).toList(),
+        key = { it },
+        gutter = gutter,
+        modifier = modifier,
+      ) { LiveSearchCardSkeleton(width) }
+    } else {
+      val hits = live.results.highlights
+      val lineup = remember(hits) { liveLineup(hits) }
+      val names = live.results.sharedNames
+      // another search starts at the first card.
+      key(live.results.term) {
+        MediaSection(
+          title = title,
+          id = "search-live",
+          metrics = metrics,
+          items = hits,
+          key = { it.id },
+          contentType = { "channel" },
+          gutter = gutter,
+          modifier = modifier,
+        ) { card(it, width, names, lineup) }
+      }
+    }
+  }
+}
+
+/** Everything live TV has for the search, in the parts a viewer thinks in. */
+private fun LazyGridScope.liveResults(
+  live: LiveShown,
+  laterFirst: Boolean,
+  layout: SearchLayout,
+  card: LiveCardContent,
+  onShowAll: () -> Unit,
+  onRetry: () -> Unit,
+  onBrowse: () -> Unit,
+) {
+  val results = live.results
+  when {
+    live.isWaiting -> {
+      fullRow("skeleton-label") { StatusLabel(stringResource(R.string.search_loading_live), "search-loading-live") }
+      (0 until LIVE_GRID_SKELETONS).chunked(layout.liveColumns).forEach { row ->
+        fullRow("live-skeletons-${row.first()}") {
+          LiveRow(layout) { row.forEach { LiveSearchCardSkeleton(layout.liveCardWidth) } }
+        }
+      }
+    }
+    // the last answer stays until the next one is here, so typing on does not flash this.
+    results.isEmpty -> fullRow("empty-state") {
+      SearchEmptyStateView(SearchEmptyState.live, onRetry = onRetry, onShowAll = onShowAll, onBrowse = onBrowse)
+    }
+    else -> {
+      val names = results.sharedNames
+      val later = R.string.search_live_later to results.timetable
+      val parts = listOfNotNull(
+        later.takeIf { laterFirst },
+        R.string.search_live_channels to results.channels,
+        R.string.search_live_airing to results.airing,
+        later.takeUnless { laterFirst },
+      ).filter { it.second.isNotEmpty() }
+      parts.forEachIndexed { index, (title, hits) ->
+        fullRow("live-heading-$title") {
+          SectionTitle(
+            title,
+            Modifier
+              .padding(top = if (index == 0) 0.dp else Spacing.xxl - Spacing.l, bottom = Spacing.m)
+              .then(if (index == 0) Modifier.testTag("search-live-results") else Modifier),
+          )
+        }
+        val lineup = liveLineup(hits)
+        hits.chunked(layout.liveColumns).forEach { row ->
+          fullRow("live-$title-${row.first().id}") {
+            LiveRow(layout) { row.forEach { card(it, layout.liveCardWidth, names, lineup) } }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** A row of the live TV grid, which has its own columns in the titles' grid. */
+@Composable
+private fun LiveRow(layout: SearchLayout, content: @Composable () -> Unit) {
+  Row(Modifier.padding(bottom = Spacing.l), horizontalArrangement = Arrangement.spacedBy(layout.gap)) { content() }
+}
+
+@Composable
+private fun SectionTitle(title: Int, modifier: Modifier = Modifier) {
+  Text(
+    stringResource(title),
+    modifier = modifier.semantics { heading() },
+    style = TypeRole.sectionTitle.style,
+    color = NavigatorTheme.palette.foreground,
+  )
 }
 
 // MARK: Previews

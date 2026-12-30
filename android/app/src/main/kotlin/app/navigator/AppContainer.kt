@@ -13,6 +13,7 @@ import app.navigator.core.EPGDirectory
 import app.navigator.core.EPGSchedules
 import app.navigator.core.JellyfinService
 import app.navigator.core.KeychainStore
+import app.navigator.core.LiveSearchIndex
 import app.navigator.core.MetadataSettings
 import app.navigator.core.NavigatorHttp
 import app.navigator.core.PlaybackPreferences
@@ -76,6 +77,9 @@ class AppContainer(
   val imageLoader: ImageLoader,
   /** Ask Navigator's models: Gemini Nano through ML Kit, or the downloaded open model. */
   val askEngines: AskEngines,
+  /** Where Live TV search keeps its file, and when it may fill it. */
+  private val cacheDirectory: File? = null,
+  private val liveSearchNetwork: () -> LiveSearchIndex.Network = { LiveSearchIndex.Network.free },
 ) {
   /** Person-facing preferences: appearance, haptics, subtitles. */
   val appSettings: AppSettings = AppSettings(settingsStore)
@@ -93,6 +97,10 @@ class AppContainer(
     defaults = settingsStore,
     metadataSettings = metadataSettings,
     http = http,
+    cacheDirectory = cacheDirectory,
+    // names are read again with each new build.
+    appBuild = BuildConfig.VERSION_CODE.toString(),
+    liveSearchNetwork = liveSearchNetwork,
   ).also { it.channelSource = appSettings.channelLogoSource.value }
 
   /** Skip segment actions, online skip timings and the still watching check. */
@@ -173,6 +181,15 @@ class AppContainer(
         imageLoader = imageLoader,
         // app lifetime: availability checks and the model download outlive any screen.
         askEngines = AskEngines(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)),
+        cacheDirectory = app.cacheDir,
+        // the data saver is the person asking for less, so it stops the fill even when search opens.
+        liveSearchNetwork = {
+          when {
+            prefetchNetwork.isConstrained -> LiveSearchIndex.Network.nothing
+            prefetchNetwork.isExpensive -> LiveSearchIndex.Network.metered
+            else -> LiveSearchIndex.Network.free
+          }
+        },
       ).also {
         // downloads: account activation, progress sync, resume after a restart and the foreground service.
         DownloadDriver.start(app, it.appModel)

@@ -1,0 +1,890 @@
+package app.navigator.core
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.Instant
+import java.util.Locale
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+// parity: search.live-tv
+/**
+ * Something on live TV that fits a search: a channel by its name, or a
+ * program and the channel it is on.
+ */
+public data class LiveSearchHit(
+  /** With what is on it now, when that is known. */
+  val channel: LiveChannel,
+  /** The program that fits. Null when the channel's name does. */
+  val program: LiveProgram? = null,
+  /** The program is not on yet. */
+  val isLater: Boolean = false,
+  /** The channel is called what the viewer typed: "espn" is ESPN and ESPN2. */
+  internal val isNamesake: Boolean = false,
+  /** Only the program's description has the search in it. */
+  internal val isMention: Boolean = false,
+) {
+  public val id: String get() = program?.let { "${channel.identity}:${it.start.epochSecond}" } ?: channel.identity
+}
+
+/** What a search finds on live TV, the best first in each part. */
+public data class LiveSearchResults(
+  val term: String = "",
+  /** Channels with the search in their name. */
+  val channels: List<LiveSearchHit> = emptyList(),
+  /** Programs that are on now, on other channels than those. */
+  val airing: List<LiveSearchHit> = emptyList(),
+  /** Programs of the next day. */
+  val later: List<LiveSearchHit> = emptyList(),
+) {
+  public val isEmpty: Boolean get() = channels.isEmpty() && airing.isEmpty() && later.isEmpty()
+
+  /** Something has the search in its name, and not only in its description. */
+  public val hasNames: Boolean get() = channels.isNotEmpty() || airing.any { !it.isMention } || later.any { !it.isMention }
+
+  /** The names that more than one channel here has: ten countries have an ESPN, with one logo. */
+  public val sharedNames: Set<String>
+    get() = (channels + airing + later).map { it.channel }.groupBy { it.name }
+      .filterValues { owners -> owners.map { it.identity }.toSet().size > 1 }.keys
+
+  /**
+   * The best of every part, for one row over the titles: the channels of
+   * that name, what is on now, other channels, and what comes later.
+   */
+  // one show is on many local stations at once, so it gets two places. a word in a description is no
+  // answer to a search for a film, so it waits in the filter unless there is nothing else.
+  public val highlights: List<LiveSearchHit>
+    get() {
+      val times = HashMap<String, Int>()
+      val hasNames = hasNames
+      fun best(programs: List<LiveSearchHit>): List<LiveSearchHit> = programs.filter { hit ->
+        val name = hit.program?.name
+        if (name == null || hit.isMention == hasNames) return@filter false
+        val count = (times[name] ?: 0) + 1
+        times[name] = count
+        count <= 2
+      }.take(highlightLimit / 2)
+      // a part never takes the whole row: "arsenal" is in the names of thirty channels.
+      val namesakes = channels.filter { it.isNamesake }.take(highlightLimit / 2)
+      val on = best(airing)
+      val coming = best(later).take(highlightLimit / 4)
+      val shown = namesakes.map { it.id }.toSet()
+      val others = channels.filter { it.id !in shown }.take(maxOf(0, highlightLimit - namesakes.size - on.size - coming.size))
+      return namesakes + on + others + coming
+    }
+
+  /** The later programs by the clock, those with the search only in their description last. */
+  public val timetable: List<LiveSearchHit>
+    get() = later.sortedWith(compareBy<LiveSearchHit> { it.isMention }.thenBy { it.program?.start ?: Instant.MIN })
+
+  /** What a guide shows of a search. */
+  internal data class GuideRows(
+    val channels: List<LiveChannel>,
+    /** When the guide starts, if nothing fits now. */
+    val opensAt: Instant?,
+    /** Programs start later than the first screen shows. */
+    val hasLater: Boolean,
+  )
+
+  /**
+   * The channels whose name fits, and those with a program that fits in the
+   * part of the guide a phone shows: from now, or from the first time that
+   * something fits.
+   */
+  // a row whose program is hours to the right looks like a mistake. a word in a description counts only when no name has it.
+  internal fun rows(now: Instant): GuideRows {
+    val hasNames = hasNames
+    val first = channels + airing.filter { it.isMention != hasNames }
+    val next = later.filter { it.isMention != hasNames }.sortedBy { it.program?.start ?: now }
+    val opensAt = if (first.isEmpty()) next.firstOrNull()?.program?.start else null
+    val end = (opensAt ?: LiveGuideTimeline.start(now)).plusSeconds(45 * 60)
+    val near = next.takeWhile { (it.program?.start ?: now) < end }
+    return GuideRows(LiveChannelMerger((first + near).map { it.channel }).rows.toList(), opensAt, hasLater = near.size < next.size)
+  }
+
+  /**
+   * These and what the others have more, at the end of each part, so that
+   * nothing moves under the viewer's finger.
+   */
+  internal fun adding(more: LiveSearchResults): LiveSearchResults {
+    fun joined(old: List<LiveSearchHit>, new: List<LiveSearchHit>, besides: Set<String> = emptySet()): List<LiveSearchHit> {
+      val known = old.map { it.id }.toSet()
+      return (old + new.filter { it.id !in known && it.channel.identity !in besides }).take(limit)
+    }
+    val all = joined(channels, more.channels)
+    return copy(
+      channels = all,
+      airing = joined(airing, more.airing, besides = all.map { it.channel.identity }.toSet()),
+      later = joined(later, more.later),
+    )
+  }
+
+  internal companion object {
+    const val limit = 60
+    const val highlightLimit = 20
+  }
+}
+
+/**
+ * Every channel of the server and what is on in the next day, on this
+ * device, so a search answers at each key.
+ */
+// a server needs seconds to search thirty thousand channels, and most have no search for programs at all.
+// swift makes this an actor. here `lock` guards the state, and no network call holds it.
+public class LiveSearchIndex internal constructor(
+  private val source: LiveTVSource,
+  /** Where it stays between launches, without an extension. */
+  private val file: File?,
+  private val network: () -> Network,
+  /** The app build, since another one can read the names better. */
+  private val build: String,
+  private val ages: Ages,
+  private val rests: List<Duration> = listOf(2.seconds, 6.seconds, 15.seconds),
+  private val pageSize: Int = LiveSearchIndex.pageSize,
+) {
+  public constructor(source: LiveTVSource, file: File? = null, build: String = "", network: () -> Network = { Network.free }) :
+    this(source, file, network, build, Ages())
+
+  /** What the network is good for now. All of it is about 10 MB a day for the largest providers. */
+  public enum class Network {
+    /** Low data use. */
+    nothing,
+
+    /** Cellular or a hotspot: only for a viewer who searches. */
+    metered,
+    free,
+  }
+
+  /** How often each part loads again, in seconds. */
+  internal data class Ages(val channels: Long = 24 * 3600, val programs: Long = 6 * 3600)
+
+  private val lock = Mutex()
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+  private var list = LiveChannelList()
+
+  /** A newer list while it loads. The old one answers until it is whole. */
+  private var incoming: LiveChannelList? = null
+
+  /** What is on, by a channel's identity. */
+  private var book = LiveProgramBook()
+
+  /** When all the programs were read. */
+  private var bookDate: Instant? = null
+
+  /** The channels whose programs are in the chosen guide and not in `book`. */
+  private var held: Map<String, EPGListing>? = null
+
+  /** The ones that were when the book was read. */
+  private var skipped: Set<String> = emptySet()
+  private var loading: Job? = null
+  private var filling: Job? = null
+  private var restsUntil: Instant = Instant.MIN
+  private var isOpen = false
+
+  @Volatile private var isClosed = false
+  private val listeners = HashSet<Channel<Unit>>()
+
+  /** It has every channel, so what it does not find is not there. */
+  public suspend fun isComplete(): Boolean = lock.withLock { list.isWhole }
+
+  /** It knows what is on. */
+  internal suspend fun hasPrograms(): Boolean = lock.withLock { bookDate != null }
+
+  // MARK: Life
+
+  /**
+   * Reads the saved index and brings it up to date. Goes on after it returns.
+   * `forSearch` is for a viewer who is about to search; without it only what
+   * is old loads, and nothing stays in memory.
+   */
+  public suspend fun prepare(forSearch: Boolean, now: Instant = Instant.now()) {
+    lock.withLock {
+      if (isClosed) return
+      if (forSearch) isOpen = true else if (isFresh(now)) return
+    }
+    load()
+    lock.withLock {
+      if (filling != null || now < restsUntil || isClosed) return
+      val network = network()
+      if (network != Network.free && !(network == Network.metered && forSearch)) return
+      filling = scope.launch {
+        try {
+          // a full disk or an odd file must not take the app down.
+          runCatchingCancellable { fill(now) }
+        } finally {
+          if (isActive) {
+            lock.withLock {
+              filling = null
+              // it is on disk now.
+              if (!isOpen && file != null) {
+                list = LiveChannelList()
+                book = LiveProgramBook()
+                bookDate = null
+                held = null
+                loading = null
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /** Ends the work and forgets everything, for a sign-out. */
+  public suspend fun close() {
+    val jobs = lock.withLock {
+      isClosed = true
+      listOfNotNull(filling, loading)
+    }
+    jobs.forEach { it.cancelAndJoin() }
+    lock.withLock {
+      list = LiveChannelList()
+      incoming = null
+      book = LiveProgramBook()
+      bookDate = null
+      held = null
+      deleteFiles()
+    }
+    synchronized(listeners) {
+      listeners.forEach { it.close() }
+      listeners.clear()
+    }
+  }
+
+  /** The names or the guide's source changed. */
+  public suspend fun relist() {
+    lock.withLock { held = null }
+    tell()
+  }
+
+  /** Says when a search can find more than before. Cancel the channel to stop. */
+  internal fun changes(): ReceiveChannel<Unit> {
+    val channel = Channel<Unit>(Channel.CONFLATED)
+    synchronized(listeners) { listeners.add(channel) }
+    return channel
+  }
+
+  internal fun forget(channel: ReceiveChannel<Unit>) {
+    synchronized(listeners) { listeners.removeAll { it === channel } }
+  }
+
+  private fun tell() {
+    synchronized(listeners) { listeners.forEach { it.trySend(Unit) } }
+  }
+
+  /** For the tests. */
+  internal suspend fun waitForFill() {
+    lock.withLock { filling }?.join()
+  }
+
+  // MARK: Files
+
+  private val listFile: File? get() = file?.let { File("${it.path}.channels") }
+  private val bookFile: File? get() = file?.let { File("${it.path}.tsv") }
+
+  private fun deleteFiles() {
+    val base = file ?: return
+    for (extension in listOf("channels", "channels.part", "txt", "tsv", "tsv.part", "part")) File("${base.path}.$extension").delete()
+  }
+
+  private fun isFresh(now: Instant): Boolean {
+    val list = listFile?.lastModified()?.takeIf { it > 0 } ?: return false
+    val book = bookFile?.lastModified()?.takeIf { it > 0 } ?: return false
+    return now.epochSecond - list / 1000 < ages.channels && now.epochSecond - book / 1000 < ages.programs
+  }
+
+  private suspend fun load() {
+    val job = lock.withLock {
+      loading ?: scope.launch(Dispatchers.IO) {
+        val base = file ?: return@launch
+        val saved = LiveChannelList.open(File("${base.path}.channels"), reader) ?: return@launch
+        val programs = LiveProgramBook.open(base)
+        lock.withLock {
+          if (isClosed || list.channels.isNotEmpty()) return@withLock
+          list = saved
+          if (programs == null) return@withLock
+          book = programs
+          bookDate = bookFile?.lastModified()?.takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+        }
+      }.also { loading = it }
+    }
+    job.join()
+  }
+
+  /** What was read from the names is only good for the app and the region that read them. */
+  private val reader: String get() = "1 $build ${Locale.getDefault().country}"
+
+  private suspend fun save(programs: Boolean): Unit = withContext(Dispatchers.IO) {
+    val base = file ?: return@withContext
+    if (isClosed) return@withContext
+    val copy = lock.withLock {
+      if (programs) runCatching { book.save(base) }.getOrNull()?.let { book = it }
+      list.copy()
+    }
+    runCatching { copy.save(File("${base.path}.channels"), reader) }
+    // a sign-out came in between.
+    if (isClosed) deleteFiles()
+  }
+
+  // MARK: Filling
+
+  private suspend fun fill(now: Instant) {
+    val (isFirst, date) = lock.withLock { !list.isWhole to list.date }
+    // the guide of a day runs out long before the list does.
+    if (!isFirst) readPrograms(now)
+    if (isFirst || now.epochSecond - date.epochSecond >= ages.channels) {
+      if (!readList(tells = isFirst)) {
+        lock.withLock { restsUntil = Instant.now().plusSeconds(60) }
+        return
+      }
+    }
+    readPrograms(now)
+  }
+
+  /** Reads the server's list to its end. False when it had to stop. */
+  private suspend fun readList(tells: Boolean): Boolean {
+    try {
+      // a server can give less than it is asked for, so the first answer says how long a page is.
+      var next = lock.withLock {
+        if (list.isWhole) incoming = LiveChannelList()
+        (incoming ?: list).read
+      }
+      val first = page(next, pageSize, whole = false) ?: return false
+      take(first)
+      var listed = first.total
+      var step = maxOf(1, minOf(first.read, pageSize))
+      if (first.read == 0) listed = next
+      next += first.read
+      var pages = 1
+      while (next < listed) {
+        // side by side, and added in the server's order.
+        val starts = (0 until requestLimit).map { next + it * step }.filter { it < listed }
+        val size = step
+        val answers = coroutineScope { starts.map { start -> async { page(start, size, whole = true) } }.awaitAll() }
+        for ((start, page) in starts.zip(answers)) {
+          if (page == null) {
+            keepPart()
+            return false
+          }
+          take(page)
+          next = start + page.read
+          // some servers count only a page ahead.
+          listed = if (page.read < size) next else maxOf(page.total, next)
+          if (page.read < size) break
+        }
+        step = size
+        pages += starts.size
+        if (tells) tell()
+        // half of a first list is better than none at the next launch.
+        if (pages % 16 < starts.size && lock.withLock { incoming == null }) save(programs = false)
+        currentCoroutineContext().ensureActive()
+      }
+      lock.withLock {
+        val whole = incoming
+        if (whole != null) {
+          whole.finish()
+          list = whole
+        } else {
+          list.finish()
+        }
+        held = null
+      }
+      save(programs = false)
+      tell()
+      return true
+    } finally {
+      if (currentCoroutineContext().isActive) lock.withLock { incoming = null }
+    }
+  }
+
+  private suspend fun keepPart() {
+    if (lock.withLock { incoming == null }) save(programs = false)
+  }
+
+  /** Some of the list. `whole` asks again until all of it is there. Null when the server does not answer. */
+  private suspend fun page(start: Int, count: Int, whole: Boolean): LiveChannelPage? {
+    val channels = ArrayList<LiveChannel>()
+    var total = 0
+    var read = 0
+    for (wait in listOf(Duration.ZERO) + rests) {
+      delay(wait)
+      try {
+        do {
+          val answer = source.liveChannels(LiveChannelGroup.All, startIndex = start + read, limit = count - read)
+          channels.addAll(answer.channels)
+          total = answer.total
+          read += answer.read
+          if (answer.read == 0) break
+        } while (whole && read < count && start + read < total)
+        return LiveChannelPage(channels, total = total, read = read)
+      } catch (error: Throwable) {
+        // the client's own timeout is a cancellation too.
+        currentCoroutineContext().ensureActive()
+      }
+    }
+    return null
+  }
+
+  private suspend fun take(page: LiveChannelPage) {
+    lock.withLock {
+      for (channel in page.channels) {
+        // a program from the list stands in until the channel's schedule is here.
+        val current = channel.current ?: continue
+        if (channel.identity !in book.places) book.put(listOf(current), channel.identity)
+      }
+      (incoming ?: list).append(page)
+    }
+  }
+
+  /** Reads the next day of every channel that has a guide. */
+  private suspend fun readPrograms(now: Instant) {
+    val held = heldChannels()
+    val wanted = lock.withLock {
+      // the viewer went back to the server's guide, and the book has holes where the other one was.
+      if (skipped.any { it !in held }) bookDate = null
+      val date = bookDate
+      if (date != null && now.epochSecond - date.epochSecond < ages.programs) return
+      list.schedules().filter { it.identity !in held }
+    }
+    val waiting = ArrayDeque(wanted.chunked(scheduleBatch))
+    val done = HashSet<String>()
+    var failures = 0
+    coroutineScope {
+      repeat(requestLimit) {
+        launch {
+          while (true) {
+            // a server in trouble is left alone.
+            val batch = synchronized(waiting) { if (failures < 3) waiting.removeFirstOrNull() else null } ?: break
+            val programs = try {
+              source.livePrograms(batch.map { it.channelID }, from = now, to = now.plusSeconds(ahead))
+            } catch (error: Throwable) {
+              currentCoroutineContext().ensureActive()
+              null
+            }
+            if (programs == null) {
+              synchronized(waiting) {
+                failures += 1
+                waiting.addLast(batch)
+              }
+              continue
+            }
+            val found = programs.groupBy { it.channelID }
+            lock.withLock {
+              for (schedule in batch) {
+                // no answer for it leaves what the list said is on.
+                found[schedule.channelID]?.let { book.put(it, schedule.identity) }
+                done.add(schedule.identity)
+              }
+            }
+            tell()
+          }
+        }
+      }
+    }
+    currentCoroutineContext().ensureActive()
+    if (isClosed || waiting.isNotEmpty()) {
+      // the programs from before stay, and the next search asks again.
+      lock.withLock { restsUntil = Instant.now().plusSeconds(60) }
+      return
+    }
+    lock.withLock {
+      book.keep(done)
+      bookDate = Instant.now()
+      skipped = held.keys.toSet()
+    }
+    save(programs = true)
+  }
+
+  private suspend fun heldChannels(): Map<String, EPGListing> {
+    val identities = lock.withLock {
+      held?.let { return it }
+      list.identities.toList()
+    }
+    val text = (source as? LiveListings)?.guideText ?: return emptyMap()
+    val found = text.held(identities)
+    lock.withLock { held = found }
+    return found
+  }
+
+  // MARK: Search
+
+  /** What this device knows, at once. */
+  internal suspend fun search(term: String, hidden: Set<String>, favorites: Set<String>, now: Instant = Instant.now()): LiveSearchResults =
+    withContext(Dispatchers.Default) {
+      val query = LiveQuery(term) ?: return@withContext LiveSearchResults(term = term)
+      val until = now.plusSeconds(ahead)
+      val held = heldChannels()
+      var programs = lock.withLock { book.matches(query, book.places.keys, now = now, until = until, checkCancelled = { ensureActive() }) }
+      val text = (source as? LiveListings)?.guideText
+      if (held.isNotEmpty() && text != null) {
+        val owners = held.keys.groupBy { held[it]?.id.orEmpty() }
+        val listed = text.matches(query, held.values.distinct(), now = now, until = until)
+        programs = programs.filter { it.key !in held } + listed.flatMap { match -> owners[match.key].orEmpty().map { match.copy(key = it) } }
+      }
+      val picks = lock.withLock { pick(query, term, list, programs, hidden, favorites, now) }
+      named(picks, term, now)
+    }
+
+  /** The same for what a server found by itself. */
+  internal suspend fun results(
+    term: String,
+    channels: List<LiveChannel>,
+    programs: List<LiveProgram>,
+    hidden: Set<String>,
+    favorites: Set<String>,
+    now: Instant = Instant.now(),
+  ): LiveSearchResults = withContext(Dispatchers.Default) {
+    val query = LiveQuery(term) ?: return@withContext LiveSearchResults(term = term)
+    val until = now.plusSeconds(ahead)
+    // the programs only have the ID of their channel.
+    val ids = programs.map { it.channelID }.toSet()
+    val owners = if (ids.isEmpty()) emptyList() else lock.withLock { list.channels.filter { it.id in ids } }
+    val found = LiveChannelList()
+    found.append(LiveChannelPage(channels + owners, total = 0))
+    val identities = owners.associate { it.id to it.identity }
+    val own = LiveProgramBook()
+    for ((channel, shows) in programs.groupBy { it.channelID }) identities[channel]?.let { own.put(shows, it) }
+    val matches = own.matches(query, own.places.keys, now = now, until = until)
+    val answered = channels.map { it.id }.toSet()
+    named(pick(query, term, found, matches, hidden, favorites, now, answered), term, now)
+  }
+
+  private class Picks(
+    /** Every copy of each channel, and whether it is called what the viewer typed. */
+    val channels: MutableList<Pair<List<LiveChannel>, Boolean>> = ArrayList(),
+    val airing: MutableList<Pair<List<LiveChannel>, LiveProgramBook.Match>> = ArrayList(),
+    val later: MutableList<Pair<List<LiveChannel>, LiveProgramBook.Match>> = ArrayList(),
+  )
+
+  /** What is on these days comes first, then the best fit, a favorite, a channel before a feed for one event, and the server's order. */
+  private data class Place(
+    val days: Int = 0,
+    val fit: Int,
+    val isOther: Boolean,
+    val isFeed: Boolean = false,
+    val start: Long = 0,
+    val row: Int,
+  ) : Comparable<Place> {
+    override fun compareTo(other: Place): Int = order.compare(this, other)
+
+    companion object {
+      val order: Comparator<Place> =
+        compareBy<Place> { it.days }.thenBy { it.fit }.thenBy { it.isOther }.thenBy { it.isFeed }.thenBy { it.start }.thenBy { it.row }
+    }
+  }
+
+  /** Sorts what fits. The server's `answered` channels count even when no word of them starts with the search. */
+  private suspend fun pick(
+    query: LiveQuery,
+    term: String,
+    list: LiveChannelList,
+    programs: List<LiveProgramBook.Match>,
+    hidden: Set<String>,
+    favorites: Set<String>,
+    now: Instant,
+    answered: Set<String> = emptySet(),
+  ): Picks {
+    val events = LiveEventName(now)
+    val scratch = LiveQuery.Scratch()
+    val places = HashMap<String, Place>()
+    for ((row, channel) in list.channels.withIndex()) {
+      if (row % 512 == 0) currentCoroutineContext().ensureActive()
+      val isAnswer = channel.id in answered
+      val fit = (if (channel.number == term) LiveQuery.Fit.exact else query.fit(channel.serverName, inside = true, scratch))
+        ?: (if (isAnswer) LiveQuery.Fit.inside else null)
+        ?: continue
+      if (channel.isIn(hidden)) continue
+      val isFeed = channel.identity.startsWith("id:")
+      // some of the feeds with one match have a name that looks like a channel's.
+      val days = if (isFeed || " vs" in channel.serverName) events.days(channel.serverName) ?: continue else 0
+      // the marks before a name are not its start: "US: ESPN".
+      var best = minOf(fit, query.fit(channel.plainName, scratch = scratch) ?: fit)
+      // the server lists the viewer's own ESPN2 before the ESPN of ten other countries, and only those with a guide are sure to be a channel of that name.
+      if (best == LiveQuery.Fit.exact && !channel.hasGuide) best = LiveQuery.Fit.start
+      val place = Place(days = days, fit = best.ordinal, isOther = channel.identity !in favorites, isFeed = isFeed, row = row)
+      val known = places[channel.identity]
+      if (known == null || place < known) places[channel.identity] = place
+    }
+    val picks = Picks()
+    val names = HashSet<String>()
+    for ((identity, place) in places.entries.sortedBy { it.value }) {
+      val versions = list.versions(identity).filter { !it.isIn(hidden) }
+      // a provider can list one event many times, each with an ID of its own.
+      val first = versions.firstOrNull() ?: continue
+      if (!names.add(first.serverName)) continue
+      picks.channels.add(versions to (place.fit <= LiveQuery.Fit.start.ordinal && !place.isFeed))
+      if (picks.channels.size == LiveSearchResults.limit) break
+    }
+    val shown = picks.channels.map { it.first[0].identity }.toSet()
+    val sorted = ArrayList<Triple<Place, List<LiveChannel>, LiveProgramBook.Match>>()
+    for (match in programs) {
+      val versions = list.versions(match.key).filter { !it.isIn(hidden) }
+      val first = versions.firstOrNull() ?: continue
+      val isLater = match.program.start > now
+      // its card is there already, with the program under the name.
+      if (!isLater && match.key in shown) continue
+      val place = Place(
+        fit = if (isLater) maxOf(1, match.rank.ordinal) else match.rank.ordinal,
+        isOther = match.key !in favorites,
+        start = if (isLater) match.program.start.epochSecond else 0,
+        row = list.row(first.identity) ?: 0,
+      )
+      sorted.add(Triple(place, versions, match))
+    }
+    sorted.sortBy { it.first }
+    for ((_, versions, match) in sorted) {
+      if (match.program.start > now) {
+        if (picks.later.size < LiveSearchResults.limit) picks.later.add(versions to match)
+      } else if (picks.airing.size < LiveSearchResults.limit) {
+        picks.airing.add(versions to match)
+      }
+    }
+    return picks
+  }
+
+  /** The picks as the app names them, each with what is on it now. */
+  private suspend fun named(picks: Picks, term: String, now: Instant): LiveSearchResults {
+    val wanted = LinkedHashMap<String, List<LiveChannel>>()
+    for (versions in picks.channels.map { it.first } + picks.airing.map { it.first } + picks.later.map { it.first }) {
+      wanted.getOrPut(versions[0].identity) { versions }
+    }
+    // all names in one call, so a guide on disk is asked once.
+    val named = source.named(wanted.values.flatten())
+    val channels = HashMap<String, LiveChannel>()
+    var from = 0
+    for ((identity, versions) in wanted) {
+      val merged = LiveChannelMerger(named.subList(from, from + versions.size)).rows.firstOrNull()
+      from += versions.size
+      if (merged == null) continue
+      // the list can be a day old, and the book knows the time.
+      val current = merged.current ?: lock.withLock { book.airing(merged.identity, now) }?.on(merged.id)
+      channels[identity] = merged.copy(current = current)
+    }
+    fun hits(picked: List<Pair<List<LiveChannel>, LiveProgramBook.Match>>, isLater: Boolean): List<LiveSearchHit> =
+      picked.mapNotNull { (versions, match) ->
+        var channel = channels[versions[0].identity] ?: return@mapNotNull null
+        val program = match.program.on(channel.id)
+        if (!isLater) channel = channel.copy(current = program)
+        LiveSearchHit(channel, program = program, isLater = isLater, isMention = match.rank == LiveProgramBook.Match.Rank.overview)
+      }
+    return LiveSearchResults(
+      term = term,
+      channels = picks.channels.mapNotNull { (versions, isNamesake) ->
+        channels[versions[0].identity]?.let { LiveSearchHit(it, isNamesake = isNamesake) }
+      },
+      airing = hits(picks.airing, isLater = false),
+      later = hits(picks.later, isLater = true),
+    )
+  }
+
+  internal companion object {
+    const val pageSize = 500
+    const val scheduleBatch = 40
+
+    /** How far ahead a search looks, in seconds. */
+    const val ahead = 24L * 3600
+
+    /** The guide on screen reads from the same server, so this leaves it room. */
+    private const val requestLimit = 2
+  }
+}
+
+/** Reads the names of feeds that carry one event: "US (ESPN+ 009) | Dayton vs. George Mason (2026-12-30 12:00:10)". */
+// providers leave them in the list for months after the event.
+internal class LiveEventName(now: Instant) {
+  /** Days since 1970. */
+  // providers write times of the US and of Europe without saying which, so a day ends late.
+  private val today: Int = ((now.epochSecond / 3600.0 - 12) / 24).toInt()
+
+  /** 0 for one of these days or without a date, and `someDay` for a free slot. Null when the event is over. */
+  fun days(until: String): Int? {
+    // "SEC+ / ACC extra 34: NO EVENT".
+    if (noEvent.containsMatchIn(until)) return someDay
+    val away = day(until) ?: return 0
+    return if (away < 0) null else if (away <= 2) 0 else away
+  }
+
+  /** How many days from now the date in a name is. */
+  private fun day(name: String): Int? {
+    yearFirst.find(name)?.destructured?.let { (year, month, day) -> return since(year, month, day) }
+    dayFirst.find(name)?.destructured?.let { (day, month, year) -> return since(year, month, day) }
+    val (number, month) = dayMonth.find(name)?.destructured?.let { (day, month) -> day to month }
+      ?: monthDay.find(name)?.destructured?.let { (month, day) -> day to month }
+      ?: return null
+    val day = number.toInt()
+    val place = months.indexOf(month.lowercase(Locale.ROOT))
+    // no year, so it is the nearest one.
+    val year = (today / 365.2425).toInt() + 1970
+    return (year - 1..year + 1).map { day(it, place + 1, day) - today }.minByOrNull { kotlin.math.abs(it) }
+  }
+
+  private fun since(year: String, month: String, day: String): Int = day(year.toInt(), month.toInt(), day.toInt()) - today
+
+  companion object {
+    const val someDay = 1000
+
+    private val noEvent = Regex("\\bno (scheduled )?(event|game)", RegexOption.IGNORE_CASE)
+    private val yearFirst = Regex("\\b(20[0-9]{2})-([0-9]{2})-([0-9]{2})\\b")
+    private val dayFirst = Regex("\\b([0-9]{2})-([0-9]{2})-(20[0-9]{2})\\b")
+    private val dayMonth = Regex("\\b([0-9]{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\b", RegexOption.IGNORE_CASE)
+    private val monthDay = Regex("\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* ([0-9]{1,2})\\b", RegexOption.IGNORE_CASE)
+    private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+    /** Days since 1970, with the year counted from March so that a leap day comes last. */
+    fun day(year: Int, month: Int, day: Int): Int {
+      val shifted = if (month <= 2) year - 1 else year
+      return 365 * shifted + shifted / 4 - shifted / 100 + shifted / 400 + (153 * (month + (if (month > 2) -3 else 9)) + 2) / 5 + day - 1 - 719_468
+    }
+  }
+}
+
+/** The server's whole channel list, with the copies of each channel. */
+internal class LiveChannelList {
+  /** Where to read a channel's programs. */
+  data class Schedule(val identity: String, val channelID: String)
+
+  private val rows = ArrayList<LiveChannel>()
+  val channels: List<LiveChannel> get() = rows
+
+  /** How much of the server's list it has. */
+  var read = 0
+    private set
+  var isWhole = false
+    private set
+  var date: Instant = Instant.EPOCH
+    private set
+
+  // the first copy of each channel, and for each row the one after it.
+  private val first = HashMap<String, Int>()
+  private val last = HashMap<String, Int>()
+  private var next = IntArray(16)
+
+  val identities: Collection<String> get() = first.keys
+
+  fun append(page: LiveChannelPage) {
+    read += page.read
+    for (channel in page.channels) {
+      // it is over in an hour. the book has the programs.
+      val kept = if (channel.current == null) channel else channel.copy(current = null, airs = channel.hasGuide)
+      val row = rows.size
+      if (row >= next.size) next = next.copyOf(next.size * 2)
+      val before = last[channel.identity]
+      if (before != null) next[before] = row else first[channel.identity] = row
+      last[channel.identity] = row
+      next[row] = row
+      rows.add(kept)
+    }
+  }
+
+  fun finish(at: Instant = Instant.now()) {
+    isWhole = true
+    date = at
+  }
+
+  fun row(of: String): Int? = first[of]
+
+  fun versions(of: String): List<LiveChannel> {
+    var row = first[of] ?: return emptyList()
+    val versions = ArrayList<LiveChannel>(1)
+    versions.add(rows[row])
+    while (next[row] != row) {
+      row = next[row]
+      versions.add(rows[row])
+    }
+    return versions
+  }
+
+  /** The copy of each channel that has a guide. */
+  fun schedules(): List<Schedule> {
+    val seen = HashSet<String>()
+    return rows.mapNotNull { if (it.hasGuide && seen.add(it.identity)) Schedule(it.identity, it.id) else null }
+  }
+
+  /** The rows as they are now, to write while more arrive. */
+  fun copy(): LiveChannelList = LiveChannelList().also {
+    it.rows.addAll(rows)
+    it.read = read
+    it.isWhole = isWhole
+    it.date = date
+  }
+
+  // MARK: File
+
+  fun save(file: File, reader: String) {
+    file.parentFile?.mkdirs()
+    val partial = File("${file.path}.part")
+    partial.bufferedWriter().use { text ->
+      text.write("$reader\t$read\t${if (isWhole) 1 else 0}\t${date.toEpochMilli() / 1000.0}\n")
+      for (channel in rows) {
+        for (field in listOf(
+          channel.id, channel.serverName, channel.plainName, channel.identity, channel.number.orEmpty(), channel.logo?.tag.orEmpty(),
+          channel.group.orEmpty(),
+        )) {
+          text.write(LiveProgramBook.plain(field))
+          text.write("\t")
+        }
+        text.write("${channel.quality.size?.ordinal ?: -1}\t${if (channel.isFavorite) 1 else 0}\t${if (channel.hasGuide) 1 else 0}\n")
+      }
+    }
+    Files.move(partial.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+  }
+
+  companion object {
+    fun open(file: File, reader: String): LiveChannelList? = runCatching {
+      file.bufferedReader().use { text ->
+        val head = text.readLine()?.split('\t') ?: return null
+        if (head.size != 4) return null
+        val read = head[1].toInt()
+        val date = head[3].toDouble()
+        val isSame = head[0] == reader
+        val channels = ArrayList<LiveChannel>()
+        while (true) {
+          val fields = (text.readLine() ?: break).split('\t')
+          if (fields.size != 10) continue
+          val id = fields[0]
+          val number = fields[4].nonBlank
+          val logo = fields[5].nonBlank?.let { ImageRef(itemID = id, kind = ImageRef.Kind.primary, tag = it) }
+          val isFavorite = fields[8] == "1"
+          val group = fields[6].nonBlank
+          val airs = fields[9] == "1"
+          channels.add(
+            if (!isSame) {
+              // a new version can know the names better.
+              LiveChannel(id = id, name = fields[1], number = number, logo = logo, isFavorite = isFavorite, group = group).copy(airs = airs)
+            } else {
+              LiveChannel(
+                id = id, name = fields[1], serverName = fields[1], plainName = fields[2], identity = fields[3],
+                quality = ChannelQuality(fields[7].toIntOrNull()?.let { ChannelQuality.Size.entries.getOrNull(it) }),
+                number = number, logo = logo, isFavorite = isFavorite, group = group, airs = airs,
+              )
+            },
+          )
+        }
+        LiveChannelList().also {
+          it.append(LiveChannelPage(channels, total = 0, read = read))
+          if (head[2] == "1") it.finish(Instant.ofEpochMilli((date * 1000).toLong()))
+        }
+      }
+    }.getOrNull()
+  }
+}

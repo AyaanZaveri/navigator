@@ -8,12 +8,8 @@ apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadActivityConte
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadDetailsStore.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadNetwork.swift  # skip: watches for Wi-Fi beside the background URLSession; Android's DownloadNetworkPolicy is in the app
 apple/Packages/NavigatorKit/Sources/NavigatorKit/Downloads/DownloadSummary.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveProgramBook.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveQuery.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveSearchIndex.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/LiveSearchStore.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/NavigatorBeamGeometry.swift  # todo
-apple/Packages/NavigatorKit/Sources/NavigatorKit/NetworkConditions.swift  # todo
+apple/Packages/NavigatorKit/Sources/NavigatorKit/NetworkConditions.swift  # skip: watches the network with NWPathMonitor; the Android app passes its own watcher to the core
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
 android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
@@ -22,6 +18,7 @@ android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/MatroskaChapters.kt  # skip: Media3 does not read Matroska chapters; AetherEngine does
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift::aProvidersWholeList  # skip: a speed check that runs by hand on a saved channel list
 android/core/src/test/kotlin/app/navigator/core/ArtworkURLTests.kt::card logos load tmdb originals at 500 pixels and keep other hosts  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::aFailedLookupIsNotKeptAndOneLookupServesEveryCaller  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::foundArtworkSurvivesARestart  # todo
@@ -54,8 +51,6 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::aP
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourcePassesAServerThatSortsAndCountsNames  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresNameBounds  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift  # todo
-android/core/src/test/kotlin/app/navigator/core/LiveTVTests.kt::a name that starts with the search comes first  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo

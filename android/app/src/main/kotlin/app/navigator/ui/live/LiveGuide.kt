@@ -119,6 +119,8 @@ import app.navigator.ui.components.CardMenuLift
 import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.PillButton
+import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.cardMenuButton
@@ -144,6 +146,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Every size in the guide, from the window width and the text size. */
@@ -240,6 +243,16 @@ class LiveGuideScroll {
     used
   }
 
+  /** Puts the guide at [to] with no motion and no tick. */
+  internal suspend fun jump(to: Float) {
+    jumps++
+    try {
+      state.scrollBy(to - x)
+    } finally {
+      jumps--
+    }
+  }
+
   suspend fun toStart(animate: Boolean) {
     jumps++
     try {
@@ -275,6 +288,8 @@ fun LiveGuide(
   isLeaving: Boolean,
   onRefresh: suspend () -> Unit,
   onShowInfo: (LiveProgramInfo) -> Unit,
+  /** Opens what a search found for later. */
+  onShowLater: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val container = LocalAppContainer.current
@@ -290,6 +305,7 @@ fun LiveGuide(
   val loading = phase == LiveGuideStore.Phase.loading && (total ?: 0) == 0
   val loadingLabel = stringResource(R.string.live_loading)
   val revision by store.revision.collectAsStateWithLifecycle()
+  val hasLater by store.hasLater.collectAsStateWithLifecycle()
   val listState = rememberLazyListState()
   val scroll = remember { LiveGuideScroll() }
   var now by remember { mutableStateOf(Instant.now()) }
@@ -306,9 +322,21 @@ fun LiveGuide(
   }
   val rows by remember(listState) {
     derivedStateOf {
-      val visible = listState.layoutInfo.visibleItemsInfo
+      // the button after the last channel is not a row.
+      val visible = listState.layoutInfo.visibleItemsInfo.filter { it.contentType == CHANNEL_ROW }
       if (visible.isEmpty()) 0 until 16 else visible.first().index until visible.last().index + 1
     }
+  }
+
+  // a search that fits only tonight's program opens the guide there. "Now" is the way back.
+  var opened by remember(store) { mutableStateOf(false) }
+  LaunchedEffect(store, total) {
+    val time = store.opensAt ?: return@LaunchedEffect
+    if (opened || time <= start) return@LaunchedEffect
+    // the guide learns how far it goes when it is first measured.
+    snapshotFlow { scroll.max }.first { it > 0f }
+    scroll.jump(with(density) { layout.x(secondsBetween(start, time)).toPx() })
+    opened = true
   }
 
   LaunchedEffect(store, start, total, isLeaving) {
@@ -474,8 +502,17 @@ fun LiveGuide(
         contentPadding = PaddingValues(top = head, bottom = bottomPadding),
         userScrollEnabled = !loading,
       ) {
-        items(if (loading) LOADING_ROWS else total ?: 0, contentType = { "channel" }) { index ->
+        items(if (loading) LOADING_ROWS else total ?: 0, contentType = { CHANNEL_ROW }) { index ->
           LiveGuideRow(store, index, revision, slots, start, now, layout, scroll, time, actions, onShowInfo)
+        }
+        if (hasLater && !loading) {
+          item(contentType = "later") {
+            PillButton(
+              onClick = onShowLater,
+              kind = PillKind.secondary,
+              modifier = Modifier.padding(start = layout.gutter, top = Spacing.l - LiveGuideLayout.gap).testTag("live-show-later"),
+            ) { Text(stringResource(R.string.live_search_later), maxLines = 1) }
+          }
         }
       }
     }
@@ -505,6 +542,7 @@ fun LiveGuide(
 }
 
 private const val SPARE_ROWS = 3
+private const val CHANNEL_ROW = "channel"
 
 // more than the tallest tablet shows.
 private const val LOADING_ROWS = 30
@@ -814,7 +852,7 @@ private fun LiveGuideRow(
           }
         }
         key("name") {
-          ChannelName(channel?.name, index, layout, scroll, arrival, arriving, { press }) { nameWidth.floatValue = it }
+          ChannelName(channel?.let { store.title(it) }, index, layout, scroll, arrival, arriving, { press }) { nameWidth.floatValue = it }
         }
         key("gaps") { ProgramGaps(cells, layout) { if (arrives(it)) fade.value else 1f } }
       }
@@ -935,8 +973,9 @@ private fun ProgramGaps(cells: List<GuideCell>, layout: LiveGuideLayout, alpha: 
 @Composable
 private fun ChannelTile(shown: GuideChannel, store: LiveGuideStore, index: Int, layout: LiveGuideLayout, actions: LiveChannelActions) {
   val channel = shown.channel
+  val name = store.title(channel)
   val spoken = listOfNotNull(
-    channel.name,
+    name,
     channel.number?.let { stringResource(R.string.live_channel_number, it) },
     if (channel.hasFavorite) stringResource(R.string.live_favorite) else null,
   ).joinToString()
@@ -945,7 +984,7 @@ private fun ChannelTile(shown: GuideChannel, store: LiveGuideStore, index: Int, 
       .size(layout.tileWidth, layout.rowHeight)
       .cardMenuButton(
         onClick = { actions.watch(channel, store.lineup(around = index)) },
-        label = channel.name,
+        label = name,
         onClickLabel = stringResource(R.string.live_watch),
         onLongClickLabel = stringResource(R.string.live_channel_options),
         menu = { LiveChannelMenu(channel, actions, { store.lineup(around = index) }) },
@@ -1056,7 +1095,9 @@ private fun ProgramCell(
   val channel = shown.channel
   val program = block.program
   val loading = block.content == LiveGuideBlock.Content.Loading
-  val lit = cell.lit
+  // a program that the viewer looks for is as strong as what is on.
+  val lit = cell.lit || (program != null && store.isMatch(program))
+  val name = store.title(channel)
   val showInfo: (LiveProgram) -> Unit = { onShowInfo(LiveProgramInfo(channel, it, store.lineup(around = index))) }
   // the words wait at the logo, so the part that shows begins there.
   val from = { cell.lead + maxOf(0.dp, with(density) { scroll.x.toDp() } - cell.x) }
@@ -1065,11 +1106,11 @@ private fun ProgramCell(
   // a center that is far away.
   val shrink = minOf(1f, 300.dp / full)
   val onNow = stringResource(R.string.live_on_now)
-  val noScheduleNamed = stringResource(R.string.live_no_schedule_named, channel.name)
+  val noScheduleNamed = stringResource(R.string.live_no_schedule_named, name)
   val noSchedule = stringResource(R.string.live_no_schedule)
   val spoken = when {
-    program != null -> listOfNotNull(program.name, channel.name, onNow.takeIf { cell.airing }, "${time.day(program.start)} ${time.range(program)}").joinToString()
-    loading -> channel.name
+    program != null -> listOfNotNull(program.name, name, onNow.takeIf { cell.airing }, "${time.day(program.start)} ${time.range(program)}").joinToString()
+    loading -> name
     else -> noScheduleNamed
   }
   val title = if (loading) null else program?.name ?: noSchedule
@@ -1082,7 +1123,7 @@ private fun ProgramCell(
       .fading(alpha)
       .cardMenuButton(
         onClick = { if (program != null && opensInfo) showInfo(program) else actions.watch(channel, store.lineup(around = index)) },
-        label = program?.name ?: channel.name,
+        label = program?.name ?: name,
         onClickLabel = stringResource(if (opensInfo) R.string.live_program_info else R.string.live_watch),
         onLongClickLabel = stringResource(R.string.live_channel_options),
         holdScale = 1f - (1f - CardMenuDefaults.wideHoldScale) * shrink,
@@ -1094,7 +1135,7 @@ private fun ProgramCell(
           onPress = onPress,
           content = { open ->
             LiftedProgram(
-              channel, shown.display, title ?: " ", clock, lit, layout,
+              channel, name, shown.display, title ?: " ", clock, lit, layout,
               cellWords = words,
               open = open,
               // beside its logo on the page, the copy's logo already lies over the real one.
@@ -1211,6 +1252,7 @@ private fun GraphicsLayerScope.clockAlpha(pushed: Float, width: Float, clock: Fl
 @Composable
 private fun LiftedProgram(
   channel: LiveChannel,
+  name: String,
   logo: LiveChannelLogoState,
   title: String,
   clock: String?,
@@ -1247,13 +1289,13 @@ private fun LiftedProgram(
       val room = LIFT_WORDS - Spacing.m * 2
       val cellWidth = cellWords + Spacing.m * 2
       LiftedWords(
-        channel.name, title, clock, lit, open, cellX, cellWidth, nameWidth, nameRoom = null,
+        name, title, clock, lit, open, cellX, cellWidth, nameWidth, nameRoom = null,
         Modifier.width(room).graphicsLayer { alpha = if (cellWords >= room || open() >= WORDS_OPEN) 1f else 0f },
       )
       // words the cell cuts short are cut the same way as the card lands, while it still moves, so nothing jumps after.
       if (cellWords > 0.dp && cellWords < room) {
         LiftedWords(
-          channel.name, title, clock, lit, open, cellX, cellWidth, nameWidth, nameRoom = layout.nameRoom,
+          name, title, clock, lit, open, cellX, cellWidth, nameWidth, nameRoom = layout.nameRoom,
           Modifier.width(cellWords).graphicsLayer { alpha = if (open() < WORDS_OPEN) 1f else 0f },
         )
       }

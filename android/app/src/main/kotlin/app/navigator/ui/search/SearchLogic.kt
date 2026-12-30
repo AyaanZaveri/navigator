@@ -8,6 +8,9 @@ import androidx.compose.ui.unit.min
 import app.navigator.R
 import app.navigator.core.CatalogEntry
 import app.navigator.core.JellyfinService
+import app.navigator.core.LiveChannel
+import app.navigator.core.LiveSearchHit
+import app.navigator.core.LiveSearchResults
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore
@@ -94,9 +97,17 @@ data class FilterLabel(val filter: SearchFilter, @StringRes val label: Int, val 
       SearchFilter.all -> FilterLabel(filter, R.string.search_filter_all, results.all.size)
       SearchFilter.movie -> FilterLabel(filter, R.string.search_filter_movies, results.movieCount)
       SearchFilter.series -> FilterLabel(filter, R.string.search_filter_series, results.seriesCount)
+      SearchFilter.live -> FilterLabel(filter, R.string.search_filter_live, 0)
     }
 
-    fun all(results: SearchResults): List<FilterLabel> = SearchFilter.entries.map { of(it, results) }
+    /** The chips to show. [live] is null on a server without live TV, which has no Live TV chip. */
+    fun all(results: SearchResults, live: LiveSearchResults? = null): List<FilterLabel> = SearchFilter.entries.mapNotNull {
+      when {
+        it != SearchFilter.live -> of(it, results)
+        live != null -> FilterLabel(it, R.string.search_filter_live, live.channels.size + live.airing.size + live.later.size)
+        else -> null
+      }
+    }
   }
 }
 
@@ -108,13 +119,46 @@ data class SearchEmptyState(
   val showAll: Boolean,
 ) {
   companion object {
-    fun of(phase: SearchStore.Phase): SearchEmptyState = when (phase) {
+    /** What the Live TV filter says when it found nothing. */
+    val live = SearchEmptyState(R.string.search_live_empty_title, R.string.search_live_empty_hint, retry = false, showAll = true)
+
+    fun of(phase: SearchStore.Phase, hasLiveTV: Boolean = false): SearchEmptyState = when (phase) {
       SearchStore.Phase.failed -> SearchEmptyState(R.string.search_failed_title, R.string.search_failed_hint, retry = true, showAll = false)
       SearchStore.Phase.filteredEmpty -> SearchEmptyState(R.string.search_filtered_title, R.string.search_filtered_hint, retry = false, showAll = true)
-      else -> SearchEmptyState(R.string.search_empty_title, R.string.search_empty_hint, retry = false, showAll = false)
+      else -> if (hasLiveTV) {
+        SearchEmptyState(R.string.search_nothing_title, R.string.search_nothing_hint, retry = false, showAll = false)
+      } else {
+        SearchEmptyState(R.string.search_empty_title, R.string.search_empty_hint, retry = false, showAll = false)
+      }
     }
   }
 }
+
+// parity: search.live-tv
+/** What Search draws of live TV. Null on a server without it. */
+data class LiveShown(
+  val results: LiveSearchResults = LiveSearchResults(),
+  /** Nothing yet for the term on screen, so a skeleton holds the place. */
+  val isWaiting: Boolean = false,
+  /** The answer came after the page had settled. */
+  val isLate: Boolean = false,
+) {
+  /** Only channels and programs: the Live TV filter is on. */
+  fun isAlone(term: String, filter: SearchFilter): Boolean = term.isNotEmpty() && filter == SearchFilter.live
+
+  /** Whether Live TV has a row over the titles. */
+  fun hasRail(term: String, filter: SearchFilter, titles: SearchStore.Phase): Boolean {
+    if (term.isEmpty() || filter != SearchFilter.all) return false
+    if (isWaiting) return true
+    if (results.isEmpty) return false
+    // a row that came late would push the titles down, and a word in a description is a weak answer. both wait in
+    // the filter, unless there are no titles.
+    return (results.hasNames && !isLate) || titles == SearchStore.Phase.empty
+  }
+}
+
+/** Each channel once: one can have two programs that fit. */
+fun liveLineup(hits: List<LiveSearchHit>): List<LiveChannel> = hits.map { it.channel }.distinctBy { it.id }
 
 /**
  * Grid and toolbar sizes for the window, from `SearchLayout` in
@@ -135,6 +179,14 @@ data class SearchLayout(val windowWidth: Dp, val windowHeight: Dp, val textScale
   val columns: Int get() = grid.columns
 
   val cardWidth: Dp get() = grid.cardWidth
+
+  // two channel cards side by side on a phone, and more on a wide screen.
+  private val liveMinimum = if (windowWidth >= 720.dp) 200f else 140f
+  private val liveGrid = PosterGridMath(windowWidth, textScale, liveMinimum, liveMinimum, liveMinimum, phoneColumnLimit = 2)
+
+  val liveColumns: Int get() = liveGrid.columns
+
+  val liveCardWidth: Dp get() = liveGrid.cardWidth
 
   /** Rows of skeleton cards that fill a screen below the search field. */
   val skeletonRows: Int

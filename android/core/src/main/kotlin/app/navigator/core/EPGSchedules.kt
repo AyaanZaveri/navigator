@@ -6,7 +6,6 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Duration
@@ -39,12 +38,10 @@ class EPGSchedules internal constructor(
   /** Whether this device may load a big file: an unmetered network, and no data saver. The app knows. */
   private val canDownload: () -> Boolean = { true },
 ) {
-  /** One country's programs on disk, and where each channel's are. */
-  internal class Book(val data: File, val places: Map<String, LongRange>)
-
   private val lock = Any()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val books = HashMap<String, Book>()
+  /** By country. */
+  private val books = HashMap<String, LiveProgramBook>()
   private val loads = HashMap<String, Job>()
 
   /** Not to ask again before this time. */
@@ -57,25 +54,45 @@ class EPGSchedules internal constructor(
    */
   internal suspend fun programs(listing: EPGListing, from: Instant, to: Instant): List<LiveProgram> = withContext(Dispatchers.IO) {
     prepare(listing.country)
-    val book = synchronized(lock) { books[listing.country] }
-    val place = book?.places?.get(listing.id)
-    if (book == null || place == null) return@withContext emptyList()
-    programs(read(book.data, place), listing, from, to)
+    book(listing.country)?.programs(listing.id, prefix = LiveProgram.listedPrefix).orEmpty().filter { it.end > from && it.start <= to }
   }
 
   internal suspend fun has(listing: EPGListing): Boolean = withContext(Dispatchers.IO) {
     prepare(listing.country)
-    synchronized(lock) { books[listing.country]?.places?.get(listing.id) != null }
+    book(listing.country)?.places?.get(listing.id) != null
   }
 
   /** The program on a channel at one time. */
   internal suspend fun airing(listing: EPGListing, at: Instant): LiveProgram? = withContext(Dispatchers.IO) {
-    val book = synchronized(lock) { books[listing.country] }
-    val place = book?.places?.get(listing.id)
-    if (book == null || place == null) return@withContext null
-    // the two times take in every program that can be on.
-    programs(read(book.data, place), listing, at, at).firstOrNull { it.isAiring(at) }
+    book(listing.country)?.airing(listing.id, at, prefix = LiveProgram.listedPrefix)
   }
+
+  // a country's book is never written to after it is here, so it is read without the lock.
+  private fun book(country: String): LiveProgramBook? = synchronized(lock) { books[country] }
+
+  // MARK: Search
+
+  /** The ones with programs on this device. Loads nothing from the network. */
+  internal suspend fun held(listings: Map<String, EPGListing>): Map<String, EPGListing> = withContext(Dispatchers.IO) {
+    synchronized(lock) {
+      for (country in listings.values.map { it.country }.toSet()) {
+        if (books[country] == null && loads[country] == null) LiveProgramBook.open(File(folder, country))?.let { books[country] = it }
+      }
+      listings.filter { books[it.value.country]?.places?.get(it.value.id) != null }
+    }
+  }
+
+  /** Gets the programs of a country ready for a search. */
+  internal suspend fun keep(country: String): Unit = withContext(Dispatchers.IO) { prepare(country) }
+
+  /** The programs that fit a search, with their listing's ID as the key. */
+  internal suspend fun matches(query: LiveQuery, listings: List<EPGListing>, now: Instant, until: Instant): List<LiveProgramBook.Match> =
+    withContext(Dispatchers.Default) {
+      listings.groupBy { it.country }.flatMap { (country, found) ->
+        book(country)?.matches(query, found.map { it.id }, prefix = LiveProgram.listedPrefix, now = now, until = until, checkCancelled = { ensureActive() })
+          .orEmpty()
+      }
+    }
 
   /** Says when a country's programs arrive. */
   internal fun changes(): Flow<Unit> = arrivals
@@ -90,7 +107,7 @@ class EPGSchedules internal constructor(
       var age: Duration? = null
       if (index.exists()) {
         age = Duration.ofMillis(System.currentTimeMillis() - index.lastModified())
-        if (books[country] == null) open(base)?.let { books[country] = it }
+        if (books[country] == null) LiveProgramBook.open(base)?.let { books[country] = it }
       }
       if (age != null && age < lifetime && books[country] != null) {
         rests[country] = Instant.now().plus(lifetime.minus(age))
@@ -104,7 +121,7 @@ class EPGSchedules internal constructor(
     try {
       val ids = directory.scheduleIDs(country)
       val window = Instant.now().minus(behind).epochSecond.toDouble()..Instant.now().plus(ahead).epochSecond.toDouble()
-      var book: Book? = null
+      var book: LiveProgramBook? = null
       if (ids.isNotEmpty() && canDownload()) {
         for (address in EPGDirectory.addresses(country)) {
           book = runCatchingCancellable { download(address, ids, window, base) }.getOrNull()
@@ -136,7 +153,7 @@ class EPGSchedules internal constructor(
   }
 
   /** Streams the file through the scanner. Neither the packed nor the unpacked file is ever whole in memory. */
-  private suspend fun download(address: String, ids: Set<String>, window: ClosedFloatingPointRange<Double>, base: File): Book? {
+  private suspend fun download(address: String, ids: Set<String>, window: ClosedFloatingPointRange<Double>, base: File): LiveProgramBook? {
     val client = session.newBuilder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     val call = client.newCall(Request.Builder().url(address).build())
     base.parentFile?.mkdirs()
@@ -170,36 +187,13 @@ class EPGSchedules internal constructor(
           val temporary = File(base.parentFile, "${base.name}.tsv.part")
           temporary.writeText(rows)
           Files.move(temporary.toPath(), index.toPath(), StandardCopyOption.REPLACE_EXISTING)
-          Book(data, scanner.places)
+          LiveProgramBook.open(base)
         }
       }
     } finally {
       partial.delete()
     }
   }
-
-  private fun open(base: File): Book? {
-    val data = File(base.parentFile, "${base.name}.txt")
-    val text = runCatching { File(base.parentFile, "${base.name}.tsv").readText() }.getOrNull() ?: return null
-    if (!data.exists()) return null
-    val length = data.length()
-    val places = HashMap<String, LongRange>()
-    for (line in text.split('\n')) {
-      val fields = line.split('\t')
-      if (fields.size != 3) continue
-      val from = fields[1].toLongOrNull() ?: continue
-      val to = fields[2].toLongOrNull() ?: continue
-      if (from < to && to <= length) places[fields[0]] = from until to
-    }
-    return if (places.isEmpty()) null else Book(data, places)
-  }
-
-  /** Reads a channel's lines from the file in place. */
-  private fun read(data: File, place: LongRange): ByteArray =
-    RandomAccessFile(data, "r").use { file ->
-      file.seek(place.first)
-      ByteArray((place.last + 1 - place.first).toInt()).also { file.readFully(it) }
-    }
 
   companion object {
     @Volatile private var configured: EPGSchedules? = null
@@ -225,24 +219,6 @@ class EPGSchedules internal constructor(
     /** A file is read whole up to this size, and then only while it still has channels that people made. */
     internal const val wholeBytes = 40_000_000L
     internal const val strangerLimit = 100
-
-    internal fun programs(text: ByteArray, listing: EPGListing, from: Instant, to: Instant): List<LiveProgram> =
-      text.decodeToString().split('\n').mapNotNull { line ->
-        val fields = line.split('\t')
-        if (fields.size != 5) return@mapNotNull null
-        val start = fields[0].toDoubleOrNull()?.let { Instant.ofEpochMilli((it * 1000).toLong()) } ?: return@mapNotNull null
-        val end = fields[1].toDoubleOrNull()?.let { Instant.ofEpochMilli((it * 1000).toLong()) } ?: return@mapNotNull null
-        if (!(end > from && start <= to)) return@mapNotNull null
-        LiveProgram(
-          id = "${LiveProgram.listedPrefix}${listing.id}:${fields[0]}",
-          channelID = listing.id,
-          name = fields[2],
-          episodeTitle = fields[3].nonBlank,
-          overview = fields[4].nonBlank,
-          start = start,
-          end = end,
-        )
-      }
   }
 }
 
@@ -317,12 +293,13 @@ internal class ProgramScanner(
     // the file lists a channel's programs together. one that comes back later keeps its first run.
     val place = places[id]
     if (place != null && place.last + 1 != size) return
-    var overview = element("desc", head, to) ?: ""
-    if (overview.length > maxOverview) {
-      val cut = overview.substring(0, maxOverview)
-      overview = cut.substring(0, cut.lastIndexOf(' ').let { if (it < 0) cut.length else it }) + "…"
-    }
-    val line = "${start.toLong()}\t${end.toLong()}\t$name\t${element("sub-title", head, to) ?: ""}\t$overview\n".encodeToByteArray()
+    val line = LiveProgramBook.line(
+      start = start.toLong(),
+      end = end.toLong(),
+      name = name,
+      episode = element("sub-title", head, to) ?: "",
+      overview = element("desc", head, to) ?: "",
+    ).encodeToByteArray()
     output.write(line)
     val first = place?.first ?: size
     size += line.size
@@ -384,7 +361,6 @@ internal class ProgramScanner(
   private fun time(from: Int, to: Int): Double? = time(buffer, from, to)
 
   private companion object {
-    const val maxOverview = 300
     const val maxProgram = 1 shl 20
     val programme = "<programme".encodeToByteArray()
     val programmeEnd = "</programme>".encodeToByteArray()

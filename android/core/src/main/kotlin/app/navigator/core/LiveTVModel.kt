@@ -42,6 +42,7 @@ public class LiveTVModel(
   private val closingTime: Duration = 2.seconds,
   /** A guide that comes back after this long reads its list again. */
   private val guideLife: Duration = 10.minutes,
+  index: LiveSearchIndex? = null,
 ) {
   // its own job, so signing out stops the guide's loads.
   private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -74,6 +75,18 @@ public class LiveTVModel(
    * Their channels leave the guide and Search. Favorites always stay.
    */
   public val hiddenGroups: StateFlow<Set<String>> = _hiddenGroups.asStateFlow()
+
+  /** Channels and programs in Search. */
+  public val finder: LiveSearchStore = LiveSearchStore(source, index ?: LiveSearchIndex(source))
+
+  /** Its own answer, so that a search here leaves the one in Search as it was. */
+  private val guideFinder = LiveSearchStore(source, finder.index)
+  private var foundTerm = ""
+
+  private val _found = MutableStateFlow<LiveGuideStore?>(null)
+
+  /** The guide with only what the viewer looks for in this tab. Null without a search. */
+  public val found: StateFlow<LiveGuideStore?> = _found.asStateFlow()
 
   private val origins = HashMap<String, LiveOrigin>()
 
@@ -257,10 +270,46 @@ public class LiveTVModel(
 
   // MARK: Search and versions
 
-  /** Channels whose name matches, one for all the copies of each. */
-  public suspend fun search(term: String, limit: Int = 20): List<LiveChannel> {
-    val found = source.named(find(spellings(term)).filter { !it.isIn(_hiddenGroups.value) })
-    return LiveChannelMerger(found).rows.bestMatches(term).take(limit)
+  /** Finds channels and programs until it is cancelled. */
+  public suspend fun search(term: String) {
+    finder.search(term, hidden = _hiddenGroups.value, favorites = _favorites.value.map { it.identity }.toSet())
+  }
+
+  /**
+   * Leaves in the guide only what fits, until it is cancelled. An empty
+   * search gives the whole guide back.
+   */
+  public suspend fun filterGuide(term: String) {
+    guideFinder.changed = ::showFound
+    guideFinder.search(term, hidden = _hiddenGroups.value, favorites = _favorites.value.map { it.identity }.toSet())
+  }
+
+  private fun showFound() {
+    val results = guideFinder.results.value
+    val isWaiting = guideFinder.isWaiting.value
+    val known = _found.value
+    if (results.term.isEmpty()) {
+      _found.value = null
+      known?.retire()
+      return
+    }
+    if (known != null && foundTerm == results.term) return known.add(results, isWaiting)
+    foundTerm = results.term
+    _found.value = LiveGuideStore(results, isWaiting, source, scope, after = known ?: _guide.value)
+    known?.retire()
+  }
+
+  /**
+   * Gets the search ready: all of it when the viewer is about to use it, and
+   * only what is old when nobody waits.
+   */
+  public suspend fun prepareSearch(opened: Boolean) {
+    finder.index.prepare(forSearch = opened)
+  }
+
+  /** Ends the work for a user who signs out, and removes what it saved. */
+  public suspend fun close() {
+    finder.index.close()
   }
 
   /**
@@ -271,15 +320,10 @@ public class LiveTVModel(
   public suspend fun versions(of: LiveChannel): List<LiveChannel> {
     val merged = LiveChannelMerger(listOf(of))
     _guide.value.row(like = of.identity)?.let { merged.add(it) }
-    runCatchingCancellable { find(clues(merged.rows[0].versions)) }.getOrNull()?.let { found ->
+    runCatchingCancellable { LiveSearchStore.find(clues(merged.rows[0].versions), source) }.getOrNull()?.let { found ->
       for (copy in found) if (copy.identity == of.identity && !copy.isIn(_hiddenGroups.value)) merged.add(copy)
     }
     return merged.rows[0].bestFirst
-  }
-
-  /** The answers to some searches, in order. */
-  private suspend fun find(terms: List<String>): List<LiveChannel> = coroutineScope {
-    terms.map { term -> async { source.searchLiveChannels(term) } }.awaitAll().flatten()
   }
 
   /** The version the viewer chose for a channel the last time. */
@@ -458,8 +502,10 @@ public class LiveTVModel(
   /** The names or the guide data of the channels changed. */
   public suspend fun relist(): Unit = coroutineScope {
     drop()
+    finder.index.relist()
     val favorites = async { refreshFavorites() }
     _guide.value.relist()
+    _found.value?.relist()
     favorites.await()
   }
 
@@ -490,7 +536,7 @@ public class LiveTVModel(
   }
 
   private fun mark(favorite: Boolean, ids: List<String>) {
-    for (guide in kept + _guide.value) for (id in ids) guide.setFavorite(favorite, channelID = id)
+    for (guide in kept + listOfNotNull(_guide.value, _found.value)) for (id in ids) guide.setFavorite(favorite, channelID = id)
   }
 
   private fun apply(favorite: Boolean, channel: LiveChannel, ids: List<String>) {

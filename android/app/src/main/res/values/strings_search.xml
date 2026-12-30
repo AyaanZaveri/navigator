@@ -2,12 +2,18 @@
 <!-- the search tab, ported from SearchView.swift. the screen title is search_title in strings.xml. -->
 <resources>
     <string name="search_field_placeholder">Search titles</string>
+    <string name="search_field_placeholder_live">Search titles and live TV</string>
     <string name="search_clear">Clear search</string>
 
     <string name="search_filters_label">Result type</string>
     <string name="search_filter_all">All</string>
     <string name="search_filter_movies">Movies</string>
     <string name="search_filter_series">TV shows</string>
+    <string name="search_filter_live">Live TV</string>
+    <plurals name="search_filter_live_spoken">
+        <item quantity="one">%1$s, %2$d result</item>
+        <item quantity="other">%1$s, %2$d results</item>
+    </plurals>
     <!-- a filter segment read by TalkBack, for example "Movies, 12 titles". -->
     <plurals name="search_filter_spoken">
         <item quantity="one">%1$s, %2$d title</item>
@@ -31,6 +37,16 @@
     <string name="search_empty_title">No titles found</string>
     <string name="search_empty_hint">Try another title or spelling.</string>
 
+    <string name="search_nothing_title">No results found</string>
+    <string name="search_nothing_hint">Try another title, channel or spelling.</string>
+    <string name="search_live_rail">Live TV</string>
+    <string name="search_live_channels">Channels</string>
+    <string name="search_live_airing">On now</string>
+    <string name="search_live_later">Later</string>
+    <string name="search_live_titles">Titles</string>
+    <string name="search_loading_live">Searching live TV</string>
+    <string name="search_live_empty_title">Nothing on live TV</string>
+    <string name="search_live_empty_hint">Try a channel, a show or a team.</string>
     <string name="search_try_again">Try again</string>
     <string name="search_show_all">Show all types</string>
     <string name="search_browse">Browse titles</string>

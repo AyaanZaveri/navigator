@@ -78,6 +78,8 @@ public class LiveListings internal constructor(
 
   override suspend fun searchLiveChannels(term: String): List<LiveChannel> = server.searchLiveChannels(term)
 
+  override suspend fun searchLivePrograms(term: String): List<LiveProgram> = server.searchLivePrograms(term)
+
   override suspend fun liveOrigin(channelID: String): LiveOrigin? = server.liveOrigin(channelID)
 
   override suspend fun savedLiveChannels(group: LiveChannelGroup): List<LiveChannel> = server.savedLiveChannels(group)
@@ -85,4 +87,29 @@ public class LiveListings internal constructor(
   override suspend fun saveLiveChannels(channels: List<LiveChannel>, group: LiveChannelGroup) {
     server.saveLiveChannels(channels, group)
   }
+
+  // apart from the class, since what it takes is internal.
+  internal val guideText: LiveGuideText = object : LiveGuideText {
+    override suspend fun held(identities: List<String>): Map<String, EPGListing> {
+      if (this@LiveListings.choice != ChannelLogoSource.iptvEPG) return emptyMap()
+      val listings = directory.listings(identities)
+      // a provider can have channels of thirty countries, and a country's file can be 40 MB.
+      // so only the one that most of them are from loads for a search. the guide loads the others.
+      val countries = listings.values.groupingBy { it.country }.eachCount()
+      countries.entries.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenByDescending { it.key })?.let { schedules.keep(it.key) }
+      return schedules.held(listings)
+    }
+
+    override suspend fun matches(query: LiveQuery, listings: List<EPGListing>, now: Instant, until: Instant): List<LiveProgramBook.Match> =
+      schedules.matches(query, listings, now, until)
+  }
+}
+
+/** A guide on this device that a search can read, besides the server's. */
+internal interface LiveGuideText {
+  /** The channels with programs in it, by identity. */
+  suspend fun held(identities: List<String>): Map<String, EPGListing>
+
+  /** The programs that fit, with their listing's ID as the key. */
+  suspend fun matches(query: LiveQuery, listings: List<EPGListing>, now: Instant, until: Instant): List<LiveProgramBook.Match>
 }

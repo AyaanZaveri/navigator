@@ -18,10 +18,12 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -855,18 +857,6 @@ class LiveEdgeTests {
 
 class LiveChannelInSearchTests {
   @Test
-  fun `a name that starts with the search comes first`() {
-    val names = listOf("SPORTSNET ONE", "CA | TSN 2", "TSN 1", "Spectrum Sportsnet", "TSN+", "CA: Tsn 4K")
-    val channels = names.map { LiveChannel(id = it, name = it) }
-    assertEquals(
-      listOf("CA | TSN 2", "TSN 1", "TSN+", "CA: Tsn 4K", "SPORTSNET ONE", "Spectrum Sportsnet"),
-      channels.bestMatches("tsn ").map { it.name },
-    )
-    // punctuation alone has nothing to rank by.
-    assertEquals(names, channels.bestMatches("+").map { it.name })
-  }
-
-  @Test
   fun `a channel listed as a movie is not a title`() {
     fun item(json: String) = decodeJellyfinFixture(BaseItemDto.serializer(), json)
     // aiostreams answers a movie search with live channels too.
@@ -1691,9 +1681,13 @@ class LiveVersionTests {
     server.names = list
     val model = model(server)
     for (term in listOf("CP24", "cp 24")) {
-      val found = model.search(term)
+      val task = launch { model.search(term) }
+      // the index runs on its own threads, so the wait is in real time.
+      withContext(Dispatchers.Default) { until { model.finder.results.value.term == term && !model.finder.results.value.isEmpty } }
+      val found = model.finder.results.value.channels.map { it.channel }
       assertEquals(listOf("ca/cp24"), found.map { it.identity })
       assertEquals(setOf("old", "pulse"), found[0].versions.map { it.id }.toSet())
+      task.cancel()
     }
     assertEquals(listOf("CP24", "CP 24"), LiveTVModel.spellings("CP24"))
     assertEquals(listOf("CBS", "CBS East", "CBS (East)"), LiveTVModel.clues(listOf(LiveChannel(id = "1", name = "US: CBS EAST"))))

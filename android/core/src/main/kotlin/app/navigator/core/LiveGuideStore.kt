@@ -158,6 +158,29 @@ public class LiveGuideStore(
   }
   private var shown: Shown? = null
 
+  // not the object itself, which the guide of the next letter can share.
+  public val id: String = java.util.UUID.randomUUID().toString()
+
+  /** What the viewer looks for, when these are not a group's channels but those of a search. */
+  private var query: LiveQuery? = null
+  public var isSearch: Boolean = false
+    private set
+
+  /** The search is only in the descriptions of the programs. */
+  private var readsText = false
+
+  /** The names that several of the channels found have. */
+  private var sharedNames: Set<String> = emptySet()
+
+  /** When the first program that was looked for starts, if nothing is on now. */
+  public var opensAt: Instant? = null
+    private set
+
+  private val _hasLater = MutableStateFlow(false)
+
+  /** The search found programs that start later than those in the rows. */
+  public val hasLater: StateFlow<Boolean> = _hasLater.asStateFlow()
+
   /** When the list was last read from its start. */
   private var readAt = Instant.now()
 
@@ -172,6 +195,47 @@ public class LiveGuideStore(
     val chunks: IntRange,
   ) {
     var job: Job? = null
+  }
+
+  /** A guide of what a search found. Its channels are here already, so only their schedules load. */
+  internal constructor(
+    found: LiveSearchResults,
+    isWaiting: Boolean,
+    source: LiveTVSource,
+    scope: CoroutineScope,
+    after: LiveGuideStore?,
+  ) : this(group = LiveChannelGroup.All, source = source, scope = scope, after = after) {
+    query = LiveQuery(found.term)
+    isSearch = true
+    add(found, isWaiting)
+  }
+
+  /** Takes what else the same search found, at the end. */
+  internal fun add(results: LiveSearchResults, isWaiting: Boolean, now: Instant = Instant.now()) {
+    val answer = results.rows(now)
+    val found = answer.channels
+    val known = earlier
+    if (rows.rows.isEmpty()) {
+      readsText = !results.hasNames
+      opensAt = answer.opensAt
+    }
+    _hasLater.value = answer.hasLater
+    sharedNames = results.sharedNames
+    take(LiveChannelPage(found, total = taken + found.size), limit = found.size)
+    next = taken
+    earlier = if (rows.rows.isEmpty()) known else null
+    if (rows.rows.isEmpty() && isWaiting) _phase.value = Phase.loading
+    changed()
+    loadNext()
+  }
+
+  /** A channel's name, with its country when a search found another of that name. */
+  public fun title(of: LiveChannel): String = if (of.name in sharedNames) of.nameWithCountry else of.name
+
+  /** Whether a program is what the viewer looks for. */
+  public fun isMatch(program: LiveProgram): Boolean {
+    val query = query ?: return false
+    return listOfNotNull(program.name, program.episodeTitle, if (readsText) program.overview else null).any { query.fit(it) != null }
   }
 
   public fun channel(at: Int): LiveChannel? = if (at < 0) null else rows.rows.getOrNull(at)
@@ -250,6 +314,8 @@ public class LiveGuideStore(
 
   /** Loads the group again and keeps the old rows until the new ones are as many. */
   public suspend fun reload() {
+    // the rows of a search are nobody's list.
+    if (isSearch) return relist()
     generation += 1
     val mine = generation
     readAt = Instant.now()

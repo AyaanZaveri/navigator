@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.navigator.ui.theme.ControlMetrics
@@ -142,7 +143,7 @@ fun NavigatorTextField(
       leading?.invoke()
       Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
         if (state.text.isEmpty() && placeholder != null) {
-          Text(placeholder, style = textStyle, color = palette.mutedForeground, maxLines = 1)
+          Text(placeholder, style = textStyle, color = palette.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         field()
       }

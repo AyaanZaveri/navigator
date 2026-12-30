@@ -26,6 +26,10 @@ public enum class SearchFilter(public val rawValue: String) {
 
   @SerialName("series")
   series("series"),
+
+  /** Channels and programs. They are in `LiveSearchStore`, and no title is one. */
+  @SerialName("live")
+  live("live"),
   ;
 
   public companion object {
@@ -70,6 +74,7 @@ public class SearchResults(
       SearchFilter.all -> all
       SearchFilter.movie -> all.filter { it.title.kind == CatalogKind.movie }
       SearchFilter.series -> all.filter { it.title.kind == CatalogKind.series }
+      SearchFilter.live -> emptyList()
     }
 
   override fun equals(other: Any?): Boolean = other is SearchResults && other.term == term && other.all == all
@@ -275,10 +280,11 @@ public class SearchStore {
   ) {
     generation += 1
     val request = generation
-    _filter.value = SearchFilter.all
     _error.value = null
     partial = emptyMap()
     val term = query.nonBlank ?: ""
+    // a viewer who looks for a channel types on in the same filter.
+    if (_filter.value != SearchFilter.live || term.isEmpty()) _filter.value = SearchFilter.all
     _results.value = SearchResults(term = term)
     _isSearching.value = term.isNotEmpty()
     _phase.value = if (term.isEmpty()) Phase.idle else Phase.loading
