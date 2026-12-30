@@ -41,7 +41,18 @@ public final class LiveGuideStore {
         var busy = Duration.seconds(5)
     }
 
+    // not the object's address, which the guide of the next letter can get.
+    public let id = UUID()
     public let group: LiveChannelGroup
+    /// What the viewer looks for, when these are not a group's channels but those of a search.
+    @ObservationIgnored let query: LiveQuery?
+    public let isSearch: Bool
+    /// The search is only in the descriptions of the programs.
+    @ObservationIgnored private var readsText = false
+    /// The names that several of the channels found have.
+    @ObservationIgnored private var sharedNames: Set<String> = []
+    /// When the program that was looked for starts, if nothing before it fits.
+    @ObservationIgnored public private(set) var opensAt: Date?
     public private(set) var phase = Phase.loading
     /// How many rows the list has so far. Nil until the first page arrives.
     public private(set) var total: Int?
@@ -120,11 +131,49 @@ public final class LiveGuideStore {
     public init(group: LiveChannelGroup, source: any LiveTVSource, hidden: Set<String> = [], opening: Int = LiveGuideStore.opening,
                 pageSize: Int = LiveGuideStore.pageSize, after last: LiveGuideStore? = nil) {
         self.group = group
+        query = nil
+        isSearch = false
         self.hidden = hidden
         self.source = source
         self.opening = min(opening, pageSize)
         self.pageSize = pageSize
         earlier = last.map { last in (last.programs, last.loadedChunks.filter { !last.isStale.contains($0.key) }) }
+    }
+
+    /// A guide of what a search found. Its channels are here already, so only their schedules load.
+    init(found results: LiveSearchResults, isWaiting: Bool, source: any LiveTVSource, after last: LiveGuideStore?) {
+        group = .all
+        query = LiveQuery(results.term)
+        isSearch = true
+        hidden = []
+        self.source = source
+        (opening, pageSize) = (Self.opening, Self.pageSize)
+        earlier = last.map { last in (last.programs, last.loadedChunks.filter { !last.isStale.contains($0.key) }) }
+        add(results, isWaiting: isWaiting)
+    }
+
+    /// Takes what else the same search found, at the end.
+    func add(_ results: LiveSearchResults, isWaiting: Bool) {
+        let found = results.rows, known = earlier
+        if rows.rows.isEmpty {
+            readsText = !results.hasNames
+            opensAt = results.channels.isEmpty && results.airing.isEmpty ? results.later.first?.program?.start : nil
+        }
+        sharedNames = results.sharedNames
+        take(LiveChannelPage(channels: found, total: taken + found.count), limit: found.count)
+        next = taken
+        earlier = rows.rows.isEmpty ? known : nil
+        if rows.rows.isEmpty, isWaiting { phase = .loading }
+        loadNext()
+    }
+
+    /// A channel's name, with its country when a search found another of that name.
+    public func title(of channel: LiveChannel) -> String { sharedNames.contains(channel.name) ? channel.nameWithCountry : channel.name }
+
+    /// Whether a program is what the viewer looks for.
+    public func isMatch(_ program: LiveProgram) -> Bool {
+        guard let query else { return false }
+        return [program.name, program.episodeTitle, readsText ? program.overview : nil].contains { $0.flatMap { query.fit($0) } != nil }
     }
 
     public func channel(at index: Int) -> LiveChannel? {
@@ -209,6 +258,8 @@ public final class LiveGuideStore {
 
     /// Loads the group again and keeps the old rows until the new ones are as many.
     public func reload() async {
+        // the rows of a search are nobody's list.
+        if isSearch { return await relist() }
         generation += 1
         let mine = generation
         readAt = .now

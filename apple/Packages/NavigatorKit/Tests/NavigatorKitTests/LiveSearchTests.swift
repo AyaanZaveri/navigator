@@ -364,6 +364,80 @@ struct LiveSearchStoreTests {
     }
 }
 
+@MainActor
+struct LiveGuideFilterTests {
+    private func until(_ condition: () -> Bool) async {
+        for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    /// A model whose index has every channel, with programs that start `from` hours from now.
+    private func model(_ programs: [(name: String, from: Double, to: Double, channel: String)]) async throws -> LiveTVModel {
+        let clock = Date.now
+        let channels = ["ESPN", "TNT", "TBS", "Bravo"].enumerated().map { place, name in
+            var channel = LiveChannel(id: "\(place + 1)", name: "US: \(name)")
+            channel.airs = true
+            return channel
+        }
+        let server = Server(channels, programs: programs.map {
+            LiveProgram(id: "\($0.channel)-\($0.name)", channelID: $0.channel, name: $0.name, start: clock.addingTimeInterval($0.from * 3600), end: clock.addingTimeInterval($0.to * 3600))
+        })
+        let defaults = try #require(UserDefaults(suiteName: "guide-filter-\(UUID().uuidString)"))
+        let model = LiveTVModel(source: server, accountKey: "test", defaults: defaults)
+        await model.start()
+        await model.prepareSearch(opened: true)
+        await model.finder.index.wait()
+        return model
+    }
+
+    private func names(_ guide: LiveGuideStore?) -> [String] {
+        (0..<(guide?.total ?? 0)).compactMap { guide?.channel(at: $0)?.name }
+    }
+
+    @Test func aSearchLeavesWhatFitsInTheGuide() async throws {
+        let model = try await model([("ESPN Special", -1, 1, "2"), ("Movie", -1, 1, "3"), ("ESPN Classics", 3, 4, "4")])
+        #expect(model.found == nil)
+        let task = Task { await model.filterGuide("espn") }
+        await until { model.found != nil }
+        let found = try #require(model.found)
+        // the channel, what is on now, and what comes later.
+        #expect(names(found) == ["US: ESPN", "US: TNT", "US: Bravo"])
+        #expect(found.phase == .loaded)
+        #expect(found.opensAt == nil)
+        // what is on is there before any schedule.
+        let special = try #require(found.program(on: "2", at: .now))
+        #expect(special.name == "ESPN Special" && found.isMatch(special))
+        #expect(!found.isMatch(LiveProgram(id: "x", channelID: "3", name: "Movie", start: .now, end: .now)))
+        // the search in the search tab has nothing to do with it.
+        #expect(model.finder.results.isEmpty)
+        // the server's answer has the same channels, so the guide on screen stays.
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.found === found)
+        task.cancel()
+        await model.filterGuide("")
+        #expect(model.found == nil)
+        #expect(names(model.guide).count == 4)
+    }
+
+    @Test func aGuideWithOnlyLaterProgramsOpensAtTheFirst() async throws {
+        let model = try await model([("News", -1, 1, "2"), ("Jeopardy!", 5, 6, "2"), ("Jeopardy!", 7, 8, "3")])
+        let task = Task { await model.filterGuide("jeopardy") }
+        await until { model.found != nil }
+        let found = try #require(model.found)
+        #expect(names(found) == ["US: TNT", "US: TBS"])
+        #expect(abs(try #require(found.opensAt).timeIntervalSinceNow - 5 * 3600) < 60)
+        task.cancel()
+    }
+
+    @Test func aSearchWithoutAnAnswerLeavesAnEmptyGuide() async throws {
+        let model = try await model([])
+        let task = Task { await model.filterGuide("nothing") }
+        await until { model.found != nil }
+        #expect(model.found?.total == 0)
+        #expect(model.found?.phase == .loaded)
+        task.cancel()
+    }
+}
+
 /// How long a search takes in the list and the guide of a real provider, for a machine that has them.
 struct LiveSearchSpeedTests {
     static let folder = ProcessInfo.processInfo.environment["NAVIGATOR_LIVE_SAMPLE"].map { URL(filePath: $0) }

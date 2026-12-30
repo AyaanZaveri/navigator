@@ -21,6 +21,11 @@ public final class LiveTVModel {
 
     /// Channels and programs in Search.
     public let finder: LiveSearchStore
+    /// The guide with only what the viewer looks for in this tab. Nil without a search.
+    public private(set) var found: LiveGuideStore?
+    /// Its own answer, so that a search here leaves the one in Search as it was.
+    @ObservationIgnored private let guideFinder: LiveSearchStore
+    @ObservationIgnored private var foundTerm = ""
 
     public let source: any LiveTVSource
     @ObservationIgnored private let defaults: UserDefaults
@@ -61,6 +66,7 @@ public final class LiveTVModel {
                 guideLife: Duration = .seconds(600), index: LiveSearchIndex? = nil) {
         self.source = source
         finder = LiveSearchStore(source: source, index: index ?? LiveSearchIndex(source: source))
+        guideFinder = LiveSearchStore(source: source, index: finder.index)
         self.closingTime = closingTime
         self.guideLife = guideLife
         pictures = defaults.data(forKey: "livetv.pictures.\(accountKey)").flatMap { try? JSONDecoder().decode([String: PlayerVideoFacts].self, from: $0) } ?? [:]
@@ -206,6 +212,21 @@ public final class LiveTVModel {
     /// Finds channels and programs for as long as its task runs.
     public func search(_ term: String) async {
         await finder.search(term, hidden: hiddenGroups, favorites: Set(favorites.map(\.identity)))
+    }
+
+    /// Leaves in the guide only what fits, for as long as its task runs. An
+    /// empty search gives the whole guide back.
+    public func filterGuide(_ term: String) async {
+        guideFinder.changed = { [weak self] in self?.showFound() }
+        await guideFinder.search(term, hidden: hiddenGroups, favorites: Set(favorites.map(\.identity)))
+    }
+
+    private func showFound() {
+        let results = guideFinder.results, isWaiting = guideFinder.isWaiting
+        guard !results.term.isEmpty else { return found = nil }
+        if let found, foundTerm == results.term { return found.add(results, isWaiting: isWaiting) }
+        foundTerm = results.term
+        found = LiveGuideStore(found: results, isWaiting: isWaiting, source: source, after: found ?? guide)
     }
 
     /// Gets the search ready: all of it when the viewer is about to use it,
@@ -448,6 +469,7 @@ public final class LiveTVModel {
         await finder.index.relist()
         async let favorites: Void = refreshFavorites()
         await guide.relist()
+        await found?.relist()
         await favorites
     }
 
@@ -480,7 +502,7 @@ public final class LiveTVModel {
     }
 
     private func mark(_ favorite: Bool, _ ids: [String]) {
-        for guide in [guide] + kept { for id in ids { guide.setFavorite(favorite, channelID: id) } }
+        for guide in [guide, found].compactMap(\.self) + kept { for id in ids { guide.setFavorite(favorite, channelID: id) } }
     }
 
     private func apply(_ favorite: Bool, _ channel: LiveChannel, _ ids: [String]) {

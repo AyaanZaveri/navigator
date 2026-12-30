@@ -533,6 +533,14 @@ The title, the groups and the times stay, and the rows run under them
 (`PinnedOnTop`). They dissolve there, as results do under Search's field, so
 the guide has no line under the times.
 
+A search in this tab filters the guide itself. The field takes the place of the
+group chips, 44 points tall with a round close button beside it, so the times
+and the rows do not move. Each letter swaps the rows at once, with no dissolve:
+a fade on every key would never end. The rows keep everything they have in the
+guide. A later program that fits has the full color of its row and the semibold
+title, as the one that is on has. If nothing before it fits, the guide opens at
+its time, and the header has its Now button.
+
 The live player opens from the selected row. The guide fades to the channel's
 color at 40% over black while the phone turns. Once the phone settles, the
 controls fade in and the channel's color brightens toward the bottom of the

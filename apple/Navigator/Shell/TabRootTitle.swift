@@ -248,9 +248,10 @@ struct TabRootCollapsedKey: PreferenceKey {
 }
 
 extension View {
-    /// Names a tab root. A phone also shows the title on the bar.
-    func tabRootTitle(_ title: String) -> some View {
-        modifier(TabRootTitleHost(title: title))
+    /// Names a tab root. A phone also shows the title on the bar. `buttons`
+    /// is how many of its own the page puts beside the account pill on iPad.
+    func tabRootTitle(_ title: String, buttons: Int = 1) -> some View {
+        modifier(TabRootTitleHost(title: title, buttons: buttons))
     }
 
     /// Tells the tab root title whether this scroll view has left the top.
@@ -261,6 +262,7 @@ extension View {
 
 private struct TabRootTitleHost: ViewModifier {
     let title: String
+    let buttons: Int
     @State private var collapsed = false
     @State private var width: CGFloat = 0
     // The five tabs measure 432 points at the default text size on iPadOS 27.
@@ -270,11 +272,11 @@ private struct TabRootTitleHost: ViewModifier {
     func body(content: Content) -> some View {
         // every tab root lays out with the poster grid's gutter.
         let gutter = PosterGridLayout(metrics: LayoutMetrics(size: CGSize(width: width, height: 0)), textScale: 1).gutter
-        // Allow for View options or Channel groups, Ask and Account, with
-        // one gap between the glass shapes and another next to the tabs.
+        // Allow for the page's buttons, Ask and Account, with a gap between
+        // the glass shapes and another next to the tabs.
         let tabWidth = 432 * max(1, tabScale)
         let room = (width - tabWidth) / 2 - gutter
-        let split = room < 3 * TabRootBar.rowHeight + 2 * Spacing.m
+        let split = room < CGFloat(buttons + 2) * TabRootBar.rowHeight + CGFloat(buttons + 1) * Spacing.m
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onPreferenceChange(TabRootCollapsedKey.self) { collapsed = $0 }
