@@ -126,7 +126,8 @@ struct StartupCacheTests {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let old = root.appending(path: "Caches/Startup")
-        let kept = root.appending(path: "Support/Startup")
+        // the space matters: the app's own folder has one, and a path that encodes it finds nothing.
+        let kept = root.appending(path: "Application Support/Startup")
         let title = CatalogTitle(id: "tt1", kind: .movie, name: "Title")
         let saved = LibraryHomeContent(featured: [CatalogEntry(title: title, libraryItemID: "id")])
         try await StartupCache(directory: old).saveHome(saved, scope: .publicDiscovery)
@@ -138,6 +139,10 @@ struct StartupCacheTests {
         try await StartupCache(directory: old).saveHome(LibraryHomeContent(), scope: .publicDiscovery)
         StartupCache.move(from: old, to: kept)
         #expect(await StartupCache(directory: kept).home(scope: .publicDiscovery) == saved)
+        // signing out leaves nothing of it.
+        try await StartupCache(directory: kept).clearHome(scope: .publicDiscovery)
+        #expect(await StartupCache(directory: kept).home(scope: .publicDiscovery) == nil)
+        #expect(try FileManager.default.contentsOfDirectory(at: kept, includingPropertiesForKeys: nil).isEmpty)
     }
 
     @Test func filesTooOldToUseAreDeleted() async throws {

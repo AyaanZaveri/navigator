@@ -255,7 +255,7 @@ public actor StartupCache {
     /// failure only means one slower launch.
     static func move(from previous: URL, to directory: URL) {
         let files = FileManager.default
-        guard !files.fileExists(atPath: directory.path()) else { return }
+        guard !files.fileExists(atPath: directory.path(percentEncoded: false)) else { return }
         try? files.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
         if (try? files.moveItem(at: previous, to: directory)) == nil {
             try? files.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -270,7 +270,7 @@ public actor StartupCache {
     /// Removes the saved Home and the other tabs' first screens.
     public func clearHome(scope: Scope) throws {
         let key = try key(for: scope)
-        guard FileManager.default.fileExists(atPath: directory.path()) else { return }
+        guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) else { return }
         for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             where file.lastPathComponent.hasPrefix("home-\(key)-") || file.lastPathComponent.hasPrefix("screen-\(key)-") {
             try FileManager.default.removeItem(at: file)
@@ -331,8 +331,9 @@ public actor StartupCache {
         return directory.appending(path: "\(name)-\(hash)-\(revision).json")
     }
 
+    // the folder is in "Application Support": an encoded path turns that space into %20, and no file is found there.
     private func read<Value: Decodable>(_ url: URL?, limit: Int = StartupCache.maxFileBytes) -> Value? {
-        guard let url, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path()),
+        guard let url, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
               let length = attributes[.size] as? NSNumber, length.intValue <= limit,
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Value.self, from: data)
