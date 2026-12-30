@@ -11,6 +11,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -52,6 +53,16 @@ private class GuideServer(val count: Int = 150, private val airing: LiveProgram?
   /** Holds back every page but the first. */
   var holdsPages = false
 
+  /** Holds back the first page too. */
+  var holdsFirst = false
+
+  /** How many first pages fail. */
+  var failures = 0
+
+  /** The channels of the last visit. */
+  var kept = listOf<LiveChannel>()
+  val saves = mutableListOf<List<String>>()
+
   override suspend fun hasLiveTV(): Boolean = true
 
   override suspend fun liveGroups(): List<LiveChannelGroup> = emptyList()
@@ -62,9 +73,20 @@ private class GuideServer(val count: Int = 150, private val airing: LiveProgram?
 
   override suspend fun liveOrigin(channelID: String): LiveOrigin? = null
 
+  override suspend fun savedLiveChannels(group: LiveChannelGroup): List<LiveChannel> = kept
+
+  override suspend fun saveLiveChannels(channels: List<LiveChannel>, group: LiveChannelGroup) {
+    saves.add(channels.map { it.id })
+  }
+
   override suspend fun liveChannels(group: LiveChannelGroup, startIndex: Int, limit: Int): LiveChannelPage {
     pageStarts.add(startIndex)
     while (holdsPages && startIndex > 0) delay(2)
+    while (holdsFirst) delay(2)
+    if (failures > 0) {
+      failures -= 1
+      throw UnknownHostException("away")
+    }
     val all = list ?: (0 until count).map { LiveChannel(id = "c$it", name = "Channel $it", current = airing?.copy(channelID = "c$it")) }
     return LiveChannelPage(channels = all.drop(startIndex).take(limit), total = all.size)
   }
@@ -117,6 +139,59 @@ class LiveGuideStoreTests {
   private fun LiveGuideStore.isLoading(row: Int, from: Double = 0.0, to: Double = 24.0): Boolean {
     val channel = channel(at = row) ?: return true
     return blocks(channel, from = at(from), to = at(to)).any { it.content == LiveGuideBlock.Content.Loading }
+  }
+
+  private fun program(name: String, from: Double, to: Double): LiveProgram {
+    val now = Instant.now()
+    return LiveProgram(
+      id = name, channelID = "", name = name,
+      start = now.plusSeconds((from * 3600).toLong()), end = now.plusSeconds((to * 3600).toLong()),
+    )
+  }
+
+  @Test
+  fun `the last visits channels show until the server answers`() = runTest {
+    val server = GuideServer(count = 90, airing = program("New", from = -1.0, to = 1.0))
+    server.kept = listOf(
+      LiveChannel(id = "c1", name = "Channel 1", current = program("Old", from = -1.0, to = 1.0)),
+      LiveChannel(id = "gone", name = "Gone", current = program("Over", from = -2.0, to = -1.0)),
+    )
+    server.holdsFirst = true
+    val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope)
+    val load = launch { store.start() }
+    until { store.total.value != null }
+    assertEquals(2, store.total.value)
+    assertEquals(LiveGuideStore.Phase.loaded, store.phase.value)
+    assertEquals("Old", store.program(on = "c1", at = Instant.now())?.name)
+    // it ended while the app was closed.
+    assertNull(store.program(on = "gone", at = Instant.now().minusSeconds(5400)))
+    // the rows need not wait for the channels to ask for their schedules.
+    store.show(rows = 0 until 2, from = Instant.now())
+    until { server.asks.isNotEmpty() }
+    assertEquals(listOf(listOf("c1", "gone")), server.asks)
+    server.holdsFirst = false
+    load.join()
+    assertEquals("c0", store.channel(at = 0)?.id)
+    assertTrue((0 until 90).none { store.channel(at = it)?.id == "gone" })
+    until { server.saves.isNotEmpty() }
+    assertEquals(listOf((0 until 60).map { "c$it" }), server.saves)
+  }
+
+  @Test
+  fun `a server that is away keeps the last visits channels`() = runTest {
+    val server = GuideServer(count = 3)
+    server.kept = listOf(LiveChannel(id = "old", name = "Old"))
+    server.failures = 3
+    val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope)
+    store.waits = LiveGuideStore.Waits(rests = listOf(50.milliseconds))
+    store.start()
+    // the file can be read before or after the request has failed.
+    until { store.total.value != null }
+    assertEquals(LiveGuideStore.Phase.loaded, store.phase.value)
+    assertEquals("old", store.channel(at = 0)?.id)
+    until { store.total.value == 3 }
+    assertEquals("c0", store.channel(at = 0)?.id)
+    assertEquals(3, store.total.value)
   }
 
   @Test

@@ -162,6 +162,78 @@ class StartupCacheTests {
   }
 
   @Test
+  fun `the saved home moves out of the caches folder once`() = runTest {
+    val root = temporaryDirectory()
+    try {
+      val old = File(root, "caches/Startup")
+      val kept = File(root, "support/Startup")
+      val title = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Title")
+      val saved = LibraryHomeContent(featured = listOf(CatalogEntry(title = title, libraryItemID = "id")))
+      StartupCache(directory = old).saveHome(saved, scope = scope("A"))
+      StartupCache.move(old, kept)
+      assertEquals(saved, StartupCache(directory = kept).home(scope = scope("A")))
+      assertFalse(old.exists())
+      // a folder left behind by an older version never replaces the newer files.
+      StartupCache(directory = old).saveHome(LibraryHomeContent(), scope = scope("A"))
+      StartupCache.move(old, kept)
+      assertEquals(saved, StartupCache(directory = kept).home(scope = scope("A")))
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `files too old to use are deleted`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      directory.mkdirs()
+      val old = System.currentTimeMillis() - (StartupCache.maxAge * 1_000).toLong() - 60_000
+      for (name in listOf("home-gone-0.json", "titles-gone-0.json", CardArtworkCache.fileName)) {
+        File(directory, name).apply { writeText("[]") }.setLastModified(old)
+      }
+      File(directory, "home-recent-0.json").writeText("[]")
+      val details = TitleDetails(
+        catalog = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "a"),
+        item = MediaItem(id = "a", kind = MediaKind.movie, name = "a"),
+      )
+      StartupCache(directory = directory).saveLibraryTitle(LibraryTitleSnapshot(details = details), id = "a", scope = scope("A"))
+      val names = directory.listFiles().orEmpty().map { it.name }
+      assertEquals(3, names.size)
+      assertTrue("home-recent-0.json" in names)
+      // it keeps its entries for longer than the others and drops the old ones itself.
+      assertTrue(CardArtworkCache.fileName in names)
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `a home too large to save whole keeps its catalog setting`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val movies = (0 until 60_000).associate { "tt$it" to "library-item-$it" }
+      val title = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Title")
+      val content = LibraryHomeContent(
+        featured = listOf(CatalogEntry(title = title, libraryItemID = "id")),
+        index = JellyfinLibraryIndex(movies = movies, updatedAt = Instant.now()),
+      )
+      cache.saveHomeRecord(
+        StartupCache.HomeRecord(
+          scope = StartupCache.Scope.publicDiscovery, revision = 0, updatedAt = Instant.now(), content = content,
+          hiddenEpisodeIDs = emptyList(), libraryOnly = false,
+        ),
+      )
+      val saved = assertNotNull(cache.homeRecord(StartupCache.Scope.publicDiscovery, titleRevision = 0))
+      assertEquals(content.featured, saved.content.featured)
+      assertNull(saved.content.index)
+      assertEquals(false, saved.libraryOnly)
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
   fun `a cards copy does not pass for a whole page`() {
     val card = CatalogTitle(
       id = "tt1", kind = CatalogKind.movie, name = "Movie", overview = "Overview", backdrop = "https://image.tmdb.org/t/p/original/a.jpg",
@@ -169,5 +241,68 @@ class StartupCacheTests {
     assertFalse(card.fillsPage)
     assertTrue(card.copy(castNames = listOf("Actor")).fillsPage)
     assertFalse(card.copy(kind = CatalogKind.series, castNames = listOf("Actor")).fillsPage)
+  }
+
+  @Test
+  fun `the library opens with what it showed the last time`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val account = scope("A")
+      val views = listOf(LibraryView(id = "lib", name = "Movies", kind = LibraryKind.movies))
+      val query = LibraryQuery(libraryID = "lib", filters = LibraryFilters(genres = listOf("Drama"), decades = listOf(1990)))
+      val page = LibraryPage(
+        items = listOf(
+          LibraryGridItem(
+            id = "a", kind = CatalogKind.movie, name = "The Movie", sortName = "movie", year = 1999, communityRating = 7.5,
+            imdbID = "tt1", image = ImageRef(itemID = "a", kind = ImageRef.Kind.primary, tag = "tag"), progress = 0.5,
+            runTimeTicks = 60_000_000_000, positionTicks = 30_000_000_000,
+          ),
+          LibraryGridItem(id = "b", kind = CatalogKind.movie, name = "Box", isBoxSet = true, titleCount = 3),
+        ),
+        total = 500,
+      )
+      cache.saveLibraryViews(views, account)
+      cache.saveLibraryPage(page, query, account)
+      assertEquals(views, cache.libraryViews(account))
+      assertEquals(page, cache.libraryPage(query, account))
+      // another sort is another list, and another account never sees it.
+      assertNull(cache.libraryPage(query.copy(sort = LibrarySort.dateAdded), account))
+      assertNull(cache.libraryPage(query, scope("B")))
+      assertNull(cache.libraryPage(query, account, now = Instant.now().plusSeconds(StartupCache.maxAge.toLong() + 60)))
+      // signing out clears it with the saved home.
+      cache.clearHome(account)
+      assertNull(cache.libraryViews(account))
+      assertNull(cache.libraryPage(query, account))
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `the guide opens with the channels it had the last time`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val account = scope("A")
+      val news = LiveChannelGroup.Named("NEWS")
+      val program = LiveProgram(
+        id = "p", channelID = "1", name = "News", episodeTitle = "Tonight", overview = "The day.",
+        start = Instant.ofEpochSecond(1_800_000_000), end = Instant.ofEpochSecond(1_800_003_600),
+      )
+      val listed = LiveChannel(
+        id = "1", name = "CA | News One [HD]", number = "4", logo = ImageRef(itemID = "1", kind = ImageRef.Kind.primary, tag = "t"),
+        isFavorite = true, current = program, group = "NEWS",
+      )
+      val quiet = LiveChannel(id = "2", name = "Quiet")
+      cache.saveLiveChannels(listOf(listed.copy(name = "News One"), quiet), news, account)
+      // the server's name comes back, since the viewer can choose another source of names.
+      assertEquals(listOf(listed, quiet), cache.liveChannels(news, account))
+      assertTrue(cache.liveChannels(LiveChannelGroup.All, account).isEmpty())
+      cache.clearHome(account)
+      assertTrue(cache.liveChannels(news, account).isEmpty())
+    } finally {
+      directory.deleteRecursively()
+    }
   }
 }

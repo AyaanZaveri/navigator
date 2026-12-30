@@ -45,6 +45,8 @@ public enum LibraryPaging {
 ///   stops, so they are there when it settles.
 /// - `reset(_:)` starts a new query. Every load carries the query's
 ///   generation, and a result from an older generation is dropped.
+/// - With `saved`, the first page a query had the last time shows until the
+///   server's one takes its place.
 ///
 /// Loaded pages stay in memory, which is about 3 MB for 10,000 titles.
 @MainActor
@@ -59,6 +61,18 @@ public final class LibraryPageStore {
 
     public typealias Fetch = @Sendable (LibraryQuery, _ startIndex: Int, _ limit: Int) async throws -> LibraryPage
 
+    /// Where first pages are kept between visits.
+    public struct Saved: Sendable {
+        let read: @Sendable (LibraryQuery) async -> LibraryPage?
+        let write: @Sendable (LibraryPage, LibraryQuery) async -> Void
+
+        public init(read: @escaping @Sendable (LibraryQuery) async -> LibraryPage?,
+                    write: @escaping @Sendable (LibraryPage, LibraryQuery) async -> Void) {
+            self.read = read
+            self.write = write
+        }
+    }
+
     public private(set) var query: LibraryQuery?
     public private(set) var phase: Phase = .idle
     /// The match count, from the first page.
@@ -71,6 +85,7 @@ public final class LibraryPageStore {
     /// Pages loading at once. More would queue behind the visible ones.
     public let maxConcurrentPages: Int
     @ObservationIgnored private let fetch: Fetch
+    @ObservationIgnored private let saved: Saved?
     @ObservationIgnored private var tasks: [Int: Loading] = [:]
     @ObservationIgnored private var nextLoadingID = 0
     @ObservationIgnored private var failures: [Int: Int] = [:]
@@ -79,9 +94,10 @@ public final class LibraryPageStore {
     @ObservationIgnored private var visible: Range<Int> = 0..<0
     @ObservationIgnored private var firstPage: Task<Void, Never>?
 
-    public init(pageSize: Int = LibraryQuery.pageSize, maxConcurrentPages: Int = 4, fetch: @escaping Fetch) {
+    public init(pageSize: Int = LibraryQuery.pageSize, maxConcurrentPages: Int = 4, saved: Saved? = nil, fetch: @escaping Fetch) {
         self.pageSize = pageSize
         self.maxConcurrentPages = maxConcurrentPages
+        self.saved = saved
         self.fetch = fetch
     }
 
@@ -142,6 +158,7 @@ public final class LibraryPageStore {
             total = page.total
             phase = .loaded
             schedule()
+            remember(page, for: query)
         } catch {
             guard generation == self.generation, !(error is CancellationError) else { return }
             phase = .failed(error.localizedDescription)
@@ -206,13 +223,32 @@ public final class LibraryPageStore {
                 self.total = page.total
                 self.phase = .loaded
                 self.schedule()
+                self.remember(page, for: query)
             } catch {
                 guard generation == self.generation, !Task.isCancelled, !(error is CancellationError) else { return }
                 self.phase = .failed(error.localizedDescription)
             }
         }
         firstPage = task
+        await showSaved(query)
         await task.value
+    }
+
+    /// Shows what the query had the last time, while the server's page is on its way.
+    private func showSaved(_ query: LibraryQuery) async {
+        let generation = generation
+        guard let saved, let page = await saved.read(query), !page.items.isEmpty else { return }
+        // the server was faster, or its answer was an error: then the saved titles are still better than none.
+        guard generation == self.generation, total == nil else { return }
+        pages[0] = page.items
+        total = page.total
+        if phase == .loading { phase = .loaded }
+        schedule()
+    }
+
+    private func remember(_ page: LibraryPage, for query: LibraryQuery) {
+        guard let saved else { return }
+        Task { await saved.write(page, query) }
     }
 
     private struct Loading {

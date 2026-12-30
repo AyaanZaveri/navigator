@@ -122,6 +122,66 @@ struct StartupCacheTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path()).count == 2)
     }
 
+    @Test func theSavedHomeMovesOutOfTheCachesFolderOnce() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appending(path: "Caches/Startup")
+        // the space matters: the app's own folder has one, and a path that encodes it finds nothing.
+        let kept = root.appending(path: "Application Support/Startup")
+        let title = CatalogTitle(id: "tt1", kind: .movie, name: "Title")
+        let saved = LibraryHomeContent(featured: [CatalogEntry(title: title, libraryItemID: "id")])
+        try await StartupCache(directory: old).saveHome(saved, scope: .publicDiscovery)
+        StartupCache.move(from: old, to: kept)
+        #expect(await StartupCache(directory: kept).home(scope: .publicDiscovery) == saved)
+        #expect(!FileManager.default.fileExists(atPath: old.path()))
+        #expect(try kept.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        // a folder left behind by an older version never replaces the newer files.
+        try await StartupCache(directory: old).saveHome(LibraryHomeContent(), scope: .publicDiscovery)
+        StartupCache.move(from: old, to: kept)
+        #expect(await StartupCache(directory: kept).home(scope: .publicDiscovery) == saved)
+        // signing out leaves nothing of it.
+        try await StartupCache(directory: kept).clearHome(scope: .publicDiscovery)
+        #expect(await StartupCache(directory: kept).home(scope: .publicDiscovery) == nil)
+        #expect(try FileManager.default.contentsOfDirectory(at: kept, includingPropertiesForKeys: nil).isEmpty)
+    }
+
+    @Test func filesTooOldToUseAreDeleted() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let old = Date.now.addingTimeInterval(-StartupCache.maxAge - 60)
+        for name in ["home-gone-0.json", "titles-gone-0.json", CardArtworkCache.fileName] {
+            let file = directory.appending(path: name)
+            try Data("[]".utf8).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path())
+        }
+        try Data("[]".utf8).write(to: directory.appending(path: "home-recent-0.json"))
+        let details = TitleDetails(catalog: CatalogTitle(id: "tt1", kind: .movie, name: "a"),
+                                   item: MediaItem(id: "a", kind: .movie, name: "a"))
+        try await StartupCache(directory: directory).saveLibraryTitle(.init(details: details), id: "a", scope: .publicDiscovery)
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path())
+        #expect(names.count == 3)
+        #expect(names.contains("home-recent-0.json"))
+        // it keeps its entries for longer than the others and drops the old ones itself.
+        #expect(names.contains(CardArtworkCache.fileName))
+    }
+
+    @Test func aHomeTooLargeToSaveWholeKeepsItsCatalogSetting() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let movies = Dictionary(uniqueKeysWithValues: (0..<60_000).map { ("tt\($0)", "library-item-\($0)") })
+        let title = CatalogTitle(id: "tt1", kind: .movie, name: "Title")
+        let content = LibraryHomeContent(featured: [CatalogEntry(title: title, libraryItemID: "id")],
+                                         index: JellyfinLibraryIndex(movies: movies, updatedAt: .now))
+        try await cache.saveHomeRecord(.init(scope: .publicDiscovery, revision: 0, updatedAt: .now, content: content,
+                                             hiddenEpisodeIDs: [], libraryOnly: false))
+        let saved = try #require(await cache.homeRecord(scope: .publicDiscovery, titleRevision: 0))
+        #expect(saved.content.featured == content.featured)
+        #expect(saved.content.index == nil)
+        #expect(saved.libraryOnly == false)
+    }
+
     @Test func aCardsCopyDoesNotPassForAWholePage() {
         var title = CatalogTitle(id: "tt1", kind: .movie, name: "Movie")
         title.overview = "Overview"
@@ -134,5 +194,59 @@ struct StartupCacheTests {
         show.backdrop = title.backdrop
         show.castNames = ["Actor"]
         #expect(!show.fillsPage)
+    }
+
+    @Test func theLibraryOpensWithWhatItShowedTheLastTime() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let url = try #require(URL(string: "https://library.example.test"))
+        func scope(_ user: String) -> StartupCache.Scope {
+            StartupCache.Scope(session: StoredSession(server: url, serverName: nil, userID: user, userName: user,
+                                                      accessToken: "token", deviceID: "device"))
+        }
+        let account = scope("A")
+        let other = scope("B")
+        let views = [LibraryView(id: "lib", name: "Movies", kind: .movies)]
+        let query = LibraryQuery(libraryID: "lib", filters: LibraryFilters(genres: ["Drama"], decades: [1990]))
+        let page = LibraryPage(items: [
+            LibraryGridItem(id: "a", kind: .movie, name: "The Movie", sortName: "movie", year: 1999, communityRating: 7.5,
+                            imdbID: "tt1", image: ImageRef(itemID: "a", kind: .primary, tag: "tag"), progress: 0.5,
+                            runTimeTicks: 60_000_000_000, positionTicks: 30_000_000_000),
+            LibraryGridItem(id: "b", kind: .movie, name: "Box", isBoxSet: true, titleCount: 3)
+        ], total: 500)
+        try await cache.saveLibraryViews(views, scope: account)
+        try await cache.saveLibraryPage(page, for: query, scope: account)
+        #expect(await cache.libraryViews(scope: account) == views)
+        #expect(await cache.libraryPage(query, scope: account) == page)
+        // another sort is another list, and another account never sees it.
+        var byDate = query
+        byDate.sort = .dateAdded
+        #expect(await cache.libraryPage(byDate, scope: account) == nil)
+        #expect(await cache.libraryPage(query, scope: other) == nil)
+        #expect(await cache.libraryPage(query, scope: account, now: .now.addingTimeInterval(StartupCache.maxAge + 60)) == nil)
+        // signing out clears it with the saved home.
+        try await cache.clearHome(scope: account)
+        #expect(await cache.libraryViews(scope: account) == nil)
+        #expect(await cache.libraryPage(query, scope: account) == nil)
+    }
+
+    @Test func theGuideOpensWithTheChannelsItHadTheLastTime() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let program = LiveProgram(id: "p", channelID: "1", name: "News", episodeTitle: "Tonight", overview: "The day.",
+                                  start: Date(timeIntervalSince1970: 1_800_000_000), end: Date(timeIntervalSince1970: 1_800_003_600))
+        var renamed = LiveChannel(id: "1", name: "CA | News One [HD]", number: "4", logo: ImageRef(itemID: "1", kind: .primary, tag: "t"),
+                                  isFavorite: true, current: program, group: "NEWS")
+        let listed = renamed
+        renamed.name = "News One"
+        let quiet = LiveChannel(id: "2", name: "Quiet")
+        try await cache.saveLiveChannels([renamed, quiet], in: .named("NEWS"), scope: .publicDiscovery)
+        // the server's name comes back, since the viewer can choose another source of names.
+        #expect(await cache.liveChannels(in: .named("NEWS"), scope: .publicDiscovery) == [listed, quiet])
+        #expect(await cache.liveChannels(in: .all, scope: .publicDiscovery).isEmpty)
+        try await cache.clearHome(scope: .publicDiscovery)
+        #expect(await cache.liveChannels(in: .named("NEWS"), scope: .publicDiscovery).isEmpty)
     }
 }

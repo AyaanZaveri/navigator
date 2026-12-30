@@ -90,4 +90,6 @@ public final class LiveListings: LiveTVSource {
     public func setLiveFavorite(_ favorite: Bool, channelID: String) async throws { try await server.setLiveFavorite(favorite, channelID: channelID) }
     public func searchLiveChannels(_ term: String) async throws -> [LiveChannel] { try await server.searchLiveChannels(term) }
     public func liveOrigin(channelID: String) async throws -> LiveOrigin? { try await server.liveOrigin(channelID: channelID) }
+    public func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel] { await server.savedLiveChannels(in: group) }
+    public func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async { await server.saveLiveChannels(channels, in: group) }
 }

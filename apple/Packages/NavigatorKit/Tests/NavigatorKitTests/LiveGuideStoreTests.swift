@@ -31,6 +31,13 @@ private actor GuideServer: LiveTVSource {
     private var list: [LiveChannel]?
     /// Holds back every page but the first.
     private var holdsPages = false
+    /// Holds back the first page too.
+    private var holdsFirst = false
+    /// How many first pages fail.
+    private var failures = 0
+    /// The channels of the last visit.
+    private var kept: [LiveChannel] = []
+    var saves: [[String]] = []
 
     init(count: Int = 150, airing: LiveProgram? = nil) {
         self.count = count
@@ -39,6 +46,9 @@ private actor GuideServer: LiveTVSource {
 
     func hold(_ holds: Bool) { self.holds = holds }
     func holdPages(_ holds: Bool) { holdsPages = holds }
+    func holdFirst(_ holds: Bool) { holdsFirst = holds }
+    func failFirst(_ times: Int) { failures = times }
+    func keep(_ channels: [LiveChannel]) { kept = channels }
     func answer(with channels: [LiveChannel]) { list = channels }
     func breakRequests(with ids: Set<String>) { broken = ids }
     func goDown(_ isDown: Bool) { self.isDown = isDown }
@@ -49,10 +59,17 @@ private actor GuideServer: LiveTVSource {
     func hasLiveTV() async throws -> Bool { true }
     func liveGroups() async throws -> [LiveChannelGroup] { [] }
     func setLiveFavorite(_ favorite: Bool, channelID: String) async throws {}
+    func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel] { kept }
+    func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async { saves.append(channels.map(\.id)) }
 
     func liveChannels(in group: LiveChannelGroup, startIndex: Int, limit: Int) async throws -> LiveChannelPage {
         pageStarts.append(startIndex)
         while holdsPages, startIndex > 0 { try await Task.sleep(for: .milliseconds(2)) }
+        while holdsFirst { try await Task.sleep(for: .milliseconds(2)) }
+        if failures > 0 {
+            failures -= 1
+            throw URLError(.notConnectedToInternet)
+        }
         let all = list ?? (0..<count).map { LiveChannel(id: "c\($0)", name: "Channel \($0)", current: airing?.on("c\($0)")) }
         return LiveChannelPage(channels: Array(all.dropFirst(startIndex).prefix(limit)), total: all.count)
     }
@@ -103,6 +120,51 @@ struct LiveGuideStoreTests {
     private func isLoading(_ store: LiveGuideStore, _ row: Int, from: Double = 0, to: Double = 24) -> Bool {
         guard let channel = store.channel(at: row) else { return true }
         return store.blocks(for: channel, from: at(from), to: at(to)).contains { $0.content == .loading }
+    }
+
+    private func program(_ name: String, from: Double, to: Double) -> LiveProgram {
+        LiveProgram(id: name, channelID: "", name: name, start: .now.addingTimeInterval(from * 3600), end: .now.addingTimeInterval(to * 3600))
+    }
+
+    @Test func theLastVisitsChannelsShowUntilTheServerAnswers() async {
+        let server = GuideServer(count: 90, airing: program("New", from: -1, to: 1))
+        await server.keep([LiveChannel(id: "c1", name: "Channel 1", current: program("Old", from: -1, to: 1)),
+                           LiveChannel(id: "gone", name: "Gone", current: program("Over", from: -2, to: -1))])
+        await server.holdFirst(true)
+        let store = LiveGuideStore(group: .all, source: server)
+        let load = Task { await store.start() }
+        await until { store.total != nil }
+        #expect(store.total == 2)
+        #expect(store.phase == .loaded)
+        #expect(store.program(on: "c1", at: .now)?.name == "Old")
+        // it ended while the app was closed.
+        #expect(store.program(on: "gone", at: .now.addingTimeInterval(-5400)) == nil)
+        // the rows need not wait for the channels to ask for their schedules.
+        store.show(rows: 0..<2, from: .now)
+        await until { await !server.asks.isEmpty }
+        #expect(await server.asks == [["c1", "gone"]])
+        await server.holdFirst(false)
+        await load.value
+        #expect(store.channel(at: 0)?.id == "c0")
+        #expect(store.row(like: "id:gone") == nil && !(0..<90).contains { store.channel(at: $0)?.id == "gone" })
+        await until { await !server.saves.isEmpty }
+        #expect(await server.saves == [(0..<60).map { "c\($0)" }])
+    }
+
+    @Test func aServerThatIsAwayKeepsTheLastVisitsChannels() async {
+        let server = GuideServer(count: 3)
+        await server.keep([LiveChannel(id: "old", name: "Old")])
+        await server.failFirst(3)
+        let store = LiveGuideStore(group: .all, source: server)
+        store.waits.rests = [.milliseconds(50)]
+        await store.start()
+        // the file can be read before or after the request has failed.
+        await until { store.total != nil }
+        #expect(store.phase == .loaded)
+        #expect(store.channel(at: 0)?.id == "old")
+        await until { store.total == 3 }
+        #expect(store.channel(at: 0)?.id == "c0")
+        #expect(store.total == 3)
     }
 
     @Test func theWholeDayLoadsInOneRequest() async throws {

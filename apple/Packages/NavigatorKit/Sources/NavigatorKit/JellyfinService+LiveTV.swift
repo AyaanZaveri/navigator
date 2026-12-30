@@ -235,6 +235,15 @@ extension JellyfinService: LiveTVSource {
         return rows.compactMap(\.program)
     }
 
+    public func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel] {
+        await StartupCache.shared.liveChannels(in: group, scope: .init(session: session))
+    }
+
+    public func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async {
+        // a failed save only means the next launch waits for the server again.
+        try? await StartupCache.shared.saveLiveChannels(channels, in: group, scope: .init(session: session))
+    }
+
     public func setLiveFavorite(_ favorite: Bool, channelID: String) async throws {
         _ = try await setFavorite(favorite, itemID: channelID)
     }

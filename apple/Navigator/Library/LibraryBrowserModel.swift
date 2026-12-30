@@ -52,6 +52,9 @@ final class LibraryBrowserModel {
     @ObservationIgnored private let preferenceStore = LibraryPreferencesStore()
     /// False on Jellyfin 10.11.0 to 10.11.2, whatever the counts say.
     @ObservationIgnored private var versionAllowsLetters = true
+    /// The server has not named its libraries since the app started.
+    @ObservationIgnored private var needsViews = true
+    @ObservationIgnored private var versionTask: Task<Void, Never>?
     @ObservationIgnored private var lettersTask: Task<Void, Never>?
     @ObservationIgnored private var optionsTask: Task<Void, Never>?
     @ObservationIgnored private var queryTask: Task<Void, Never>?
@@ -63,7 +66,9 @@ final class LibraryBrowserModel {
         self.server = server
         self.only = only
         supportsNameBounds = LibraryPreferencesStore().honorsLetters(server: server) ?? true
-        store = LibraryPageStore { query, start, limit in try await source.libraryPage(query, startIndex: start, limit: limit) }
+        store = LibraryPageStore(saved: .init(read: { await source.savedLibraryPage($0) }, write: { await source.saveLibraryPage($0, for: $1) })) {
+            query, start, limit in try await source.libraryPage(query, startIndex: start, limit: limit)
+        }
     }
 
     var selectedView: LibraryView? { views.first { $0.id == selectedID } }
@@ -98,34 +103,60 @@ final class LibraryBrowserModel {
     // MARK: Loading
 
     /// Loads the libraries and opens the saved one, or the first real
-    /// library. A collection page opens its one view.
+    /// library. The libraries of the last visit show until the server
+    /// answers. A collection page opens its one view.
     func start() async {
-        guard viewsPhase != .loaded || views.isEmpty else { return }
+        guard needsViews else { return }
         if let only {
             // one fixed view: no chips and no library request.
+            needsViews = false
             views = [only]
             viewsPhase = .loaded
             select(only.id, remember: false)
             return
         }
-        viewsPhase = .loading
-        async let version = try? source.libraryServerVersion()
+        if views.isEmpty { viewsPhase = .loading }
+        checkVersion()
+        async let answer = source.libraryViews()
+        if views.isEmpty, let saved = await source.savedLibraryViews(), !saved.isEmpty { show(saved) }
         do {
-            let found = try await source.libraryViews()
-            if !LibraryLetterIndex.supportsNameBounds(serverVersion: await version ?? nil) {
-                versionAllowsLetters = false
-                markLettersUnsupported(save: true)
-            }
-            views = found
-            viewsPhase = .loaded
-            let saved = preferenceStore.selectedLibraryID(userID: userID)
-            // with nothing saved the first real library opens, not a merged chip, as before the chips existed.
-            if let view = found.first(where: { $0.id == saved }) ?? found.first(where: { !$0.isMerged }) ?? found.first {
-                select(view.id, remember: false)
-            }
+            let found = try await answer
+            needsViews = found.isEmpty
+            show(found)
+            await source.saveLibraryViews(found)
         } catch {
-            guard !Task.isCancelled else { return }
+            // the saved libraries stay, and the grid says when its titles do not load.
+            guard !Task.isCancelled, views.isEmpty else { return }
             viewsPhase = .failed
+        }
+    }
+
+    private func show(_ found: [LibraryView]) {
+        let before = query
+        views = found
+        viewsPhase = .loaded
+        if let selectedID, found.contains(where: { $0.id == selectedID }) {
+            // the chosen one stays, unless it is another kind of library by now.
+            if before != query { apply(resultChanged: true) }
+            return
+        }
+        selectedID = nil
+        let saved = preferenceStore.selectedLibraryID(userID: userID)
+        // with nothing saved the first real library opens, not a merged chip, as before the chips existed.
+        if let view = found.first(where: { $0.id == saved }) ?? found.first(where: { !$0.isMerged }) ?? found.first {
+            select(view.id, remember: false)
+        }
+    }
+
+    // the titles do not wait for this answer: only the letters need it, and the last visit's verdict
+    // already holds or drops their lane.
+    private func checkVersion() {
+        versionTask?.cancel()
+        versionTask = Task {
+            guard let version = try? await source.libraryServerVersion(), !Task.isCancelled,
+                  !LibraryLetterIndex.supportsNameBounds(serverVersion: version) else { return }
+            versionAllowsLetters = false
+            markLettersUnsupported(save: true)
         }
     }
 
@@ -162,6 +193,8 @@ final class LibraryBrowserModel {
             Task { await start() }
         } else {
             Task { await store.retry() }
+            // the chips are still those of the last visit.
+            if needsViews { Task { await start() } }
         }
     }
 

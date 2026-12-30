@@ -79,4 +79,10 @@ public class LiveListings internal constructor(
   override suspend fun searchLiveChannels(term: String): List<LiveChannel> = server.searchLiveChannels(term)
 
   override suspend fun liveOrigin(channelID: String): LiveOrigin? = server.liveOrigin(channelID)
+
+  override suspend fun savedLiveChannels(group: LiveChannelGroup): List<LiveChannel> = server.savedLiveChannels(group)
+
+  override suspend fun saveLiveChannels(channels: List<LiveChannel>, group: LiveChannelGroup) {
+    server.saveLiveChannels(channels, group)
+  }
 }

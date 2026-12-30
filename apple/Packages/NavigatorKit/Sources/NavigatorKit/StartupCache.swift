@@ -47,7 +47,15 @@ public actor StartupCache {
         }
     }
 
-    public static let shared = StartupCache(directory: URL.cachesDirectory.appending(path: "Navigator/Startup"))
+    public static let shared = StartupCache(directory: sharedDirectory)
+    /// Where the app keeps the saved Home, titles and card art.
+    // not caches: ios empties that folder while storage is low, and then each launch had no saved
+    // home to draw and showed the skeleton until the server had answered.
+    static let sharedDirectory: URL = {
+        let directory = URL.applicationSupportDirectory.appending(path: "Navigator/Startup", directoryHint: .isDirectory)
+        move(from: URL.cachesDirectory.appending(path: "Navigator/Startup", directoryHint: .isDirectory), to: directory)
+        return directory
+    }()
     public static let maxAge: TimeInterval = 7 * 24 * 60 * 60
 
     private enum CacheError: Error { case entryTooLarge }
@@ -95,8 +103,9 @@ public actor StartupCache {
         } catch CacheError.entryTooLarge {
             var compact = record.content
             compact.index = nil
+            // without the setting the rows were saved under, the next launch would not use them.
             try write(HomeRecord(scope: record.scope, revision: record.revision, updatedAt: record.updatedAt,
-                                 content: compact, hiddenEpisodeIDs: record.hiddenEpisodeIDs), to: url)
+                                 content: compact, hiddenEpisodeIDs: record.hiddenEpisodeIDs, libraryOnly: record.libraryOnly), to: url)
         }
     }
 
@@ -195,24 +204,75 @@ public actor StartupCache {
 
     private static let libraryTitlePrefix = "library-title-"
 
-    /// Deletes the oldest pages past the limit, and the single file older
-    /// versions kept every page in.
+    /// What a tab showed first the last time, so it opens with that and not
+    /// with a skeleton while the server answers. `name` says which list.
+    // one place for every such list, so a new tab gets the age limit, the size limit and the sign-out for free.
+    public func screen<Value: Codable & Sendable>(_ name: String, as type: Value.Type = Value.self, scope: Scope, now: Date = .now) -> Value? {
+        guard let saved: ScreenRecord<Value> = read(screenFile(name, scope: scope)), saved.name == name,
+              Self.valid(saved.updatedAt, now: now) else { return nil }
+        return saved.value
+    }
+
+    public func saveScreen<Value: Codable & Sendable>(_ value: Value, _ name: String, scope: Scope, now: Date = .now) throws {
+        try write(ScreenRecord(name: name, updatedAt: now, value: value), to: screenFile(name, scope: scope))
+    }
+
+    public func removeScreen(_ name: String, scope: Scope) {
+        guard let file = screenFile(name, scope: scope) else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func screenFile(_ name: String, scope: Scope) -> URL? {
+        guard let hash = try? key(for: scope) else { return nil }
+        // the account first, so a sign-out finds every list of it.
+        let list = SHA256.hash(data: Data(name.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return directory.appending(path: "screen-\(hash)-\(list).json")
+    }
+
+    /// Deletes the oldest pages past the limit, the single file older versions
+    /// kept every page in, and what is too old to use.
+    // the system never clears this folder, so an account or source nobody uses any more must not stay in it.
     private func pruneLibraryTitles() {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files where file.lastPathComponent.hasPrefix("library-titles-") { try? FileManager.default.removeItem(at: file) }
-        let pages = files.filter { $0.lastPathComponent.hasPrefix(Self.libraryTitlePrefix) }
-        guard pages.count > Self.maxLibraryTitles else { return }
-        let dated = pages.map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) }
-        for (file, _) in dated.sorted(by: { $0.1 > $1.1 }).dropFirst(Self.maxLibraryTitles) {
+        let oldest = Date.now.addingTimeInterval(-Self.maxAge)
+        var pages: [(URL, Date)] = []
+        for file in files {
+            let name = file.lastPathComponent
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            // card artwork stays usable for longer and drops its own old entries.
+            if name.hasPrefix("library-titles-") || (name != CardArtworkCache.fileName && modified < oldest) {
+                try? FileManager.default.removeItem(at: file)
+            } else if name.hasPrefix(Self.libraryTitlePrefix) {
+                pages.append((file, modified))
+            }
+        }
+        for (file, _) in pages.sorted(by: { $0.1 > $1.1 }).dropFirst(Self.maxLibraryTitles) {
             try? FileManager.default.removeItem(at: file)
         }
     }
 
+    /// Both folders are in the app's own container, so this is a rename. A
+    /// failure only means one slower launch.
+    static func move(from previous: URL, to directory: URL) {
+        let files = FileManager.default
+        guard !files.fileExists(atPath: directory.path(percentEncoded: false)) else { return }
+        try? files.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if (try? files.moveItem(at: previous, to: directory)) == nil {
+            try? files.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        // it loads again from the server, so it does not belong in a backup.
+        var url = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
+
+    /// Removes the saved Home and the other tabs' first screens.
     public func clearHome(scope: Scope) throws {
-        let prefix = "home-\(try key(for: scope))-"
-        guard FileManager.default.fileExists(atPath: directory.path()) else { return }
+        let key = try key(for: scope)
+        guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) else { return }
         for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            where file.lastPathComponent.hasPrefix(prefix) {
+            where file.lastPathComponent.hasPrefix("home-\(key)-") || file.lastPathComponent.hasPrefix("screen-\(key)-") {
             try FileManager.default.removeItem(at: file)
         }
     }
@@ -237,6 +297,12 @@ public actor StartupCache {
         let id: String
         let updatedAt: Date
         let snapshot: LibraryTitleSnapshot
+    }
+
+    private struct ScreenRecord<Value: Codable>: Codable {
+        let name: String
+        let updatedAt: Date
+        let value: Value
     }
 
     private func titles(revision: Int, now: Date) -> [TitleRecord] {
@@ -265,8 +331,9 @@ public actor StartupCache {
         return directory.appending(path: "\(name)-\(hash)-\(revision).json")
     }
 
+    // the folder is in "Application Support": an encoded path turns that space into %20, and no file is found there.
     private func read<Value: Decodable>(_ url: URL?, limit: Int = StartupCache.maxFileBytes) -> Value? {
-        guard let url, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path()),
+        guard let url, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
               let length = attributes[.size] as? NSNumber, length.intValue <= limit,
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Value.self, from: data)

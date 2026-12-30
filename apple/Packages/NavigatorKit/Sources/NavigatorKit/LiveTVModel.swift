@@ -473,6 +473,8 @@ public final class LiveTVModel {
         }
         // the favorites guide lists by the server's order, so it loads again.
         kept.removeAll { $0.group == .favorites }
+        // the saved ones are from before the change.
+        await source.saveLiveChannels([], in: .favorites)
         if selected == .favorites { await guide.reload() }
         if favorite { await refreshFavorites() }
     }

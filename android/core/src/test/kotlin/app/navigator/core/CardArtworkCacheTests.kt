@@ -159,11 +159,12 @@ class CardArtworkCacheTests {
     try {
       val movies = (1..12).map { "tt${1000 + it}" }
       val lookups = ConcurrentHashMap.newKeySet<String>()
+      var listed = listOf("tt999")
       val http = StubHttp { request ->
         when (request.url.host) {
           "cinemeta-catalogs.strem.io" -> when (request.path) {
             "/top/catalog/movie/top.json" ->
-              StubResponse(200, """{"metas":[${movies.joinToString(",") { """{"id":"$it","type":"movie","name":"Movie $it"}""" }}]}""")
+              StubResponse(200, """{"metas":[${listed.joinToString(",") { """{"id":"$it","type":"movie","name":"Movie $it"}""" }}]}""")
             else -> null
           }
           "api.themoviedb.org" -> {
@@ -195,10 +196,15 @@ class CardArtworkCacheTests {
         tmdbRevision = 3,
       )
 
+      // a first load shows its rows at once. from here whole rows are on screen, so there is time to wait.
+      store.refresh()
+      assertEquals(listed, store.content.value?.sections?.flatMap { it.items }?.map { it.title.id })
+      listed = movies
+
       // reads the cache the moment the rows publish, as the first composition does.
       var firstAtPublish: List<CardArtwork?> = emptyList()
       val watcher = launch(Dispatchers.Unconfined) {
-        store.content.first { it != null }
+        store.content.first { content -> content?.sections.orEmpty().any { it.items.size == movies.size } }
         firstAtPublish = movies.take(HomeStore.firstCardsPerRow).map { cards.cached(CardArtworkCache.key(CatalogKind.movie, it, 3)) }
       }
       store.refresh()
@@ -211,7 +217,7 @@ class CardArtworkCacheTests {
       withTimeout(5_000) {
         while (movies.any { cards.cached(CardArtworkCache.key(CatalogKind.movie, it, 3)) == null }) delay(10)
       }
-      assertEquals(movies.toSet(), lookups.toSet())
+      assertEquals(movies.toSet() + "tt999", lookups.toSet())
       // the snapshot saved with the rows carries what landed before it.
       val record = assertNotNull(StartupCache(directory = directory).homeRecord(StartupCache.Scope.publicDiscovery, titleRevision = 0))
       assertTrue(movies.take(HomeStore.firstCardsPerRow).all { CardArtworkCache.key(CatalogKind.movie, it, 3) in record.cardArtwork.orEmpty() })

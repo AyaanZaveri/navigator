@@ -364,7 +364,7 @@ public enum LibraryLayout: String, CaseIterable, Codable, Sendable {
 
 /// One library's sort, order and filters, and the view that decides which
 /// images a page carries.
-public struct LibraryQuery: Hashable, Sendable {
+public struct LibraryQuery: Hashable, Codable, Sendable {
     public var libraryID: String
     public var sort: LibrarySort
     public var order: LibrarySortOrder
@@ -553,7 +553,7 @@ public struct LibraryPreferencesStore: @unchecked Sendable {
 
 /// A title as one grid cell draws it. Kept small, so a 10,000-title
 /// library stays a few megabytes in memory.
-public struct LibraryGridItem: Identifiable, Hashable, Sendable {
+public struct LibraryGridItem: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public let kind: CatalogKind
     public let name: String
@@ -633,13 +633,40 @@ public struct LibraryGridItem: Identifiable, Hashable, Sendable {
 }
 
 /// One page of a library query.
-public struct LibraryPage: Hashable, Sendable {
+public struct LibraryPage: Hashable, Codable, Sendable {
     public let items: [LibraryGridItem]
     public let total: Int
 
     public init(items: [LibraryGridItem], total: Int) {
         self.items = items
         self.total = total
+    }
+}
+
+/// The first page of a library as it last loaded, with the query it answers.
+struct SavedLibraryPage: Codable, Sendable {
+    let query: LibraryQuery
+    let page: LibraryPage
+}
+
+public extension StartupCache {
+    func libraryViews(scope: Scope, now: Date = .now) -> [LibraryView]? {
+        screen("library", scope: scope, now: now)
+    }
+
+    func saveLibraryViews(_ views: [LibraryView], scope: Scope, now: Date = .now) throws {
+        try saveScreen(views, "library", scope: scope, now: now)
+    }
+
+    /// The first page saved for this library, when it answers the same query.
+    // one page for each library: another sort or filter is another list, and its page takes the place of this one.
+    func libraryPage(_ query: LibraryQuery, scope: Scope, now: Date = .now) -> LibraryPage? {
+        let saved: SavedLibraryPage? = screen("library.\(query.libraryID)", scope: scope, now: now)
+        return saved?.query == query ? saved?.page : nil
+    }
+
+    func saveLibraryPage(_ page: LibraryPage, for query: LibraryQuery, scope: Scope, now: Date = .now) throws {
+        try saveScreen(SavedLibraryPage(query: query, page: page), "library.\(query.libraryID)", scope: scope, now: now)
     }
 }
 
@@ -788,9 +815,21 @@ public protocol LibraryBrowseSource: Sendable {
     /// The title page entry a cell opens, as Search builds one for a
     /// library match.
     func catalogEntry(for item: LibraryGridItem, libraryArtwork: Bool) -> CatalogEntry
+    /// The libraries of the last visit, to show until the server answers.
+    func savedLibraryViews() async -> [LibraryView]?
+    func saveLibraryViews(_ views: [LibraryView]) async
+    /// The first page `query` had the last time.
+    func savedLibraryPage(_ query: LibraryQuery) async -> LibraryPage?
+    func saveLibraryPage(_ page: LibraryPage, for query: LibraryQuery) async
 }
 
 public extension LibraryBrowseSource {
+    // a synthetic library has nothing to wait for, so it keeps nothing.
+    func savedLibraryViews() async -> [LibraryView]? { nil }
+    func saveLibraryViews(_ views: [LibraryView]) async {}
+    func savedLibraryPage(_ query: LibraryQuery) async -> LibraryPage? { nil }
+    func saveLibraryPage(_ page: LibraryPage, for query: LibraryQuery) async {}
+
     func libraryLetterIndex(_ query: LibraryQuery, first: String?) async throws -> LibraryLetterIndex {
         try await libraryLetterIndex(query)
     }

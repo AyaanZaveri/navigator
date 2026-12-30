@@ -40,6 +40,8 @@ import app.navigator.ui.title.TitlePageRules
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
+import coil3.network.DeDupeConcurrentRequestStrategy
+import coil3.network.NetworkFetcher
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -128,7 +130,7 @@ class AppContainer(
       val secureStore = KeystoreSecureStore.create(app)
       // core types that default to `SecureStore.default` (a `KeychainStore()`, say) now use the keystore.
       SecureStore.default = secureStore
-      StartupCache.configureShared(File(app.cacheDir, "Navigator/Startup"))
+      StartupCache.configureShared(File(app.noBackupFilesDir, "Navigator/Startup"), previous = File(app.cacheDir, "Navigator/Startup"))
       SkipTimingCache.configureShared(File(app.cacheDir, "Navigator/SkipTimings"))
       SkipTimingProviders.appVersion = BuildConfig.VERSION_NAME
       // the android build of the jellyfin sdk throws without a context, so every server call failed.
@@ -140,7 +142,7 @@ class AppContainer(
       // cards and wordmarks reach these like the swift `.shared` singletons; previews leave them null.
       // an open page's art has a connection of its own, so it never waits behind the posters of the screen it came from.
       val pageImages = imageClient(http).newBuilder().connectionPool(ConnectionPool()).build()
-      ImagePipeline.install(ImagePipeline(app, imageLoader, OkHttpNetworkFetcherFactory(callFactory = { pageImages })))
+      ImagePipeline.install(ImagePipeline(app, imageLoader, artworkFetcher(pageImages)))
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
       EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"))
       // the big guide files come only on an unmetered network with the data saver off.
@@ -185,8 +187,7 @@ class AppContainer(
     fun imageLoader(context: Context, http: OkHttpClient): ImageLoader =
       ImageLoader.Builder(context)
         .components {
-          val images = imageClient(http)
-          add(OkHttpNetworkFetcherFactory(callFactory = { images }))
+          add(artworkFetcher(imageClient(http)))
           // poster crops have their own urls, so they cache and draw like any image.
           add(PosterCrop.FetcherFactory())
         }
@@ -199,6 +200,11 @@ class AppContainer(
         }
         // ArtworkImage owns the reveal, so a cache hit never replays a fade.
         .build()
+
+    /** Requests for one address share its download. */
+    // what warms a picture and the card that draws it ask at the same moment, and each downloaded it whole.
+    private fun artworkFetcher(client: OkHttpClient): NetworkFetcher.Factory =
+      OkHttpNetworkFetcherFactory(callFactory = { client }, concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() })
 
     /** The shared client with a queue of its own for artwork. */
     private fun imageClient(http: OkHttpClient): OkHttpClient =

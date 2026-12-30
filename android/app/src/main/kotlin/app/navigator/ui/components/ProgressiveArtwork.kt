@@ -116,7 +116,8 @@ class ArtworkParallax(val offset: () -> Float) {
  * below the caller's clip and leaves a hard edge. [onReady] runs once the
  * image and all its planes are drawn, or when every source failed.
  *
- * The artwork is decorative and hidden from TalkBack.
+ * [urgent] loads it ahead of other artwork, as a page's own backdrop always
+ * does. The artwork is decorative and hidden from TalkBack.
  */
 @Composable
 fun ProgressiveArtwork(
@@ -127,6 +128,7 @@ fun ProgressiveArtwork(
   reveal: Boolean = true,
   onReady: (() -> Unit)? = null,
   parallax: ArtworkParallax? = null,
+  urgent: Boolean = false,
 ) {
   val palette = NavigatorTheme.palette
   val density = LocalDensity.current
@@ -164,6 +166,7 @@ fun ProgressiveArtwork(
       identity = identity,
       symbol = false,
       previews = quality == ArtworkQuality.full,
+      urgent = urgent || quality == ArtworkQuality.full,
       outline = false,
       onDisplay = { url ->
         if (url == null) {

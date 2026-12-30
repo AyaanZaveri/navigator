@@ -64,6 +64,7 @@ import kotlinx.coroutines.delay
  * - [previews] is for the backdrop of an open page: it loads ahead of other
  *   artwork, and draws each source's lighter copy first (`ArtworkURL.preview`)
  *   when the full one is not on this device yet, then the full one over it.
+ * - [urgent] loads it ahead of other artwork without the lighter copy.
  * - [outline] draws the DESIGN.md inset image outline over the artwork, in
  *   [shape]. Clip the parent to the same shape.
  *
@@ -86,6 +87,7 @@ fun ArtworkImage(
   identity: String? = null,
   symbol: Boolean = true,
   previews: Boolean = false,
+  urgent: Boolean = previews,
   outline: Boolean = true,
   shape: Shape = RoundedCornerShape(0.dp),
   onDisplay: ((String?) -> Unit)? = null,
@@ -167,7 +169,7 @@ fun ArtworkImage(
           contentScale = contentScale,
           // the lighter copy is the same picture, so the full one takes its place without a fade.
           animated = reveal && !reduceMotion && !steps.previewShown,
-          urgent = previews,
+          urgent = urgent,
           onShown = { steps.next = ArtworkSteps.Step.whole },
           onLoaded = {
             loaded = true
@@ -229,6 +231,9 @@ private class ArtworkSteps(url: String, previews: Boolean) {
   var previewShown: Boolean by mutableStateOf(previewCached)
 }
 
+/** Longer than a disk hit takes, so what took this long came over the network. */
+private const val JOINED_NANOS = 250_000_000L
+
 /** One image that fades in when it comes from the network. */
 @Composable
 private fun ArtworkLayer(
@@ -249,6 +254,7 @@ private fun ArtworkLayer(
   val alpha = remember(url, attempt) { Animatable(if (inMemory) 1f else 0f) }
   // null while loading, true for a network load, false for a disk hit.
   var cold by remember(url, attempt) { mutableStateOf<Boolean?>(null) }
+  val asked = remember(url, attempt) { System.nanoTime() }
   val fades by rememberUpdatedState(animated)
   val shown by rememberUpdatedState(onShown)
   LaunchedEffect(cold) {
@@ -274,7 +280,8 @@ private fun ArtworkLayer(
     onState = { state ->
       when (state) {
         is AsyncImagePainter.State.Success -> {
-          cold = state.result.dataSource == DataSource.NETWORK
+          // one that joined another's download comes from the disk, but the frame was empty just as long.
+          cold = state.result.dataSource == DataSource.NETWORK || System.nanoTime() - asked > JOINED_NANOS
           onLoaded()
         }
         is AsyncImagePainter.State.Error -> {

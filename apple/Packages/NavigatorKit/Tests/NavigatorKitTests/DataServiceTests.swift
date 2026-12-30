@@ -258,12 +258,15 @@ struct DataServiceTests {
     }
 }
 
-private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
+/// The server and providers these tests talk to. `HomeLoadTests` puts its own timing on it.
+class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    override func startLoading() {
-        let (status, payload) = response()
+    override func startLoading() { answer(response()) }
+
+    func answer(_ result: (status: Int, payload: String)) {
+        let (status, payload) = result
         guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: status,
                                                                    httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
@@ -276,7 +279,7 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 
-    private func response() -> (Int, String) {
+    func response() -> (Int, String) {
         guard let url = request.url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return (422, "{}") }
         let query = components.queryItems ?? []
         func value(_ key: String) -> String? { query.first { $0.name == key }?.value }
