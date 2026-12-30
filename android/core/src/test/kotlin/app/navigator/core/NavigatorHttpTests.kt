@@ -55,6 +55,12 @@ class NavigatorHttpTests {
   }
 
   @Test
+  fun `a page still loads while a screen of title pages is asked for`() {
+    // the title pages home and a rail get ready at once, eight titles with up to two requests each.
+    assertTrue(NavigatorHttp.default.dispatcher.maxRequestsPerHost > 16)
+  }
+
+  @Test
   fun `the shared client never sends the okhttp agent`() {
     assertTrue(NavigatorHttp.default.interceptors.contains(NavigatorHttp.userAgentInterceptor))
   }
