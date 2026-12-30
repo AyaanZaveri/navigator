@@ -63,6 +63,8 @@ public object LibraryPaging {
  *   they are there when it settles.
  * - [reset] starts a new query. Every load carries the query's generation,
  *   and a result from an older generation is dropped.
+ * - With [saved], the first page a query had the last time shows until the
+ *   server's one takes its place.
  *
  * Loaded pages stay in memory, which is about 3 MB for 10,000 titles.
  *
@@ -74,6 +76,7 @@ public class LibraryPageStore(
   public val pageSize: Int = LibraryQuery.pageSize,
   /** Pages loading at once. More would queue behind the visible ones. */
   public val maxConcurrentPages: Int = 4,
+  private val saved: Saved? = null,
   private val fetch: suspend (query: LibraryQuery, startIndex: Int, limit: Int) -> LibraryPage,
 ) {
   public sealed interface Phase {
@@ -85,6 +88,12 @@ public class LibraryPageStore(
 
     public data class Failed(val message: String) : Phase
   }
+
+  /** Where first pages are kept between visits. */
+  public class Saved(
+    internal val read: suspend (query: LibraryQuery) -> LibraryPage?,
+    internal val write: suspend (page: LibraryPage, query: LibraryQuery) -> Unit,
+  )
 
   private val _query = MutableStateFlow<LibraryQuery?>(null)
   public val query: StateFlow<LibraryQuery?> = _query.asStateFlow()
@@ -140,6 +149,18 @@ public class LibraryPageStore(
     loadFirstPage()
   }
 
+  /** Drops everything, for another account. A page still on its way is dropped too, so it is never saved under the new one. */
+  public fun clear() {
+    cancelAll()
+    _generation.value += 1
+    _query.value = null
+    _pages.value = emptyMap()
+    _total.value = null
+    _phase.value = Phase.Idle
+    keep = 0 until 0
+    visible = 0 until 0
+  }
+
   /**
    * The same titles in another view. The count and place stay, so the
    * grid keeps its scroll position. Pages load again only when the new
@@ -177,6 +198,7 @@ public class LibraryPageStore(
       _total.value = page.total
       _phase.value = Phase.Loaded
       schedule()
+      remember(page, query)
     } catch (cancel: CancellationException) {
       throw cancel
     } catch (error: Throwable) {
@@ -253,6 +275,7 @@ public class LibraryPageStore(
         _total.value = page.total
         _phase.value = Phase.Loaded
         schedule()
+        remember(page, query)
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (error: Throwable) {
@@ -261,7 +284,25 @@ public class LibraryPageStore(
       }
     }
     firstPage = job
+    showSaved(query)
     job.join()
+  }
+
+  /** Shows what the query had the last time, while the server's page is on its way. */
+  private suspend fun showSaved(query: LibraryQuery) {
+    val generation = _generation.value
+    val page = saved?.read(query)?.takeIf { it.items.isNotEmpty() } ?: return
+    // the server was faster, or its answer was an error: then the saved titles are still better than none.
+    if (generation != _generation.value || _total.value != null) return
+    _pages.value = _pages.value + (0 to page.items)
+    _total.value = page.total
+    if (_phase.value == Phase.Loading) _phase.value = Phase.Loaded
+    schedule()
+  }
+
+  private fun remember(page: LibraryPage, query: LibraryQuery) {
+    val saved = saved ?: return
+    scope.launch { saved.write(page, query) }
   }
 
   private class Loading(val id: Int, val job: Job)

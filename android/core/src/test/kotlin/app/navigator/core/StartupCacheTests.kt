@@ -242,4 +242,40 @@ class StartupCacheTests {
     assertTrue(card.copy(castNames = listOf("Actor")).fillsPage)
     assertFalse(card.copy(kind = CatalogKind.series, castNames = listOf("Actor")).fillsPage)
   }
+
+  @Test
+  fun `the library opens with what it showed the last time`() = runTest {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val account = scope("A")
+      val views = listOf(LibraryView(id = "lib", name = "Movies", kind = LibraryKind.movies))
+      val query = LibraryQuery(libraryID = "lib", filters = LibraryFilters(genres = listOf("Drama"), decades = listOf(1990)))
+      val page = LibraryPage(
+        items = listOf(
+          LibraryGridItem(
+            id = "a", kind = CatalogKind.movie, name = "The Movie", sortName = "movie", year = 1999, communityRating = 7.5,
+            imdbID = "tt1", image = ImageRef(itemID = "a", kind = ImageRef.Kind.primary, tag = "tag"), progress = 0.5,
+            runTimeTicks = 60_000_000_000, positionTicks = 30_000_000_000,
+          ),
+          LibraryGridItem(id = "b", kind = CatalogKind.movie, name = "Box", isBoxSet = true, titleCount = 3),
+        ),
+        total = 500,
+      )
+      cache.saveLibraryViews(views, account)
+      cache.saveLibraryPage(page, query, account)
+      assertEquals(views, cache.libraryViews(account))
+      assertEquals(page, cache.libraryPage(query, account))
+      // another sort is another list, and another account never sees it.
+      assertNull(cache.libraryPage(query.copy(sort = LibrarySort.dateAdded), account))
+      assertNull(cache.libraryPage(query, scope("B")))
+      assertNull(cache.libraryPage(query, account, now = Instant.now().plusSeconds(StartupCache.maxAge.toLong() + 60)))
+      // signing out clears it with the saved home.
+      cache.clearHome(account)
+      assertNull(cache.libraryViews(account))
+      assertNull(cache.libraryPage(query, account))
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
 }

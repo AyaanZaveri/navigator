@@ -190,4 +190,39 @@ struct StartupCacheTests {
         show.castNames = ["Actor"]
         #expect(!show.fillsPage)
     }
+
+    @Test func theLibraryOpensWithWhatItShowedTheLastTime() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let url = try #require(URL(string: "https://library.example.test"))
+        func scope(_ user: String) -> StartupCache.Scope {
+            StartupCache.Scope(session: StoredSession(server: url, serverName: nil, userID: user, userName: user,
+                                                      accessToken: "token", deviceID: "device"))
+        }
+        let account = scope("A")
+        let other = scope("B")
+        let views = [LibraryView(id: "lib", name: "Movies", kind: .movies)]
+        let query = LibraryQuery(libraryID: "lib", filters: LibraryFilters(genres: ["Drama"], decades: [1990]))
+        let page = LibraryPage(items: [
+            LibraryGridItem(id: "a", kind: .movie, name: "The Movie", sortName: "movie", year: 1999, communityRating: 7.5,
+                            imdbID: "tt1", image: ImageRef(itemID: "a", kind: .primary, tag: "tag"), progress: 0.5,
+                            runTimeTicks: 60_000_000_000, positionTicks: 30_000_000_000),
+            LibraryGridItem(id: "b", kind: .movie, name: "Box", isBoxSet: true, titleCount: 3)
+        ], total: 500)
+        try await cache.saveLibraryViews(views, scope: account)
+        try await cache.saveLibraryPage(page, for: query, scope: account)
+        #expect(await cache.libraryViews(scope: account) == views)
+        #expect(await cache.libraryPage(query, scope: account) == page)
+        // another sort is another list, and another account never sees it.
+        var byDate = query
+        byDate.sort = .dateAdded
+        #expect(await cache.libraryPage(byDate, scope: account) == nil)
+        #expect(await cache.libraryPage(query, scope: other) == nil)
+        #expect(await cache.libraryPage(query, scope: account, now: .now.addingTimeInterval(StartupCache.maxAge + 60)) == nil)
+        // signing out clears it with the saved home.
+        try await cache.clearHome(scope: account)
+        #expect(await cache.libraryViews(scope: account) == nil)
+        #expect(await cache.libraryPage(query, scope: account) == nil)
+    }
 }

@@ -177,4 +177,50 @@ struct LibraryPageStoreTests {
         store.show(visible: 0..<0)
         #expect(store.loadingPages.isEmpty)
     }
+
+    private let old = LibraryPage(items: [LibraryGridItem(id: "old", kind: .movie, name: "Old")], total: 1)
+
+    @Test func theSavedFirstPageShowsUntilTheServerAnswers() async {
+        let server = FakeLibrary(total: 1000)
+        await server.hold(0)
+        let written = Written()
+        let saved = LibraryPageStore.Saved(read: { [old] _ in old }, write: { page, _ in await written.add(page) })
+        let store = LibraryPageStore(saved: saved) { query, start, limit in try await server.page(query, start: start, limit: limit) }
+        let load = Task { await store.reset(LibraryQuery(libraryID: "lib")) }
+        while store.total == nil { await Task.yield() }
+        #expect(store.item(at: 0)?.id == "old")
+        #expect(store.phase == .loaded)
+        while await server.gates.isEmpty { await Task.yield() }
+        await server.release(0)
+        await load.value
+        #expect(store.item(at: 0)?.id == "lib-0")
+        #expect(store.total == 1000)
+        while await written.pages.isEmpty { await Task.yield() }
+        #expect(await written.pages.map(\.total) == [1000])
+    }
+
+    @Test func aSavedPageNeverReplacesTheServersOne() async {
+        let server = FakeLibrary(total: 1000)
+        let gate = FakeLibrary(total: 1)
+        await gate.hold(0)
+        let saved = LibraryPageStore.Saved(read: { [old] query in
+            _ = try? await gate.page(query, start: 0, limit: 1)
+            return old
+        }, write: { _, _ in })
+        let store = LibraryPageStore(saved: saved) { query, start, limit in try await server.page(query, start: start, limit: limit) }
+        let load = Task { await store.reset(LibraryQuery(libraryID: "lib")) }
+        while await gate.gates.isEmpty { await Task.yield() }
+        while store.total == nil { await Task.yield() }
+        #expect(store.item(at: 0)?.id == "lib-0")
+        await gate.release(0)
+        await load.value
+        #expect(store.item(at: 0)?.id == "lib-0")
+        #expect(store.total == 1000)
+    }
+}
+
+private actor Written {
+    var pages: [LibraryPage] = []
+
+    func add(_ page: LibraryPage) { pages.append(page) }
 }

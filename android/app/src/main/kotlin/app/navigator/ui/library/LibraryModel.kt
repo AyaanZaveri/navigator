@@ -26,6 +26,7 @@ import app.navigator.core.LibraryView
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -106,6 +107,9 @@ internal class LibraryModel(
   private var pushed = false
   private var attachedTo: Any? = null
   private var attached = false
+
+  /** The server has not named its libraries since the app started. */
+  private var needsViews = true
   private var librariesJob: Job? = null
   private var versionJob: Job? = null
   private var applyJob: Job? = null
@@ -119,7 +123,13 @@ internal class LibraryModel(
   /** The scroll position the grid last took to the top, so a tab switch does not repeat it. */
   var scrolledKey: LibraryQuery? = null
 
-  val store = LibraryPageStore(scope) { query, start, limit ->
+  val store = LibraryPageStore(
+    scope,
+    saved = LibraryPageStore.Saved(
+      read = { query -> source?.savedLibraryPage(query) },
+      write = { page, query -> source?.saveLibraryPage(page, query) },
+    ),
+  ) { query, start, limit ->
     val current = source ?: error("No library source")
     current.libraryPage(query, startIndex = start, limit = limit)
   }
@@ -143,6 +153,8 @@ internal class LibraryModel(
     lettersJob?.cancel()
     optionsJob?.cancel()
     lettersKey = null
+    needsViews = only == null
+    store.clear()
     this.source = source
     this.userID = userID
     this.server = server
@@ -167,24 +179,48 @@ internal class LibraryModel(
     loadLibraries()
   }
 
+  /** Loads the libraries and opens the saved one. The libraries of the last visit show until the server answers. */
   fun loadLibraries() {
     val source = source ?: return
-    _state.update { it.copy(libraries = Libraries.Loading) }
+    val shows = { (_state.value.libraries as? Libraries.Loaded)?.views?.isNotEmpty() == true }
+    if (!shows()) _state.update { it.copy(libraries = Libraries.Loading) }
     checkVersion(source)
     librariesJob?.cancel()
     librariesJob = scope.launch {
-      try {
-        val views = source.libraryViews()
-        _state.update { it.copy(libraries = Libraries.Loaded(views)) }
-        val saved = preferences.selectedLibraryID(userID)
-        // with nothing saved the first real library opens, not a merged chip, as before the chips existed.
-        views.firstOrNull { it.id == saved }?.let { select(it.id) } ?: (views.firstOrNull { !it.isMerged } ?: views.firstOrNull())?.let { select(it.id) }
-      } catch (cancel: CancellationException) {
-        throw cancel
-      } catch (error: Exception) {
-        _state.update { it.copy(libraries = Libraries.Failed(error.message ?: error.toString())) }
+      // the answer is asked for first, so reading the file adds no wait. a failure here must not cancel the job.
+      val answer = async {
+        try {
+          Result.success(source.libraryViews())
+        } catch (cancel: CancellationException) {
+          throw cancel
+        } catch (error: Exception) {
+          Result.failure(error)
+        }
       }
+      if (!shows()) source.savedLibraryViews()?.takeIf { it.isNotEmpty() }?.let(::show)
+      val views = answer.await().getOrElse { error ->
+        // the saved libraries stay, and the grid says when its titles do not load.
+        if (!shows()) _state.update { it.copy(libraries = Libraries.Failed(error.message ?: error.toString())) }
+        return@launch
+      }
+      needsViews = views.isEmpty()
+      show(views)
+      source.saveLibraryViews(views)
     }
+  }
+
+  private fun show(views: List<LibraryView>) {
+    val before = _state.value.query
+    _state.update { it.copy(libraries = Libraries.Loaded(views)) }
+    if (views.any { it.id == _state.value.selectedID }) {
+      // the chosen one stays, unless it is another kind of library by now.
+      if (before != _state.value.query) apply(wait = 0)
+      return
+    }
+    _state.update { it.copy(selectedID = null) }
+    val saved = preferences.selectedLibraryID(userID)
+    // with nothing saved the first real library opens, not a merged chip, as before the chips existed.
+    (views.firstOrNull { it.id == saved } ?: views.firstOrNull { !it.isMerged } ?: views.firstOrNull())?.let { select(it.id) }
   }
 
   // the titles do not wait for this answer: only the letters need it, and the last visit's version
@@ -364,6 +400,8 @@ internal class LibraryModel(
       _state.value.query?.let(::loadLetters)
       store.retry()
     }
+    // the chips are still those of the last visit.
+    if (needsViews) loadLibraries()
   }
 }
 

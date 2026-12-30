@@ -204,6 +204,31 @@ public actor StartupCache {
 
     private static let libraryTitlePrefix = "library-title-"
 
+    /// What a tab showed first the last time, so it opens with that and not
+    /// with a skeleton while the server answers. `name` says which list.
+    // one place for every such list, so a new tab gets the age limit, the size limit and the sign-out for free.
+    public func screen<Value: Codable & Sendable>(_ name: String, as type: Value.Type = Value.self, scope: Scope, now: Date = .now) -> Value? {
+        guard let saved: ScreenRecord<Value> = read(screenFile(name, scope: scope)), saved.name == name,
+              Self.valid(saved.updatedAt, now: now) else { return nil }
+        return saved.value
+    }
+
+    public func saveScreen<Value: Codable & Sendable>(_ value: Value, _ name: String, scope: Scope, now: Date = .now) throws {
+        try write(ScreenRecord(name: name, updatedAt: now, value: value), to: screenFile(name, scope: scope))
+    }
+
+    public func removeScreen(_ name: String, scope: Scope) {
+        guard let file = screenFile(name, scope: scope) else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func screenFile(_ name: String, scope: Scope) -> URL? {
+        guard let hash = try? key(for: scope) else { return nil }
+        // the account first, so a sign-out finds every list of it.
+        let list = SHA256.hash(data: Data(name.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return directory.appending(path: "screen-\(hash)-\(list).json")
+    }
+
     /// Deletes the oldest pages past the limit, the single file older versions
     /// kept every page in, and what is too old to use.
     // the system never clears this folder, so an account or source nobody uses any more must not stay in it.
@@ -242,11 +267,12 @@ public actor StartupCache {
         try? url.setResourceValues(values)
     }
 
+    /// Removes the saved Home and the other tabs' first screens.
     public func clearHome(scope: Scope) throws {
-        let prefix = "home-\(try key(for: scope))-"
+        let key = try key(for: scope)
         guard FileManager.default.fileExists(atPath: directory.path()) else { return }
         for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            where file.lastPathComponent.hasPrefix(prefix) {
+            where file.lastPathComponent.hasPrefix("home-\(key)-") || file.lastPathComponent.hasPrefix("screen-\(key)-") {
             try FileManager.default.removeItem(at: file)
         }
     }
@@ -271,6 +297,12 @@ public actor StartupCache {
         let id: String
         let updatedAt: Date
         let snapshot: LibraryTitleSnapshot
+    }
+
+    private struct ScreenRecord<Value: Codable>: Codable {
+        let name: String
+        let updatedAt: Date
+        let value: Value
     }
 
     private func titles(revision: Int, now: Date) -> [TitleRecord] {

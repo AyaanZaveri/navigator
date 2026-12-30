@@ -1,8 +1,10 @@
 package app.navigator.core
 
+import java.time.Instant
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encodeToString
@@ -500,6 +502,7 @@ public enum class LibraryLayout(public val rawValue: String) {
  * One library's sort, order and filters, and the view that decides which
  * images a page carries.
  */
+@Serializable
 public data class LibraryQuery(
   val libraryID: String,
   val sort: LibrarySort = LibrarySort.title,
@@ -671,6 +674,7 @@ public class LibraryPreferencesStore(private val defaults: SettingsStore) {
  * A title as one grid cell draws it. Kept small, so a 10,000-title
  * library stays a few megabytes in memory.
  */
+@Serializable(with = LibraryGridItemSerializer::class)
 public class LibraryGridItem(
   public val id: String,
   public val kind: CatalogKind,
@@ -761,11 +765,81 @@ public class LibraryGridItem(
   }
 }
 
+@Serializable
+private class LibraryGridItemSurrogate(
+  val id: String,
+  val kind: CatalogKind,
+  val name: String,
+  val sortName: String,
+  val year: Int? = null,
+  val runtimeMinutes: Int? = null,
+  val communityRating: Double? = null,
+  val officialRating: String? = null,
+  val imdbID: String? = null,
+  val image: ImageRef? = null,
+  val isPlayed: Boolean = false,
+  val progress: Double? = null,
+  val runTimeTicks: Long? = null,
+  val positionTicks: Long? = null,
+  val isBoxSet: Boolean = false,
+  val titleCount: Int? = null,
+)
+
+/** The cell's values under the keys Swift's synthesized Codable writes. */
+internal object LibraryGridItemSerializer : KSerializer<LibraryGridItem> {
+  override val descriptor: SerialDescriptor = LibraryGridItemSurrogate.serializer().descriptor
+
+  override fun serialize(encoder: Encoder, value: LibraryGridItem) {
+    encoder.encodeSerializableValue(
+      LibraryGridItemSurrogate.serializer(),
+      LibraryGridItemSurrogate(
+        id = value.id, kind = value.kind, name = value.name, sortName = value.sortName, year = value.year,
+        runtimeMinutes = value.runtimeMinutes, communityRating = value.communityRating, officialRating = value.officialRating,
+        imdbID = value.imdbID, image = value.image, isPlayed = value.isPlayed, progress = value.progress,
+        runTimeTicks = value.runTimeTicks, positionTicks = value.positionTicks, isBoxSet = value.isBoxSet, titleCount = value.titleCount,
+      ),
+    )
+  }
+
+  override fun deserialize(decoder: Decoder): LibraryGridItem {
+    val saved = decoder.decodeSerializableValue(LibraryGridItemSurrogate.serializer())
+    return LibraryGridItem(
+      id = saved.id, kind = saved.kind, name = saved.name, sortName = saved.sortName, year = saved.year,
+      runtimeMinutes = saved.runtimeMinutes, communityRating = saved.communityRating, officialRating = saved.officialRating,
+      imdbID = saved.imdbID, image = saved.image, isPlayed = saved.isPlayed, progress = saved.progress,
+      runTimeTicks = saved.runTimeTicks, positionTicks = saved.positionTicks, isBoxSet = saved.isBoxSet, titleCount = saved.titleCount,
+    )
+  }
+}
+
 /** One page of a library query. */
+@Serializable
 public data class LibraryPage(
   val items: List<LibraryGridItem>,
   val total: Int,
 )
+
+/** The first page of a library as it last loaded, with the query it answers. */
+@Serializable
+private class SavedLibraryPage(val query: LibraryQuery, val page: LibraryPage)
+
+public suspend fun StartupCache.libraryViews(scope: StartupCache.Scope, now: Instant = Instant.now()): List<LibraryView>? =
+  screen("library", ListSerializer(LibraryView.serializer()), scope, now)
+
+public suspend fun StartupCache.saveLibraryViews(views: List<LibraryView>, scope: StartupCache.Scope, now: Instant = Instant.now()): Unit =
+  saveScreen(views, "library", ListSerializer(LibraryView.serializer()), scope, now)
+
+/** The first page saved for this library, when it answers the same query. */
+// one page for each library: another sort or filter is another list, and its page takes the place of this one.
+public suspend fun StartupCache.libraryPage(query: LibraryQuery, scope: StartupCache.Scope, now: Instant = Instant.now()): LibraryPage? =
+  screen("library.${query.libraryID}", SavedLibraryPage.serializer(), scope, now)?.takeIf { it.query == query }?.page
+
+public suspend fun StartupCache.saveLibraryPage(
+  page: LibraryPage,
+  query: LibraryQuery,
+  scope: StartupCache.Scope,
+  now: Instant = Instant.now(),
+): Unit = saveScreen(SavedLibraryPage(query, page), "library.${query.libraryID}", SavedLibraryPage.serializer(), scope, now)
 
 // MARK: Letter index
 
@@ -921,4 +995,15 @@ public interface LibraryBrowseSource {
 
   /** A sized image URL for a grid cell. */
   public fun libraryImageURL(image: ImageRef, maxWidth: Int, quality: Int): String?
+
+  // a synthetic library has nothing to wait for, so it keeps nothing.
+  /** The libraries of the last visit, to show until the server answers. */
+  public suspend fun savedLibraryViews(): List<LibraryView>? = null
+
+  public suspend fun saveLibraryViews(views: List<LibraryView>) {}
+
+  /** The first page [query] had the last time. */
+  public suspend fun savedLibraryPage(query: LibraryQuery): LibraryPage? = null
+
+  public suspend fun saveLibraryPage(page: LibraryPage, query: LibraryQuery) {}
 }

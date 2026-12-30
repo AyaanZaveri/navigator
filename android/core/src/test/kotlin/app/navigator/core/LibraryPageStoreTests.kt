@@ -6,6 +6,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -193,5 +194,49 @@ class LibraryPageStoreTests {
     store.show(visible = 0 until 0)
     assertTrue(store.loadingPages.isEmpty())
     assertNotNull(store.query.value)
+  }
+
+  @Test
+  fun `the saved first page shows until the server answers`() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val written = mutableListOf<LibraryPage>()
+    val old = LibraryPage(listOf(LibraryGridItem(id = "old", kind = CatalogKind.movie, name = "Old")), total = 1)
+    val new = LibraryPage(listOf(LibraryGridItem(id = "new", kind = CatalogKind.movie, name = "New")), total = 2)
+    val store = LibraryPageStore(this, saved = LibraryPageStore.Saved(read = { old }, write = { page, _ -> written += page })) { _, _, _ ->
+      gate.await()
+      new
+    }
+    val load = launch { store.reset(LibraryQuery(libraryID = "lib")) }
+    runCurrent()
+    assertEquals("old", store.item(at = 0)?.id)
+    assertEquals(LibraryPageStore.Phase.Loaded, store.phase.value)
+    gate.complete(Unit)
+    load.join()
+    advanceUntilIdle()
+    assertEquals("new", store.item(at = 0)?.id)
+    assertEquals(2, store.total.value)
+    assertEquals(listOf(new), written)
+  }
+
+  @Test
+  fun `a saved page never replaces the servers one`() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val old = LibraryPage(listOf(LibraryGridItem(id = "old", kind = CatalogKind.movie, name = "Old")), total = 1)
+    val new = LibraryPage(listOf(LibraryGridItem(id = "new", kind = CatalogKind.movie, name = "New")), total = 2)
+    val saved = LibraryPageStore.Saved(
+      read = {
+        gate.await()
+        old
+      },
+      write = { _, _ -> },
+    )
+    val store = LibraryPageStore(this, saved = saved) { _, _, _ -> new }
+    val load = launch { store.reset(LibraryQuery(libraryID = "lib")) }
+    runCurrent()
+    assertEquals("new", store.item(at = 0)?.id)
+    gate.complete(Unit)
+    load.join()
+    assertEquals("new", store.item(at = 0)?.id)
+    assertEquals(2, store.total.value)
   }
 }
