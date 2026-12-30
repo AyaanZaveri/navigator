@@ -52,6 +52,7 @@ final class LibraryBrowserModel {
     @ObservationIgnored private let preferenceStore = LibraryPreferencesStore()
     /// False on Jellyfin 10.11.0 to 10.11.2, whatever the counts say.
     @ObservationIgnored private var versionAllowsLetters = true
+    @ObservationIgnored private var versionTask: Task<Void, Never>?
     @ObservationIgnored private var lettersTask: Task<Void, Never>?
     @ObservationIgnored private var optionsTask: Task<Void, Never>?
     @ObservationIgnored private var queryTask: Task<Void, Never>?
@@ -109,13 +110,9 @@ final class LibraryBrowserModel {
             return
         }
         viewsPhase = .loading
-        async let version = try? source.libraryServerVersion()
+        checkVersion()
         do {
             let found = try await source.libraryViews()
-            if !LibraryLetterIndex.supportsNameBounds(serverVersion: await version ?? nil) {
-                versionAllowsLetters = false
-                markLettersUnsupported(save: true)
-            }
             views = found
             viewsPhase = .loaded
             let saved = preferenceStore.selectedLibraryID(userID: userID)
@@ -126,6 +123,18 @@ final class LibraryBrowserModel {
         } catch {
             guard !Task.isCancelled else { return }
             viewsPhase = .failed
+        }
+    }
+
+    // the titles do not wait for this answer: only the letters need it, and the last visit's verdict
+    // already holds or drops their lane.
+    private func checkVersion() {
+        versionTask?.cancel()
+        versionTask = Task {
+            guard let version = try? await source.libraryServerVersion(), !Task.isCancelled,
+                  !LibraryLetterIndex.supportsNameBounds(serverVersion: version) else { return }
+            versionAllowsLetters = false
+            markLettersUnsupported(save: true)
         }
     }
 

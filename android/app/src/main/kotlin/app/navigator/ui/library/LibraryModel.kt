@@ -106,6 +106,8 @@ internal class LibraryModel(
   private var pushed = false
   private var attachedTo: Any? = null
   private var attached = false
+  private var librariesJob: Job? = null
+  private var versionJob: Job? = null
   private var applyJob: Job? = null
   private var lettersJob: Job? = null
   private var optionsJob: Job? = null
@@ -135,6 +137,8 @@ internal class LibraryModel(
     if (attached && key === attachedTo) return
     attached = true
     attachedTo = key
+    librariesJob?.cancel()
+    versionJob?.cancel()
     applyJob?.cancel()
     lettersJob?.cancel()
     optionsJob?.cancel()
@@ -166,18 +170,12 @@ internal class LibraryModel(
   fun loadLibraries() {
     val source = source ?: return
     _state.update { it.copy(libraries = Libraries.Loading) }
-    scope.launch {
+    checkVersion(source)
+    librariesJob?.cancel()
+    librariesJob = scope.launch {
       try {
         val views = source.libraryViews()
-        val version = try {
-          source.libraryServerVersion()
-        } catch (cancel: CancellationException) {
-          throw cancel
-        } catch (_: Exception) {
-          null
-        }
-        preferences.setServerVersion(version, userID)
-        _state.update { it.copy(libraries = Libraries.Loaded(views), supportsLetters = if (version == null) it.supportsLetters else LibraryLetterIndex.supportsNameBounds(version)) }
+        _state.update { it.copy(libraries = Libraries.Loaded(views)) }
         val saved = preferences.selectedLibraryID(userID)
         // with nothing saved the first real library opens, not a merged chip, as before the chips existed.
         views.firstOrNull { it.id == saved }?.let { select(it.id) } ?: (views.firstOrNull { !it.isMerged } ?: views.firstOrNull())?.let { select(it.id) }
@@ -186,6 +184,29 @@ internal class LibraryModel(
       } catch (error: Exception) {
         _state.update { it.copy(libraries = Libraries.Failed(error.message ?: error.toString())) }
       }
+    }
+  }
+
+  // the titles do not wait for this answer: only the letters need it, and the last visit's version
+  // already holds or drops their lane.
+  private fun checkVersion(source: LibraryBrowseSource) {
+    versionJob?.cancel()
+    versionJob = scope.launch {
+      val version = try {
+        source.libraryServerVersion()
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (_: Exception) {
+        null
+      } ?: return@launch
+      preferences.setServerVersion(version, userID)
+      val supported = LibraryLetterIndex.supportsNameBounds(version)
+      if (supported == _state.value.supportsLetters) return@launch
+      lettersJob?.cancel()
+      lettersKey = null
+      _state.update { it.copy(supportsLetters = supported, letters = null, pendingLetter = null) }
+      // the server was updated since the last visit, so its counts are good now.
+      _state.value.query?.let(::loadLetters)
     }
   }
 
