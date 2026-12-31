@@ -285,7 +285,7 @@ public class LiveTVModel(
   }
 
   private fun showFound() {
-    val results = guideFinder.results.value
+    val results = guideFinder.found
     val isWaiting = guideFinder.isWaiting.value
     val known = _found.value
     if (results.term.isEmpty()) {

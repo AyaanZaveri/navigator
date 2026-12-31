@@ -16,28 +16,66 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
     let isMention: Bool
     /// Only the episode's title has the search in it.
     let isEpisode: Bool
+    /// The two sides that the program names, or the feed of one event.
+    let matchup: LiveMatchup?
+    /// The same for what is on a channel that fits by its name.
+    let airs: LiveMatchup?
 
     init(channel: LiveChannel, program: LiveProgram? = nil, isLater: Bool = false, isNamesake: Bool = false, isMention: Bool = false,
-         isEpisode: Bool = false) {
+         isEpisode: Bool = false, matchup: LiveMatchup? = nil, airs: LiveMatchup? = nil) {
         self.channel = channel
         self.program = program
         self.isLater = isLater
         self.isNamesake = isNamesake
         self.isMention = isMention
         self.isEpisode = isEpisode
+        self.matchup = matchup
+        self.airs = airs
     }
 
-    public var id: String { program.map { "\(channel.identity):\(Int($0.start.timeIntervalSince1970))" } ?? channel.identity }
+    /// The row of a game: it opens the best of its channels.
+    func showing(_ game: LiveGame, isMention: Bool) -> LiveSearchHit {
+        var channel = game.channels[0]
+        channel.game = game
+        // the channel's own program, since its end can be another one.
+        let own = isLater ? nil : channel.current
+        return LiveSearchHit(channel: channel, program: program == nil ? nil : own ?? program, isLater: isLater, isNamesake: isNamesake, isMention: isMention,
+                             isEpisode: isEpisode, matchup: matchup, airs: airs)
+    }
+
+    /// Every channel of this row.
+    public var channels: [LiveChannel] { channel.game?.channels ?? [channel] }
+
+    public var id: String {
+        // a game keeps its row when a better channel for it comes in.
+        if let game = channel.game, let matchup {
+            let start = isLater ? program?.start : game.day.map(Calendar.current.startOfDay)
+            return "game:\(matchup.key):\(start.map { String(Int($0.timeIntervalSince1970)) } ?? "")"
+        }
+        return ownID
+    }
+
+    private var ownID: String { program.map { "\(channel.identity):\(Int($0.start.timeIntervalSince1970))" } ?? channel.identity }
 
     /// What the program is called, with the words that fit: "Seinfeld", and "Seinfeld: The Contest" for "contest".
     // many guides call every game "NBA Basketball" and have the teams in the episode's title.
     public var title: String? {
-        program.map { program in isEpisode ? [program.name, program.episodeTitle].compactMap { $0 }.joined(separator: ": ") : program.name }
+        if let game = channel.game { return game.title }
+        return program.map { program in isEpisode ? [program.name, program.episodeTitle].compactMap { $0 }.joined(separator: ": ") : program.name }
     }
 
     /// The channel says that it shows nothing: "No Game Today".
     public var isIdle: Bool {
-        program == nil && (channel.current.map { LiveEventName.isFree($0.name) } ?? LiveEventName.isFree(channel.serverName))
+        guard program == nil, matchup == nil else { return false }
+        return channel.current.map { LiveEventName.isFree($0.name) || LiveEventName.notice($0.name) != nil } ?? LiveEventName.isFree(channel.serverName)
+    }
+
+    /// What is on is only a note about a later game: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST".
+    var notice: String? { (program ?? channel.current).flatMap { LiveEventName.notice($0.name) } }
+
+    /// The channel of a note, as a feed for the game that the note names.
+    var asFeed: LiveSearchHit {
+        LiveSearchHit(channel: channel, isMention: isMention, matchup: matchup)
     }
 }
 
@@ -141,11 +179,11 @@ public struct LiveSearchResults: Equatable, Sendable {
     }
 
     /// Without the coming shows of a channel that is called what the viewer typed.
-    // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer.
+    // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer. a game tonight is one.
     func withoutOwnShows() -> LiveSearchResults {
         let known = Set(channels.filter { $0.isNamesake && !$0.isIdle }.map(\.channel.identity))
         var left = self
-        left.later.removeAll { known.contains($0.channel.identity) }
+        left.later.removeAll { known.contains($0.channel.identity) && $0.matchup == nil }
         return left
     }
 }
@@ -199,6 +237,8 @@ public actor LiveSearchIndex {
     private var restsUntil = Date.distantPast
     private var isOpen = false
     private var isClosed = false
+    /// The games that names were found to have, and the names without one.
+    private var matchups: [String: LiveMatchup?] = [:]
     private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     /// `file` is where it stays between launches, without an extension.
@@ -539,10 +579,12 @@ public actor LiveSearchIndex {
         for match in programs {
             let versions = list.versions(of: match.key).filter { !$0.isIn(hidden) }
             guard let first = versions.first else { continue }
-            let isLater = match.program.start > now
+            let isLater = match.program.start > now, notice = LiveEventName.notice(match.program.name)
+            // "No Game Today", with the next game in its description. a note about a game is good for now, and only until that game.
+            if LiveEventName.isFree(match.program.name) || (notice != nil && isLater) || notice.map({ events.days(until: $0) == nil }) == true { continue }
             // its card is there already, with the program under the name.
             if !isLater, shown.contains(match.key) { continue }
-            sorted.append((Place(fit: isLater ? max(1, match.rank.rawValue) : match.rank.rawValue, isOther: !favorites.contains(match.key),
+            sorted.append((Place(days: notice == nil ? 0 : 1, fit: isLater ? max(1, match.rank.rawValue) : match.rank.rawValue, isOther: !favorites.contains(match.key),
                                  start: isLater ? match.program.start.timeIntervalSince1970 : 0, row: list.row(of: first.identity) ?? 0), versions, match))
         }
         for (_, versions, match) in sorted.sorted(by: { $0.place < $1.place }) {
@@ -564,23 +606,49 @@ public actor LiveSearchIndex {
             row.current = row.current ?? book.airing(on: row.identity, at: now)?.on(row.id)
             channels[row.identity] = row
         }
+        let year = Calendar.current.component(.year, from: now)
         func hits(_ picks: [(versions: [LiveChannel], match: LiveProgramBook.Match)], isLater: Bool) -> [LiveSearchHit] {
             picks.compactMap { versions, match in
                 guard var channel = channels[versions[0].identity] else { return nil }
                 let program = match.program.on(channel.id)
                 if !isLater { channel.current = program }
                 return LiveSearchHit(channel: channel, program: program, isLater: isLater, isMention: match.rank == .overview,
-                                     isEpisode: match.rank == .episode)
+                                     isEpisode: match.rank == .episode, matchup: matchup(in: program, year: year))
             }
         }
         var results = LiveSearchResults()
         results.term = term
         results.channels = picks.channels.compactMap { versions, isNamesake in
-            channels[versions[0].identity].map { LiveSearchHit(channel: $0, isNamesake: isNamesake) }
+            channels[versions[0].identity].map { channel in
+                let program = channel.current, notice = program.flatMap { LiveEventName.notice($0.name) }
+                return LiveSearchHit(channel: channel, isNamesake: isNamesake,
+                                     matchup: matchup(in: channel.serverName, isFeed: true, year: year) ?? notice.flatMap { matchup(in: $0, isFeed: true, year: year) },
+                                     airs: notice == nil ? program.flatMap { matchup(in: $0, year: year) } : nil)
+            }
         }
-        results.airing = hits(picks.airing, isLater: false)
-        results.later = hits(picks.later, isLater: true)
+        // who types a team wants its game, and a talk show has the name first: "Lakers Tonight". done here and not for
+        // the whole answer, so that what the server adds later stays at the end.
+        let query = LiveQuery(term)
+        func gamesFirst(_ hits: [LiveSearchHit]) -> [LiveSearchHit] {
+            func isGame(_ hit: LiveSearchHit) -> Bool { hit.notice == nil && hit.matchup.map { !hit.isMention || query?.fit($0.title) != nil } == true }
+            return hits.filter(isGame) + hits.filter { !isGame($0) }
+        }
+        results.airing = gamesFirst(hits(picks.airing, isLater: false))
+        results.later = gamesFirst(hits(picks.later, isLater: true))
         return results.withoutOwnShows()
+    }
+
+    private func matchup(in program: LiveProgram, year: Int) -> LiveMatchup? {
+        LiveMatchup.read(program, year: year) { matchup(in: $0, isFeed: $1, year: year) }
+    }
+
+    /// Kept, since the next letter finds most of the same names again.
+    private func matchup(in name: String, isFeed: Bool = false, year: Int) -> LiveMatchup? {
+        if let known = matchups[name] { return known }
+        if matchups.count > 2000 { matchups = [:] }
+        let found = LiveMatchup(name, isFeed: isFeed, year: year)
+        matchups[name] = .some(found)
+        return found
     }
 }
 
@@ -588,7 +656,7 @@ public actor LiveSearchIndex {
 // providers leave them in the list for months after the event.
 struct LiveEventName {
     /// Days since 1970.
-    private let today: Int
+    let today: Int
 
     /// Providers write times of the US and of Europe without saying which, so a day ends late.
     init(now: Date) { today = Int((now.timeIntervalSince1970 / 3600 - 12) / 24) }
@@ -598,19 +666,27 @@ struct LiveEventName {
     /// "SEC+ / ACC extra 34: NO EVENT", or a program with the name "No Game Today".
     static func isFree(_ name: String) -> Bool { name.contains(/(?i)\bno (scheduled )?(event|game)/) }
 
+    /// The rest of a program's name that only tells about a later one: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST",
+    /// "Upcoming (Warriors v Rockets (2026-12-30 22:00:00))".
+    static func notice(_ name: String) -> String? {
+        // this runs for each program that fits, and most start with another letter.
+        guard let first = name.utf8.first, "NnUu".utf8.contains(first) else { return nil }
+        return name.firstMatch(of: /^(?i)(?:next (?:game|event|match)|upcoming) ?[:(\-|]\s*/).map { String(name[$0.range.upperBound...]) }
+    }
+
     /// 0 for one of these days or without a date, and `someDay` for a free slot. Nil when the event is over.
     func days(until name: String) -> Int? {
         if Self.isFree(name) { return Self.someDay }
-        guard let away = day(in: name) else { return 0 }
+        guard let away = away(name) else { return 0 }
         return away < 0 ? nil : away <= 2 ? 0 : away
     }
 
     /// How many days from now the date in a name is.
-    private func day(in name: String) -> Int? {
+    func away(_ name: String) -> Int? {
         if let date = name.firstMatch(of: /\b(20\d\d)-(\d\d)-(\d\d)\b/) { return since(date.1, date.2, date.3) }
         if let date = name.firstMatch(of: /\b(\d\d)-(\d\d)-(20\d\d)\b/) { return since(date.3, date.2, date.1) }
         let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-        let found = name.firstMatch(of: /(?i)\b(\d{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/).map { ($0.1, $0.2) }
+        let found = name.firstMatch(of: /(?i)\b(\d{1,2})(?:st|nd|rd|th)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/).map { ($0.1, $0.2) }
             ?? name.firstMatch(of: /(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (\d{1,2})\b/).map { ($0.2, $0.1) }
         guard let found, let day = Int(found.0), let month = months.firstIndex(of: found.1.lowercased()) else { return nil }
         // no year, so it is the nearest one.

@@ -1,0 +1,433 @@
+package app.navigator.core
+
+import java.time.Instant
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Test
+
+/** Friday 15 January 2027, 08:00 UTC. */
+private val now = Instant.ofEpochSecond(1_800_000_000)
+
+private fun matchup(text: String, isFeed: Boolean = false): LiveMatchup? = LiveMatchup(text, isFeed = isFeed, year = 2027)
+
+class LiveMatchupTests {
+  private fun title(text: String, isFeed: Boolean = false): String? = matchup(text, isFeed)?.title
+
+  private fun titleAbout(name: String, overview: String): String? = LiveMatchup.about(name, overview, year = 2027)?.title
+
+  @Test
+  fun `a guide's title has the two sides`() {
+    assertEquals("Rockets at Lakers", title("NBA Basketball: Houston Rockets at Los Angeles Lakers"))
+    assertEquals("Oilers at Bruins", title("NHL Hockey : Edmonton Oilers at Boston Bruins ᴸᶦᵛᵉ"))
+    assertEquals("Barcelona vs Real Madrid", title("LaLiga 26/27 : FC Barcelona - Real Madrid"))
+    assertEquals("Crystal Palace vs Bournemouth", title("PL: C Palace v B'mouth"))
+    assertEquals("Patriots at Jets", title("NFL : Week 16: Patriots @ Jets"))
+    assertEquals("Real Madrid vs Sevilla", title("Nogomet - Španjolska liga: Real Madrid - Sevilla"))
+    assertEquals("PSG vs Arsenal", title("Futebol - Liga dos Campeões: Final - PSG x Arsenal"))
+    assertEquals("Miami vs Utah", title("CFP Quarterfinal at the VRBO Fiesta Bowl : Miami vs. Utah"))
+    // the sides that no list has keep their names.
+    assertEquals("Boca Juniors vs Lanús", title("Fútbol Argentino Primera División : Boca Juniors vs. Lanús"))
+    assertEquals("Y. Hanfmann vs V. Gaubas", title("ATP Tour: Y. Hanfmann v V. Gaubas"))
+    assertEquals("Tyson Fury vs Oleksandr Usyk", title("Pay Per View 1 Boxing Tyson Fury Vs Oleksandr Usyk UnderCard"))
+  }
+
+  @Test
+  fun `a guide in french has the city last`() {
+    assertEquals("Wizards vs Raptors", title("Basketball NBA : Wizards de Washington c. Raptors de Toronto"))
+    assertEquals("Oilers vs Devils", title("Hockey LNH : Oilers d'Edmonton c. Devils du New Jersey"))
+  }
+
+  @Test
+  fun `a feed has one game in its name`() {
+    assertEquals("Maple Leafs at Kings", title("NHL 05: 10pm Maple Leafs @ Kings", isFeed = true))
+    assertEquals("Dayton vs George Mason", title("US (ESPN+ 009) | Dayton vs. George Mason (2027-01-15 12:00:10)", isFeed = true))
+    assertEquals("Bath vs Bristol", title("Rugby 1: Bath  vs Bristol  7:45pm", isFeed = true))
+    assertEquals("Miami vs Utah", title("NCAAF03: 7:30PM  7 Miami vs. 2 Utah", isFeed = true))
+    assertEquals("Colorado State at Wisconsin", title("FOX ONE 08: College Basketball - Colorado State at Wisconsin (Big Ten Network) @ 30 Dec 08:00 PM ET", isFeed = true))
+    assertEquals("Frolunda HC vs Ilves Tampere", title("CA (TSN+ 001) | 2027 Spengler Cup: Semifinal _ Frolunda HC vs. Ilves Tampere (2027-01-15 09:00:00)", isFeed = true))
+    assertEquals("Hou Christian vs Texas A&M CC", title("US (ESPN+ 215) | Hou Christian vs. Texas A&M_CC Dec 30 7:00PM ET", isFeed = true))
+    assertEquals("10pm", matchup("NHL 05: 10pm Maple Leafs @ Kings", isFeed = true)?.clock)
+    assertEquals("7:45pm", matchup("Rugby 1: Bath vs Bristol 7:45 pm", isFeed = true)?.clock)
+    assertNull(matchup("Dayton vs. George Mason (2027-01-15 12:00:10)", isFeed = true)?.clock)
+    assertNull(title("End | 76ers vs. Kings | 15-01-2027", isFeed = true))
+    // two feeds that are no game, and a slot without one.
+    assertNull(title("MAX USA 01: Women: Superprestige | Diegem @ 30 Dec 12:27 PM ET", isFeed = true))
+    assertNull(title("Tennis 06: TBD vs TBD - Dic 13 - 12:30 pm", isFeed = true))
+  }
+
+  @Test
+  fun `a title that only looks like a game is none`() {
+    for (text in listOf(
+      "News at Ten", "Harvey Birdman Attorney At Law", "Night at the Museum", "Kramer vs. Kramer", "Batman v Superman: Dawn of Justice",
+      "Sky Sports - Premier League", "Grey's Anatomy - Pilot", "NL| V ACTION", "NBA Tonight", "The World At War",
+      "Law & Order: Special Victims Unit",
+    )) assertNull(title(text), text)
+  }
+
+  @Test
+  fun `a game that is over is none`() {
+    assertNull(title("Premier League : PL: Fulham v Arsenal Hls"))
+    assertNull(title("NBA Classics: Celtics v Lakers"))
+    assertNull(title("LaLiga 21/22: Levante v Barcelona"))
+    assertNull(title("UEFA Champions League: Final 2008: Manchester United v Chelsea"))
+    assertNull(title("Next Game: Boston Celtics @ Chicago Bulls on 2027-01-15 at 08:00PM EST"))
+    // a name with its year in it, and a time that looks like one.
+    assertEquals("Como vs Roma", title("Serie A: Como 1907 - AS Roma"))
+    assertEquals("Fulham vs Arsenal", title("Premier League: Fulham vs. Arsenal 20:12"))
+  }
+
+  @Test
+  fun `a description names the teams`() {
+    assertEquals("Bruins vs Oilers", titleAbout("Live NHL Ice Hockey", "Boston Bruins v Edmonton Oilers (Face-off 12.30am). Coverage from TD Garden."))
+    assertEquals("Suns vs 76ers", titleAbout("NBA", "Verslag van de wedstrijd Phoenix Suns - Philadelphia 76ers, gespeeld in de NBA."))
+    assertEquals("Fulham vs Arsenal", titleAbout("Premier League", "Fulham play host to Arsenal at Craven Cottage. Chelsea are next."))
+    // a show about them, an old final, and two teams that share a last name with others.
+    assertNull(titleAbout("Inside the NBA", "The Lakers and the Celtics, by the numbers."))
+    assertNull(titleAbout("UEFA Champions League", "De finale van 17 mei 2006 tussen FC Barcelona en Arsenal."))
+    assertNull(titleAbout("Elite Ice Hockey League", "Dundee Stars host Fife Flyers."))
+    assertNull(titleAbout("Bundesliga", "Aus der VELTINS-Arena, Gelsenkirchen, Deutschland."))
+  }
+
+  @Test
+  fun `a team is the one of its sport`() {
+    fun teams(text: String): List<String?> = matchup(text, isFeed = true).let { listOf(it?.first?.team?.id, it?.second?.team?.id) }
+    assertEquals(listOf("NBA NYK", "NBA SAS"), teams("NBA liga: New York - San Antonio"))
+    assertEquals(listOf("NHL LAK", "NHL WPG"), teams("NHL: Los Angeles at Winnipeg"))
+    assertEquals(listOf("EPL TOT", "EPL BHA"), teams("Premier League: Spurs v Brighton"))
+    assertEquals(listOf("NHL LAK", "NHL MIN"), teams("NHL: LA vs. MIN"))
+    assertEquals(listOf("INT RSA", "INT IND"), teams("Int CRI (W) '26: RSA v IND 3rd T20"))
+    // "SOCCER PPV 9" is a provider's channel, and it can have any sport.
+    assertEquals(listOf("NBA GSW", "NBA HOU"), teams("Next | Warriors vs. Rockets | all | 15-01-2027 | 03:57 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 9"))
+    assertEquals(listOf("EPL FUL", "EPL ARS"), teams("Next | Fulham vs. Arsenal | all | 15-01-2027 | 20:12 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 9"))
+    assertEquals(listOf<String?>(null, null), teams("NRL 04: Sharks vs. Panthers"))
+    // a college, a cricket team and a club of rugby with the name of a known team.
+    assertEquals(listOf<String?>(null, null), teams("NCAA Men's Basketball: East Carolina vs. Memphis"))
+    assertEquals(listOf<String?>(null, null), teams("US (ESPN+ 044) | Houston vs. Utah Dec 30 4:00PM ET"))
+    assertEquals(listOf<String?>(null, null), teams("BBL : Hurricanes v Stars"))
+    assertEquals(listOf<String?>(null, null), teams("NRL : R6 Broncos v Cowboys"))
+    assertEquals(listOf<String?>(null, null), teams("Euroleague: Efes - Barcelona"))
+    assertEquals(listOf<String?>(null, null), teams("NCAA Women's Basketball: Miami vs. Houston"))
+  }
+
+  @Test
+  fun `two texts about one game are the same`() {
+    fun game(text: String): LiveMatchup = assertNotNull(matchup(text, isFeed = true), text)
+    val guide = game("NBA Basketball: Houston Rockets at Los Angeles Lakers")
+    assertTrue(guide.isSame(game("NBA 26/27: Lakers v Rockets")))
+    assertTrue(guide.isSame(game("Košarka - NBA liga: LA Lakers - Houston")))
+    assertFalse(guide.isSame(game("NBA: Suns at Lakers")))
+    // no list has these, so their words tell.
+    assertTrue(game("Fútbol: Boca Juniors vs. Gimnasia La Plata").isSame(game("Liga: Gimnasia - Boca")))
+    // the women of a club, and two sports of a city.
+    val men = game("Premier League: Chelsea v Arsenal")
+    val women = game("Women's Super League Football: Chelsea v Arsenal")
+    assertFalse(men.isSame(women))
+    assertEquals("Chelsea vs Arsenal" to "Chelsea vs Arsenal (W)", men.title to women.title)
+    assertFalse(game("College Basketball: Duke at Virginia").isSame(game("College Football: Duke at Virginia")))
+  }
+
+  @Test
+  fun `the team list is whole`() {
+    val rows = teamRows()
+    assertTrue(rows.size > 300)
+    assertTrue(rows.all { row -> row.size == 7 && row[4].split(' ').let { colors -> colors.size == 2 && colors.all { it.length == 6 && it.toIntOrNull(16) != null } } })
+    assertEquals(rows.size, rows.map { it[0] to it[1] }.toSet().size)
+    assertTrue(rows.all { it[1].length in 2..4 })
+  }
+}
+
+private fun teamRows(): List<List<String>> =
+  NavigatorResources.text("SportsTeams.tsv").lines().filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }
+
+class LiveGameTests {
+  private fun hours(from: Double): Instant = now.plusMillis((from * 3_600_000).toLong())
+
+  private fun program(name: String, from: Double, to: Double, on: String) =
+    LiveProgram(id = "$on $name $from", channelID = on, name = name, start = hours(from), end = hours(to))
+
+  private fun show(id: String, channel: String, name: String, from: Double = -1.0, to: Double = 2.0, isMention: Boolean = false, about: String? = null): LiveSearchHit {
+    val program = program(name, from, to, on = id)
+    return LiveSearchHit(
+      LiveChannel(id = id, name = channel, current = program.takeIf { from <= 0 }), program = program, isLater = from > 0, isMention = isMention,
+      matchup = matchup(name) ?: about?.let { LiveMatchup.about(name, it, year = 2027) },
+    )
+  }
+
+  private fun channel(id: String, name: String, on: String? = null, isNamesake: Boolean = false) = LiveSearchHit(
+    LiveChannel(id = id, name = name, current = on?.let { program(it, -1.0, 2.0, on = id) }),
+    isNamesake = isNamesake,
+    matchup = matchup(name, isFeed = true) ?: on?.let(LiveEventName::notice)?.let { matchup(it, isFeed = true) },
+    airs = on?.let { matchup(it) },
+  )
+
+  private fun note(id: String, channel: String, name: String) =
+    show(id, channel, name).copy(matchup = LiveEventName.notice(name)?.let { matchup(it, isFeed = true) })
+
+  private fun grouped(
+    term: String,
+    channels: List<LiveSearchHit> = emptyList(),
+    airing: List<LiveSearchHit> = emptyList(),
+    later: List<LiveSearchHit> = emptyList(),
+  ): LiveSearchResults = LiveSearchResults(term = term, channels = channels, airing = airing, later = later).grouped(now, home = Locale.US)
+
+  private fun ids(hits: List<LiveSearchHit>): List<List<String>> = hits.map { hit -> hit.channels.map { it.id } }
+
+  @Test
+  fun `a game is one row with its channels`() {
+    val tnt = show("1", "US: TNT", "NBA: Rockets at Lakers")
+    val found = grouped(
+      "lakers",
+      airing = listOf(
+        tnt, show("2", "US: ESPN", "NBA: Suns at Clippers"), show("3", "UK: Sky Sports FHD", "NBA 26/27: Lakers v Rockets", -0.5, 2.5),
+        show("4", "US: ESPN2 FHD", "NBA Basketball: Houston Rockets at Los Angeles Lakers"), show("5", "US: TBS", "Lakers Tonight"),
+      ),
+    )
+    assertEquals(listOf<String?>("Rockets at Lakers", "Suns at Clippers", "Lakers Tonight"), found.airing.map { it.title })
+    assertEquals(3, found.count)
+    // the one from home with the best picture first.
+    assertEquals(listOf("4", "1", "3"), ids(found.airing)[0])
+    assertEquals("4", found.airing[0].channel.id)
+    assertEquals(listOf("HOU", "LAL"), found.airing[0].channel.game?.sides?.map { it.team?.code })
+    assertNull(found.airing[2].channel.game)
+    assertEquals(grouped("lakers", airing = listOf(tnt)).airing[0].id, found.airing[0].id)
+  }
+
+  @Test
+  fun `a favorite leads`() {
+    val own = show("3", "UK: Sky Sports", "NBA: Rockets at Lakers").let { it.copy(channel = it.channel.copy(isFavorite = true)) }
+    assertEquals(listOf(listOf("3", "1")), ids(grouped("lakers", airing = listOf(show("1", "US: TNT FHD", "NBA: Rockets at Lakers"), own)).airing))
+  }
+
+  @Test
+  fun `a station comes before a feed and an empty feed`() {
+    val slots = listOf(show("1", "TSN+ 10 :", "NBA: Rockets at Lakers"), show("2", "TSN+ 11 :", "NBA: Rockets at Lakers"))
+    assertTrue(slots.all { it.channel.identity.startsWith("id:") })
+    val found = grouped("lakers", channels = listOf(channel("4", "NBA 05: 10pm Rockets @ Lakers")), airing = slots + show("3", "US: ESPN", "NBA: Rockets at Lakers"))
+    assertEquals(listOf(listOf("3", "4", "1", "2")), ids(found.airing))
+  }
+
+  @Test
+  fun `a feed is called what is not the game`() {
+    fun name(name: String): String = LiveChannel(id = "1", name = name).feedName
+    assertEquals("NHL 05", name("NHL 05: 10pm Maple Leafs @ Kings"))
+    assertEquals("USA | NBA 02", name("USA | NBA 02: Washington Wizards at Toronto Raptors | Wed 30th Dec 7:30PM ET"))
+    assertEquals("ES: SOCCER PPV 8", name("Next | Raptors vs. Wizards | all | 31-12-2026 | 00:27 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 8"))
+    assertEquals("(NBA 05)", name("(NBA 05) | Raptors vs Wizards (Raptors In_Arena) (2026-12-30 19:30:00)"))
+    assertEquals("TSN+ 10", name("TSN+ 10 :"))
+    assertEquals("US: ESPN", name("US: ESPN"))
+    assertEquals("Raptors vs Wizards", name("Raptors vs Wizards"))
+  }
+
+  @Test
+  fun `a feed for a game goes with it`() {
+    val found = grouped(
+      "lakers",
+      channels = listOf(
+        channel("1", "NBA 05: 10pm Rockets @ Lakers"), channel("2", "US (ESPN+ 009) | Rockets vs. Lakers (2027-01-15 01:00:00)"),
+        channel("3", "US (ESPN+ 010) | Rockets vs. Lakers (2027-01-18 22:00:00)"), channel("4", "NBA 07: 7pm Suns @ Lakers"),
+        channel("5", "NBA 08: 7pm Lakers vs Suns"), channel("6", "Sportsnet - Lakers", on = "NBA: Rockets at Lakers"),
+        channel("7", "NBA: LOS ANGELES LAKERS", on = "No Game Today"),
+      ),
+      airing = listOf(show("8", "US: TNT", "NBA: Rockets at Lakers")),
+    )
+    // a feed that has no program is after the ones that have.
+    assertEquals(listOf(listOf("8", "6", "1", "2")), ids(found.airing))
+    assertEquals(listOf("Rockets vs Lakers", "Suns at Lakers", null), found.channels.map { it.title })
+    assertNotNull(found.channels[0].channel.game?.day)
+    assertNull(found.channels[0].channel.game?.clock)
+    assertEquals(listOf("4", "5"), ids(found.channels)[1])
+    assertEquals("7pm", found.channels[1].channel.game?.clock)
+    // every row can be in one list.
+    assertEquals(4, (found.channels + found.airing).map { it.id }.toSet().size)
+  }
+
+  @Test
+  fun `a note about a later game is not on now`() {
+    assertEquals("Rockets @ Lakers on 2027-01-15 at 10:00PM EST", LiveEventName.notice("Next Game: Rockets @ Lakers on 2027-01-15 at 10:00PM EST"))
+    assertTrue(LiveEventName.notice("Next EVENT: Serie A - Cagliari vs. Genoa")!!.startsWith("Serie A"))
+    assertNotNull(LiveEventName.notice("Upcoming - MLB Network Strike Zone"))
+    assertTrue(listOf("Next of Kin", "Upcoming Superstars", "NBA: Rockets at Lakers", "Up").all { LiveEventName.notice(it) == null })
+
+    val found = grouped(
+      "lakers",
+      airing = listOf(
+        note("2", "NBA 01", "Next Game: Houston Rockets @ Los Angeles Lakers on 2027-01-15 at 10:00PM EST"),
+        note("3", "NBA 02", "Upcoming (Los Angeles Lakers v Houston Rockets (2027-01-15 22:00:00) | 2027-01-15 10:00:00 PM)"),
+        note("4", "NBA 03", "Next Game: Los Angeles Lakers @ Phoenix Suns on 2027-01-18 at 08:00PM EST"),
+        note("5", "NHL 01", "Next Game: NHL Hockey on 2027-01-15 at 08:00PM EST"),
+      ),
+      later = listOf(show("1", "US: TNT", "NBA: Rockets at Lakers", 18.0, 21.0)),
+    )
+    assertTrue(found.airing.isEmpty())
+    assertEquals(listOf(listOf("1", "2", "3")), ids(found.later))
+    // the note is not the program of the game.
+    assertTrue(found.later[0].channels.all { it.current == null })
+    assertEquals(listOf("Lakers at Suns", null), found.channels.map { it.title })
+    assertEquals(listOf(false, true), found.channels.map { it.isIdle })
+    assertNotNull(found.channels[0].channel.game?.day)
+
+    // the channel that the viewer named says when it has something.
+    val named = grouped("lakers tv", channels = listOf(channel("1", "Lakers TV", on = "Next Game: Rockets @ Lakers on 2027-01-15 at 10:00PM EST", isNamesake = true)))
+    assertEquals(listOf(null, "Rockets at Lakers"), named.channels.map { it.title })
+    assertTrue(named.channels[0].isIdle)
+  }
+
+  @Test
+  fun `the text that knows the teams names the game`() {
+    val found = grouped("lakers", channels = listOf(channel("1", "PPV 3: Houston vs Lakers (2027-01-15 22:00:00)"), channel("2", "NBA 05: Rockets @ Lakers (2027-01-15 22:00:00)")))
+    assertEquals(1, found.channels.size)
+    assertEquals(listOf("HOU", "LAL"), found.channels[0].channel.game?.sides?.map { it.team?.code })
+  }
+
+  @Test
+  fun `a feed's clock is of any country`() {
+    val dates = LiveEventName(now)
+    // the game starts at 02:00 utc on the 16th, which is the evening of the 15th in america.
+    val start = hours(18.0)
+    assertTrue(dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-15 21:00:00)", start))
+    assertTrue(dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-16 03:00:00)", start))
+    assertTrue(dates.isNear("Rockets v Lakers | Fri 15th Jan 9:00PM", start) && dates.isNear("NBA 05: 10pm Rockets @ Lakers", start))
+    assertFalse(dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-16 21:00:00)", start))
+    assertFalse(dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-14 21:00:00)", start))
+  }
+
+  @Test
+  fun `a channel that fits shows its game`() {
+    // the viewer looks for the team, so the game is the answer.
+    val team = grouped("lakers", channels = listOf(channel("1", "Sportsnet - Lakers", on = "NBA: Rockets at Lakers")))
+    assertEquals(listOf<String?>("Rockets at Lakers"), team.airing.map { it.title })
+    assertTrue(team.channels.isEmpty())
+    // and here for the channel.
+    val named = grouped("tnt", channels = listOf(channel("1", "US: TNT", on = "NBA: Rockets at Lakers", isNamesake = true)))
+    assertEquals(listOf<String?>(null), named.channels.map { it.title })
+    assertTrue(named.airing.isEmpty())
+    // the channel is about another game now.
+    assertEquals(listOf("1"), grouped("lakers", channels = listOf(channel("1", "Sportsnet - Lakers", on = "NBA: Suns at Clippers"))).channels.map { it.channel.id })
+  }
+
+  @Test
+  fun `each time is a row of its own`() {
+    val found = grouped(
+      "lakers",
+      airing = listOf(show("1", "TNT", "NBA: Rockets at Lakers")),
+      later = listOf(
+        show("2", "ESPN", "NBA: Rockets at Lakers", 1.0, 3.0), show("3", "TBS", "NBA: Rockets at Lakers", 1.0, 3.0),
+        show("4", "TBS", "NBA: Rockets at Lakers", 9.0, 11.0),
+      ),
+    )
+    assertEquals(listOf(listOf("1")), ids(found.airing))
+    assertEquals(listOf(listOf("2", "3"), listOf("4")), ids(found.later))
+    assertEquals(3, (found.airing + found.later).map { it.id }.toSet().size)
+  }
+
+  @Test
+  fun `a game from a description is no mention`() {
+    val found = grouped(
+      "lakers",
+      airing = listOf(
+        show("1", "TNT", "A Film", isMention = true),
+        show("2", "ESPN", "NBA Basketball", isMention = true, about = "Houston Rockets at Los Angeles Lakers. From Crypto.com Arena."),
+      ),
+    )
+    assertEquals(listOf<String?>("Rockets vs Lakers", "A Film"), found.airing.map { it.title })
+    assertEquals(listOf(false, true), found.airing.map { it.isMention })
+    assertTrue(found.isOnNow)
+  }
+
+  @Test
+  fun `a game is what is on in its middle`() {
+    val game = assertNotNull(grouped("lakers", airing = listOf(show("1", "TNT", "NBA: Rockets at Lakers", -1.0, 2.0))).airing[0].channel.game)
+    assertTrue(game.isShown(program("NBA Basketball", -0.5, 1.5, on = "2")))
+    assertFalse(game.isShown(program("Postgame", 2.0, 3.0, on = "1")) || game.isShown(program("Pregame", -2.0, -0.5, on = "2")))
+    // a channel that gives the game less time, and one that cuts it into parts.
+    assertTrue(game.isShown(program("NBA Basketball: Lakers vs Rockets", -1.0, 0.4, on = "2")) && game.isShown(program("NBA: Rockets at Lakers", 1.0, 2.0, on = "3")))
+    assertFalse(game.isShown(program("Next Game: Rockets @ Lakers", -2.0, 0.0, on = "2")) || game.isShown(program("NBA: Suns at Clippers", 1.0, 2.0, on = "2")))
+    // a feed is for its game only.
+    val feed = assertNotNull(grouped("lakers", channels = listOf(channel("1", "NBA 05: 10pm Rockets @ Lakers"))).channels[0].channel.game)
+    assertTrue(feed.isShown(program("NBA", 0.0, 1.0, on = "1")))
+  }
+}
+
+class MatchupTileTests {
+  private fun rgb(color: Int): LogoTile.RGB = MatchupTile.rgb(color)
+
+  private fun tile(one: String, other: String, sport: LiveSport): MatchupTile =
+    assertNotNull(MatchupTile(assertNotNull(SportsTeams.shared.team(one, sport)), assertNotNull(SportsTeams.shared.team(other, sport))))
+
+  @Test
+  fun `each side has its team's color`() {
+    val game = tile("Rockets", "Lakers", LiveSport.basketball)
+    assertEquals("HOU" to "LAL", game.leading.code to game.trailing.code)
+    assertEquals(rgb(0xCE1141) to rgb(0x552583), game.leading.ground to game.trailing.ground)
+    // the light and the shadow keep the team's hue. white over red is pink.
+    for (half in listOf(game.leading, game.trailing)) {
+      val (glow, ground, shade) = listOf(half.glow, half.ground, half.shade).map { LogoColor.of(it.packed) }
+      assertTrue(glow.lightness > ground.lightness && ground.lightness > shade.lightness)
+      assertTrue(LogoColor.turn(glow.hue, ground.hue) < 4 && LogoColor.turn(shade.hue, ground.hue) < 4)
+    }
+    // yellow keeps its color and has black letters.
+    val yellow = tile("Borussia Dortmund", "Real Madrid", LiveSport.soccer)
+    assertEquals(LogoTile.black to LogoTile.white, yellow.leading.ink to yellow.trailing.ink)
+  }
+
+  @Test
+  fun `two teams in red do not look like one`() {
+    val game = tile("Rockets", "Bulls", LiveSport.basketball)
+    assertNotEquals(rgb(0xCE1141), game.leading.ground)
+    assertEquals(rgb(0xCE1141), game.trailing.ground)
+  }
+
+  @Test
+  fun `a side that no list has leaves the logo`() {
+    val known = assertNotNull(matchup("Premier League: Spurs v Brighton"))
+    val half = assertNotNull(matchup("Copa del Rey: Real Ávila v Real Madrid"))
+    assertNotNull(MatchupTile(LiveGame(known, channels = emptyList())))
+    assertNull(MatchupTile(LiveGame(half, channels = emptyList())))
+  }
+
+  @Test
+  fun `a crest in the color of its ground gets a line`() {
+    // a square in the middle of a clear picture, with a rim of its own when that has a color.
+    fun crest(fill: Int, rim: Int = fill): MatchupCrest {
+      val pixels = IntArray(100 * 100)
+      for (y in 30 until 70) {
+        for (x in 20 until 80) pixels[y * 100 + x] = (if (x < 26 || x >= 74 || y < 36 || y >= 64) rim else fill) or (0xFF shl 24)
+      }
+      return assertNotNull(MatchupCrest.read(pixels, 100, 100))
+    }
+    val red = rgb(0xCE1141)
+    val plain = crest(0xC8102E)
+    assertEquals(listOf(0.2, 0.3, 0.6, 0.4), listOf(plain.left, plain.top, plain.width, plain.height))
+    assertTrue(plain.needsLine(red) && !plain.needsLine(rgb(0x1D428A)))
+    assertFalse(crest(0xC8102E, rim = 0xFFFFFF).needsLine(red))
+    assertNull(MatchupCrest.read(IntArray(100), 10, 10))
+  }
+
+  /** Every two teams of a league have letters that read, sides that differ, and a crest to look for. */
+  @Test
+  fun `every tile reads`() {
+    assertTrue(teamRows().all { it.size == 7 && it[6].startsWith("https://") })
+    for (league in teamRows().groupBy { it[0] }.values) {
+      val teams = league.map { row ->
+        SportsTeam(row[0] + row[1], row[0], row[1], row[2], row[3], row[4].split(' ').map { it.toInt(16) }, sport = null)
+      }
+      for ((at, one) in teams.withIndex()) {
+        for (other in teams.drop(at + 1)) {
+          val game = assertNotNull(MatchupTile(one, other))
+          val (first, second) = listOf(game.leading, game.trailing).map { it.ground.packed }
+          assertTrue(LogoColor.differs(first, second) || abs(LogoColor.of(first).lightness - LogoColor.of(second).lightness) > 0.08, "${one.id} ${other.id}")
+          for (half in listOf(game.leading, game.trailing)) {
+            val white = LogoColor.whiteContrast(half.ground.packed)
+            assertTrue(if (half.ink == LogoTile.white) white > 2.95 else 18 / white > 4.5, half.code)
+          }
+        }
+      }
+    }
+  }
+}

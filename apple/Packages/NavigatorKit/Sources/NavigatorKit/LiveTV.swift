@@ -28,6 +28,8 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     public internal(set) var listing: EPGListing?
     /// The server's other channels that show the same thing.
     public internal(set) var copies: [LiveChannel] = []
+    /// The game that this one stands for, with every channel that has it.
+    public internal(set) var game: LiveGame?
 
     public init(id: String, name: String, number: String? = nil, logo: ImageRef? = nil, isFavorite: Bool = false, current: LiveProgram? = nil,
                 group: String? = nil) {

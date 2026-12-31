@@ -184,6 +184,7 @@ class LiveEventNameTests {
     assertNull(names.days("Next | Fulham vs. Arsenal | 30-12-2026 | 20:12 (GMT)"))
     assertNull(names.days("UEFA | 32 - ARSENAL - BILBAO | Sat 09 Aug 15:45"))
     assertEquals(10, names.days("FA Player 07 : Arsenal vs Bristol City // UK Sun 24 Jan 4:00pm"))
+    assertNull(names.days("BigTen 69 | Oregon v Washington St. | Basketball (W) | Fri 6th Nov 10:00PM"))
     assertEquals(LiveEventName.someDay, names.days("SEC+ / ACC extra 34: NO EVENT"))
     assertEquals(0, names.days("NHL 05: 10pm Maple Leafs @ Kings"))
   }
@@ -212,6 +213,36 @@ class LiveSearchIndexTests {
 
   private suspend fun search(index: LiveSearchIndex, term: String, hidden: Set<String> = emptySet(), favorites: Set<String> = emptySet()) =
     index.search(term, hidden, favorites, now)
+
+  // parity: search.live-games
+  @Test
+  fun `a team's game leads and a note is no program`() = runBlocking {
+    val channels = "ABCDEFG".mapIndexed { index, letter -> LiveChannel(id = "${index + 1}", name = "US: STATION $letter") }
+    val index = filled(
+      index(
+        Server(
+          channels,
+          listOf(
+            program("Lakers Tonight", 0.0, 1.0, "1"), program("NBA: Rockets at Lakers", 0.0, 2.0, "2"),
+            // a day without a game has the next one in its description.
+            program("No Game Today", 0.0, 2.0, "3", about = "Next Game: Lakers @ Suns on 2027-01-18 at 08:30PM EST"),
+            program("Next Game: Lakers @ Suns on 2027-01-18 at 08:30PM EST", 0.0, 5.0, "4"), program("News", 0.0, 1.0, "5"),
+            program("Next Game: Lakers @ Suns on 2027-01-18 at 08:30PM EST", 5.0, 9.0, "5"),
+            // and one about a game that is over.
+            program("Next Game: Heat @ Lakers on 2027-01-12 at 08:30PM EST", 0.0, 5.0, "6"),
+            program("News", 0.0, 1.0, "7"), program("Lakers Pregame", 3.0, 4.0, "7"), program("NBA: Heat at Lakers", 4.0, 6.0, "7"),
+          ),
+        ),
+      ),
+    )
+    val found = search(index, "lakers")
+    assertEquals(listOf("2", "1", "4"), found.airing.map { it.channel.id })
+    assertEquals(listOf("NBA: Heat at Lakers", "Lakers Pregame"), found.later.map { it.program?.name })
+    assertEquals(listOf("Lakers Pregame", "NBA: Heat at Lakers"), found.timetable.map { it.program?.name })
+    val rows = found.grouped(now)
+    assertEquals(listOf<String?>("Rockets at Lakers", "Lakers Tonight"), rows.airing.map { it.title })
+    assertEquals(listOf<String?>("Lakers at Suns"), rows.channels.map { it.title })
+  }
 
   @Test
   fun `the rows lead with what the viewer looks for`() {

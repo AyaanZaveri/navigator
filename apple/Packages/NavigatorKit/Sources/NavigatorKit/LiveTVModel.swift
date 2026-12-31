@@ -222,7 +222,7 @@ public final class LiveTVModel {
     }
 
     private func showFound() {
-        let results = guideFinder.results, isWaiting = guideFinder.isWaiting
+        let results = guideFinder.found, isWaiting = guideFinder.isWaiting
         guard !results.term.isEmpty else { return found = nil }
         if let found, foundTerm == results.term { return found.add(results, isWaiting: isWaiting) }
         foundTerm = results.term

@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -44,16 +45,44 @@ public data class LiveSearchHit(
   internal val isMention: Boolean = false,
   /** Only the episode's title has the search in it. */
   internal val isEpisode: Boolean = false,
+  /** The two sides that the program names, or the feed of one event. */
+  internal val matchup: LiveMatchup? = null,
+  /** The same for what is on a channel that fits by its name. */
+  internal val airs: LiveMatchup? = null,
 ) {
-  public val id: String get() = program?.let { "${channel.identity}:${it.start.epochSecond}" } ?: channel.identity
+  /** The row of a game: it opens the best of its channels. */
+  internal fun showing(game: LiveGame, isMention: Boolean): LiveSearchHit {
+    val best = game.channels[0]
+    // the channel's own program, since its end can be another one.
+    val own = if (isLater) null else best.current
+    return copy(channel = best.copy(game = game), program = if (program == null) null else own ?: program, isMention = isMention)
+  }
+
+  /** Every channel of this row. */
+  public val channels: List<LiveChannel> get() = channel.game?.channels ?: listOf(channel)
+
+  public val id: String
+    get() {
+      // a game keeps its row when a better channel for it comes in.
+      val game = channel.game
+      if (game != null && matchup != null) return "game:${matchup.key}:${(if (isLater) program?.start else game.day) ?: ""}"
+      return program?.let { "${channel.identity}:${it.start.epochSecond}" } ?: channel.identity
+    }
 
   /** What the program is called, with the words that fit: "Seinfeld", and "Seinfeld: The Contest" for "contest". */
   // many guides call every game "NBA Basketball" and have the teams in the episode's title.
   public val title: String?
-    get() = program?.let { if (isEpisode) listOfNotNull(it.name, it.episodeTitle).joinToString(": ") else it.name }
+    get() = channel.game?.title ?: program?.let { if (isEpisode) listOfNotNull(it.name, it.episodeTitle).joinToString(": ") else it.name }
 
   /** The channel says that it shows nothing: "No Game Today". */
-  public val isIdle: Boolean get() = program == null && LiveEventName.isFree(channel.current?.name ?: channel.serverName)
+  public val isIdle: Boolean
+    get() = program == null && matchup == null && (LiveEventName.isFree(channel.current?.name ?: channel.serverName) || notice != null)
+
+  /** What is on is only a note about a later game: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST". */
+  internal val notice: String? get() = (program ?: channel.current)?.let { LiveEventName.notice(it.name) }
+
+  /** The channel of a note, as a feed for the game that the note names. */
+  internal val asFeed: LiveSearchHit get() = LiveSearchHit(channel, isMention = isMention, matchup = matchup)
 }
 
 /** What a search finds on live TV, the best first in each part. */
@@ -155,10 +184,10 @@ public data class LiveSearchResults(
   }
 
   /** Without the coming shows of a channel that is called what the viewer typed. */
-  // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer.
+  // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer. a game tonight is one.
   internal fun withoutOwnShows(): LiveSearchResults {
     val known = channels.filter { it.isNamesake && !it.isIdle }.map { it.channel.identity }.toSet()
-    return copy(later = later.filter { it.channel.identity !in known })
+    return copy(later = later.filter { it.channel.identity !in known || it.matchup != null })
   }
 
   internal companion object {
@@ -228,6 +257,9 @@ public class LiveSearchIndex internal constructor(
 
   @Volatile private var isClosed = false
   private val listeners = HashSet<Channel<Unit>>()
+
+  /** The games that names were found to have, and the names without one. */
+  private val matchups = HashMap<String, LiveMatchup?>()
 
   /** It has every channel, so what it does not find is not there. */
   public suspend fun isComplete(): Boolean = lock.withLock { list.isWhole }
@@ -666,9 +698,13 @@ public class LiveSearchIndex internal constructor(
       val versions = list.versions(match.key).filter { !it.isIn(hidden) }
       val first = versions.firstOrNull() ?: continue
       val isLater = match.program.start > now
+      val notice = LiveEventName.notice(match.program.name)
+      // "No Game Today", with the next game in its description. a note about a game is good for now, and only until that game.
+      if (LiveEventName.isFree(match.program.name) || (notice != null && (isLater || events.days(notice) == null))) continue
       // its card is there already, with the program under the name.
       if (!isLater && match.key in shown) continue
       val place = Place(
+        days = if (notice == null) 0 else 1,
         fit = if (isLater) maxOf(1, match.rank.ordinal) else match.rank.ordinal,
         isOther = match.key !in favorites,
         start = if (isLater) match.program.start.epochSecond else 0,
@@ -705,6 +741,7 @@ public class LiveSearchIndex internal constructor(
       val current = merged.current ?: lock.withLock { book.airing(merged.identity, now) }?.on(merged.id)
       channels[identity] = merged.copy(current = current)
     }
+    val year = now.atZone(ZoneId.systemDefault()).year
     fun hits(picked: List<Pair<List<LiveChannel>, LiveProgramBook.Match>>, isLater: Boolean): List<LiveSearchHit> =
       picked.mapNotNull { (versions, match) ->
         var channel = channels[versions[0].identity] ?: return@mapNotNull null
@@ -716,16 +753,41 @@ public class LiveSearchIndex internal constructor(
           isLater = isLater,
           isMention = match.rank == LiveProgramBook.Match.Rank.overview,
           isEpisode = match.rank == LiveProgramBook.Match.Rank.episode,
+          matchup = matchup(program, year),
         )
       }
+    // who types a team wants its game, and a talk show has the name first: "Lakers Tonight". done here and not for
+    // the whole answer, so that what the server adds later stays at the end.
+    val query = LiveQuery(term)
+    fun gamesFirst(hits: List<LiveSearchHit>): List<LiveSearchHit> = hits.sortedByDescending { hit ->
+      hit.notice == null && hit.matchup != null && (!hit.isMention || query?.fit(hit.matchup.title) != null)
+    }
     return LiveSearchResults(
       term = term,
       channels = picks.channels.mapNotNull { (versions, isNamesake) ->
-        channels[versions[0].identity]?.let { LiveSearchHit(it, isNamesake = isNamesake) }
+        channels[versions[0].identity]?.let { channel ->
+          val notice = channel.current?.let { LiveEventName.notice(it.name) }
+          LiveSearchHit(
+            channel,
+            isNamesake = isNamesake,
+            matchup = matchup(channel.serverName, isFeed = true, year) ?: notice?.let { matchup(it, isFeed = true, year) },
+            airs = if (notice == null) channel.current?.let { matchup(it, year) } else null,
+          )
+        }
       },
-      airing = hits(picks.airing, isLater = false),
-      later = hits(picks.later, isLater = true),
+      airing = gamesFirst(hits(picks.airing, isLater = false)),
+      later = gamesFirst(hits(picks.later, isLater = true)),
     ).withoutOwnShows()
+  }
+
+  private fun matchup(program: LiveProgram, year: Int): LiveMatchup? =
+    LiveMatchup.read(program, year) { text, isFeed -> matchup(text, isFeed, year) }
+
+  /** Kept, since the next letter finds most of the same names again. */
+  private fun matchup(name: String, isFeed: Boolean, year: Int): LiveMatchup? = synchronized(matchups) {
+    if (name in matchups) return matchups[name]
+    if (matchups.size > 2000) matchups.clear()
+    LiveMatchup(name, isFeed = isFeed, year = year).also { matchups[name] = it }
   }
 
   internal companion object {
@@ -745,17 +807,17 @@ public class LiveSearchIndex internal constructor(
 internal class LiveEventName(now: Instant) {
   /** Days since 1970. */
   // providers write times of the US and of Europe without saying which, so a day ends late.
-  private val today: Int = ((now.epochSecond / 3600.0 - 12) / 24).toInt()
+  val today: Int = ((now.epochSecond / 3600.0 - 12) / 24).toInt()
 
   /** 0 for one of these days or without a date, and `someDay` for a free slot. Null when the event is over. */
   fun days(until: String): Int? {
     if (isFree(until)) return someDay
-    val away = day(until) ?: return 0
+    val away = away(until) ?: return 0
     return if (away < 0) null else if (away <= 2) 0 else away
   }
 
   /** How many days from now the date in a name is. */
-  private fun day(name: String): Int? {
+  fun away(name: String): Int? {
     yearFirst.find(name)?.destructured?.let { (year, month, day) -> return since(year, month, day) }
     dayFirst.find(name)?.destructured?.let { (day, month, year) -> return since(year, month, day) }
     val (number, month) = dayMonth.find(name)?.destructured?.let { (day, month) -> day to month }
@@ -776,10 +838,21 @@ internal class LiveEventName(now: Instant) {
     /** "SEC+ / ACC extra 34: NO EVENT", or a program with the name "No Game Today". */
     fun isFree(name: String): Boolean = noEvent.containsMatchIn(name)
 
+    /**
+     * The rest of a program's name that only tells about a later one: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST",
+     * "Upcoming (Warriors v Rockets (2026-12-30 22:00:00))".
+     */
+    fun notice(name: String): String? {
+      // this runs for each program that fits, and most start with another letter.
+      if (name.isEmpty() || name[0] !in "NnUu") return null
+      return noteStart.find(name)?.let { name.substring(it.range.last + 1) }
+    }
+
+    private val noteStart = Regex("^(?:next (?:game|event|match)|upcoming) ?[:(\\-|]\\s*", RegexOption.IGNORE_CASE)
     private val noEvent = Regex("\\bno (scheduled )?(event|game)", RegexOption.IGNORE_CASE)
     private val yearFirst = Regex("\\b(20[0-9]{2})-([0-9]{2})-([0-9]{2})\\b")
     private val dayFirst = Regex("\\b([0-9]{2})-([0-9]{2})-(20[0-9]{2})\\b")
-    private val dayMonth = Regex("\\b([0-9]{1,2}) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\b", RegexOption.IGNORE_CASE)
+    private val dayMonth = Regex("\\b([0-9]{1,2})(?:st|nd|rd|th)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\b", RegexOption.IGNORE_CASE)
     private val monthDay = Regex("\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* ([0-9]{1,2})\\b", RegexOption.IGNORE_CASE)
     private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 

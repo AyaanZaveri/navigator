@@ -139,6 +139,7 @@ struct LiveEventNameTests {
         #expect(names.days(until: "Next | Fulham vs. Arsenal | 30-12-2026 | 20:12 (GMT)") == nil)
         #expect(names.days(until: "UEFA | 32 - ARSENAL - BILBAO | Sat 09 Aug 15:45") == nil)
         #expect(names.days(until: "FA Player 07 : Arsenal vs Bristol City // UK Sun 24 Jan 4:00pm") == 10)
+        #expect(names.days(until: "BigTen 69 | Oregon v Washington St. | Basketball (W) | Fri 6th Nov 10:00PM") == nil)
         #expect(names.days(until: "SEC+ / ACC extra 34: NO EVENT") == LiveEventName.someDay)
         #expect(names.days(until: "NHL 05: 10pm Maple Leafs @ Kings") == 0)
     }
@@ -188,6 +189,28 @@ struct LiveSearchIndexTests {
         #expect(lakers.best(1).map(\.channel.id) == ["2"])
         #expect(await search(index, "1987").best(3).map(\.program?.name) == ["Movie"])
         #expect(await search(index, "nothing at all").isEmpty)
+    }
+
+    // parity: search.live-games
+    @Test func aTeamsGameLeadsAndANoteIsNoProgram() async {
+        let channels = (1...7).map { LiveChannel(id: "\($0)", name: "US: STATION \(["A", "B", "C", "D", "E", "F", "G"][$0 - 1])") }
+        let index = index(Server(channels, programs: [
+            program("Lakers Tonight", 0, 1, on: "1"), program("NBA: Rockets at Lakers", 0, 2, on: "2"),
+            // a day without a game has the next one in its description.
+            program("No Game Today", 0, 2, on: "3", about: "Next Game: Lakers @ Suns on 2027-01-18 at 08:30PM EST"),
+            program("Next Game: Lakers @ Suns on 2027-01-18 at 08:30PM EST", 0, 5, on: "4"), program("Next Game: Lakers @ Suns on 2027-01-18 at 08:30PM EST", 5, 9, on: "5"),
+            // and one about a game that is over.
+            program("Next Game: Heat @ Lakers on 2027-01-12 at 08:30PM EST", 0, 5, on: "6"),
+            program("News", 0, 1, on: "7"), program("News", 0, 1, on: "5"), program("Lakers Pregame", 3, 4, on: "7"), program("NBA: Heat at Lakers", 4, 6, on: "7"),
+        ]))
+        await index.prepare(forSearch: true, now: now)
+        await index.wait()
+        let found = await search(index, "lakers")
+        #expect(found.airing.map(\.channel.id) == ["2", "1", "4"])
+        #expect(found.later.map(\.program?.name) == ["NBA: Heat at Lakers", "Lakers Pregame"])
+        #expect(found.timetable.map(\.program?.name) == ["Lakers Pregame", "NBA: Heat at Lakers"])
+        let rows = found.grouped(now: now)
+        #expect(rows.airing.map(\.title) == ["Rockets at Lakers", "Lakers Tonight"] && rows.channels.map(\.title) == ["Lakers at Suns"])
     }
 
     @Test func theRowsLeadWithWhatTheViewerLooksFor() {

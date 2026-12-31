@@ -37,6 +37,9 @@ public data class LiveChannel(
   val listing: EPGListing? = null,
   /** The server's other channels that show the same thing. */
   val copies: List<LiveChannel> = emptyList(),
+  /** The game that this row is, with every channel that has it. This channel is then the first of them. */
+  // parity: search.live-games
+  val game: LiveGame? = null,
 ) {
   public companion object {
     public operator fun invoke(

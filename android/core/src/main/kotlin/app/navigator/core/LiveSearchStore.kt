@@ -27,7 +27,13 @@ public class LiveSearchStore internal constructor(
   /** How long the viewer stops typing before the server is asked. */
   private val settle: Duration = 300.milliseconds,
 ) {
+  /** Each channel on its own. A search in the guide needs them all. */
+  internal var found = LiveSearchResults()
+    private set
+  private var clock: () -> Instant = Instant::now
   private val _results = MutableStateFlow(LiveSearchResults())
+
+  /** What Search shows: a game is one row, however many channels have it. */
   public val results: StateFlow<LiveSearchResults> = _results.asStateFlow()
 
   private val _isWaiting = MutableStateFlow(false)
@@ -44,7 +50,8 @@ public class LiveSearchStore internal constructor(
   internal var changed: (() -> Unit)? = null
 
   private fun show(results: LiveSearchResults) {
-    _results.value = results
+    found = results
+    _results.value = results.grouped(clock())
     changed?.invoke()
   }
 
@@ -74,8 +81,9 @@ public class LiveSearchStore internal constructor(
       show(LiveSearchResults())
       return
     }
+    clock = now
     // the page came back with the same search: what the server added stays.
-    val before = _results.value.takeIf { it.term == wanted } ?: LiveSearchResults()
+    val before = found.takeIf { it.term == wanted } ?: LiveSearchResults()
     val changes = index.changes()
     try {
       index.prepare(forSearch = true)
@@ -95,15 +103,15 @@ public class LiveSearchStore internal constructor(
       val answer = index.results(wanted, channels, programs, hidden, favorites, now())
       currentCoroutineContext().ensureActive()
       // a row that opens over the titles now would push them down, so it stays out of their way.
-      _isLate.value = isWhole && _results.value.isEmpty
-      show(_results.value.adding(answer))
-      if (_results.value.isEmpty) _isLate.value = true
+      _isLate.value = isWhole && found.isEmpty
+      show(found.adding(answer))
+      if (found.isEmpty) _isLate.value = true
       await(false)
       addPrograms(now())
       for (change in changes) {
         val more = index.search(wanted, hidden, favorites, now())
         currentCoroutineContext().ensureActive()
-        show(_results.value.adding(more))
+        show(found.adding(more))
       }
     } finally {
       index.forget(changes)
@@ -113,13 +121,13 @@ public class LiveSearchStore internal constructor(
   /** Asks the server what is on, for the channels that the index knows nothing about. */
   private suspend fun addPrograms(now: Instant) {
     if (index.hasPrograms()) return
-    val silent = _results.value.channels.map { it.channel }.filter { it.current == null }.take(LiveSearchResults.scheduleLimit)
+    val silent = found.channels.map { it.channel }.filter { it.current == null }.take(LiveSearchResults.scheduleLimit)
     if (silent.isEmpty()) return
     val programs = runCatchingCancellable { source.liveProgramsFor(silent, from = now, to = now) }.getOrNull() ?: return
     currentCoroutineContext().ensureActive()
     // the first one wins when a schedule overlaps itself.
     val airing = programs.filter { it.isAiring(now) }.asReversed().associateBy { it.channelID }
-    val results = _results.value
+    val results = found
     show(results.copy(channels = results.channels.map { hit -> airing[hit.channel.id]?.let { hit.copy(channel = hit.channel.copy(current = it)) } ?: hit }))
   }
 
