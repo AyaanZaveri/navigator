@@ -214,9 +214,16 @@ struct LiveSearchRow: View {
     /// "On until 4:45 PM · beIN SPORTS 1", and "9:00 PM · beIN SPORTS 1" for a later program.
     // the time is first, so it is never what a long name cuts off, and the rows can be compared down one edge.
     private var detail: String? {
-        guard let program else { return event?.feed }
+        guard let program else {
+            // the provider's own words for the time, since its clock is of another country.
+            let start = [channel.game?.day.map(LiveTime.day), channel.game?.clock].compactMap { $0 }.joined(separator: " ")
+            let parts = [start.isEmpty ? nil : start, channel.gamePlace ?? event?.feed].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
         if hit.isIdle { return program.name }
-        return "\(hit.isLater ? LiveTime.start(program) : "On until \(LiveTime.clock(program.end))") · \(hit.program == nil ? program.name : place)"
+        // a game on one channel names it, with its country beside another of that name.
+        let source = channel.game?.isOnSeveral == true ? channel.gamePlace ?? place : hit.program == nil && channel.game == nil ? program.name : place
+        return "\(hit.isLater ? LiveTime.start(program) : "On until \(LiveTime.clock(program.end))") · \(source)"
     }
 
     var body: some View {
@@ -231,7 +238,7 @@ struct LiveSearchRow: View {
             }
         } label: {
             HStack(spacing: Spacing.m) {
-                LiveChannelLogo(channel: channel, size: Self.tile)
+                LiveRowPicture(channel: channel, size: Self.tile)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(name)
                         .navigatorFont(.cardTitle)
@@ -242,8 +249,9 @@ struct LiveSearchRow: View {
                             .navigatorFont(.footnote)
                             .monospacedDigit()
                             .foregroundStyle(Palette.mutedForeground)
-                            // a channel's own name is short, so what is on there has room for two lines.
-                            .lineLimit(hit.program == nil ? 2 : 1)
+                            // a channel's own name is short, so what is on there has room for two lines. and large text
+                            // must not hide how many channels have a game.
+                            .lineLimit(hit.program == nil || channel.game != nil ? 2 : 1)
                     }
                 }
                 .multilineTextAlignment(.leading)
@@ -256,7 +264,7 @@ struct LiveSearchRow: View {
             { showInfo(LiveProgramInfo(channel: channel, program: program, lineup: lineup)) }
         })
         .accessibilityLabel([name, detail].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint(hit.isLater ? "Show program info" : "Watch channel")
+        .accessibilityHint(hit.isLater ? "Show program info" : channel.game == nil ? "Watch channel" : "Watch game")
         .accessibilityIdentifier("live-result-\(channel.id)")
     }
 }
@@ -317,24 +325,27 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
     }
 
     @ViewBuilder private var items: some View {
-        let favorite = app.liveTV?.isFavorite(channel) ?? channel.hasFavorite
+        let favorite = app.liveTV?.isFavorite(channel.station) ?? channel.hasFavorite
         Button {
             haptics.play(.impact)
             playback.watch(channel, lineup: lineup())
         } label: {
-            Label("Watch Channel", systemImage: "play.fill")
+            Label(channel.game == nil ? "Watch Channel" : "Watch Game", systemImage: "play.fill")
         }
         .accessibilityIdentifier("live-menu-watch")
         if let showInfo {
             Button(action: showInfo) { Label("Program Info", systemImage: "info.circle") }
                 .accessibilityIdentifier("live-menu-info")
         }
-        Button {
-            setFavorite(!favorite)
-        } label: {
-            Label(favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart")
+        // a favorite is a channel, and a game on several does not say which.
+        if channel.game?.isOnSeveral != true {
+            Button {
+                setFavorite(!favorite)
+            } label: {
+                Label(favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart")
+            }
+            .accessibilityIdentifier("live-menu-favorite")
         }
-        .accessibilityIdentifier("live-menu-favorite")
     }
 
     private func setFavorite(_ favorite: Bool) {
@@ -342,7 +353,7 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
         haptics.play(favorite ? .toggleOn : .toggleOff)
         Task {
             do {
-                try await live.setFavorite(favorite, channel)
+                try await live.setFavorite(favorite, channel.station)
             } catch {
                 haptics.play(.failure)
                 failed = true
@@ -403,7 +414,7 @@ struct LiveProgramSheet: View {
                 // the sheet is glass over bright tiles, so it needs a tint to read on.
                 if usesLiquidGlass { Palette.card.opacity(0.4).ignoresSafeArea() }
             }
-            .navigationTitle(info.channel.name)
+            .navigationTitle(info.channel.gamePlace ?? info.channel.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // nothing here to finish or save, so it closes and is not "Done".
@@ -431,18 +442,31 @@ struct LiveProgramSheet: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.m))
         return VStack(alignment: .leading, spacing: Spacing.xl) {
             VStack(alignment: .leading, spacing: Spacing.m) {
-                header {
-                    LiveChannelLogo(channel: info.channel, size: CGSize(width: 72, height: 48))
-                        // the bar already says the channel's name.
-                        .accessibilityHidden(true)
+                // parity: search.live-games
+                if let tile = info.channel.game.flatMap(MatchupTile.init) {
+                    // a game's art is a picture of what the sheet is about, so it leads at full width. a logo only says where it is.
+                    Color.clear
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .overlay {
+                            GeometryReader { room in LiveGameArt(tile: tile, size: room.size, cornerRadius: Radius.surface) }
+                        }
+                        .padding(.bottom, Spacing.xs)
                     airing
+                } else {
+                    header {
+                        LiveRowPicture(channel: info.channel, size: CGSize(width: 72, height: 48))
+                            // the bar already says the channel's name.
+                            .accessibilityHidden(true)
+                        airing
+                    }
                 }
                 about
             }
             Button {
                 haptics.play(.impact)
                 dismiss()
-                playback.watch(info.channel, lineup: info.lineup)
+                // a game that is not on yet is still only a channel.
+                playback.watch(info.program.isAiring(at: .now) ? info.channel : info.channel.station, lineup: info.lineup)
             } label: {
                 // the channel, not the program: a later program is not on yet.
                 PlayActionLabel(verb: "Watch channel")
@@ -481,10 +505,15 @@ struct LiveProgramSheet: View {
     private var about: some View {
         let program = info.program
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(program.name)
+            Text(info.channel.game?.title ?? program.name)
                 .navigatorFont(.sheetHeading)
                 .accessibilityAddTraits(.isHeader)
-            if let episode = program.episodeTitle {
+            if let game = info.channel.game {
+                // the bar says how many they are.
+                if game.isOnSeveral {
+                    Text(game.channels.map(\.feedName), format: .list(type: .and)).navigatorFont(.bodyMedium).lineLimit(3)
+                }
+            } else if let episode = program.episodeTitle {
                 Text(episode).navigatorFont(.bodyMedium)
             }
         }

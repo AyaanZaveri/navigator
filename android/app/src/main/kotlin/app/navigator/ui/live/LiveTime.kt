@@ -41,8 +41,9 @@ class LiveTime(private val context: Context, private val locale: Locale) {
   fun isSameDay(first: Instant, second: Instant): Boolean = date(first) == date(second)
 
   /** "Today", "Tomorrow" or the weekday. */
-  fun day(time: Instant): String {
-    val date = date(time)
+  fun day(time: Instant): String = day(date(time))
+
+  fun day(date: LocalDate): String {
     val today = LocalDate.now(zone)
     return when (date) {
       today -> context.getString(R.string.live_today)

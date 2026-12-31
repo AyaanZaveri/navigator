@@ -58,6 +58,11 @@
 
     <!-- channels -->
     <string name="live_watch">Watch channel</string>
+    <string name="live_watch_game">Watch game</string>
+    <plurals name="live_game_channels">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
     <string name="live_program_info">Program info</string>
     <string name="live_add_favorite">Add to favorites</string>
     <string name="live_remove_favorite">Remove from favorites</string>
@@ -92,6 +97,11 @@
     <string name="live_player_version_checking">Checking…</string>
     <string name="live_player_version_closed">Didn\'t open</string>
     <string name="live_player_versions_state">%1$d versions, %2$s</string>
+    <string name="live_player_game_channels">On %1$d channels</string>
+    <string name="live_player_game_button">Channels with this game</string>
+    <string name="live_player_game_state">%1$d channels, %2$s</string>
+    <string name="live_player_game_check">Check channels again</string>
+    <string name="live_player_game_checking">Checking channels</string>
     <string name="live_player_channel_program">%1$s, ends at %2$s</string>
     <string name="live_player_quality">Picture quality: %1$s</string>
     <string name="live_player_progress">Program progress</string>

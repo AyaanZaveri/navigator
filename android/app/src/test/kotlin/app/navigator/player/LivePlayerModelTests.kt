@@ -2,6 +2,7 @@ package app.navigator.player
 
 import app.navigator.core.InMemorySettingsStore
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveGame
 import app.navigator.core.LiveChannelGroup
 import app.navigator.core.LiveChannelPage
 import app.navigator.core.LiveOrigin
@@ -292,6 +293,49 @@ class LivePlayerModelTests {
     assertEquals(listOf("http://tv/1.ts", "http://tv/1.m3u8"), engine.loads)
     assertTrue(model.state.value.live)
     assertTrue(source.closed.isEmpty())
+  }
+
+  // parity: search.live-games
+  @Test
+  fun `a game keeps its title and its place in the list on each of its channels`() = runTest {
+    val stations = listOf("TSN", "NBA TV", "RDS").mapIndexed { at, name -> LiveChannel(id = "g$at", name = name) }
+    val game = stations[0].copy(game = LiveGame("Wizards vs Raptors", sides = emptyList(), channels = stations))
+    source.schedule = listOf(show("NBA Basketball", "g0"))
+    val model = model(FakeLiveEngine(emptySet()), channel = game)
+    assertEquals("TSN" to "Wizards vs Raptors", model.state.value.channel.name to model.state.value.gameTitle)
+    model.start()
+    advanceTimeBy(1_000)
+    assertEquals(listOf("g0", "g1", "g2"), model.state.value.versions.map { it.id })
+    assertEquals("Two", model.neighbor(1)?.name)
+
+    model.openDrawer(LiveDrawer.versions)
+    source.schedule = listOf(show("NBA : Wizards - Raptors", "g2"))
+    model.selectVersion(model.state.value.versions[2])
+    advanceTimeBy(1_000)
+    val state = model.state.value
+    assertEquals(listOf("g0", "g2"), source.opened)
+    assertEquals(Triple("RDS", "Wizards vs Raptors", null), Triple(state.channel.name, state.gameTitle, state.drawer))
+    assertEquals("NBA : Wizards - Raptors", state.program?.name)
+    assertEquals("NBA TV", state.channelOf(stations[1]).name)
+    // the game is one row of the list, whatever channel shows it.
+    assertEquals("Two", model.neighbor(1)?.name)
+
+    model.tune(two)
+    advanceTimeBy(1_000)
+    assertEquals(null to "Two", model.state.value.gameTitle to model.state.value.channel.name)
+    model.close()
+  }
+
+  @Test
+  fun `a channel of a game that does not open gives its turn to the next channel`() = runTest {
+    val stations = listOf("TSN", "NBA TV").mapIndexed { at, name -> LiveChannel(id = "g$at", name = name) }
+    val game = stations[0].copy(game = LiveGame("Wizards vs Raptors", sides = emptyList(), channels = stations))
+    val model = model(FakeLiveEngine(setOf("http://tv/g0.ts", "http://tv/g0.m3u8")), channel = game)
+    model.start()
+    advanceTimeBy(5_000)
+    assertEquals("g1" to "NBA TV", model.state.value.versionID to model.state.value.channel.name)
+    assertEquals("Wizards vs Raptors", model.state.value.gameTitle)
+    model.close()
   }
 
   // parity: browse.live-versions

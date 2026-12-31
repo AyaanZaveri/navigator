@@ -503,6 +503,13 @@ channel with "No Game Today" comes last. "Show all 25" in the header opens the
 Live TV filter, which has the same rows. Channels with the same name and logo
 add their country to the name, never a badge.
 
+A game is one row, with its two teams as art in the place of the logo
+(`LiveRowPicture`, `LiveGameArt`). The second line says how many channels have
+it. The program sheet leads with the same art at full width, and the live
+player has it beside the title at 16:9. `LiveGameDrawing` draws it once for
+each pair and size, off the main thread, with the numbers in `MatchupTile`.
+Android draws the same picture, so change both.
+
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in
 Apple's apps, and at the trailing end of the iPad top bar. Apple TV keeps it

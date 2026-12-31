@@ -63,6 +63,7 @@ import app.navigator.core.LiveTVModel
 import app.navigator.core.LogoTile
 import app.navigator.core.Lucide
 import app.navigator.core.runCatchingCancellable
+import app.navigator.core.station
 import app.navigator.core.tileKey
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardMenuDefaults
@@ -280,9 +281,10 @@ internal fun LiveChannelMenu(
   val live by LocalAppContainer.current.appModel.liveTV.collectAsStateWithLifecycle()
   val favorites = live?.favorites?.collectAsStateWithLifecycle()?.value.orEmpty()
   // the row stands for all its copies, so the favorite is by what the channel is.
-  val favorite = if (live != null) favorites.any { it.identity == channel.identity } else channel.hasFavorite
+  val station = channel.station
+  val favorite = if (live != null) favorites.any { it.identity == station.identity } else channel.hasFavorite
   MenuItem(
-    stringResource(R.string.live_watch),
+    stringResource(if (channel.game == null) R.string.live_watch else R.string.live_watch_game),
     icon = Lucide.play,
     onClick = { actions.watch(channel, lineup()) },
     modifier = Modifier.testTag("live-menu-watch"),
@@ -295,10 +297,12 @@ internal fun LiveChannelMenu(
       modifier = Modifier.testTag("live-menu-info"),
     )
   }
+  // a favorite is a channel, and a game on several does not say which.
+  if (channel.game?.isOnSeveral == true) return
   MenuItem(
     stringResource(if (favorite) R.string.live_remove_favorite else R.string.live_add_favorite),
     icon = Lucide.heart,
-    onClick = { actions.setFavorite(!favorite, channel) },
+    onClick = { actions.setFavorite(!favorite, station) },
     modifier = Modifier.testTag("live-menu-favorite"),
   )
 }
@@ -333,12 +337,25 @@ internal fun LiveSearchRow(
   val name = hit.title ?: event?.name ?: place
   // "On until 4:45 PM · beIN SPORTS 1", and "9:00 PM · beIN SPORTS 1" for a later program. the time is first, so it is
   // never what a long name cuts off, and the rows can be compared down one edge.
+  // parity: search.live-games
+  val game = channel.game
+  val gamePlace = channel.gamePlace()
   val detail = when {
-    program == null -> event?.feed
+    program == null -> {
+      // the provider's own words for the time, since its clock is of another country.
+      val start = listOfNotNull(game?.day?.let(time::day), game?.clock).joinToString(" ").ifEmpty { null }
+      listOfNotNull(start, gamePlace ?: event?.feed).joinToString(" · ").ifEmpty { null }
+    }
     hit.isIdle -> program.name
     else -> {
       val on = if (hit.isLater) time.start(program) else stringResource(R.string.search_live_until, time.clock(program.end))
-      "$on · ${if (hit.program == null) program.name else place}"
+      // a game on one channel names it, with its country beside another of that name.
+      val source = when {
+        game?.isOnSeveral == true -> gamePlace ?: place
+        hit.program == null && game == null -> program.name
+        else -> place
+      }
+      "$on · $source"
     }
   }
   val info = program?.let { { showInfo(LiveProgramInfo(channel, it, lineup)) } }
@@ -357,7 +374,13 @@ internal fun LiveSearchRow(
           }
         },
         label = name,
-        onClickLabel = stringResource(if (hit.isLater) R.string.live_program_info else R.string.live_watch),
+        onClickLabel = stringResource(
+          when {
+            hit.isLater -> R.string.live_program_info
+            game != null -> R.string.live_watch_game
+            else -> R.string.live_watch
+          },
+        ),
         onLongClickLabel = stringResource(R.string.live_channel_options),
         holdScale = CardMenuDefaults.wideHoldScale,
         menu = { LiveChannelMenu(channel, actions, { lineup }, info) },
@@ -367,7 +390,7 @@ internal fun LiveSearchRow(
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    LiveChannelLogo(channel, liveSearchTile)
+    LiveRowPicture(channel, liveSearchTile)
     Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
       Text(name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
       if (detail != null) {
@@ -375,8 +398,9 @@ internal fun LiveSearchRow(
           detail,
           style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"),
           color = palette.mutedForeground,
-          // a channel's own name is short, so what is on there has room for two lines.
-          maxLines = if (hit.program == null) 2 else 1,
+          // a channel's own name is short, so what is on there has room for two lines. and large text must not hide how
+          // many channels have a game.
+          maxLines = if (hit.program == null || game != null) 2 else 1,
           overflow = TextOverflow.Ellipsis,
         )
       }

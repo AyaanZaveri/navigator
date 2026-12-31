@@ -1,6 +1,8 @@
 package app.navigator.ui.live
 
+import android.icu.text.ListFormatter
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -23,14 +26,19 @@ import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.core.LiveChannel
 import app.navigator.core.LiveProgram
+import app.navigator.core.MatchupTile
+import app.navigator.core.feedName
+import app.navigator.core.station
 import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.FloatingSheetDefaults
 import app.navigator.ui.components.LocalSheetDismiss
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PlayActionLabel
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import java.time.Instant
 
 /** A program the viewer asked about, with its channel. */
 @Immutable
@@ -42,7 +50,10 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
   val palette = NavigatorTheme.palette
   val time = rememberLiveTime()
   val program = info.program
-  FloatingSheet(onDismissRequest = onDismiss, paneTitle = program.name, modifier = Modifier.testTag("live-info")) {
+  // parity: search.live-games
+  val game = info.channel.game
+  val art = remember(game) { game?.let { MatchupTile(it) } }
+  FloatingSheet(onDismissRequest = onDismiss, paneTitle = game?.title ?: program.name, modifier = Modifier.testTag("live-info")) {
     val dismiss = LocalSheetDismiss.current ?: onDismiss
     Column(
       Modifier
@@ -59,7 +70,7 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
         val airing = @Composable {
           // the line heights space the pair. the name is the description's size, not smaller than it.
           Column {
-            Text(info.channel.name, style = TypeRole.bodyMedium.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(info.channel.gamePlace() ?: info.channel.name, style = TypeRole.bodyMedium.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
               "${time.day(program.start)}, ${time.range(program)}",
               style = TypeRole.caption.style.copy(fontFeatureSettings = "tnum"),
@@ -68,8 +79,14 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
             )
           }
         }
-        // beside the logo, very large text would break in the middle of words.
-        if (LocalDensity.current.fontScale >= 1.6f) {
+        if (art != null) {
+          // a game's art is a picture of what the sheet is about, so it leads at full width. a logo only says where it is.
+          BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = Spacing.xs)) {
+            LiveGameArt(art, DpSize(maxWidth, maxWidth * 9 / 16), cornerRadius = Radius.surface)
+          }
+          airing()
+        } else if (LocalDensity.current.fontScale >= 1.6f) {
+          // beside the logo, very large text would break in the middle of words.
           logo()
           airing()
         } else {
@@ -79,14 +96,21 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
           }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-          Text(program.name, Modifier.semantics { heading() }, style = TypeRole.sheetHeading.style, color = palette.foreground)
-          program.episodeTitle?.let { Text(it, style = TypeRole.bodyMedium.style, color = palette.foreground) }
+          Text(game?.title ?: program.name, Modifier.semantics { heading() }, style = TypeRole.sheetHeading.style, color = palette.foreground)
+          if (game == null) {
+            program.episodeTitle?.let { Text(it, style = TypeRole.bodyMedium.style, color = palette.foreground) }
+          } else if (game.isOnSeveral) {
+            // the line over the title says how many they are.
+            val names = remember(game) { ListFormatter.getInstance().format(game.channels.map { it.feedName }) }
+            Text(names, style = TypeRole.bodyMedium.style, color = palette.foreground, maxLines = 3, overflow = TextOverflow.Ellipsis)
+          }
         }
       }
       PillButton(
         onClick = {
           dismiss()
-          actions.watch(info.channel, info.lineup)
+          // a game that is not on yet is still only a channel.
+          actions.watch(if (program.isAiring(Instant.now())) info.channel else info.channel.station, info.lineup)
         },
         modifier = Modifier.fillMaxWidth().testTag("live-info-watch"),
       ) {
