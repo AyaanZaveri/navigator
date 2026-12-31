@@ -8,10 +8,10 @@
  * The rendering is BitChord's own (kushagrasinghx/BitChord, GPL-3.0), on the
  * vendored backdrop library: the lens refracts the tab bar's exported glass and
  * its recorded tab row rather than a screen capture. Navigator dropped BitChord's
- * glass performance setting (the lens is always on where glass draws) and reads
- * the page from [LocalGlassBackdrop].
+ * glass performance setting (the lens is always on where glass draws), and gives
+ * the same pill to its [SegmentedControl].
  */
-package app.navigator.ui.navigation
+package app.navigator.ui.components
 
 import android.os.Build
 import androidx.compose.foundation.background
@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import app.navigator.ui.components.LocalGlassBackdrop
 import app.navigator.ui.components.backdrop.Backdrop
 import app.navigator.ui.components.backdrop.backdrops.LayerBackdrop
 import app.navigator.ui.components.backdrop.drawBackdrop
@@ -55,8 +54,8 @@ import kotlin.math.sign
 internal val PILL_GROW_HEIGHT = 9.dp
 
 /**
- * The selection pill's physics, owned by the tab bar and handed to whichever
- * pill is drawing it.
+ * The selection pill's physics, owned by the tab bar or a segmented control
+ * and handed to whichever pill is drawing it.
  *
  * A tap lifts the pill at once — it inflates past the bar on two
  * under-damped springs, one per axis, so it overshoots its raised size and
@@ -510,12 +509,16 @@ internal fun FlatSelectionPill(
 /**
  * The lifted pill: a lens over the tab bar that refracts the bar's own glass
  * and its tab row, drawn above both and free to stand past the bar's edges.
+ * A segmented control passes its track and its labels the same way.
  *
  * Clear while it is lifted — the selection fill fades out as the material
  * comes on and back in as it goes — with a rim and a contact shadow that are
  * the first things shed on landing, and refraction that eases out behind them.
  * At the end of that it is drawing the bar, the fill and the tabs with no lens,
  * which is exactly what [FlatSelectionPill] under the tabs draws.
+ *
+ * [page] must fill the lens past the bar's edges: over nothing, the lens splits
+ * the edge into yellow and blue smears, which show on a light page.
  */
 @Composable
 internal fun GlassSelectionPill(
@@ -524,8 +527,8 @@ internal fun GlassSelectionPill(
     barGlass: LayerBackdrop,
     tabRow: LayerBackdrop,
     modifier: Modifier,
+    page: Backdrop,
 ) {
-    val page = LocalGlassBackdrop.current ?: return
     val shape = remember { RoundedCornerShape(percent = 50) }
     val backdrop = remember(page, barGlass, tabRow, fillColor) {
         SelectionPillBackdrop(page, barGlass, tabRow) {

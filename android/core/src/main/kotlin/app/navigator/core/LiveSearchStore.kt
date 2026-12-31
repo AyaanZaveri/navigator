@@ -113,7 +113,7 @@ public class LiveSearchStore internal constructor(
   /** Asks the server what is on, for the channels that the index knows nothing about. */
   private suspend fun addPrograms(now: Instant) {
     if (index.hasPrograms()) return
-    val silent = _results.value.channels.map { it.channel }.filter { it.current == null }.take(LiveSearchResults.highlightLimit)
+    val silent = _results.value.channels.map { it.channel }.filter { it.current == null }.take(LiveSearchResults.scheduleLimit)
     if (silent.isEmpty()) return
     val programs = runCatchingCancellable { source.liveProgramsFor(silent, from = now, to = now) }.getOrNull() ?: return
     currentCoroutineContext().ensureActive()

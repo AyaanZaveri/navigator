@@ -214,6 +214,51 @@ class LiveSearchIndexTests {
     index.search(term, hidden, favorites, now)
 
   @Test
+  fun `the rows lead with what the viewer looks for`() {
+    fun hit(id: String, name: String, on: String? = null, isNamesake: Boolean = false) =
+      LiveSearchHit(LiveChannel(id = id, name = name).copy(current = on?.let { program(it, 0.0, 1.0, on = id) }), isNamesake = isNamesake)
+    fun show(id: String, name: String, isLater: Boolean = false, isMention: Boolean = false) =
+      LiveSearchHit(LiveChannel(id = id, name = "TV $id"), program(name, if (isLater) 3.0 else 0.0, 4.0, on = id), isLater, isMention = isMention)
+    fun ids(hits: List<LiveSearchHit>) = hits.map { it.channel.id }
+    val idle = hit("1", "NBA: LOS ANGELES LAKERS", on = "No Game Today")
+    val sports = hit("2", "Sportsnet - Lakers", on = "Business")
+    val game = show("3", "Lakers v Rockets")
+    val next = show("4", "Backstage: Lakers", isLater = true)
+    assertTrue(idle.isIdle && !sports.isIdle && !game.isIdle)
+
+    // a channel without a game leaves its row to the next program.
+    val lakers = LiveSearchResults(channels = listOf(idle, sports), airing = listOf(game, show("5", "A Dog", isMention = true)), later = listOf(next))
+    assertEquals(listOf("3", "4", "2"), ids(lakers.best(3)))
+    assertEquals(listOf("3", "4", "2", "1"), ids(lakers.best(9)))
+    assertTrue(lakers.isOnNow && lakers.startsWithPrograms)
+
+    // no game is on: a channel, and then the next program.
+    assertEquals(listOf("2", "4", "6"), ids(LiveSearchResults(channels = listOf(idle, sports, hit("6", "Lakers 2")), later = listOf(next)).best(3)))
+
+    val espn = LiveSearchResults(channels = listOf(hit("7", "ESPN", isNamesake = true)), airing = listOf(game))
+    assertEquals(listOf("7", "3"), ids(espn.best(3)))
+    assertFalse(espn.startsWithPrograms)
+
+    // only later, or only a channel without a game: a film of that name leads.
+    assertFalse(LiveSearchResults(channels = listOf(idle), later = listOf(next)).isOnNow)
+    assertFalse(LiveSearchResults(airing = listOf(show("5", "A Dog", isMention = true))).isOnNow)
+    // one show on many stations has one row before it has two.
+    val news = LiveSearchResults(airing = listOf("1", "2", "3").map { show(it, "News") } + game)
+    assertEquals(listOf("News", "Lakers v Rockets", "News"), news.best(3).map { it.program?.name })
+
+    // a guide that calls every game the same name has the teams in the episode's title, so two games are two shows.
+    fun basketball(id: String, episode: String, isEpisode: Boolean = true) =
+      LiveSearchHit(LiveChannel(id = id, name = "TV $id"), program("NBA Basketball", 0.0, 4.0, on = id, episode = episode), isEpisode = isEpisode)
+    val games = LiveSearchResults(airing = listOf(basketball("1", "Rockets at Lakers"), basketball("2", "Rockets at Lakers"), basketball("3", "Lakers at Suns")))
+    assertEquals(
+      listOf("NBA Basketball: Rockets at Lakers", "NBA Basketball: Lakers at Suns", "NBA Basketball: Rockets at Lakers"),
+      games.best(3).map { it.title },
+    )
+    assertEquals("NBA Basketball", basketball("1", "Rockets at Lakers", isEpisode = false).title)
+    assertNull(idle.title)
+  }
+
+  @Test
   fun `a search finds channels and programs`(): Unit = runBlocking {
     val index = filled(index(Server(channels, programs)))
     assertTrue(index.isComplete())
@@ -231,8 +276,10 @@ class LiveSearchIndexTests {
     assertEquals(listOf("Lakers Tonight", "Movie"), lakers.later.map { it.program?.name })
     assertEquals(listOf("Lakers Tonight", "Movie"), lakers.timetable.map { it.program?.name })
     // a word in a description stays out of the row over the titles.
-    assertEquals(listOf("2", "8", "1"), lakers.highlights.map { it.channel.id })
-    assertEquals(listOf("Movie"), search(index, "1987").highlights.map { it.program?.name })
+    // the next program comes before a channel that only has the word in its name.
+    assertEquals(listOf("2", "1", "8"), lakers.best(3).map { it.channel.id })
+    assertEquals(listOf("2"), lakers.best(1).map { it.channel.id })
+    assertEquals(listOf("Movie"), search(index, "1987").best(3).map { it.program?.name })
     assertTrue(search(index, "nothing at all").isEmpty)
     index.close()
   }
@@ -405,14 +452,14 @@ class LiveSearchStoreTests {
   }
 
   @Test
-  fun `the live filter stays while the viewer types`(): Unit = runBlocking {
+  fun `the filter stays while the viewer types`(): Unit = runBlocking {
     val titles = SearchStore()
-    for ((filter, next) in listOf(SearchFilter.live to SearchFilter.live, SearchFilter.movie to SearchFilter.all)) {
+    for (filter in listOf(SearchFilter.live, SearchFilter.movie)) {
       titles.selectFilter(filter)
       // ends before anything is asked.
       val task = launch { titles.search("lake") }
       until { titles.results.value.term == "lake" }
-      assertEquals(next, titles.filter.value)
+      assertEquals(filter, titles.filter.value)
       task.cancelAndJoin()
       titles.search("")
       assertEquals(SearchFilter.all, titles.filter.value)

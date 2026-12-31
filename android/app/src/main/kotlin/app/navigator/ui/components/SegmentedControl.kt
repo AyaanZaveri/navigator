@@ -1,8 +1,8 @@
 package app.navigator.ui.components
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -10,23 +10,43 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -36,16 +56,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.navigator.core.HapticFeedback
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
+import app.navigator.ui.components.backdrop.backdrops.rememberCanvasBackdrop
+import app.navigator.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** One choice in a [SegmentedControl]. [spoken] is what TalkBack reads for the segment. */
@@ -55,23 +79,37 @@ internal data class Segment<T>(val id: T, val label: String, val spoken: String,
 internal object SegmentedControlMetrics {
   val height = ControlMetrics.minHeight
 
-  /** Room between the track and the indicator. */
+  /** Under a search field, with the account pill's shape: 44dp around a 36dp thumb, a filter chip's size. */
+  val filterHeight = ControlMetrics.railHeight
+
+  /** Room between the track and the thumb. */
   val inset = 4.dp
+
+  /** How long a finger rests on another segment before the thumb comes to it. A tap is over sooner. */
+  const val holdMillis = 150L
 }
 
 /**
- * The sliding choice control: Search's result type filter and the library
- * chips, the Android form of the Swift segmented picker (mobile
- * DESIGN.md: "retain the sliding three-segment filter on Android").
+ * One of a few short choices that are always in sight, such as Search's
+ * result type or a setting. The Android form of the Swift
+ * `SegmentedControl`.
  *
- * - One indicator glides to the selected segment on `Motion.segment()`
- *   (240ms, critically damped), the spring the tab bar shares. Under reduce
- *   motion it moves without the glide.
- * - No ripple: the indicator is the selection feedback. A pressed segment
+ * - The thumb is the tab bar's pill ([GlassPillMotion]): the same spring,
+ *   and with liquid glass on, the same lens. It lifts under a finger that
+ *   rests on it, stands past the track, follows the finger and comes down on
+ *   the nearest segment. A tap sends it there lifted. Under reduce motion it
+ *   moves at once and stays flat.
+ * - A label turns only where the thumb covers it, so none goes gray on the
+ *   way, and no label ever moves.
+ * - No ripple: the thumb is the selection feedback. A pressed segment
  *   dims to 70%, as a pressed tab does. Choosing a new segment ticks.
  * - TalkBack reads each segment as a tab with its [Segment.spoken] text.
  * - Segments share the width. With [minSegment] set, a segment never gets
- *   narrower than it, and the track scrolls sideways when they do not fit.
+ *   narrower than it, and the track scrolls sideways when they do not fit,
+ *   to the segment that is on.
+ * - A [filter] is what sits under a search field. Its thumb has the size and
+ *   the colors of a selected [FilterChip], so a choice looks the same on
+ *   every tab. Compose takes touches up to 48dp for it.
  */
 @Composable
 internal fun <T> SegmentedControl(
@@ -82,93 +120,287 @@ internal fun <T> SegmentedControl(
   modifier: Modifier = Modifier,
   tag: String? = null,
   minSegment: Dp = 0.dp,
+  filter: Boolean = false,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
   val density = LocalDensity.current
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val reduceMotion = NavigatorTheme.reduceMotion
+  val scope = rememberCoroutineScope()
   val index = segments.indexOfFirst { it.id == selected }.coerceAtLeast(0)
   // placed at the selection without motion when the control first appears.
-  val position = remember { Animatable(index.toFloat()) }
-  LaunchedEffect(index, reduceMotion) {
-    if (reduceMotion) position.snapTo(index.toFloat()) else position.animateTo(index.toFloat(), Motion.segment())
+  val pill = remember { GlassPillMotion(scope, index) }
+  pill.reduceMotion = reduceMotion
+  LaunchedEffect(index) { pill.animateTo(index) }
+  val touches = remember(segments.size) { List(segments.size) { MutableInteractionSource() } }
+  val line = with(density) { TypeRole.control.style.lineHeight.toDp() }
+  val height = if (filter) maxOf(SegmentedControlMetrics.filterHeight, line + Spacing.s * 2) else SegmentedControlMetrics.height
+  val fill = when {
+    filter -> palette.action.fill
+    palette.isDark -> palette.tabBarIndicator
+    // light mode lifts a white segment off the gray track, as the ios control does.
+    else -> palette.background
   }
+  val edge = if (filter || palette.isDark) Color.Transparent else palette.border
+  // what the lens bends: the track, and the labels over it. past the track it goes on in the track's color, so
+  // the lens needs to know nothing of what the control stands on (posters behind a header, a card, a sheet).
+  val muted = palette.muted
+  val aroundGlass = rememberCanvasBackdrop { drawRect(muted, Offset(-size.width, -size.height), size * 3f) }
+  val trackGlass = rememberLayerBackdrop()
+  val labelGlass = rememberLayerBackdrop()
+  val liquid = rememberUsesLiquidGlass()
 
   BoxWithConstraints(
     modifier
-      .height(SegmentedControlMetrics.height)
-      .background(palette.muted, CircleShape)
-      .padding(SegmentedControlMetrics.inset)
+      .height(height)
       .semantics { contentDescription = accessibilityLabel }
       .then(if (tag != null) Modifier.testTag(tag) else Modifier),
   ) {
-    val segment = maxOf(maxWidth / segments.size.coerceAtLeast(1), minSegment)
+    val room = maxWidth - SegmentedControlMetrics.inset * 2
+    val segment = maxOf(room / segments.size.coerceAtLeast(1), minSegment)
+    // half a dp of slack, so a rounded width does not count as one that is too long.
+    val scrolls = segment * segments.size > room + 0.5.dp
+    // a track that scrolls cuts its thumb at both ends, which a lens standing past them would show.
+    val glass = liquid && !scrolls
     val scroll = rememberScrollState()
-    Box(Modifier.fillMaxSize().horizontalScroll(scroll)) {
-      // its own layer apart from the labels, so a quick second tap retargets the spring without relayout.
+    // another control can turn a segment on that is out of sight, such as show all for live tv.
+    LaunchedEffect(index, segment, scroll.maxValue) {
+      val target = with(density) { (segment * (index + 0.5f) - room / 2).roundToPx() }.coerceIn(0, scroll.maxValue)
+      if (reduceMotion) scroll.scrollTo(target) else scroll.animateScrollTo(target)
+    }
+
+    pill.stepDp = segment.value
+    val step = with(density) { segment.toPx() }
+    val inset = with(density) { SegmentedControlMetrics.inset.toPx() }
+    val rest = Size(step, with(density) { height.toPx() } - inset * 2)
+    // lifted, it stands past the track by as much as the tab bar's does, and grows as much to the sides:
+    // these segments are wide, and in the tab bar's proportions the first one would reach the screen's edge.
+    val growth = inset * 2 + with(density) { PILL_GROW_HEIGHT.toPx() }
+    val lifted = if (glass) Size(rest.width + growth, rest.height + growth) else rest
+    fun center(): Offset {
+      val x = step * (pill.position + 0.5f)
+      return Offset(if (rtl) step * segments.size - x else x, rest.height / 2)
+    }
+    // read while drawing, so a quick second tap retargets the spring without relayout.
+    fun thumb(): Path {
+      val size = pill.liveSize(rest, lifted)
+      val bounds = Rect(center() - Offset(size.width / 2, size.height / 2), size)
+      return Path().apply { addRoundRect(RoundRect(bounds, CornerRadius(bounds.height / 2))) }
+    }
+
+    Box(
+      Modifier
+        .matchParentSize()
+        .then(if (filter) Modifier.glassRim(CircleShape) else Modifier)
+        .layerBackdrop(trackGlass)
+        .background(palette.muted, CircleShape),
+    )
+    Box(
+      Modifier
+        .matchParentSize()
+        .padding(SegmentedControlMetrics.inset)
+        .horizontalScroll(scroll, enabled = scrolls),
+    ) {
       Box(
         Modifier
-          .offset {
-            val x = with(density) { (segment * position.value).toPx() }.roundToInt()
-            IntOffset(if (rtl) -x else x, 0)
+          .drawBehind {
+            // the lens draws the fill itself while it is up.
+            if (!glass || pill.isFlat) thumb().let { drawPath(it, fill); edge(it, edge) }
           }
-          .width(segment)
+          .layerBackdrop(labelGlass),
+      ) {
+        SegmentLabels(
+          segments,
+          segment,
+          { if (filter) palette.foreground else palette.mutedForeground },
+          filter,
+          touches,
+          index,
+          pill,
+          Modifier.drawWithContent { clipPath(thumb(), ClipOp.Difference) { this@drawWithContent.drawContent() } },
+        )
+        SegmentLabels(
+          segments,
+          segment,
+          // clear glass has the track behind it, not the fill, so the label takes the track's ink.
+          { if (filter && glass) lerp(palette.action.label, palette.foreground, clearInk(pill.material)) else if (filter) palette.action.label else palette.foreground },
+          filter,
+          touches,
+          index,
+          pill,
+          Modifier.drawWithContent { clipPath(thumb()) { this@drawWithContent.drawContent() } },
+        )
+      }
+      val shown by rememberUpdatedState(index)
+      val choose by rememberUpdatedState { at: Int ->
+        segments.getOrNull(at)?.let { if (it.id != selected) onSelect(it.id) }
+        Unit
+      }
+      val track by rememberUpdatedState(PillTrack(segments.size, step, scrolls))
+      Row(
+        Modifier
           .fillMaxHeight()
-          .then(
-            // light mode lifts a white segment off the gray track, as the ios control does.
-            if (palette.isDark) {
-              Modifier.background(palette.tabBarIndicator, CircleShape)
-            } else {
-              Modifier
-                .background(palette.background, CircleShape)
-                .border(0.5.dp, palette.border, CircleShape)
-            },
-          ),
-      )
-      Row(Modifier.fillMaxHeight().selectableGroup()) {
-        segments.forEach { item ->
-          SegmentView(
-            segment = item,
-            selected = item.id == selected,
-            modifier = Modifier.width(segment),
-            onClick = {
-              if (item.id != selected) {
-                haptics.play(HapticFeedback.selection)
-                onSelect(item.id)
+          .selectableGroup()
+          .pointerInput(rtl) {
+            carryPill(pill, { track }, rtl, { shown }, { haptics.play(HapticFeedback.selection) }, { choose(it) })
+          },
+      ) {
+        segments.forEachIndexed { at, item ->
+          val isSelected = item.id == selected
+          Box(
+            Modifier
+              .width(segment)
+              .fillMaxHeight()
+              .focusRing(touches[at], CircleShape)
+              .selectable(selected = isSelected, interactionSource = touches[at], indication = null, role = Role.Tab) {
+                if (!isSelected) {
+                  // travel and tick before the change: new results cost frames.
+                  haptics.play(HapticFeedback.selection)
+                  pill.animateTo(at)
+                  onSelect(item.id)
+                }
               }
-            },
+              .semantics { contentDescription = item.spoken }
+              .testTag(item.tag),
           )
         }
       }
     }
+    if (glass && !pill.isFlat) {
+      GlassSelectionPill(
+        motion = pill,
+        fillColor = fill,
+        barGlass = trackGlass,
+        tabRow = labelGlass,
+        page = aroundGlass,
+        modifier = Modifier
+          .matchParentSize()
+          .pillPlacement(center = { center() + Offset(inset, inset) }, size = { pill.liveSize(rest, lifted) })
+          .drawWithContent {
+            drawContent()
+            if (edge.alpha > 0f) {
+              val outline = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(size.height / 2))) }
+              edge(outline, edge.copy(alpha = edge.alpha * (1f - pill.material)))
+            }
+          },
+      )
+    }
   }
 }
 
+/**
+ * How far the thumb's label has turned to the track's ink. The fill passes
+ * through mid gray on its way to clear, where a label that fades at the same
+ * pace would be gray on gray. So it turns in the middle fifth.
+ */
+private fun clearInk(material: Float): Float = ((material - 0.4f) / 0.2f).coerceIn(0f, 1f)
+
+/** The hairline inside a white thumb on the light gray track. */
+private fun DrawScope.edge(thumb: Path, color: Color) {
+  if (color.alpha > 0f) clipPath(thumb) { drawPath(thumb, color, style = Stroke(1.dp.toPx())) }
+}
+
+/** What a finger needs to know of the track: how many segments, how wide in pixels, and whether it scrolls. */
+private data class PillTrack(val count: Int, val step: Float, val scrolls: Boolean)
+
+/**
+ * The thumb under a finger. On the thumb it lifts at once. On another
+ * segment a tap stays a tap, and a finger that rests there or slides brings
+ * the thumb to it. From then on it follows the finger, and letting go
+ * chooses the nearest segment. A finger that moves up or down first belongs
+ * to the page behind.
+ */
+private suspend fun PointerInputScope.carryPill(
+  pill: GlassPillMotion,
+  track: () -> PillTrack,
+  rtl: Boolean,
+  selected: () -> Int,
+  onCross: () -> Unit,
+  onSettle: (Int) -> Unit,
+) = awaitEachGesture {
+  // before the segments see it, so a carried thumb is not also a tap.
+  val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+  val (count, step, scrolls) = track()
+  if (count == 0 || step <= 0f) return@awaitEachGesture
+  fun along(x: Float) = if (rtl) step * count - x else x
+  val from = (along(down.position.x) / step).toInt().coerceIn(0, count - 1)
+  val onThumb = from == selected()
+  var up = onThumb
+  // also when the gesture is cut off, or the thumb would stay in the air.
+  try {
+    if (onThumb) pill.startDrag()
+    if (!keeps(down, slides = onThumb || !scrolls)) return@awaitEachGesture
+    if (!onThumb) {
+      up = true
+      pill.startDrag()
+      pill.dragTo(from.toFloat())
+      onCross()
+    }
+    var over = from
+    while (true) {
+      val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+      // a lost finger, or one the system took back.
+      if (change == null || change.isConsumed) return@awaitEachGesture
+      val position = (from + (along(change.position.x) - along(down.position.x)) / step).coerceIn(0f, (count - 1).toFloat())
+      change.consume()
+      if (!change.pressed) {
+        up = false
+        pill.release(over)
+        onSettle(over)
+        return@awaitEachGesture
+      }
+      pill.dragTo(position)
+      if (position.roundToInt() != over) {
+        over = position.roundToInt()
+        onCross()
+      }
+    }
+  } finally {
+    if (up) pill.release(selected())
+  }
+}
+
+/** True once the finger rests on the control or slides along it, false when it lets go or moves away first. */
+private suspend fun AwaitPointerEventScope.keeps(down: PointerInputChange, slides: Boolean): Boolean =
+  withTimeoutOrNull(SegmentedControlMetrics.holdMillis) {
+    while (true) {
+      val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+      if (change == null || !change.pressed) return@withTimeoutOrNull false
+      val moved = change.position - down.position
+      if (abs(moved.y) > viewConfiguration.touchSlop && abs(moved.y) >= abs(moved.x)) return@withTimeoutOrNull false
+      if (abs(moved.x) > viewConfiguration.touchSlop) {
+        if (slides) change.consume()
+        return@withTimeoutOrNull slides
+      }
+    }
+    @Suppress("UNREACHABLE_CODE")
+    false
+  } ?: true
+
+/** The labels in one ink. They are drawn twice, on the track and on the thumb, and TalkBack reads neither. */
 @Composable
-private fun <T> SegmentView(segment: Segment<T>, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-  val palette = NavigatorTheme.palette
-  val interaction = remember { MutableInteractionSource() }
-  val pressed by interaction.collectIsPressedAsState()
-  Box(
-    modifier
-      .fillMaxHeight()
-      .alpha(if (pressed && !selected) Motion.pressedOpacity else 1f)
-      .focusRing(interaction, CircleShape)
-      .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-      .semantics { contentDescription = segment.spoken }
-      .testTag(segment.tag),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      segment.label,
-      modifier = Modifier
-        .padding(horizontal = Spacing.s)
-        .clearAndSetSemantics { },
-      style = TypeRole.control.style,
-      color = if (selected) palette.foreground else palette.mutedForeground,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
+private fun <T> SegmentLabels(
+  segments: List<Segment<T>>,
+  width: Dp,
+  ink: ColorProducer,
+  filter: Boolean,
+  touches: List<MutableInteractionSource>,
+  selected: Int,
+  pill: GlassPillMotion,
+  modifier: Modifier,
+) {
+  val style = if (filter) TypeRole.control.face(NavigatorFace.semibold).style else TypeRole.control.style
+  Row(modifier.fillMaxHeight().clearAndSetSemantics { }) {
+    segments.forEachIndexed { index, segment ->
+      val pressed by touches[index].collectIsPressedAsState()
+      Box(
+        // under a lifted thumb the glass is the press feedback, and a dim label there reads as one that is off.
+        Modifier.width(width).fillMaxHeight().alpha(if (pressed && index != selected && pill.isFlat) Motion.pressedOpacity else 1f),
+        contentAlignment = Alignment.Center,
+      ) {
+        BasicText(segment.label, Modifier.padding(horizontal = Spacing.s), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink)
+      }
+    }
   }
 }

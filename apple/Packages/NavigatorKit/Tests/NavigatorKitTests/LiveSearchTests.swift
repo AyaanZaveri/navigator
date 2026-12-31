@@ -183,9 +183,53 @@ struct LiveSearchIndexTests {
         #expect(lakers.later.map(\.program?.name) == ["Lakers Tonight", "Movie"])
         #expect(lakers.timetable.map(\.program?.name) == ["Lakers Tonight", "Movie"])
         // a word in a description stays out of the row over the titles.
-        #expect(lakers.highlights.map(\.channel.id) == ["2", "8", "1"])
-        #expect(await search(index, "1987").highlights.map(\.program?.name) == ["Movie"])
+        // the next program comes before a channel that only has the word in its name.
+        #expect(lakers.best(3).map(\.channel.id) == ["2", "1", "8"])
+        #expect(lakers.best(1).map(\.channel.id) == ["2"])
+        #expect(await search(index, "1987").best(3).map(\.program?.name) == ["Movie"])
         #expect(await search(index, "nothing at all").isEmpty)
+    }
+
+    @Test func theRowsLeadWithWhatTheViewerLooksFor() {
+        func hit(_ id: String, _ name: String, on current: String? = nil, isNamesake: Bool = false) -> LiveSearchHit {
+            var channel = LiveChannel(id: id, name: name)
+            channel.current = current.map { program($0, 0, 1, on: id) }
+            return LiveSearchHit(channel: channel, isNamesake: isNamesake)
+        }
+        func show(_ id: String, _ name: String, isLater: Bool = false, isMention: Bool = false) -> LiveSearchHit {
+            LiveSearchHit(channel: LiveChannel(id: id, name: "TV \(id)"), program: program(name, isLater ? 3 : 0, 4, on: id), isLater: isLater, isMention: isMention)
+        }
+        let idle = hit("1", "NBA: LOS ANGELES LAKERS", on: "No Game Today"), sports = hit("2", "Sportsnet - Lakers", on: "Business")
+        let game = show("3", "Lakers v Rockets"), next = show("4", "Backstage: Lakers", isLater: true)
+        #expect(idle.isIdle && !sports.isIdle && !game.isIdle)
+
+        // a channel without a game leaves its row to the next program.
+        let lakers = LiveSearchResults(channels: [idle, sports], airing: [game, show("5", "A Dog", isMention: true)], later: [next])
+        #expect(lakers.best(3).map(\.channel.id) == ["3", "4", "2"])
+        #expect(lakers.best(9).map(\.channel.id) == ["3", "4", "2", "1"])
+        #expect(lakers.isOnNow && lakers.startsWithPrograms)
+
+        // no game is on: a channel, and then the next program.
+        #expect(LiveSearchResults(channels: [idle, sports, hit("6", "Lakers 2")], later: [next]).best(3).map(\.channel.id) == ["2", "4", "6"])
+
+        let espn = LiveSearchResults(channels: [hit("7", "ESPN", isNamesake: true)], airing: [game])
+        #expect(espn.best(3).map(\.channel.id) == ["7", "3"])
+        #expect(!espn.startsWithPrograms)
+
+        // only later, or only a channel without a game: a film of that name leads.
+        #expect(!LiveSearchResults(channels: [idle], later: [next]).isOnNow)
+        #expect(!LiveSearchResults(airing: [show("5", "A Dog", isMention: true)]).isOnNow)
+        // one show on many stations has one row before it has two.
+        #expect(LiveSearchResults(airing: ["1", "2", "3"].map { show($0, "News") } + [game]).best(3).map(\.program?.name) == ["News", "Lakers v Rockets", "News"])
+
+        // a guide that calls every game the same name has the teams in the episode's title, so two games are two shows.
+        func basketball(_ id: String, _ episode: String, isEpisode: Bool = true) -> LiveSearchHit {
+            LiveSearchHit(channel: LiveChannel(id: id, name: "TV \(id)"), program: program("NBA Basketball", 0, 4, on: id, episode: episode), isEpisode: isEpisode)
+        }
+        let games = LiveSearchResults(airing: [basketball("1", "Rockets at Lakers"), basketball("2", "Rockets at Lakers"), basketball("3", "Lakers at Suns")])
+        #expect(games.best(3).map(\.title) == ["NBA Basketball: Rockets at Lakers", "NBA Basketball: Lakers at Suns", "NBA Basketball: Rockets at Lakers"])
+        #expect(basketball("1", "Rockets at Lakers", isEpisode: false).title == "NBA Basketball")
+        #expect(idle.title == nil)
     }
 
     @Test func channelsOfOneNameSayWhereTheyAreFrom() async throws {
@@ -347,14 +391,14 @@ struct LiveSearchStoreTests {
         last.cancel()
     }
 
-    @Test func theLiveFilterStaysWhileTheViewerTypes() async {
+    @Test func theFilterStaysWhileTheViewerTypes() async {
         let titles = SearchStore()
-        for (filter, next) in [(SearchFilter.live, SearchFilter.live), (.movie, .all)] {
+        for filter in [SearchFilter.live, .movie] {
             titles.selectFilter(filter)
             // ends before anything is asked.
             let task = Task { await titles.search("lake") }
             await until { titles.results.term == "lake" }
-            #expect(titles.filter == next)
+            #expect(titles.filter == filter)
             task.cancel()
             await task.value
             await titles.search("")
@@ -500,7 +544,7 @@ struct LiveSearchSpeedTests {
             var found = LiveSearchResults()
             let time = await clock.measure { found = await next.search(term, hidden: [], favorites: [], now: now) }
             print("\n\(term): \(time), \(found.channels.count) channels, \(found.airing.count) on, \(found.later.count) later")
-            for hit in found.highlights { print("   \(hit.channel.name) | \(hit.program.map { ($0.start > now ? "LATER " : "NOW ") + $0.name } ?? hit.channel.current?.name ?? "-")") }
+            for hit in found.best(3) { print("   \(hit.channel.name) | \(hit.program.map { ($0.start > now ? "LATER " : "NOW ") + $0.name } ?? hit.channel.current?.name ?? "-")") }
         }
     }
 

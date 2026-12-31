@@ -28,6 +28,12 @@ class LiveTime(private val context: Context, private val locale: Locale) {
 
   fun clock(time: Instant): String = clock.format(time.atZone(zone))
 
+  /** "9:00 PM", with "Tomorrow" before it after midnight. */
+  fun start(program: LiveProgram): String {
+    val clock = clock(program.start)
+    return if (date(program.start) == LocalDate.now(zone)) clock else "${day(program.start)} $clock"
+  }
+
   /** Such as "8:00 – 9:30 PM". */
   fun range(program: LiveProgram): String =
     DateUtils.formatDateRange(context, program.start.toEpochMilli(), program.end.toEpochMilli(), DateUtils.FORMAT_SHOW_TIME)

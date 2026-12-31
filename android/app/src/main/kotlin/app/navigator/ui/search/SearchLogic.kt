@@ -3,7 +3,6 @@ package app.navigator.ui.search
 import androidx.annotation.StringRes
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import app.navigator.R
 import app.navigator.core.CatalogEntry
@@ -61,7 +60,7 @@ object SearchQuery {
     else -> storePhase
   }
 
-  /** What sits beside the field: the filter, its skeleton while loading, or nothing. */
+  /** What sits beside the field: the filter, the filter without counts while loading, or nothing. */
   fun filterSlot(
     term: String,
     resultsTerm: String,
@@ -69,7 +68,7 @@ object SearchQuery {
     shownPhase: SearchStore.Phase,
   ): FilterSlot = when {
     term.isNotEmpty() && resultsTerm == term && storePhase in filterPhases -> FilterSlot.filter
-    shownPhase == SearchStore.Phase.loading -> FilterSlot.skeleton
+    shownPhase == SearchStore.Phase.loading -> FilterSlot.loading
     else -> FilterSlot.none
   }
 
@@ -88,9 +87,9 @@ object SearchQuery {
   fun gridEntries(entries: List<CatalogEntry>): List<CatalogEntry> = entries.distinctBy { it.id }
 }
 
-enum class FilterSlot { filter, skeleton, none }
+enum class FilterSlot { filter, loading, none }
 
-/** A type chip's label and the count TalkBack reads with it. */
+/** A type's label and the count TalkBack reads with it. */
 data class FilterLabel(val filter: SearchFilter, @StringRes val label: Int, val count: Int) {
   companion object {
     fun of(filter: SearchFilter, results: SearchResults): FilterLabel = when (filter) {
@@ -100,11 +99,11 @@ data class FilterLabel(val filter: SearchFilter, @StringRes val label: Int, val 
       SearchFilter.live -> FilterLabel(filter, R.string.search_filter_live, 0)
     }
 
-    /** The chips to show. [live] is null on a server without live TV, which has no Live TV chip. */
+    /** The types to show. [live] is null on a server without live TV, which has no Live TV type. */
     fun all(results: SearchResults, live: LiveSearchResults? = null): List<FilterLabel> = SearchFilter.entries.mapNotNull {
       when {
         it != SearchFilter.live -> of(it, results)
-        live != null -> FilterLabel(it, R.string.search_filter_live, live.channels.size + live.airing.size + live.later.size)
+        live != null -> FilterLabel(it, R.string.search_filter_live, live.count)
         else -> null
       }
     }
@@ -146,16 +145,24 @@ data class LiveShown(
   /** Only channels and programs: the Live TV filter is on. */
   fun isAlone(term: String, filter: SearchFilter): Boolean = term.isNotEmpty() && filter == SearchFilter.live
 
-  /** Whether Live TV has a row over the titles. */
-  fun hasRail(term: String, filter: SearchFilter, titles: SearchStore.Phase): Boolean {
-    if (term.isEmpty() || filter != SearchFilter.all) return false
-    if (isWaiting) return true
-    if (results.isEmpty) return false
-    // a row that came late would push the titles down, and a word in a description is a weak answer. both wait in
+  /** Where live TV's rows are beside the titles. */
+  fun place(term: String, filter: SearchFilter, titles: SearchResults, phase: SearchStore.Phase): LivePlace = when {
+    term.isEmpty() || filter != SearchFilter.all -> LivePlace.none
+    isWaiting -> LivePlace.first
+    results.isEmpty -> LivePlace.none
+    phase == SearchStore.Phase.empty -> LivePlace.first
+    // rows that came late would push the titles down, and a word in a description is a weak answer. both wait in
     // the filter, unless there are no titles.
-    return (results.hasNames && !isLate) || titles == SearchStore.Phase.empty
+    !results.hasNames || isLate -> LivePlace.none
+    results.isOnNow || phase == SearchStore.Phase.failed -> LivePlace.first
+    // nothing is on yet, so a film of that name leads. which it is shows when the titles are here, and they come together.
+    titles.term != term || phase == SearchStore.Phase.loading -> LivePlace.none
+    else -> if (titles.hasNamesake) LivePlace.last else LivePlace.first
   }
 }
+
+/** Where live TV's rows are: not there, over the titles, or under them. */
+enum class LivePlace { none, first, last }
 
 /** Each channel once: one can have two programs that fit. */
 fun liveLineup(hits: List<LiveSearchHit>): List<LiveChannel> = hits.map { it.channel }.distinctBy { it.id }
@@ -180,13 +187,11 @@ data class SearchLayout(val windowWidth: Dp, val windowHeight: Dp, val textScale
 
   val cardWidth: Dp get() = grid.cardWidth
 
-  // two channel cards side by side on a phone, and more on a wide screen.
-  private val liveMinimum = if (windowWidth >= 720.dp) 200f else 140f
-  private val liveGrid = PosterGridMath(windowWidth, textScale, liveMinimum, liveMinimum, liveMinimum, phoneColumnLimit = 2)
+  /** Live TV is one list on a phone, and has two or three columns on a wide screen. */
+  val liveColumns: Int = PosterGridMath(windowWidth, textScale, 300f, 300f, 300f, phoneColumnLimit = 1).columns
 
-  val liveColumns: Int get() = liveGrid.columns
-
-  val liveCardWidth: Dp get() = liveGrid.cardWidth
+  /** The rows of live TV beside the titles. */
+  val liveRows: Int get() = if (liveColumns == 1) 3 else liveColumns * 2
 
   /** Rows of skeleton cards that fill a screen below the search field. */
   val skeletonRows: Int
@@ -199,8 +204,8 @@ data class SearchLayout(val windowWidth: Dp, val windowHeight: Dp, val textScale
   /** The field and filter share a row on wide windows at ordinary text sizes. */
   val horizontalToolbar: Boolean get() = width >= 720.dp && textScale <= 1.3f
 
-  /** Room for the type chips beside the field. */
-  private val filterWidth: Dp = 320.dp
+  /** The type filter beside the field: four segments, each with 12 beside "TV shows". */
+  val filterWidth: Dp = 360.dp * maxOf(1f, textScale)
 
   /** The field keeps this width whether or not the filter shows, so it never jumps. */
   val fieldWidth: Dp get() = min(560.dp, if (horizontalToolbar) width - filterWidth - Spacing.xl else width)

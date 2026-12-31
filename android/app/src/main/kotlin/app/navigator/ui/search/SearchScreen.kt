@@ -1,7 +1,6 @@
 package app.navigator.ui.search
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,8 +32,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -80,10 +77,11 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,33 +103,32 @@ import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AccountPill
-import app.navigator.ui.components.FilterChip
-import app.navigator.ui.components.FilterChipPlaceholder
 import app.navigator.ui.components.FlowLayout
+import app.navigator.ui.components.HeaderAction
 import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MediaCard
-import app.navigator.ui.components.MediaSection
 import app.navigator.ui.components.NavigatorButton
 import app.navigator.ui.components.NavigatorButtonStyle
 import app.navigator.ui.components.NavigatorFieldStyle
 import app.navigator.ui.components.NavigatorTextField
 import app.navigator.ui.components.PosterCardSkeleton
 import app.navigator.ui.components.PrefetchCardArtwork
+import app.navigator.ui.components.Segment
+import app.navigator.ui.components.SegmentedControl
+import app.navigator.ui.components.SectionHeader
 import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.TabRootTitle
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardButton
-import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.live.LiveChannelActionsHost
 import app.navigator.ui.live.LiveProgramInfo
 import app.navigator.ui.live.LiveProgramSheet
-import app.navigator.ui.live.LiveSearchCard
-import app.navigator.ui.live.LiveSearchCardSkeleton
-import app.navigator.ui.live.liveSearchCardWidth
+import app.navigator.ui.live.LiveSearchRow
+import app.navigator.ui.live.LiveSearchRowSkeleton
 import app.navigator.ui.live.rememberLiveChannelActions
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
@@ -155,8 +152,8 @@ import kotlinx.coroutines.launch
  *   request finishes, with skeleton cards holding the rest of the row.
  * - Before a search, the provider's trending or popular movies fill the
  *   grid.
- * - The title row, field and type chips are the other tabs' header: the
- *   account pill across from the title, and the shared filter chips.
+ * - The title row is the other tabs' header, with the account pill across
+ *   from the title. The type filter is as wide as the field over it.
  * - Selecting the tab again scrolls to the top. Scrolling the results or
  *   pressing the keyboard's search key closes the keyboard; the tab bar
  *   hides while it is open.
@@ -274,10 +271,9 @@ fun SearchScreen() {
     onOpen = { focusManager.clearFocus() },
     live = liveShown,
     laterFirst = laterFirst == term,
-    liveCard = { hit, width, names, lineup ->
-      LiveSearchCard(
+    liveRow = { hit, names, lineup ->
+      LiveSearchRow(
         hit,
-        width,
         isNameShared = hit.channel.name in names,
         lineup = lineup,
         actions = channelActions,
@@ -288,8 +284,8 @@ fun SearchScreen() {
   )
 }
 
-/** A live TV card: the hit, its width, the names that several channels have, and the channels beside it. */
-internal typealias LiveCardContent = @Composable (LiveSearchHit, Dp, Set<String>, List<LiveChannel>) -> Unit
+/** A live TV result: the hit, the names that several channels have, and the channels beside it. */
+internal typealias LiveRowContent = @Composable (LiveSearchHit, Set<String>, List<LiveChannel>) -> Unit
 
 /**
  * Search's layout, apart from where its state comes from, so previews can
@@ -317,15 +313,15 @@ internal fun SearchContent(
   onOpen: () -> Unit,
   live: LiveShown? = null,
   laterFirst: Boolean = false,
-  liveCard: LiveCardContent = { _, _, _, _ -> },
+  liveRow: LiveRowContent = { _, _, _ -> },
 ) {
   val palette = NavigatorTheme.palette
   val showsLiveOnly = live?.isAlone(term, filter) == true
-  val showsRail = live?.hasRail(term, filter, storePhase) == true
-  // the grid holds its first visible item in place, so a live tv rail that
-  // came after the titles landed above the top, where nobody saw it. the
+  val livePlace = live?.place(term, filter, results, storePhase) ?: LivePlace.none
+  // the grid holds its first visible item in place, so live tv rows that
+  // came after the titles landed above the top, where nobody saw them. the
   // same for a part, such as Later, that a new answer puts before the others.
-  val top: Any = if (showsLiveOnly) live.results to laterFirst else showsRail
+  val top: Any = if (showsLiveOnly) live.results to laterFirst else livePlace == LivePlace.first
   val shownTop = remember { mutableStateOf(top) }
   SideEffect {
     if (shownTop.value != top) {
@@ -357,9 +353,9 @@ internal fun SearchContent(
   }
   val titlesSlot = SearchQuery.filterSlot(term, results.term, storePhase, shownPhase)
   // live tv has its answer before the titles do.
-  val slot = if (showsLiveOnly && titlesSlot == FilterSlot.skeleton) FilterSlot.filter else titlesSlot
+  val slot = if (showsLiveOnly && titlesSlot == FilterSlot.loading) FilterSlot.filter else titlesSlot
 
-  // the grid runs under the pinned title, field and chips and blurs there as it scrolls, as on library and
+  // the grid runs under the pinned title, field and filter and blurs there as it scrolls, as on library and
   // downloads. before, it stopped at a hard line under the field.
   val headerBlur = rememberBlurTarget()
   val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -411,14 +407,18 @@ internal fun SearchContent(
           )
         }
       }
-      if (live != null && showsRail) {
-        liveRail(live, metrics, layout.gutter, liveCard)
+      val showsAllLive = {
+        focusManager.clearFocus()
+        onFilter(SearchFilter.live)
+      }
+      if (live != null && livePlace == LivePlace.first) {
+        liveRows(live, metrics, layout, liveRow, showsAllLive)
         if (results.term != term || storePhase == SearchStore.Phase.results || storePhase == SearchStore.Phase.loading) {
-          fullRow("titles-heading") { SectionTitle(R.string.search_live_titles, Modifier.padding(bottom = Spacing.m)) }
+          fullRow("titles-heading") { SectionHeader(stringResource(R.string.search_live_titles), metrics, Modifier.padding(bottom = Spacing.m)) }
         }
       }
       if (live != null && showsLiveOnly) {
-        liveResults(live, laterFirst, layout, liveCard, onShowAll = { onFilter(SearchFilter.all) }, onRetry, onBrowse)
+        liveResults(live, laterFirst, metrics, layout, liveRow, onShowAll = { onFilter(SearchFilter.all) }, onRetry, onBrowse)
       } else {
         when (shownPhase) {
           SearchStore.Phase.idle -> {
@@ -452,7 +452,7 @@ internal fun SearchContent(
           SearchStore.Phase.loading -> skeletons(layout, R.string.search_loading, "search-loading")
           SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty ->
             // live tv above is an answer; "No titles found" under it reads as a failure.
-            if (shownPhase != SearchStore.Phase.empty || !showsRail) fullRow("empty-state") {
+            if (shownPhase != SearchStore.Phase.empty || livePlace == LivePlace.none) fullRow("empty-state") {
               SearchEmptyStateView(
                 state = SearchEmptyState.of(shownPhase, hasLiveTV = live != null),
                 onRetry = onRetry,
@@ -461,6 +461,7 @@ internal fun SearchContent(
               )
             }
         }
+        if (live != null && livePlace == LivePlace.last) liveRows(live, metrics, layout, liveRow, showsAllLive)
       }
     }
     // Keep the transition inside the space between the controls and the first result.
@@ -502,7 +503,7 @@ internal fun SearchContent(
 // parity: platform.page-headers
 /**
  * The tab root's title row with the account pill, as on Library, Downloads
- * and Live TV, then the field, then the type chips in the place Live TV has
+ * and Live TV, then the field, then the type filter in the place Live TV has
  * its groups. All of it stays put while the results scroll under it.
  */
 @Composable
@@ -538,7 +539,7 @@ private fun SearchHeader(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         SearchField(query, placeholder, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
-        TypeChips(slot, results, live, filter, onFilter, PaddingValues())
+        TypeFilter(slot, results, live, filter, onFilter, Modifier.width(layout.filterWidth))
       }
     } else {
       SearchField(
@@ -548,59 +549,58 @@ private fun SearchHeader(
         onFocusChanged,
         Modifier.padding(horizontal = layout.gutter).padding(top = Spacing.m).width(layout.fieldWidth),
       )
-      TypeChips(slot, results, live, filter, onFilter, PaddingValues(horizontal = layout.gutter), Modifier.padding(top = Spacing.m))
+      TypeFilter(
+        slot,
+        results,
+        live,
+        filter,
+        onFilter,
+        Modifier.padding(horizontal = layout.gutter).padding(top = Spacing.m).width(layout.fieldWidth),
+      )
     }
   }
 }
 
 /**
- * The type filter in the chips every tab uses: one row that scrolls when
- * large text does not fit. While a search runs, skeletons hold the row's
- * place, so the grid does not drop when the chips arrive.
+ * The type filter. One of a few short choices is always on, so it is a
+ * [SegmentedControl] and not chips, and it is as wide as the field. It stays
+ * while a search runs, so nothing blinks from one letter to the next. When
+ * large text does not fit, it scrolls.
  */
 @Composable
-private fun TypeChips(
+private fun TypeFilter(
   slot: FilterSlot,
   results: SearchResults,
   live: LiveShown?,
   selected: SearchFilter,
   onSelect: (SearchFilter) -> Unit,
-  padding: PaddingValues,
   modifier: Modifier = Modifier,
 ) {
   if (slot == FilterSlot.none) return
-  val labels = FilterLabel.all(results, live?.results)
-  val skeleton = slot == FilterSlot.skeleton
-  val groupLabel = stringResource(R.string.search_filters_label)
-  Row(
-    modifier
-      .filterChipRow()
-      .horizontalScroll(rememberScrollState())
-      .padding(padding)
-      .then(if (skeleton) Modifier.clearAndSetSemantics { } else Modifier.semantics { contentDescription = groupLabel }.selectableGroup().testTag("search-filters")),
-    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-  ) {
-    labels.forEach { label ->
-      val text = stringResource(label.label)
-      val style = TypeRole.control.face(NavigatorFace.semibold).style
-      if (skeleton) {
-        FilterChipPlaceholder(text)
-      } else {
-        val plural = if (label.filter == SearchFilter.live) R.plurals.search_filter_live_spoken else R.plurals.search_filter_spoken
-        val spoken = pluralStringResource(plural, label.count, text, label.count)
-        FilterChip(
-          selected = label.filter == selected,
-          onToggle = { onSelect(label.filter) },
-          compact = true,
-          // one is always on, as with live tv's groups, so its fill is enough and the row never moves.
-          checks = false,
-          modifier = Modifier.testTag("search-filter-${label.filter.rawValue}"),
-        ) { ink ->
-          Text(text, Modifier.semantics { contentDescription = spoken }, style = style, color = ink, maxLines = 1, softWrap = false)
-        }
-      }
-    }
+  val segments = FilterLabel.all(results, live?.results).map { label ->
+    val text = stringResource(label.label)
+    val plural = if (label.filter == SearchFilter.live) R.plurals.search_filter_live_spoken else R.plurals.search_filter_spoken
+    Segment(
+      id = label.filter,
+      label = text,
+      // the counts are the last search's until this one has an answer.
+      spoken = if (slot == FilterSlot.loading) text else pluralStringResource(plural, label.count, text, label.count),
+      tag = "search-filter-${label.filter.rawValue}",
+    )
   }
+  val measurer = rememberTextMeasurer()
+  val style = TypeRole.control.face(NavigatorFace.semibold).style
+  val widest = with(LocalDensity.current) { segments.maxOf { measurer.measure(it.label, style, maxLines = 1).size.width }.toDp() }
+  SegmentedControl(
+    segments = segments,
+    selected = selected,
+    onSelect = onSelect,
+    accessibilityLabel = stringResource(R.string.search_filters_label),
+    modifier = modifier,
+    tag = "search-filters",
+    minSegment = widest + Spacing.s * 2,
+    filter = true,
+  )
 }
 
 /** Keeps the first 300 characters, as the Swift binding's `prefix(300)`; a long paste is cut, not refused. */
@@ -659,14 +659,6 @@ private fun SearchField(
 }
 
 // MARK: Grid
-
-/** Widens a row past the grid's side padding, so a rail runs to the screen edges and brings its own gutter. */
-private fun Modifier.bleed(gutter: Dp): Modifier = layout { measurable, constraints ->
-  val extra = gutter.roundToPx()
-  val width = constraints.maxWidth + 2 * extra
-  val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-  layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
-}
 
 private fun LazyGridScope.fullRow(key: String, content: @Composable () -> Unit) {
   item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
@@ -796,54 +788,61 @@ private fun SearchEmptyStateView(state: SearchEmptyState, onRetry: () -> Unit, o
 
 // MARK: Live TV
 
-/** The place of each card that has not arrived, in the rail and in the grid. */
-private const val LIVE_RAIL_SKELETONS = 6
-private const val LIVE_GRID_SKELETONS = 12
+/** The place of each row of the full list that has not arrived. */
+private const val LIVE_SKELETONS = 12
 
-/** One row over the titles, however many channels match, so the titles stay on the first screen. */
-private fun LazyGridScope.liveRail(live: LiveShown, metrics: LayoutMetrics, gutter: Dp, card: LiveCardContent) {
-  fullRow("live-rail") {
-    val width = liveSearchCardWidth(metrics)
-    // the rail runs to the screen edges and brings its own gutter.
-    val modifier = Modifier.bleed(gutter).padding(bottom = Spacing.xxl)
-    val title = stringResource(R.string.search_live_rail)
-    if (live.isWaiting) {
-      MediaSection(
-        title = title,
-        id = "search-live-loading",
-        metrics = metrics,
-        items = (0 until LIVE_RAIL_SKELETONS).toList(),
-        key = { it },
-        gutter = gutter,
-        modifier = modifier,
-      ) { LiveSearchCardSkeleton(width) }
-    } else {
-      val hits = live.results.highlights
-      val lineup = remember(hits) { liveLineup(hits) }
-      val names = live.results.sharedNames
-      // another search starts at the first card.
-      key(live.results.term) {
-        MediaSection(
-          title = title,
-          id = "search-live",
-          metrics = metrics,
-          items = hits,
-          key = { it.id },
-          contentType = { "channel" },
-          gutter = gutter,
-          modifier = modifier,
-        ) { card(it, width, names, lineup) }
+/** The best of live TV beside the titles: a few rows, however many match, so the titles stay on the first screen. */
+private fun LazyGridScope.liveRows(live: LiveShown, metrics: LayoutMetrics, layout: SearchLayout, row: LiveRowContent, onShowAll: () -> Unit) {
+  fullRow("live-rows") {
+    val hits = remember(live.results, layout.liveRows) { live.results.best(layout.liveRows) }
+    val lineup = remember(hits) { liveLineup(hits) }
+    val names = remember(live.results) { live.results.sharedNames }
+    val count = live.results.count
+    val haptics = LocalHaptics.current
+    Column(
+      Modifier.padding(bottom = Spacing.xxl).testTag(if (live.isWaiting) "search-live-loading" else "search-live"),
+      verticalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        SectionHeader(stringResource(R.string.search_live_rows), metrics)
+        if (!live.isWaiting && count > hits.size) {
+          HeaderAction(
+            onClick = {
+              haptics.play(HapticFeedback.selection)
+              onShowAll()
+            },
+            label = stringResource(R.string.search_live_all_label, count),
+            // a full touch target in a header that is only as high as its text.
+            modifier = Modifier.overflowHeight().testTag("search-live-all"),
+          ) { ink ->
+            Text(stringResource(R.string.search_live_all, count), style = TypeRole.control.style.copy(fontFeatureSettings = "tnum"), color = ink, maxLines = 1)
+            LucideIcon(Lucide.chevronRight, size = 16.dp, strokeWidth = 2f, tint = ink)
+          }
+        }
+      }
+      if (live.isWaiting) {
+        (0 until layout.liveRows).chunked(layout.liveColumns).forEach { line -> LiveLine(line, layout) { LiveSearchRowSkeleton() } }
+      } else {
+        hits.chunked(layout.liveColumns).forEach { line -> LiveLine(line, layout) { row(it, names, lineup) } }
       }
     }
   }
+}
+
+/** Takes no height in its row beyond a line of text, and is centered on it. */
+private fun Modifier.overflowHeight(): Modifier = layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+  val height = minOf(placeable.height, 24.dp.roundToPx())
+  layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
 }
 
 /** Everything live TV has for the search, in the parts a viewer thinks in. */
 private fun LazyGridScope.liveResults(
   live: LiveShown,
   laterFirst: Boolean,
+  metrics: LayoutMetrics,
   layout: SearchLayout,
-  card: LiveCardContent,
+  row: LiveRowContent,
   onShowAll: () -> Unit,
   onRetry: () -> Unit,
   onBrowse: () -> Unit,
@@ -852,10 +851,8 @@ private fun LazyGridScope.liveResults(
   when {
     live.isWaiting -> {
       fullRow("skeleton-label") { StatusLabel(stringResource(R.string.search_loading_live), "search-loading-live") }
-      (0 until LIVE_GRID_SKELETONS).chunked(layout.liveColumns).forEach { row ->
-        fullRow("live-skeletons-${row.first()}") {
-          LiveRow(layout) { row.forEach { LiveSearchCardSkeleton(layout.liveCardWidth) } }
-        }
+      (0 until LIVE_SKELETONS).chunked(layout.liveColumns).forEach { line ->
+        fullRow("live-skeletons-${line.first()}") { LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { LiveSearchRowSkeleton() } }
       }
     }
     // the last answer stays until the next one is here, so typing on does not flash this.
@@ -865,25 +862,29 @@ private fun LazyGridScope.liveResults(
     else -> {
       val names = results.sharedNames
       val later = R.string.search_live_later to results.timetable
+      val airing = R.string.search_live_airing to results.airing
       val parts = listOfNotNull(
         later.takeIf { laterFirst },
+        // the part that leads the rows beside the titles leads here too.
+        airing.takeIf { results.startsWithPrograms },
         R.string.search_live_channels to results.channels,
-        R.string.search_live_airing to results.airing,
+        airing.takeUnless { results.startsWithPrograms },
         later.takeUnless { laterFirst },
       ).filter { it.second.isNotEmpty() }
       parts.forEachIndexed { index, (title, hits) ->
         fullRow("live-heading-$title") {
-          SectionTitle(
-            title,
+          SectionHeader(
+            stringResource(title),
+            metrics,
             Modifier
-              .padding(top = if (index == 0) 0.dp else Spacing.xxl - Spacing.l, bottom = Spacing.m)
+              .padding(top = if (index == 0) 0.dp else Spacing.xxl - Spacing.m, bottom = Spacing.m)
               .then(if (index == 0) Modifier.testTag("search-live-results") else Modifier),
           )
         }
         val lineup = liveLineup(hits)
-        hits.chunked(layout.liveColumns).forEach { row ->
-          fullRow("live-$title-${row.first().id}") {
-            LiveRow(layout) { row.forEach { card(it, layout.liveCardWidth, names, lineup) } }
+        hits.chunked(layout.liveColumns).forEach { line ->
+          fullRow("live-$title-${line.first().id}") {
+            LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { row(it, names, lineup) }
           }
         }
       }
@@ -891,20 +892,14 @@ private fun LazyGridScope.liveResults(
   }
 }
 
-/** A row of the live TV grid, which has its own columns in the titles' grid. */
+/** One line of the live TV list, which has its own columns in the titles' grid. */
 @Composable
-private fun LiveRow(layout: SearchLayout, content: @Composable () -> Unit) {
-  Row(Modifier.padding(bottom = Spacing.l), horizontalArrangement = Arrangement.spacedBy(layout.gap)) { content() }
-}
-
-@Composable
-private fun SectionTitle(title: Int, modifier: Modifier = Modifier) {
-  Text(
-    stringResource(title),
-    modifier = modifier.semantics { heading() },
-    style = TypeRole.sectionTitle.style,
-    color = NavigatorTheme.palette.foreground,
-  )
+private fun <Item> LiveLine(items: List<Item>, layout: SearchLayout, modifier: Modifier = Modifier, content: @Composable (Item) -> Unit) {
+  Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(layout.gap), verticalAlignment = Alignment.CenterVertically) {
+    items.forEach { Box(Modifier.weight(1f)) { content(it) } }
+    // the last line keeps the columns of the others.
+    repeat(layout.liveColumns - items.size) { Spacer(Modifier.weight(1f)) }
+  }
 }
 
 // MARK: Previews

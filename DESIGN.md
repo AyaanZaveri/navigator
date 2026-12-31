@@ -282,7 +282,7 @@ The Edit groups sheet is the reference: `LiveGroupSheet` in `LiveGroupSheet.kt` 
 ### Information sheets
 
 - Put small artwork, such as a 72 by 48 channel logo, beside a short group of two lines. Do not leave empty space under it.
-- In Live TV, the channel's name has the line over the program's title, in the guide and over video. It is there first and keeps its place while a program loads or changes. Never let the name and the title change places.
+- In Live TV, the channel's name has the line over the program's title, in the guide and over video. It is there first and keeps its place while a program loads or changes. Never let the name and the title change places. Search is the exception: people type the name of a game or a show, so that name leads its row, with the time and the channel under it.
 - Over video, take the logo's size from the text beside it: one line of the title and the line over it. Put the channel's name and facts such as the picture quality on that line as plain text, not in a pill. Do not draw the tile's edge line there. That line is for tiles on a page.
 - When controls stay on screen while a stream loads, let the progress bar be the loader. Do not add a spinner or a second loader in the center. Keep every button in its place and disable the ones that cannot work yet.
 - Give the two lines different weight. The name uses `bodyMedium` in the foreground color. The time uses `caption` in the glass gray. Keep them close, with no extra spacing.

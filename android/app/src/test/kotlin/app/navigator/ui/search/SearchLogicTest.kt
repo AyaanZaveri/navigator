@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 import app.navigator.core.LiveSearchResults
 import app.navigator.core.LiveSearchHit
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveProgram
 import app.navigator.R
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
@@ -11,6 +12,7 @@ import app.navigator.core.CatalogTitle
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore.Phase
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -41,11 +43,11 @@ class SearchLogicTest {
   }
 
   @Test
-  fun `the filter shows once results for the term arrive, with a skeleton while loading`() {
+  fun `the filter shows while a search runs and has its counts once the results arrive`() {
     assertEquals(FilterSlot.filter, SearchQuery.filterSlot("dune", "dune", Phase.results, Phase.results))
     assertEquals(FilterSlot.filter, SearchQuery.filterSlot("dune", "dune", Phase.empty, Phase.empty))
     assertEquals(FilterSlot.filter, SearchQuery.filterSlot("dune", "dune", Phase.filteredEmpty, Phase.filteredEmpty))
-    assertEquals(FilterSlot.skeleton, SearchQuery.filterSlot("dune", "dun", Phase.results, Phase.loading))
+    assertEquals(FilterSlot.loading, SearchQuery.filterSlot("dune", "dun", Phase.results, Phase.loading))
     assertEquals(FilterSlot.none, SearchQuery.filterSlot("dune", "dune", Phase.failed, Phase.failed))
     assertEquals(FilterSlot.none, SearchQuery.filterSlot("", "", Phase.idle, Phase.idle))
   }
@@ -83,7 +85,7 @@ class SearchLogicTest {
   }
 
   @Test
-  fun `live TV adds its chip and its words`() {
+  fun `live TV adds its type and its words`() {
     val results = SearchResults(term = "espn")
     assertEquals(listOf(SearchFilter.all, SearchFilter.movie, SearchFilter.series), FilterLabel.all(results).map { it.filter })
     val hit = LiveSearchHit(LiveChannel(id = "1", name = "ESPN"))
@@ -95,18 +97,42 @@ class SearchLogicTest {
   }
 
   @Test
-  fun `the live rail is there from the first letter and never comes late`() {
+  fun `live rows are there from the first letter and never come late`() {
     val hit = LiveSearchHit(LiveChannel(id = "1", name = "ESPN"))
     val found = LiveSearchResults(term = "espn", channels = listOf(hit))
-    fun rail(live: LiveShown, titles: Phase = Phase.results, filter: SearchFilter = SearchFilter.all) = live.hasRail("espn", filter, titles)
-    assertTrue(rail(LiveShown(isWaiting = true)))
-    assertTrue(rail(LiveShown(found)))
-    assertFalse(rail(LiveShown(found), filter = SearchFilter.movie))
-    assertFalse(rail(LiveShown(found, isLate = true)))
-    assertTrue(rail(LiveShown(found, isLate = true), titles = Phase.empty))
-    assertFalse(rail(LiveShown()))
+    fun place(live: LiveShown, phase: Phase = Phase.results, filter: SearchFilter = SearchFilter.all) =
+      live.place("espn", filter, SearchResults(term = "espn"), phase)
+    assertEquals(LivePlace.first, place(LiveShown(isWaiting = true)))
+    assertEquals(LivePlace.first, place(LiveShown(found)))
+    assertEquals(LivePlace.first, place(LiveShown(found), Phase.loading))
+    assertEquals(LivePlace.none, place(LiveShown(found), filter = SearchFilter.movie))
+    assertEquals(LivePlace.none, place(LiveShown(found, isLate = true)))
+    assertEquals(LivePlace.first, place(LiveShown(found, isLate = true), Phase.empty))
+    assertEquals(LivePlace.none, place(LiveShown()))
     assertTrue(LiveShown().isAlone("espn", SearchFilter.live))
     assertFalse(LiveShown().isAlone("", SearchFilter.live))
+  }
+
+  @Test
+  fun `a film of that name comes before a program that is only on later`() {
+    val golf = LiveProgram(id = "1", channelID = "1", name = "Dunes and Debuts", start = Instant.ofEpochSecond(1_000), end = Instant.ofEpochSecond(2_000))
+    val later = LiveShown(LiveSearchResults(term = "dune", later = listOf(LiveSearchHit(LiveChannel(id = "1", name = "Golf"), golf, isLater = true))))
+    fun place(titles: SearchResults, phase: Phase = Phase.results) = later.place("dune", SearchFilter.all, titles, phase)
+    val dune = SearchResults(term = "dune", movies = listOf(entry("tt1", CatalogKind.movie, "Dune")))
+    assertEquals(LivePlace.last, place(dune))
+    assertEquals(LivePlace.first, place(SearchResults(term = "dune", movies = listOf(entry("tt1", CatalogKind.movie, "Sand")))))
+    // it waits for the titles, so that nothing moves when they come.
+    assertEquals(LivePlace.none, place(SearchResults(term = "dune"), Phase.loading))
+    assertEquals(LivePlace.none, place(SearchResults(term = "dun")))
+    assertEquals(LivePlace.first, place(SearchResults(term = "dune"), Phase.empty))
+  }
+
+  @Test
+  fun `live TV is one list on a phone and has columns on a wide window`() {
+    val phone = SearchLayout(390.dp, 844.dp)
+    assertEquals(1 to 3, phone.liveColumns to phone.liveRows)
+    val tablet = SearchLayout(1194.dp, 834.dp)
+    assertEquals(3 to 6, tablet.liveColumns to tablet.liveRows)
   }
 
   @Test

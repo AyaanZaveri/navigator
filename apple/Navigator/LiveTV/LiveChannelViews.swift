@@ -170,6 +170,12 @@ enum LiveTime {
 
     static func range(_ program: LiveProgram) -> String { (program.start..<program.end).formatted(.interval.hour().minute()) }
 
+    /// "9:00 PM", with "Tomorrow" before it after midnight.
+    static func start(_ program: LiveProgram) -> String {
+        let clock = clock(program.start)
+        return Calendar.current.isDateInToday(program.start) ? clock : "\(day(program.start)) \(clock)"
+    }
+
     /// "Today", "Tomorrow" or the weekday.
     static func day(_ date: Date) -> String {
         let calendar = Calendar.current
@@ -180,14 +186,13 @@ enum LiveTime {
 }
 
 // parity: search.live-tv
-/// A channel or a program in Search: the channel's logo and name, and under
-/// it what is on or when the program comes. What is on opens the channel, and
+/// A channel or a program in Search: the logo, the name that fits the search,
+/// and under it when it is on and where. What is on opens the channel, and
 /// what is not on yet opens its info.
-// the channel has the first line for both, as in the guide. a program that led its card would make every second card read the other way around.
-struct LiveSearchCard: View {
+// a viewer types the name of a game or a show, so that name leads. the guide leads with the channel, because there it stays in place.
+struct LiveSearchRow: View {
     let hit: LiveSearchHit
-    let width: CGFloat
-    /// Another card has the same name, so this one says where its channel is from.
+    /// Another result has the same channel name, so this one says where its channel is from.
     let isNameShared: Bool
     /// The channels beside it, for channel up and down in the player.
     let lineup: [LiveChannel]
@@ -197,17 +202,21 @@ struct LiveSearchCard: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
 
+    static let tile = CGSize(width: 112, height: 63)
+
     private var channel: LiveChannel { hit.channel }
     private var program: LiveProgram? { hit.program ?? channel.current }
-    private var name: String {
-        if program == nil, let event = channel.event { return event.feed }
-        return isNameShared ? channel.nameWithCountry : channel.name
-    }
+    private var place: String { isNameShared ? channel.nameWithCountry : channel.name }
+    /// What the feed of one event shows is only in its name.
+    private var event: (feed: String, name: String)? { program == nil ? channel.event : nil }
+    private var name: String { hit.title ?? event?.name ?? place }
 
-    /// "9:00 PM · Jeopardy!" for a later program.
+    /// "On until 4:45 PM · beIN SPORTS 1", and "9:00 PM · beIN SPORTS 1" for a later program.
+    // the time is first, so it is never what a long name cuts off, and the rows can be compared down one edge.
     private var detail: String? {
-        guard let program else { return channel.event?.name }
-        return hit.isLater ? "\(LiveTime.clock(program.start)) · \(program.name)" : program.name
+        guard let program else { return event?.feed }
+        if hit.isIdle { return program.name }
+        return "\(hit.isLater ? LiveTime.start(program) : "On until \(LiveTime.clock(program.end))") · \(hit.program == nil ? program.name : place)"
     }
 
     var body: some View {
@@ -221,21 +230,25 @@ struct LiveSearchCard: View {
                 playback.watch(channel, lineup: lineup)
             }
         } label: {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                LiveChannelLogo(channel: channel, size: CGSize(width: width, height: Self.tileHeight(width)))
+            HStack(spacing: Spacing.m) {
+                LiveChannelLogo(channel: channel, size: Self.tile)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(name)
                         .navigatorFont(.cardTitle)
                         .foregroundStyle(Palette.foreground)
-                        .lineLimit(1)
-                    // both lines keep their place, so the row is as high with short titles as with long ones.
-                    Text(detail ?? " ")
-                        .navigatorFont(.cardSubtitle)
-                        .foregroundStyle(Palette.mutedForeground)
-                        .lineLimit(2, reservesSpace: true)
+                        .lineLimit(2)
+                    if let detail {
+                        Text(detail)
+                            .navigatorFont(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.mutedForeground)
+                            // a channel's own name is short, so what is on there has room for two lines.
+                            .lineLimit(hit.program == nil ? 2 : 1)
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
         .cardButton()
@@ -244,32 +257,24 @@ struct LiveSearchCard: View {
         })
         .accessibilityLabel([name, detail].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(hit.isLater ? "Show program info" : "Watch channel")
-        .accessibilityIdentifier("live-card-\(channel.id)")
+        .accessibilityIdentifier("live-result-\(channel.id)")
     }
-
-    /// Two and a bit on a phone, so the rail shows that it scrolls.
-    static func width(_ metrics: LayoutMetrics) -> CGFloat { metrics.isRoomy ? 200 : 156 }
-
-    static func tileHeight(_ width: CGFloat) -> CGFloat { (width * 9 / 16).rounded() }
 }
 
-/// Holds the place of a `LiveSearchCard` that is on its way.
-struct LiveSearchCardSkeleton: View {
-    let width: CGFloat
-
+/// Holds the place of a `LiveSearchRow` that is on its way.
+struct LiveSearchRowSkeleton: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
+        HStack(spacing: Spacing.m) {
             RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
                 .fill(Palette.skeleton)
-                .frame(width: width, height: LiveSearchCard.tileHeight(width))
-            // the card's own text, so the bars grow with the text size.
+                .frame(width: LiveSearchRow.tile.width, height: LiveSearchRow.tile.height)
+            // the row's own text, so the bars grow with the text size.
             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(" ").navigatorFont(.cardTitle).overlay(alignment: .leading) { bar(width: width * 0.6, height: 12) }
-                Text(" ").navigatorFont(.cardSubtitle).lineLimit(2, reservesSpace: true)
-                    .overlay(alignment: .topLeading) { Text(" ").navigatorFont(.cardSubtitle).overlay(alignment: .leading) { bar(width: width * 0.8, height: 10) } }
+                Text(" ").navigatorFont(.cardTitle).overlay(alignment: .leading) { bar(width: 160, height: 12) }
+                Text(" ").navigatorFont(.footnote).overlay(alignment: .leading) { bar(width: 112, height: 10) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: width, alignment: .leading)
         .accessibilityHidden(true)
     }
 

@@ -42,8 +42,18 @@ public data class LiveSearchHit(
   internal val isNamesake: Boolean = false,
   /** Only the program's description has the search in it. */
   internal val isMention: Boolean = false,
+  /** Only the episode's title has the search in it. */
+  internal val isEpisode: Boolean = false,
 ) {
   public val id: String get() = program?.let { "${channel.identity}:${it.start.epochSecond}" } ?: channel.identity
+
+  /** What the program is called, with the words that fit: "Seinfeld", and "Seinfeld: The Contest" for "contest". */
+  // many guides call every game "NBA Basketball" and have the teams in the episode's title.
+  public val title: String?
+    get() = program?.let { if (isEpisode) listOfNotNull(it.name, it.episodeTitle).joinToString(": ") else it.name }
+
+  /** The channel says that it shows nothing: "No Game Today". */
+  public val isIdle: Boolean get() = program == null && LiveEventName.isFree(channel.current?.name ?: channel.serverName)
 }
 
 /** What a search finds on live TV, the best first in each part. */
@@ -56,7 +66,8 @@ public data class LiveSearchResults(
   /** Programs of the next day. */
   val later: List<LiveSearchHit> = emptyList(),
 ) {
-  public val isEmpty: Boolean get() = channels.isEmpty() && airing.isEmpty() && later.isEmpty()
+  public val count: Int get() = channels.size + airing.size + later.size
+  public val isEmpty: Boolean get() = count == 0
 
   /** Something has the search in its name, and not only in its description. */
   public val hasNames: Boolean get() = channels.isNotEmpty() || airing.any { !it.isMention } || later.any { !it.isMention }
@@ -66,31 +77,36 @@ public data class LiveSearchResults(
     get() = (channels + airing + later).map { it.channel }.groupBy { it.name }
       .filterValues { owners -> owners.map { it.identity }.toSet().size > 1 }.keys
 
-  /**
-   * The best of every part, for one row over the titles: the channels of
-   * that name, what is on now, other channels, and what comes later.
-   */
-  // one show is on many local stations at once, so it gets two places. a word in a description is no
-  // answer to a search for a film, so it waits in the filter unless there is nothing else.
-  public val highlights: List<LiveSearchHit>
-    get() {
-      val times = HashMap<String, Int>()
-      val hasNames = hasNames
-      fun best(programs: List<LiveSearchHit>): List<LiveSearchHit> = programs.filter { hit ->
-        val name = hit.program?.name
-        if (name == null || hit.isMention == hasNames) return@filter false
-        val count = (times[name] ?: 0) + 1
-        times[name] = count
-        count <= 2
-      }.take(highlightLimit / 2)
-      // a part never takes the whole row: "arsenal" is in the names of thirty channels.
-      val namesakes = channels.filter { it.isNamesake }.take(highlightLimit / 2)
-      val on = best(airing)
-      val coming = best(later).take(highlightLimit / 4)
-      val shown = namesakes.map { it.id }.toSet()
-      val others = channels.filter { it.id !in shown }.take(maxOf(0, highlightLimit - namesakes.size - on.size - coming.size))
-      return namesakes + on + others + coming
+  /** Something that fits is on now. A film with this name waits under it, and leads when there is only a later program. */
+  public val isOnNow: Boolean get() = channels.any { !it.isIdle } || airing.any { !it.isMention }
+
+  /** The viewer typed what a program is called, and not a channel, so the programs come before the channels. */
+  public val startsWithPrograms: Boolean
+    get() = channels.none { it.isNamesake && !it.isIdle } && airing.any { !it.isMention }
+
+  /** The few rows beside the titles: the channels of that name, what is on now, the next program, and other channels. */
+  // the next program has a place before a channel that only has the word in its name: a viewer who looks for a team
+  // wants tonight's game too. a channel without a game today comes last.
+  public fun best(count: Int): List<LiveSearchHit> {
+    val names = HashSet<List<List<Int>>>()
+    val repeats = ArrayList<LiveSearchHit>()
+    val hasNames = hasNames
+    // one show can be on many stations at once, so each show has one row before any has two. a word in a description
+    // is no answer to a search for a film, so it waits in the filter unless there is nothing else.
+    fun programs(hits: List<LiveSearchHit>): List<LiveSearchHit> = hits.filter { hit ->
+      val name = hit.title
+      if (name == null || hit.isMention == hasNames) return@filter false
+      names.add(LiveQuery.words(name).map { it.toList() }).also { isNew -> if (!isNew) repeats.add(hit) }
     }
+    val (idle, busy) = channels.partition { it.isIdle }
+    val (namesakes, others) = busy.partition { it.isNamesake }
+    val first = namesakes + programs(airing)
+    val next = programs(later)
+    // with nothing of that name on, one channel stands before the next program.
+    val lead = first.ifEmpty { others.take(1) }
+    val rest = if (first.isEmpty()) others.drop(1) else others
+    return (lead + next.take(1) + rest + repeats + next.drop(1) + idle).take(count)
+  }
 
   /** The later programs by the clock, those with the search only in their description last. */
   public val timetable: List<LiveSearchHit>
@@ -140,7 +156,9 @@ public data class LiveSearchResults(
 
   internal companion object {
     const val limit = 60
-    const val highlightLimit = 20
+
+    /** The channels whose program is asked for when the index does not know it yet: the rows, and the start of the full list. */
+    const val scheduleLimit = 20
   }
 }
 
@@ -685,7 +703,13 @@ public class LiveSearchIndex internal constructor(
         var channel = channels[versions[0].identity] ?: return@mapNotNull null
         val program = match.program.on(channel.id)
         if (!isLater) channel = channel.copy(current = program)
-        LiveSearchHit(channel, program = program, isLater = isLater, isMention = match.rank == LiveProgramBook.Match.Rank.overview)
+        LiveSearchHit(
+          channel,
+          program = program,
+          isLater = isLater,
+          isMention = match.rank == LiveProgramBook.Match.Rank.overview,
+          isEpisode = match.rank == LiveProgramBook.Match.Rank.episode,
+        )
       }
     return LiveSearchResults(
       term = term,
@@ -718,8 +742,7 @@ internal class LiveEventName(now: Instant) {
 
   /** 0 for one of these days or without a date, and `someDay` for a free slot. Null when the event is over. */
   fun days(until: String): Int? {
-    // "SEC+ / ACC extra 34: NO EVENT".
-    if (noEvent.containsMatchIn(until)) return someDay
+    if (isFree(until)) return someDay
     val away = day(until) ?: return 0
     return if (away < 0) null else if (away <= 2) 0 else away
   }
@@ -742,6 +765,9 @@ internal class LiveEventName(now: Instant) {
 
   companion object {
     const val someDay = 1000
+
+    /** "SEC+ / ACC extra 34: NO EVENT", or a program with the name "No Game Today". */
+    fun isFree(name: String): Boolean = noEvent.containsMatchIn(name)
 
     private val noEvent = Regex("\\bno (scheduled )?(event|game)", RegexOption.IGNORE_CASE)
     private val yearFirst = Regex("\\b(20[0-9]{2})-([0-9]{2})-([0-9]{2})\\b")

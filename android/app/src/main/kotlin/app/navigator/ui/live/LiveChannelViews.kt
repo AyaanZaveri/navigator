@@ -7,11 +7,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -68,7 +69,6 @@ import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.navigation.LocalAppRouter
-import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
@@ -305,15 +305,15 @@ internal fun LiveChannelMenu(
 
 // parity: search.live-tv
 /**
- * A search result as a card: the channel's logo, its name, and what is on or
- * the time and title of a later program. A later program opens its sheet, one
+ * A channel or a program in Search: the logo, the name that fits the search,
+ * and under it when it is on and where. A later program opens its sheet, one
  * that is on plays.
  */
+// a viewer types the name of a game or a show, so that name leads. the guide leads with the channel, because there it stays in place.
 @Composable
-internal fun LiveSearchCard(
+internal fun LiveSearchRow(
   hit: LiveSearchHit,
-  width: Dp,
-  /** Another card has the same name, so this one says where its channel is from. */
+  /** Another result has the same channel name, so this one says where its channel is from. */
   isNameShared: Boolean,
   /** The channels beside it, for channel up and down in the player. */
   lineup: List<LiveChannel>,
@@ -327,23 +327,25 @@ internal fun LiveSearchCard(
   val time = rememberLiveTime()
   val channel = hit.channel
   val program = hit.program ?: channel.current
-  val event = channel.event
-  val name = when {
-    program == null && event != null -> event.feed
-    isNameShared -> channel.nameWithCountry
-    else -> channel.name
-  }
-  // "9:00 PM · Jeopardy!" for a later program.
+  // what the feed of one event shows is only in its name.
+  val event = if (program == null) channel.event else null
+  val place = if (isNameShared) channel.nameWithCountry else channel.name
+  val name = hit.title ?: event?.name ?: place
+  // "On until 4:45 PM · beIN SPORTS 1", and "9:00 PM · beIN SPORTS 1" for a later program. the time is first, so it is
+  // never what a long name cuts off, and the rows can be compared down one edge.
   val detail = when {
-    program == null -> event?.name
-    hit.isLater -> "${time.clock(program.start)} · ${program.name}"
-    else -> program.name
+    program == null -> event?.feed
+    hit.isIdle -> program.name
+    else -> {
+      val on = if (hit.isLater) time.start(program) else stringResource(R.string.search_live_until, time.clock(program.end))
+      "$on · ${if (hit.program == null) program.name else place}"
+    }
   }
   val info = program?.let { { showInfo(LiveProgramInfo(channel, it, lineup)) } }
   val spoken = listOfNotNull(name, detail).joinToString()
-  Column(
+  Row(
     modifier
-      .width(width)
+      .fillMaxWidth()
       .cardMenuButton(
         onClick = {
           onOpen()
@@ -361,49 +363,50 @@ internal fun LiveSearchCard(
         menu = { LiveChannelMenu(channel, actions, { lineup }, info) },
       )
       .semantics { contentDescription = spoken }
-      .testTag("live-card-${channel.id}"),
-    verticalArrangement = Arrangement.spacedBy(Spacing.s),
+      .testTag("live-result-${channel.id}"),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    LiveChannelLogo(channel, DpSize(width, liveSearchTileHeight(width)))
-    Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-      Text(name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      // both lines keep their place, so the row is as high with short titles as with long ones.
-      Text(
-        detail.orEmpty(),
-        style = TypeRole.cardSubtitle.style,
-        color = palette.mutedForeground,
-        minLines = 2,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
+    LiveChannelLogo(channel, liveSearchTile)
+    Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+      Text(name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      if (detail != null) {
+        Text(
+          detail,
+          style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"),
+          color = palette.mutedForeground,
+          // a channel's own name is short, so what is on there has room for two lines.
+          maxLines = if (hit.program == null) 2 else 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
     }
   }
 }
 
-/** Holds the place of a [LiveSearchCard] that is on its way. */
+/** Holds the place of a [LiveSearchRow] that is on its way. */
 @Composable
-internal fun LiveSearchCardSkeleton(width: Dp, modifier: Modifier = Modifier) {
+internal fun LiveSearchRowSkeleton(modifier: Modifier = Modifier) {
   val color = NavigatorTheme.palette.skeleton
   val density = LocalDensity.current
-  // the card's own line heights, so the bars grow with the text size.
+  // the row's own line heights, so the bars grow with the text size.
   val title = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }
-  val line = with(density) { TypeRole.cardSubtitle.style.lineHeight.toDp() }
-  Column(modifier.width(width).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-    Box(Modifier.size(width, liveSearchTileHeight(width)).background(color, RoundedCornerShape(Radius.large)))
+  val line = with(density) { TypeRole.footnote.style.lineHeight.toDp() }
+  Row(
+    modifier.fillMaxWidth().clearAndSetSemantics { },
+    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(Modifier.size(liveSearchTile).background(color, RoundedCornerShape(Radius.large)))
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
       Box(Modifier.height(title), contentAlignment = Alignment.CenterStart) {
-        Box(Modifier.size(width * 0.6f, 12.dp).background(color, CircleShape))
+        Box(Modifier.size(160.dp, 12.dp).background(color, CircleShape))
       }
-      Box(Modifier.height(line * 2)) {
-        Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
-          Box(Modifier.size(width * 0.8f, 10.dp).background(color, CircleShape))
-        }
+      Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.size(112.dp, 10.dp).background(color, CircleShape))
       }
     }
   }
 }
 
-private fun liveSearchTileHeight(width: Dp): Dp = (width.value * 9 / 16).roundToInt().dp
-
-/** Two and a bit on a phone, so the rail shows that it scrolls. */
-fun liveSearchCardWidth(metrics: LayoutMetrics): Dp = if (metrics.isRoomy) 200.dp else 156.dp
+private val liveSearchTile = DpSize(112.dp, 63.dp)

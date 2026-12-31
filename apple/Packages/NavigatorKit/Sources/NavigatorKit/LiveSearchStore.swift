@@ -69,7 +69,7 @@ public final class LiveSearchStore {
     /// Asks the server what is on, for the channels that the index knows nothing about.
     private func addPrograms(now: Date) async {
         guard !(await index.hasPrograms) else { return }
-        let silent = results.channels.map(\.channel).filter { $0.current == nil }.prefix(LiveSearchResults.highlightLimit)
+        let silent = results.channels.map(\.channel).filter { $0.current == nil }.prefix(LiveSearchResults.scheduleLimit)
         guard !silent.isEmpty, let programs = try? await source.livePrograms(for: Array(silent), from: now, to: now), !Task.isCancelled else { return }
         let airing = Dictionary(programs.filter { $0.isAiring(at: now) }.map { ($0.channelID, $0) }, uniquingKeysWith: { first, _ in first })
         for place in results.channels.indices {

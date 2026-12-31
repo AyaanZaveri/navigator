@@ -13,18 +13,15 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -33,7 +30,6 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
-import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
@@ -145,20 +141,6 @@ private fun Modifier.filterChipRoom(compact: Boolean, pull: Dp = 0.dp): Modifier
   val side = if (compact) 14.dp else Spacing.l
   return defaultMinSize(minWidth = ControlMetrics.minHeight, minHeight = if (compact) ControlMetrics.filterHeight else ControlMetrics.minHeight)
     .padding(start = side - pull, end = side, top = Spacing.s, bottom = Spacing.s)
-}
-
-/** Holds the place of a compact chip that is on its way. */
-@Composable
-internal fun FilterChipPlaceholder(title: String) {
-  Box(Modifier.defaultMinSize(minHeight = ControlMetrics.minHeight).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-    Text(
-      title,
-      Modifier.background(NavigatorTheme.palette.skeleton, CircleShape).filterChipRoom(compact = true).alpha(0f),
-      style = TypeRole.control.face(NavigatorFace.semibold).style,
-      maxLines = 1,
-      softWrap = false,
-    )
-  }
 }
 
 /** How tall a compact chip is drawn. It grows with the text. */

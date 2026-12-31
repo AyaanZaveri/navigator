@@ -14,16 +14,31 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
     let isNamesake: Bool
     /// Only the program's description has the search in it.
     let isMention: Bool
+    /// Only the episode's title has the search in it.
+    let isEpisode: Bool
 
-    init(channel: LiveChannel, program: LiveProgram? = nil, isLater: Bool = false, isNamesake: Bool = false, isMention: Bool = false) {
+    init(channel: LiveChannel, program: LiveProgram? = nil, isLater: Bool = false, isNamesake: Bool = false, isMention: Bool = false,
+         isEpisode: Bool = false) {
         self.channel = channel
         self.program = program
         self.isLater = isLater
         self.isNamesake = isNamesake
         self.isMention = isMention
+        self.isEpisode = isEpisode
     }
 
     public var id: String { program.map { "\(channel.identity):\(Int($0.start.timeIntervalSince1970))" } ?? channel.identity }
+
+    /// What the program is called, with the words that fit: "Seinfeld", and "Seinfeld: The Contest" for "contest".
+    // many guides call every game "NBA Basketball" and have the teams in the episode's title.
+    public var title: String? {
+        program.map { program in isEpisode ? [program.name, program.episodeTitle].compactMap { $0 }.joined(separator: ": ") : program.name }
+    }
+
+    /// The channel says that it shows nothing: "No Game Today".
+    public var isIdle: Bool {
+        program == nil && (channel.current.map { LiveEventName.isFree($0.name) } ?? LiveEventName.isFree(channel.serverName))
+    }
 }
 
 /// What a search finds on live TV, the best first in each part.
@@ -37,9 +52,11 @@ public struct LiveSearchResults: Equatable, Sendable {
     public internal(set) var later: [LiveSearchHit] = []
 
     static let limit = 60
-    static let highlightLimit = 20
+    /// The channels whose program is asked for when the index does not know it yet: the rows, and the start of the full list.
+    static let scheduleLimit = 20
 
-    public var isEmpty: Bool { channels.isEmpty && airing.isEmpty && later.isEmpty }
+    public var count: Int { channels.count + airing.count + later.count }
+    public var isEmpty: Bool { count == 0 }
     /// Something has the search in its name, and not only in its description.
     public var hasNames: Bool { !channels.isEmpty || (airing + later).contains { !$0.isMention } }
 
@@ -49,25 +66,36 @@ public struct LiveSearchResults: Equatable, Sendable {
         return Set(owners.filter { Set($0.value.map(\.identity)).count > 1 }.keys)
     }
 
-    /// The best of every part, for one row over the titles: the channels of
-    /// that name, what is on now, other channels, and what comes later.
-    // one show is on many local stations at once, so it gets two places. a word in a description is no
-    // answer to a search for a film, so it waits in the filter unless there is nothing else.
-    public var highlights: [LiveSearchHit] {
-        var times: [String: Int] = [:]
-        func best(_ programs: [LiveSearchHit]) -> [LiveSearchHit] {
-            Array(programs.filter { hit in
-                guard let name = hit.program?.name, hit.isMention != hasNames else { return false }
-                times[name, default: 0] += 1
-                return times[name, default: 0] <= 2
-            }.prefix(Self.highlightLimit / 2))
+    /// Something that fits is on now. A film with this name waits under it, and leads when there is only a later program.
+    public var isOnNow: Bool { channels.contains { !$0.isIdle } || airing.contains { !$0.isMention } }
+
+    /// The viewer typed what a program is called, and not a channel, so the programs come before the channels.
+    public var startsWithPrograms: Bool {
+        !channels.contains { $0.isNamesake && !$0.isIdle } && airing.contains { !$0.isMention }
+    }
+
+    /// The few rows beside the titles: the channels of that name, what is on now, the next program, and other channels.
+    // the next program has a place before a channel that only has the word in its name: a viewer who looks for a team
+    // wants tonight's game too. a channel without a game today comes last.
+    public func best(_ count: Int) -> [LiveSearchHit] {
+        var names: Set<[[UInt16]]> = [], repeats: [LiveSearchHit] = []
+        // one show can be on many stations at once, so each show has one row before any has two. a word in a description
+        // is no answer to a search for a film, so it waits in the filter unless there is nothing else.
+        func programs(_ hits: [LiveSearchHit]) -> [LiveSearchHit] {
+            hits.filter { hit in
+                guard let name = hit.title, hit.isMention != hasNames else { return false }
+                if names.insert(LiveQuery.words(name)).inserted { return true }
+                repeats.append(hit)
+                return false
+            }
         }
-        // a part never takes the whole row: "arsenal" is in the names of thirty channels.
-        let namesakes = channels.filter(\.isNamesake).prefix(Self.highlightLimit / 2)
-        let airing = best(airing), later = best(later).prefix(Self.highlightLimit / 4)
-        let shown = Set(namesakes.map(\.id))
-        let others = channels.filter { !shown.contains($0.id) }.prefix(max(0, Self.highlightLimit - namesakes.count - airing.count - later.count))
-        return namesakes + airing + others + later
+        let busy = channels.filter { !$0.isIdle }
+        let others = busy.filter { !$0.isNamesake }
+        let first = busy.filter(\.isNamesake) + programs(airing), next = programs(later)
+        // with nothing of that name on, one channel stands before the next program.
+        let lead = first.isEmpty ? Array(others.prefix(1)) : first
+        let rest = first.isEmpty ? Array(others.dropFirst()) : others
+        return Array((lead + next.prefix(1) + rest + repeats + next.dropFirst() + channels.filter(\.isIdle)).prefix(count))
     }
 
     /// The later programs by the clock, those with the search only in their description last.
@@ -532,7 +560,8 @@ public actor LiveSearchIndex {
                 guard var channel = channels[versions[0].identity] else { return nil }
                 let program = match.program.on(channel.id)
                 if !isLater { channel.current = program }
-                return LiveSearchHit(channel: channel, program: program, isLater: isLater, isMention: match.rank == .overview)
+                return LiveSearchHit(channel: channel, program: program, isLater: isLater, isMention: match.rank == .overview,
+                                     isEpisode: match.rank == .episode)
             }
         }
         var results = LiveSearchResults()
@@ -557,10 +586,12 @@ struct LiveEventName {
 
     static let someDay = 1000
 
+    /// "SEC+ / ACC extra 34: NO EVENT", or a program with the name "No Game Today".
+    static func isFree(_ name: String) -> Bool { name.contains(/(?i)\bno (scheduled )?(event|game)/) }
+
     /// 0 for one of these days or without a date, and `someDay` for a free slot. Nil when the event is over.
     func days(until name: String) -> Int? {
-        // "SEC+ / ACC extra 34: NO EVENT".
-        if name.contains(/(?i)\bno (scheduled )?(event|game)/) { return Self.someDay }
+        if Self.isFree(name) { return Self.someDay }
         guard let away = day(in: name) else { return 0 }
         return away < 0 ? nil : away <= 2 ? 0 : away
     }
