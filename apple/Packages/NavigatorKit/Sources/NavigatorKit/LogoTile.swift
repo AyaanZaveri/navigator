@@ -100,6 +100,19 @@ public struct LogoTile: Codable, Equatable, Sendable {
         return LogoColor(lightness: lightness * share, chroma: chroma * share, hue: Self.tileHue(brand)).rgb
     }
 
+    /// The logo's own color for a progress bar on the tile: CNN's red on white. Nil when the tile is that
+    /// color already or the bar would be hard to see, and then the bar is only light or dark.
+    public var barColor: RGB? {
+        guard !isPicture, let accent, LogoColor.contrast(accent, color ?? Self.base) >= Self.contrast else { return nil }
+        return accent
+    }
+
+    /// A picture from edge to edge, so what is drawn on it needs a shade.
+    public var isPicture: Bool { route == .picture }
+
+    /// The tile is light, so what is drawn on it is dark.
+    public var isLight: Bool { color.map(MatchupCrest.isLight) ?? false }
+
     /// The canvas's width over its height.
     public var aspect: Double { Double(width) / Double(height) }
 

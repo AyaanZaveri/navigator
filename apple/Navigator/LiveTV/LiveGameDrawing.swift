@@ -39,7 +39,7 @@ enum LiveGameDrawing {
     static func ground(_ tile: MatchupTile, _ shape: MatchupGround.Shape, isDark: Bool) -> CGImage? { picture(MatchupGround(tile, shape, isDark: isDark)) }
 
     /// Without its crest, a side is only its colors.
-    static func image(_ tile: MatchupTile, _ shape: MatchupGround.Shape, isDark: Bool, crests: [Crest?], size: CGSize, scale: CGFloat) -> CGImage? {
+    static func image(_ tile: MatchupTile, _ shape: MatchupGround.Shape, isDark: Bool, crests: [Crest?], size: CGSize, scale: CGFloat, hasBar: Bool = false) -> CGImage? {
         let ground = MatchupGround(tile, shape, isDark: isDark), width = Int((size.width * scale).rounded()), height = Int((size.height * scale).rounded())
         guard let context = context(width, height), let colors = picture(ground) else { return nil }
         context.interpolationQuality = .high
@@ -50,10 +50,12 @@ enum LiveGameDrawing {
         context.scaleBy(x: scale, y: -scale)
         for (side, half) in [tile.leading, tile.trailing].enumerated() {
             guard let crest = crests[side] else { continue }
-            let spot = spot(side, shape, size)
+            let spot = spot(side, shape, size, hasBar: hasBar)
             sign(crest, half, on: ground, at: spot.center, tall: spot.tall, size, scale: scale, in: context)
         }
-        return context.makeImage()
+        guard hasBar, let art = context.makeImage() else { return context.makeImage() }
+        // the blur of a continue watching card, which has the same bar.
+        return ImagePipeline.progressivelyBlurred(art, layers: ArtworkQuality.resume.layers, size: size)
     }
 
     private static func picture(_ ground: MatchupGround) -> CGImage? {
@@ -77,12 +79,12 @@ enum LiveGameDrawing {
         }
     }
 
-    /// Where a side's crest is, or its letters, and how high.
-    static func spot(_ side: Int, _ shape: MatchupGround.Shape, _ size: CGSize) -> (center: CGPoint, tall: CGFloat) {
+    /// Where a side's crest is, or its letters, and how high. Over a progress bar it is a little higher.
+    static func spot(_ side: Int, _ shape: MatchupGround.Shape, _ size: CGSize, hasBar: Bool = false) -> (center: CGPoint, tall: CGFloat) {
         // the crests of a wide sheet stay together in its middle.
         let wide = min(size.width, size.height * 1.45), turn: CGFloat = side == 0 ? -1 : 1
         return switch shape {
-        case .tile: (CGPoint(x: size.width * (0.5 + 0.245 * turn), y: size.height / 2), min(size.height * 0.68, size.width * 0.38))
+        case .tile: (CGPoint(x: size.width * (0.5 + 0.245 * turn), y: size.height / 2 - (hasBar ? LiveTileBar.lift : 0)), min(size.height * 0.68, size.width * 0.38))
         case .sheet: (CGPoint(x: size.width / 2 + wide * 0.193 * turn, y: size.height * 0.485), wide * 0.296)
         }
     }

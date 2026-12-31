@@ -2,6 +2,13 @@ package app.navigator.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ComposeShader
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.Shader
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -299,6 +306,24 @@ class ImagePipeline(
         working.setPixels(pixels, 0, width, 0, 0, width, height)
         working
       }
+
+    /** Softens [picture] toward the bottom, for art that the app draws itself. It is drawn at its own size. */
+    internal fun blurProgressively(picture: Bitmap, layers: List<BlurLayer>, density: Float) {
+      val width = picture.width
+      val height = picture.height
+      val sharp = IntArray(width * height)
+      picture.getPixels(sharp, 0, width, 0, 0, width, height)
+      val canvas = Canvas(picture)
+      for (layer in layers) {
+        val pixels = sharp.copyOf()
+        boxBlur(pixels, width, height, layer.sigma * density)
+        val shader = BitmapShader(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val mask = LinearGradient(
+          0f, height * layer.start, 0f, height * layer.end, 0x00000000, 0xFF000000.toInt(), Shader.TileMode.CLAMP,
+        )
+        canvas.drawPaint(Paint().apply { this.shader = ComposeShader(shader, mask, PorterDuff.Mode.DST_IN) })
+      }
+    }
 
     /**
      * How far a blur source shrinks before blurring, and the blur's sigma in

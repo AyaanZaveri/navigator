@@ -40,8 +40,6 @@
     <string name="search_nothing_title">No results found</string>
     <string name="search_nothing_hint">Try another title, channel or spelling.</string>
     <string name="search_live_rows">Live TV</string>
-    <!-- a program that is on now, with the time it ends. the channel follows it. -->
-    <string name="search_live_until">On until %1$s</string>
     <string name="search_live_all">Show all %1$d</string>
     <string name="search_live_all_label">Show all %1$d live TV results</string>
     <string name="search_live_channels">Channels</string>

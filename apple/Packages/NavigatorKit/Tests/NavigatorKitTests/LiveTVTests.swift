@@ -1537,6 +1537,25 @@ struct LogoTileTests {
         #expect(LogoColor.turn(LogoColor(tint).hue, LogoColor(.init(90, 45, 130)).hue) < 5)
     }
 
+    @Test func aProgressBarHasTheLogosColorWhereItCanBeSeen() {
+        func tile(_ route: LogoTile.Route, _ color: LogoTile.RGB?, accent: LogoTile.RGB?) -> LogoTile {
+            var tile = LogoTile(route: route, color: color, pixels: nil, width: 40, height: 20, ink: .full)
+            tile.accent = accent
+            return tile
+        }
+        let red = LogoTile.RGB(204, 20, 23), lime = LogoTile.RGB(200, 224, 58), navy = LogoTile.RGB(10, 20, 60)
+        let paper = tile(.paper, LogoTile.paper, accent: red)
+        #expect(paper.barColor == red && paper.isLight)
+        let neutral = tile(.plain, nil, accent: lime)
+        #expect(neutral.barColor == lime && !neutral.isLight)
+        // red on red, and navy on the dark tile, are lost.
+        #expect(tile(.redrawn, red, accent: nil).barColor == nil)
+        #expect(tile(.plain, nil, accent: navy).barColor == nil)
+        // a picture can have any color under the bar.
+        let picture = tile(.picture, nil, accent: lime)
+        #expect(picture.isPicture && picture.barColor == nil)
+    }
+
     @Test func neutralTilesLeaveTheGuideUnchanged() throws {
         let mark = try #require(logo { x, y in inside(x, y, 8) ? (0, 0, 0, 255) : (0, 0, 0, 0) })
         let picture = try #require(logo { x, _ in x < 30 ? (30, 30, 30, 255) : (140, 140, 140, 255) })

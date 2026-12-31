@@ -209,6 +209,10 @@ object FixedPalette {
     val track: Color = Color.White.copy(alpha = 0.25f)
     val fill: Color = Color(0xFFDEDEDE)
     val outline: Color = Color.White.copy(alpha = 0.12f)
+
+    /** The bar on a light picture, such as a white channel tile. */
+    val trackOnLight: Color = Color.Black.copy(alpha = 0.14f)
+    val fillOnLight: Color = Color.Black.copy(alpha = 0.62f)
   }
 
   /** The dark artwork scrim color, rgb(6, 10, 12). */

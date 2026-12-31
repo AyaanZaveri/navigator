@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -62,10 +63,13 @@ import app.navigator.core.LiveSearchHit
 import app.navigator.core.LiveTVModel
 import app.navigator.core.LogoTile
 import app.navigator.core.Lucide
+import app.navigator.core.TimeLeftLabel
 import app.navigator.core.runCatchingCancellable
 import app.navigator.core.station
 import app.navigator.core.tileKey
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.ArtworkQuality
+import app.navigator.ui.components.ArtworkScrim
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.cardMenuButton
@@ -75,6 +79,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import java.time.Duration
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -139,8 +144,12 @@ internal fun LiveChannelLogo(
   state: LiveChannelLogoState = rememberLiveChannelLogo(channel),
   /** Moves the logo or the name apart from its tile. */
   ink: Modifier = Modifier,
+  /** How much of what is on has aired, as a bar on the tile. */
+  progress: Float? = null,
 ) {
   val logo = state.logo
+  val isPicture = logo?.tile?.isPicture == true
+  val ink = if (progress == null || isPicture) ink else ink.offset(y = -LiveTileBarLift)
   val reveal = state.reveal
   val shape = RoundedCornerShape(cornerRadius)
   Box(
@@ -166,6 +175,11 @@ internal fun LiveChannelLogo(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+    // a tile is one flat color, so it needs no blur or shade: they only smear the letters and turn a white tile gray.
+    if (progress != null) {
+      if (isPicture) ArtworkScrim(Modifier.matchParentSize(), quality = ArtworkQuality.poster)
+      LiveTileBar(progress, size.width, Modifier.align(Alignment.BottomCenter), logo?.tile)
     }
   }
 }
@@ -341,12 +355,17 @@ internal fun LiveSearchRow(
   val event = if (program == null) channel.event else null
   val place = if (isNameShared) channel.nameWithCountry else channel.name
   val name = hit.title ?: event?.name ?: place
-  // "On until 4:45 PM · VORN 1", and "9:00 PM · VORN 1" for a later program. the time is first, so it is
+  // the minutes go down and the bar grows while the page is open.
+  val now = rememberMinute()
+  val airing = if (hit.isLater || hit.isIdle) null else program?.takeIf { !it.isOver(now) }
+  val left = airing?.let { TimeLeftLabel(seconds = Duration.between(now, it.end).toMillis() / 1000.0) }
+  // the minutes that are left and the channel, or "9:00 PM · VORN 1" for a later program. the time is first, so it is
   // never what a long name cuts off, and the rows can be compared down one edge.
+  // it says how much is left and not when it ends, because an end time alone leaves the math to the viewer.
   // parity: search.live-games
   val game = channel.game
   val gamePlace = channel.gamePlace()
-  val detail = when {
+  fun detail(left: String?): String? = when {
     program == null -> {
       // the provider's own words for the time when it does not say of which country its clock is.
       val start = game?.start?.let(time::start) ?: listOfNotNull(game?.day?.let(time::day), game?.clock).joinToString(" ").ifEmpty { null }
@@ -354,18 +373,24 @@ internal fun LiveSearchRow(
     }
     hit.isIdle -> program.name
     else -> {
-      val on = if (hit.isLater) time.start(program) else stringResource(R.string.search_live_until, time.clock(program.end))
       // a game on one channel names it, with its country beside another of that name.
       val source = when {
         game != null && (game.isOnSeveral || !isNameShared) -> gamePlace ?: place
         hit.program == null && game == null -> program.name
         else -> place
       }
-      "$on · $source"
+      when {
+        hit.isLater -> "${time.start(program)} · $source"
+        left != null -> "$left · $source"
+        // it ended while the row was on screen. the channel is still a place to go, and the old program's name is not.
+        hit.program == null && game == null -> null
+        else -> source
+      }
     }
   }
+  val detail = detail(left?.label)
   val info = program?.let { { showInfo(LiveProgramInfo(channel, it, lineup)) } }
-  val spoken = listOfNotNull(name, detail).joinToString()
+  val spoken = listOfNotNull(name, detail(left?.spoken)).joinToString()
   Row(
     modifier
       .fillMaxWidth()
@@ -396,13 +421,14 @@ internal fun LiveSearchRow(
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    LiveRowPicture(channel, liveSearchTile)
+    LiveRowPicture(channel, liveSearchTile, progress = airing?.progress(now)?.toFloat())
     Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
       Text(name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
       if (detail != null) {
         Text(
           detail,
-          style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"),
+          // the name's size. the weight and the color already make it the quieter one.
+          style = TypeRole.caption.style.copy(fontFeatureSettings = "tnum"),
           color = palette.mutedForeground,
           // a channel's own name is short, so what is on there has room for two lines. and large text must not hide how
           // many channels have a game.
@@ -421,7 +447,7 @@ internal fun LiveSearchRowSkeleton(modifier: Modifier = Modifier) {
   val density = LocalDensity.current
   // the row's own line heights, so the bars grow with the text size.
   val title = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }
-  val line = with(density) { TypeRole.footnote.style.lineHeight.toDp() }
+  val line = with(density) { TypeRole.caption.style.lineHeight.toDp() }
   Row(
     modifier.fillMaxWidth().clearAndSetSemantics { },
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),

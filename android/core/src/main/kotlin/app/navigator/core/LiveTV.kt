@@ -209,6 +209,8 @@ public data class LiveProgram(
 ) {
   public fun isAiring(at: Instant): Boolean = start <= at && at < end
 
+  public fun isOver(at: Instant): Boolean = end <= at
+
   /** It is from IPTV-EPG and not from the server. */
   internal val isListed: Boolean get() = id.startsWith(listedPrefix)
 

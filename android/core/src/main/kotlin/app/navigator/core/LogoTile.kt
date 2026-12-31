@@ -134,6 +134,18 @@ data class LogoTile(
   /** Where the whole canvas goes, as [placement] answers it. */
   data class Placement(val x: Double, val y: Double, val width: Double, val height: Double)
 
+  /**
+   * The logo's own color for a progress bar on the tile: CNN's red on white. Null when the tile is that
+   * color already or the bar would be hard to see, and then the bar is only light or dark.
+   */
+  val barColor: RGB? get() = accent?.takeIf { !isPicture && LogoColor.contrast(it.packed, (color ?: base).packed) >= contrast }
+
+  /** A picture from edge to edge, so what is drawn on it needs a shade. */
+  val isPicture: Boolean get() = route == Route.picture
+
+  /** The tile is light, so what is drawn on it is dark. */
+  val isLight: Boolean get() = color?.let(MatchupCrest::isLight) ?: false
+
   /** The canvas's width over its height. */
   val aspect: Double get() = width.toDouble() / height.toDouble()
 

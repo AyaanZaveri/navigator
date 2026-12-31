@@ -499,12 +499,23 @@ titles come first and the rows are under them.
 
 A `LiveSearchRow` is a 112 by 63 logo tile with the name that fits the search.
 That is the program's name, or the channel's when the viewer typed a channel.
-The second line starts with the time: "On until 4:45 PM · VORN 1" for
-what is on, and "9:00 PM · VORN 1" for what comes later. The rows are the
+The second line is as large as the name, in gray and regular weight. It starts
+with the time: "19m left · VORN 1" for what is on, and "9:00 PM · VORN 1" for
+what comes later. An end time alone leaves the math to the viewer. The rows are the
 channels of that name, what is on now, the next program, then other channels. A
 channel with "No Game Today" comes last. "Show all 25" in the header opens the
 Live TV filter, which has the same rows. Channels with the same name and logo
 add their country to the name, never a badge.
+
+What is on has a progress bar on its picture (`LiveTileBar`): 4 points high,
+6 from the bottom and 8 from the sides, with the logo or the crests 3 points
+higher. On a channel's tile the bar has the logo's own color when it reads there
+(`LogoTile.barColor`), such as red on a white tile. Else it is light, or dark on
+a light tile. The tile stays clean, because a blur or a shade smears small
+letters and turns white gray. Game art gets the Continue Watching blur and the
+poster shade under the bar, which stays light: a game has two sides. A logo that
+is a picture from edge to edge gets the shade and stays in its place. The
+minutes and the bar change with the clock, and rows for later have no bar.
 
 A game is one row, with its two teams as art in the place of the logo
 (`LiveRowPicture`, `LiveGameArt`). The second line says how many channels have

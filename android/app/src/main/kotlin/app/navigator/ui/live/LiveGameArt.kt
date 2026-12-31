@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
@@ -40,9 +42,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.core.LiveChannel
+import app.navigator.core.LogoTile
 import app.navigator.core.MatchupGround
 import app.navigator.core.MatchupTile
 import app.navigator.core.feedName
+import app.navigator.ui.components.ArtworkQuality
+import app.navigator.ui.components.ArtworkScrim
+import app.navigator.ui.components.ImagePipeline
+import app.navigator.ui.components.ProgressCapsule
+import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
@@ -68,15 +76,37 @@ internal fun LiveRowPicture(
   modifier: Modifier = Modifier,
   cornerRadius: Dp = Radius.large,
   hasEdge: Boolean = true,
+  /** How much of what is on has aired, as a bar on the picture. */
+  progress: Float? = null,
 ) {
   // two sides without colors, such as two fighters, keep the logo of the channel that shows them.
   val tile = remember(channel.game) { channel.game?.let { MatchupTile(it) } }
   if (tile != null) {
-    LiveGameArt(tile, size, modifier, cornerRadius = cornerRadius, hasEdge = hasEdge)
+    LiveGameArt(tile, size, modifier, cornerRadius = cornerRadius, hasEdge = hasEdge, progress = progress)
   } else {
-    LiveChannelLogo(channel, size, modifier, cornerRadius, hasEdge)
+    LiveChannelLogo(channel, size, modifier, cornerRadius, hasEdge, progress = progress)
   }
 }
+
+/**
+ * The progress bar on a row's picture, with the shape of [ProgressCapsule]. [width] is the picture's.
+ * With a channel's [tile] it has the logo's color. A game has two sides, so its bar takes neither's.
+ */
+@Composable
+internal fun LiveTileBar(progress: Float, width: Dp, modifier: Modifier = Modifier, tile: LogoTile? = null) {
+  val brand = tile?.barColor?.toColor()
+  val isLight = tile?.isLight == true
+  ProgressCapsule(
+    progress,
+    fill = brand ?: if (isLight) FixedPalette.Resume.fillOnLight else FixedPalette.Resume.fill,
+    track = if (isLight) brand?.copy(alpha = 0.2f) ?: FixedPalette.Resume.trackOnLight else FixedPalette.Resume.track,
+    modifier = modifier.padding(bottom = 6.dp),
+    width = width - 16.dp,
+  )
+}
+
+/** How much higher the logo or the crests are, so they are in the middle of the room over the bar. */
+internal val LiveTileBarLift = 3.dp
 
 /** Where a game is: "7 channels", or the one channel that has it. Null without a game. */
 @Composable
@@ -94,6 +124,8 @@ internal fun LiveGameArt(
   shape: MatchupGround.Shape = MatchupGround.Shape.Tile,
   cornerRadius: Dp = Radius.large,
   hasEdge: Boolean = true,
+  /** Only for a tile. */
+  progress: Float? = null,
 ) {
   val density = LocalDensity.current
   val isSheet = shape == MatchupGround.Shape.Sheet
@@ -103,6 +135,7 @@ internal fun LiveGameArt(
     LiveGameArtStore.Key(
       LiveGameArtStore.Ground(tile, shape, isDark), size.width.roundToPx(), size.height.roundToPx(),
       grain = if (isSheet) (this.density * 0.67f).roundToInt().coerceAtLeast(1) else 1,
+      bar = if (progress == null) null else Density(this.density),
     )
   }
   val state = rememberLiveGameArt(key)
@@ -110,6 +143,7 @@ internal fun LiveGameArt(
   val ground = remember(key.ground) { LiveGameArtStore.ground(key.ground) }
   val corners = RoundedCornerShape(cornerRadius)
   // a scoreboard has the first side on the left in every language.
+  val direction = LocalLayoutDirection.current
   CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(
       modifier
@@ -128,7 +162,12 @@ internal fun LiveGameArt(
         .clearAndSetSemantics { },
     ) {
       state.art?.missing?.forEachIndexed { side, isMissing ->
-        if (isMissing) Code(if (side == 0) tile.leading else tile.trailing, LiveGameDrawing.spot(side, shape, size.width.value, size.height.value), state)
+        if (isMissing) Code(if (side == 0) tile.leading else tile.trailing, LiveGameDrawing.spot(side, shape, size.width.value, size.height.value, if (progress == null) 0f else LiveTileBarLift.value), state)
+      }
+      if (progress != null) {
+        // the poster cards' shade, since a team's gold or white can be under the bar.
+        ArtworkScrim(Modifier.matchParentSize(), quality = ArtworkQuality.poster)
+        CompositionLocalProvider(LocalLayoutDirection provides direction) { LiveTileBar(progress, size.width, Modifier.align(Alignment.BottomCenter)) }
       }
     }
   }
@@ -190,7 +229,8 @@ internal object LiveGameArtStore {
   /** The colors without the crests. They are the same at every size. */
   data class Ground(val tile: MatchupTile, val shape: MatchupGround.Shape, val isDark: Boolean)
 
-  data class Key(val ground: Ground, val width: Int, val height: Int, val grain: Int)
+  /** With [bar], the screen's density, the art gets softer under a progress bar. */
+  data class Key(val ground: Ground, val width: Int, val height: Int, val grain: Int, val bar: Density? = null)
 
   class Art(
     val image: ImageBitmap,
@@ -233,7 +273,10 @@ internal object LiveGameArtStore {
     withContext(Dispatchers.Default) {
       val crests = pictures.map { it?.let(LiveGameDrawing.Crest::of) }
       val (tile, shape, isDark) = key.ground
-      val image = LiveGameDrawing.image(tile, shape, isDark, crests, key.width.coerceAtLeast(1), key.height.coerceAtLeast(1), key.grain)
+      val lift = key.bar?.run { LiveTileBarLift.toPx() } ?: 0f
+      val image = LiveGameDrawing.image(tile, shape, isDark, crests, key.width.coerceAtLeast(1), key.height.coerceAtLeast(1), key.grain, lift)
+      // the blur of a continue watching card, which has the same bar. it is in the picture, so a row that scrolls has none to work out.
+      key.bar?.let { ImagePipeline.blurProgressively(image, ArtworkQuality.resume.layers, it.density) }
       image.prepareToDraw()
       Art(image.asImageBitmap(), missing = crests.map { it == null })
     }

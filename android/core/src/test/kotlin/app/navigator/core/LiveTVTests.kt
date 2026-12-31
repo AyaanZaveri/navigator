@@ -1018,6 +1018,23 @@ class LogoTileTests {
     assertTrue(LogoColor.turn(LogoColor.of(guide.packed).hue, LogoColor.of(ground.packed).hue) < 3)
   }
 
+  @Test fun `a progress bar has the logo's color where it can be seen`() {
+    fun tile(route: LogoTile.Route, color: LogoTile.RGB?, accent: LogoTile.RGB?) =
+      LogoTile(route = route, color = color, pixels = null, width = 40, height = 20, ink = WordmarkBounds.full, accent = accent)
+    val red = LogoTile.RGB(204, 20, 23)
+    val lime = LogoTile.RGB(200, 224, 58)
+    val paper = tile(LogoTile.Route.paper, LogoTile.RGB(250, 250, 250), red)
+    assertTrue(paper.barColor == red && paper.isLight)
+    val neutral = tile(LogoTile.Route.plain, null, lime)
+    assertTrue(neutral.barColor == lime && !neutral.isLight)
+    // red on red, and navy on the dark tile, are lost.
+    assertNull(tile(LogoTile.Route.redrawn, red, null).barColor)
+    assertNull(tile(LogoTile.Route.plain, null, LogoTile.RGB(10, 20, 60)).barColor)
+    // a picture can have any color under the bar.
+    val picture = tile(LogoTile.Route.picture, null, lime)
+    assertTrue(picture.isPicture && picture.barColor == null)
+  }
+
   @Test fun `a tile is as light as the logo still reads on`() {
     // white lettering, and a sign of one color beside it.
     fun lightness(from: Int, sign: IntArray): Double {

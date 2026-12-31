@@ -52,12 +52,13 @@ internal object LiveGameDrawing {
   /** Where a side's crest is, or its letters, and how high. */
   class Spot(val x: Float, val y: Float, val tall: Float)
 
-  fun spot(side: Int, shape: MatchupGround.Shape, width: Float, height: Float): Spot {
+  /** With [lift], a tile's crests are that much higher, over a progress bar. */
+  fun spot(side: Int, shape: MatchupGround.Shape, width: Float, height: Float, lift: Float = 0f): Spot {
     val turn = if (side == 0) -1 else 1
     // the crests of a wide sheet stay together in its middle.
     val wide = min(width, height * 1.45f)
     return when (shape) {
-      MatchupGround.Shape.Tile -> Spot(width * (0.5f + 0.245f * turn), height / 2, min(height * 0.68f, width * 0.38f))
+      MatchupGround.Shape.Tile -> Spot(width * (0.5f + 0.245f * turn), height / 2 - lift, min(height * 0.68f, width * 0.38f))
       MatchupGround.Shape.Sheet -> Spot(width / 2 + wide * 0.193f * turn, height * 0.485f, wide * 0.296f)
     }
   }
@@ -65,15 +66,17 @@ internal object LiveGameDrawing {
   /** Only the colors, small, to be shown larger while the crests load. */
   fun ground(ground: MatchupGround): Bitmap = Bitmap.createBitmap(ground.pixels, ground.width, ground.height, Bitmap.Config.ARGB_8888)
 
-  /** The finished art. [crests] has the first side's and the second side's, and a side without one is only its colors. [grain] is how many pixels wide one grain is. */
-  fun image(tile: MatchupTile, shape: MatchupGround.Shape, isDark: Boolean, crests: List<Crest?>, width: Int, height: Int, grain: Int): Bitmap {
+  /** The finished art. [crests] has the first side's and the second side's, and a side without one is only its colors. [grain] is how many pixels wide one grain is, and [lift] is in pixels. */
+  fun image(
+    tile: MatchupTile, shape: MatchupGround.Shape, isDark: Boolean, crests: List<Crest?>, width: Int, height: Int, grain: Int, lift: Float = 0f,
+  ): Bitmap {
     val ground = MatchupGround(tile, shape, isDark)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawBitmap(ground(ground), null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
     grain(bitmap, if (isDark) 20 else 13, grain)
     listOf(tile.leading, tile.trailing).forEachIndexed { side, half ->
-      crests[side]?.let { sign(canvas, it, half, ground, spot(side, shape, width.toFloat(), height.toFloat()), width.toFloat(), height.toFloat()) }
+      crests[side]?.let { sign(canvas, it, half, ground, spot(side, shape, width.toFloat(), height.toFloat(), lift), width.toFloat(), height.toFloat()) }
     }
     return bitmap
   }

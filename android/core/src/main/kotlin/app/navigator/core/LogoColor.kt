@@ -146,5 +146,11 @@ internal data class LogoColor(
 
     /** The contrast of white on a color, as WCAG counts it. */
     fun whiteContrast(rgb: Int): Double = 1.05 / (luminance(rgb) + 0.05)
+
+    /** The contrast of two colors, as WCAG counts it. */
+    fun contrast(one: Int, two: Int): Double {
+      val ratio = whiteContrast(one) / whiteContrast(two)
+      return if (ratio < 1) 1 / ratio else ratio
+    }
   }
 }

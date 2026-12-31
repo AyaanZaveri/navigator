@@ -190,6 +190,7 @@ public struct LiveProgram: Identifiable, Hashable, Codable, Sendable {
     }
 
     public func isAiring(at date: Date) -> Bool { start <= date && date < end }
+    public func isOver(at date: Date) -> Bool { end <= date }
 
     static let listedPrefix = "epg:"
     /// It is from IPTV-EPG and not from the server.

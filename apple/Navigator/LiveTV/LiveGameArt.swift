@@ -9,14 +9,42 @@ struct LiveRowPicture: View {
     let size: CGSize
     var cornerRadius: CGFloat = Radius.large
     var hasEdge = true
+    /// How much of what is on has aired, as a bar on the picture.
+    var progress: Double?
 
     var body: some View {
         // two sides without colors, such as two small clubs, keep the logo of the channel that shows them.
         if let tile = channel.game.flatMap(MatchupTile.init) {
-            LiveGameArt(tile: tile, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge)
+            LiveGameArt(tile: tile, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge, progress: progress)
         } else {
-            LiveChannelLogo(channel: channel, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge)
+            LiveChannelLogo(channel: channel, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge, progress: progress)
         }
+    }
+}
+
+/// The progress bar on a row's picture, with the shape of `ProgressCapsule`.
+struct LiveTileBar: View {
+    let progress: Double
+    /// The picture's width.
+    let width: CGFloat
+    /// A channel's tile, for a bar in the logo's color. A game has two sides, so its bar takes neither's.
+    var tile: LogoTile?
+    /// For a picture that can have any color under the bar.
+    var hasShade = false
+
+    static let side: CGFloat = 8, bottom: CGFloat = 6
+    /// How much higher the logo or the crests are, so they are in the middle of the room over the bar.
+    static let lift: CGFloat = 3
+
+    var body: some View {
+        let brand = tile?.barColor.map { Color($0) }, isLight = tile?.isLight == true
+        ProgressCapsule(progress: progress,
+                        track: isLight ? brand?.opacity(0.2) ?? Palette.Resume.trackOnLight : Palette.Resume.track,
+                        fill: brand ?? (isLight ? Palette.Resume.fillOnLight : Palette.Resume.fill),
+                        width: width - 2 * Self.side)
+            .padding(.bottom, Self.bottom)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .background { if hasShade { ArtworkScrim(quality: .poster).frame(width: width) } }
     }
 }
 
@@ -34,6 +62,8 @@ struct LiveGameArt: View {
     let size: CGSize
     var cornerRadius: CGFloat = Radius.large
     var hasEdge = true
+    /// Only for a tile.
+    var progress: Double?
 
     @Environment(\.displayScale) private var scale
     @Environment(\.colorScheme) private var scheme
@@ -41,7 +71,7 @@ struct LiveGameArt: View {
     @State private var loaded: (key: LiveGameArtStore.Key, art: LiveGameArtStore.Art)?
 
     // a tile is a picture of its own, as a poster is, so it is the same in light mode. only the sheet's art is a part of the page behind it.
-    private var key: LiveGameArtStore.Key { .init(ground: .init(tile: tile, shape: shape, isDark: shape == .tile || scheme == .dark), size: size, scale: scale) }
+    private var key: LiveGameArtStore.Key { .init(ground: .init(tile: tile, shape: shape, isDark: shape == .tile || scheme == .dark), size: size, scale: scale, hasBar: progress != nil) }
 
     var body: some View {
         let edge = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -65,6 +95,12 @@ struct LiveGameArt: View {
         // a scoreboard has the first side on the left in every language.
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: size.width, height: size.height)
+        .overlay(alignment: .bottom) {
+            if let progress {
+                // the poster cards' shade, since a team's gold or white can be under the bar.
+                LiveTileBar(progress: progress, width: size.width, hasShade: true)
+            }
+        }
         .clipShape(edge)
         .overlay { if hasEdge { edge.strokeBorder(LiveChannelLogo.edge, lineWidth: 1) } }
         .task(id: key) { await load(key) }
@@ -97,7 +133,7 @@ struct LiveGameArt: View {
 
     // the size of the letters comes from the tile, as in a logo: the row's text says the names and grows with the viewer's text size.
     private func code(_ half: MatchupTile.Half, side: Int) -> some View {
-        let spot = LiveGameDrawing.spot(side, shape, size)
+        let spot = LiveGameDrawing.spot(side, shape, size, hasBar: progress != nil)
         return Text(half.code)
             .font(.custom(NavigatorFace.bold.rawValue, fixedSize: spot.tall * 0.5))
             .foregroundStyle(Color(half.ink))
@@ -127,6 +163,8 @@ final class LiveGameArtStore {
         let ground: Ground
         let size: CGSize
         let scale: CGFloat
+        /// The art gets softer under a progress bar.
+        let hasBar: Bool
     }
 
     final class Art: Sendable {
@@ -195,7 +233,7 @@ final class LiveGameArtStore {
     @concurrent
     private nonisolated static func draw(_ key: Key, pictures: [CGImage?]) async -> Art? {
         let crests = pictures.map { $0.flatMap(LiveGameDrawing.Crest.init) }, ground = key.ground
-        return LiveGameDrawing.image(ground.tile, ground.shape, isDark: ground.isDark, crests: crests, size: key.size, scale: key.scale).map {
+        return LiveGameDrawing.image(ground.tile, ground.shape, isDark: ground.isDark, crests: crests, size: key.size, scale: key.scale, hasBar: key.hasBar).map {
             Art(image: UIImage(cgImage: $0, scale: key.scale, orientation: .up), missing: crests.map { $0 == nil })
         }
     }

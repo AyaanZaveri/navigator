@@ -83,6 +83,8 @@ struct LiveChannelLogo: View {
     var cornerRadius: CGFloat = Radius.large
     /// A line around the tile, for a page. Over video it only looks like a dark frame.
     var hasEdge = true
+    /// How much of what is on has aired, as a bar on the tile.
+    var progress: Double?
 
     /// The tile before its logo.
     static let emptyColor = Color(LogoTile.base)
@@ -93,7 +95,7 @@ struct LiveChannelLogo: View {
 
     var body: some View {
         let frame = ownDisplay.frame(channel, source: settings.channelLogoSource)
-        LiveLogoTileView(frame: frame, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge)
+        LiveLogoTileView(frame: frame, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge, progress: progress)
             .onAppear { ownDisplay.refresh(channel, source: settings.channelLogoSource) }
     }
 }
@@ -104,6 +106,7 @@ struct LiveLogoTileView: View {
     let size: CGSize
     var cornerRadius: CGFloat = Radius.large
     var hasEdge = true
+    var progress: Double?
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -124,10 +127,17 @@ struct LiveLogoTileView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .padding(Spacing.xs)
+                    .offset(y: -lift)
                     .transition(.opacity)
             }
         }
         .frame(width: size.width, height: size.height)
+        // a tile is one flat color, so it needs no blur or shade: they only smear the letters and turn a white tile gray.
+        .overlay(alignment: .bottom) {
+            if let progress {
+                LiveTileBar(progress: progress, width: size.width, tile: logo?.tile, hasShade: logo?.tile.isPicture == true)
+            }
+        }
         .clipShape(shape)
         // black tiles on the dark page and white ones on the light page need an
         // edge, also over the guide's gray cells.
@@ -135,6 +145,8 @@ struct LiveLogoTileView: View {
         .task(id: ObjectIdentifier(frame.request)) { await load() }
         .accessibilityHidden(true)
     }
+
+    private var lift: CGFloat { progress == nil || frame.result?.logo?.tile.isPicture == true ? 0 : LiveTileBar.lift }
 
     /// The canvas drawn so that its ink fills the middle of the tile. The
     /// sides get more air than the top, or a wide wordmark towers over a square mark.
@@ -148,7 +160,7 @@ struct LiveLogoTileView: View {
             // a finished picture has corners of its own; every other logo ends in clear space or the tile's color.
             .clipShape(RoundedRectangle(cornerRadius: logo.tile.isCard ? 4 : 0, style: .continuous))
             .position(x: (size.width - box.width) / 2 + place.x + place.width / 2,
-                      y: (size.height - box.height) / 2 + place.y + place.height / 2)
+                      y: (size.height - box.height) / 2 + place.y + place.height / 2 - lift)
     }
 
     private func load() async {
@@ -229,9 +241,13 @@ struct LiveSearchRow: View {
     private var event: (feed: String, name: String)? { program == nil ? channel.event : nil }
     private var name: String { hit.title ?? event?.name ?? place }
 
-    /// "On until 4:45 PM · VORN 1", and "9:00 PM · VORN 1" for a later program.
+    /// What is on now. Nil for what comes later and for a channel with nothing on.
+    private func airing(at now: Date) -> LiveProgram? { hit.isLater || hit.isIdle ? nil : program.flatMap { $0.isOver(at: now) ? nil : $0 } }
+
+    /// The minutes that are left and the channel, or "9:00 PM · VORN 1" for a later program. With `spoken`, the minutes as words.
     // the time is first, so it is never what a long name cuts off, and the rows can be compared down one edge.
-    private var detail: String? {
+    // it says how much is left and not when it ends, because an end time alone leaves the math to the viewer.
+    private func detail(at now: Date, spoken: Bool = false) -> String? {
         guard let program else {
             // the provider's own words for the time when it does not say of which country its clock is.
             let start = channel.game?.start.map(LiveTime.start) ?? [channel.game?.day.map(LiveTime.day), channel.game?.clock].compactMap { $0 }.joined(separator: " ")
@@ -241,7 +257,11 @@ struct LiveSearchRow: View {
         if hit.isIdle { return program.name }
         // a game on one channel names it, with its country beside another of that name.
         let source = channel.game.map { $0.isOnSeveral || !isNameShared ? channel.gamePlace ?? place : place } ?? (hit.program == nil ? program.name : place)
-        return "\(hit.isLater ? LiveTime.start(program) : "On until \(LiveTime.clock(program.end))") · \(source)"
+        if hit.isLater { return "\(LiveTime.start(program)) · \(source)" }
+        // it ended while the row was on screen. the channel is still a place to go, and the old program's name is not.
+        guard let airing = airing(at: now) else { return hit.program == nil && channel.game == nil ? nil : source }
+        let left = TimeLeftLabel(seconds: airing.end.timeIntervalSince(now))
+        return "\(spoken ? left.spoken : left.label) · \(source)"
     }
 
     var body: some View {
@@ -268,22 +288,27 @@ struct LiveSearchRow: View {
                 .padding(Self.platePadding)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
         }
-        .accessibilityLabel([name, detail].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(hit.isLater ? "Show program info" : channel.game == nil ? "Watch channel" : "Watch game")
         .accessibilityIdentifier("live-result-\(channel.id)")
     }
 
+    // the minutes go down and the bar grows while the page is open.
     private var content: some View {
+        TimelineView(.everyMinute) { content(at: $0.date) }
+    }
+
+    private func content(at now: Date) -> some View {
         HStack(spacing: Spacing.m) {
-            LiveRowPicture(channel: channel, size: Self.tile)
+            LiveRowPicture(channel: channel, size: Self.tile, progress: airing(at: now)?.progress(at: now))
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(name)
                     .navigatorFont(.cardTitle)
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(2)
-                if let detail {
+                if let detail = detail(at: now) {
+                    // the name's size. the weight and the color already make it the quieter one.
                     Text(detail)
-                        .navigatorFont(.footnote)
+                        .navigatorFont(.caption)
                         .monospacedDigit()
                         .foregroundStyle(Palette.mutedForeground)
                         // a channel's own name is short, so what is on there has room for two lines. and large text
@@ -294,6 +319,8 @@ struct LiveSearchRow: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([name, detail(at: now, spoken: true)].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -307,7 +334,7 @@ struct LiveSearchRowSkeleton: View {
             // the row's own text, so the bars grow with the text size.
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(" ").navigatorFont(.cardTitle).overlay(alignment: .leading) { bar(width: 160, height: 12) }
-                Text(" ").navigatorFont(.footnote).overlay(alignment: .leading) { bar(width: 112, height: 10) }
+                Text(" ").navigatorFont(.caption).overlay(alignment: .leading) { bar(width: 112, height: 10) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
