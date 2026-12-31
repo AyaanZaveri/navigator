@@ -2,45 +2,34 @@ package app.navigator.ui.live
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.graphics.BlendMode
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import app.navigator.core.LogoTile
 import app.navigator.core.MatchupCrest
+import app.navigator.core.MatchupGround
 import app.navigator.core.MatchupTile
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 // parity: search.live-games
 /**
- * Draws a game's art: two grounds that meet on a slant, each with its team's
- * crest and a giant, faint copy of the crest behind it. Port of
- * `LiveGameDrawing.swift`, with the same numbers.
+ * Draws a game's art: the two teams' colors as they flow around each other
+ * ([MatchupGround]), with fine grain and each team's crest on its side. Port
+ * of `LiveGameDrawing.swift`, with the same numbers.
  */
-// one picture that is drawn once: a row that scrolls has no blend modes, shadows or clips to work out on every frame.
+// one picture that is drawn once: a row that scrolls has no grain, shadows or clips to work out on every frame.
 internal object LiveGameDrawing {
-  /** How far the slant leans, as a share of the height. It is the same angle in every shape. */
-  private const val LEAN = 0.178f
-
-  /** The most of the height, and of the width, that a crest takes. */
-  private const val CREST_HEIGHT = 0.68f
-  private const val CREST_WIDTH = 0.38f
-
   /** Enough for the largest art on a tablet, and little to read. */
   private const val CREST_EDGE = 512
 
@@ -60,84 +49,55 @@ internal object LiveGameDrawing {
     }
   }
 
-  /** The finished art. [crests] has the first side's and the second side's. */
-  fun image(tile: MatchupTile, crests: List<Crest?>, width: Int, height: Int): Bitmap {
-    val halves = listOf(tile.leading, tile.trailing).mapIndexed { side, half ->
-      Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
-        val canvas = Canvas(bitmap)
-        ground(canvas, half, side, width.toFloat(), height.toFloat())
-        crests[side]?.let { crest ->
-          echo(canvas, crest, side, width.toFloat(), height.toFloat())
-          sign(canvas, crest, half, side, width.toFloat(), height.toFloat())
-        }
+  /** Where a side's crest is, or its letters, and how high. */
+  class Spot(val x: Float, val y: Float, val tall: Float)
+
+  fun spot(side: Int, shape: MatchupGround.Shape, width: Float, height: Float): Spot {
+    val turn = if (side == 0) -1 else 1
+    // the crests of a wide sheet stay together in its middle.
+    val wide = min(width, height * 1.45f)
+    return when (shape) {
+      MatchupGround.Shape.Tile -> Spot(width * (0.5f + 0.245f * turn), height / 2, min(height * 0.68f, width * 0.38f))
+      MatchupGround.Shape.Sheet -> Spot(width / 2 + wide * 0.193f * turn, height * 0.485f, wide * 0.296f)
+    }
+  }
+
+  /** Only the colors, small, to be shown larger while the crests load. */
+  fun ground(ground: MatchupGround): Bitmap = Bitmap.createBitmap(ground.pixels, ground.width, ground.height, Bitmap.Config.ARGB_8888)
+
+  /** The finished art. [crests] has the first side's and the second side's, and a side without one is only its colors. [grain] is how many pixels wide one grain is. */
+  fun image(tile: MatchupTile, shape: MatchupGround.Shape, isDark: Boolean, crests: List<Crest?>, width: Int, height: Int, grain: Int): Bitmap {
+    val ground = MatchupGround(tile, shape, isDark)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.drawBitmap(ground(ground), null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+    grain(bitmap, if (isDark) 20 else 13, grain)
+    listOf(tile.leading, tile.trailing).forEachIndexed { side, half ->
+      crests[side]?.let { sign(canvas, it, half, ground, spot(side, shape, width.toFloat(), height.toFloat()), width.toFloat(), height.toFloat()) }
+    }
+    return bitmap
+  }
+
+  private fun grain(bitmap: Bitmap, amount: Int, size: Int) {
+    val row = IntArray(bitmap.width)
+    for (y in 0 until bitmap.height) {
+      bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+      for (x in row.indices) {
+        val color = row[x]
+        if (color ushr 24 == 0) continue
+        val change = (MatchupGround.grain(x / size, y / size) * amount).roundToInt()
+        fun moved(shift: Int) = ((color shr shift and 0xFF) + change).coerceIn(0, 255) shl shift
+        row[x] = (color and (0xFF shl 24)) or moved(16) or moved(8) or moved(0)
       }
+      bitmap.setPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
     }
-    // the second side is painted over the first with a shader, whose edge is smooth on every canvas. a clip's edge is not.
-    val over = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(halves[1], Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
-    Canvas(halves[0]).drawPath(trailing(width.toFloat(), height.toFloat()), over)
-    halves[1].recycle()
-    return halves[0]
   }
 
-  /** The two grounds alone, for the moment before the crests are here. */
-  fun grounds(canvas: Canvas, tile: MatchupTile, width: Float, height: Float) {
-    ground(canvas, tile.leading, 0, width, height)
-    canvas.save()
-    canvas.clipPath(trailing(width, height))
-    ground(canvas, tile.trailing, 1, width, height)
-    canvas.restore()
-  }
-
-  private fun trailing(width: Float, height: Float) = Path().apply {
-    moveTo(width / 2 + height * LEAN, 0f)
-    lineTo(width, 0f)
-    lineTo(width, height)
-    lineTo(width / 2 - height * LEAN, height)
-    close()
-  }
-
-  private fun ground(canvas: Canvas, half: MatchupTile.Half, side: Int, width: Float, height: Float) {
-    canvas.drawRect(0f, 0f, width, height, Paint().apply { color = half.ground.argb() })
-    light(canvas, half.glow, if (side == 0) 0.08f else 0.92f, if (side == 0) -0.1f else 1.1f, 0.75f, 1.1f, width, height)
-    // the shadow at the seam keeps two teams in blue apart.
-    light(canvas, half.shade, 0.5f, 0.5f, 0.42f, 1.2f, width, height)
-  }
-
-  /** A soft oval of light. The center and the reach are shares of the size. */
-  private fun light(canvas: Canvas, rgb: LogoTile.RGB, x: Float, y: Float, wide: Float, high: Float, width: Float, height: Float) {
-    // eased, or the light has an edge where it ends.
-    val steps = FloatArray(7) { it / 6f }
-    val colors = IntArray(7) { rgb.argb((255 * (1 - steps[it]).pow(1.6f)).toInt()) }
-    val gradient = RadialGradient(0f, 0f, 1f, colors, steps, Shader.TileMode.CLAMP)
-    gradient.setLocalMatrix(
-      Matrix().apply {
-        setScale(wide * width, high * height)
-        postTranslate(x * width, y * height)
-      },
-    )
-    canvas.drawRect(0f, 0f, width, height, Paint(Paint.DITHER_FLAG).apply { shader = gradient })
-  }
-
-  /** The crest far larger than its side and in the ground's own color. */
-  private fun echo(canvas: Canvas, crest: Crest, side: Int, width: Float, height: Float) {
-    canvas.save()
-    canvas.translate(width * (if (side == 0) 0.12f else 0.88f), height / 2)
-    canvas.rotate(-12f)
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-      colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
-      blendMode = BlendMode.OVERLAY
-      alpha = (255 * 0.34f).toInt()
-    }
-    canvas.drawBitmap(crest.bitmap, null, whole(crest, height * 2.3f, height * 2.3f, 0f, 0f), paint)
-    canvas.restore()
-  }
-
-  private fun sign(canvas: Canvas, crest: Crest, half: MatchupTile.Half, side: Int, width: Float, height: Float) {
-    val tall = min(height * CREST_HEIGHT, width * CREST_WIDTH)
+  private fun sign(canvas: Canvas, crest: Crest, half: MatchupTile.Half, ground: MatchupGround, spot: Spot, width: Float, height: Float) {
+    val tall = spot.tall
     // a flag is a full block of color, so it looks as large as a crest when it is smaller. a wide crest is low and has the room beside it.
     val frame = whole(
-      crest, tall * (if (half.isFlag) 0.98f else 1.08f), tall * (if (half.isFlag) 0.72f else 1f),
-      width * (if (side == 0) 0.255f else 0.745f), height / 2,
+      crest, tall * (if (half.isFlag) 0.98f else 1.12f), tall * (if (half.isFlag) 0.72f else 1f), spot.x, spot.y,
     )
     val picture = crest.bitmap.scaled(max(1, frame.width().toInt()), max(1, frame.height().toInt()))
     // on a layer of its own, so that the line and the crest have one shadow.
@@ -171,19 +131,21 @@ internal object LiveGameDrawing {
         },
       )
     } else {
-      if (crest.read.needsLine(half.ground)) {
-        val line = max(0.7f * (height / 63f), height * 0.011f)
-        val white = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN) }
+      val behind = ground.color((spot.x / width).toDouble(), (spot.y / height).toDouble())
+      if (crest.read.needsLine(behind)) {
+        val line = tall * 0.0165f
+        val color = if (MatchupCrest.isLight(behind)) Color.BLACK else Color.WHITE
+        val plain = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
         for (step in 0 until 16) {
           val turn = step / 16.0 * 2 * PI
-          sheet.drawBitmap(picture, null, RectF(frame).apply { offset(line * cos(turn).toFloat(), line * sin(turn).toFloat()) }, white)
+          sheet.drawBitmap(picture, null, RectF(frame).apply { offset(line * cos(turn).toFloat(), line * sin(turn).toFloat()) }, plain)
         }
       }
       sheet.drawBitmap(picture, null, frame, smooth)
     }
     val offset = IntArray(2)
-    val shadow = layer.extractAlpha(Paint().apply { maskFilter = BlurMaskFilter(height * 0.05f, BlurMaskFilter.Blur.NORMAL) }, offset)
-    canvas.drawBitmap(shadow, offset[0].toFloat(), offset[1] + height * 0.02f, Paint().apply { color = Color.argb(107, 0, 0, 0) })
+    val shadow = layer.extractAlpha(Paint().apply { maskFilter = BlurMaskFilter(tall * 0.095f, BlurMaskFilter.Blur.NORMAL) }, offset)
+    canvas.drawBitmap(shadow, offset[0].toFloat(), offset[1] + tall * 0.035f, Paint().apply { color = Color.argb(94, 0, 0, 0) })
     canvas.drawBitmap(layer, 0f, 0f, null)
     shadow.recycle()
     layer.recycle()
@@ -194,7 +156,10 @@ internal object LiveGameDrawing {
     val read = crest.read
     val wide = crest.bitmap.width.toDouble()
     val high = crest.bitmap.height.toDouble()
-    val scale = min(roomWidth / (wide * read.width), roomHeight / (high * read.height))
+    val across = wide * read.width
+    val down = high * read.height
+    // a round crest fills the room and a long one does not, so the round one is held back until they look as large.
+    val scale = minOf(roomWidth / across, roomHeight / down, roomHeight * 0.95 / sqrt(across * down))
     val left = (centerX - (read.left + read.width / 2) * wide * scale).toFloat()
     val top = (centerY - (read.top + read.height / 2) * high * scale).toFloat()
     return RectF(left, top, left + (wide * scale).toFloat(), top + (high * scale).toFloat())
@@ -205,7 +170,4 @@ internal object LiveGameDrawing {
     var small = this
     while (small.width > width * 2) small = Bitmap.createScaledBitmap(small, max(1, small.width / 2), max(1, small.height / 2), true)
     return if (small.width == width && small.height == height) small else Bitmap.createScaledBitmap(small, width, height, true)
-  }
-
-  private fun LogoTile.RGB.argb(alpha: Int = 255): Int = Color.argb(alpha, red, green, blue)
-}
+  }}

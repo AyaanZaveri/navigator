@@ -310,15 +310,38 @@ struct MatchupTileTests {
         let game = try tile("Rockets", "Lakers", sport: .basketball)
         #expect((game.leading.code, game.trailing.code) == ("HOU", "LAL"))
         #expect(game.leading.ground == LogoTile.RGB(0xCE1141) && game.trailing.ground == LogoTile.RGB(0x552583))
-        // the light and the shadow keep the team's hue. white over red is pink.
-        for half in [game.leading, game.trailing] {
-            let (ground, glow, shade) = (LogoColor(half.ground), LogoColor(half.glow), LogoColor(half.shade))
-            #expect(glow.lightness > ground.lightness && ground.lightness > shade.lightness)
-            #expect(LogoColor.turn(glow.hue, ground.hue) < 4 && LogoColor.turn(shade.hue, ground.hue) < 4)
-        }
+        // the second color is the edge. a gray one is darker than a white crest.
+        #expect(LogoColor(game.leading.trim).lightness < 0.75 && LogoColor(game.trailing.trim).lightness > 0.8)
         // yellow keeps its color and has black letters.
         let yellow = try tile("Borussia Dortmund", "Real Madrid", sport: .soccer)
         #expect(yellow.leading.ink == LogoTile.black && yellow.trailing.ink == LogoTile.white)
+    }
+
+    @Test func theColorsFlowAroundEachOther() throws {
+        let game = try tile("Rockets", "Lakers", sport: .basketball)
+        for isDark in [true, false] {
+            let ground = MatchupGround(game, .tile, isDark: isDark)
+            #expect((ground.width, ground.height, ground.pixels.count) == (160, 90, 160 * 90 * 4))
+            #expect(stride(from: 3, to: ground.pixels.count, by: 4).allSatisfy { ground.pixels[$0] == 255 })
+            // each side keeps its team's hue where its crest is, and has the second color at its rim.
+            for (half, crest, rim) in [(game.leading, (0.255, 0.5), (0.1, 0.97)), (game.trailing, (0.745, 0.5), (0.9, 0.03))] {
+                #expect(LogoColor.turn(LogoColor(ground.color(crest.0, crest.1)).hue, LogoColor(half.ground).hue) < 6)
+                #expect(LogoColor.distance(ground.color(rim.0, rim.1), half.trim) < 0.08)
+            }
+        }
+        // on a white page nothing is dark.
+        let dark = MatchupGround(game, .tile, isDark: true), light = MatchupGround(game, .tile, isDark: false)
+        #expect(LogoColor(dark.color(0.95, 0.95)).lightness < 0.4 && LogoColor(light.color(0.95, 0.95)).lightness > 0.5)
+    }
+
+    @Test func theColorsEndInTheSheet() throws {
+        let ground = MatchupGround(try tile("Rockets", "Lakers", sport: .basketball), .sheet, isDark: false)
+        func alpha(_ down: Double) -> UInt8 { ground.pixels[Int(down * Double(ground.height)) * ground.width * 4 + 3] }
+        #expect(alpha(0) < 80 && alpha(0.4) == 255 && alpha(0.6) == 255 && alpha(0.95) == 0)
+        // a color is multiplied by its alpha.
+        #expect(stride(from: 0, to: ground.pixels.count, by: 4).allSatisfy { ground.pixels[$0..<$0 + 3].max()! <= ground.pixels[$0 + 3] })
+        // both apps have the same grain.
+        #expect(abs(MatchupGround.grain(3, 7) - -0.334386) < 0.00001 && abs(MatchupGround.grain(400, 250) - 0.403143) < 0.00001)
     }
 
     @Test func twoTeamsInRedDoNotLookLikeOne() throws {
@@ -345,7 +368,9 @@ struct MatchupTileTests {
         }
         let red = LogoTile.RGB(0xCE1141), plain = try crest(0xC8102E)
         #expect((plain.left, plain.top, plain.width, plain.height) == (0.2, 0.3, 0.6, 0.4))
-        #expect(plain.needsLine(on: red) && !plain.needsLine(on: LogoTile.RGB(0x1D428A)))
+        // a blue that is as dark hides it too. a yellow does not.
+        #expect(plain.needsLine(on: red) && plain.needsLine(on: LogoTile.RGB(0x1D428A)) && !plain.needsLine(on: LogoTile.RGB(0xFDE100)))
+        #expect(MatchupCrest.isLight(LogoTile.RGB(0xFDE100)) && !MatchupCrest.isLight(red))
         #expect(try !crest(0xC8102E, rim: 0xFFFFFF).needsLine(on: red))
         #expect(MatchupCrest(pixels: [UInt8](repeating: 0, count: 400), width: 10, height: 10) == nil)
     }
@@ -361,10 +386,17 @@ struct MatchupTileTests {
                 SportsTeam(id: row[0] + row[1], league: row[0], code: row[1], name: row[2], short: row[3], colors: row[4].split(separator: " ").compactMap { UInt32($0, radix: 16) }, sport: nil)
             }
             for (at, one) in teams.enumerated() {
-                for other in teams[(at + 1)...] {
+                for (next, other) in teams[(at + 1)...].enumerated() {
                     let game = try #require(MatchupTile(one, other))
-                    #expect(LogoColor.differs(game.leading.ground, game.trailing.ground) || abs(LogoColor(game.leading.ground).lightness - LogoColor(game.trailing.ground).lightness) > 0.08,
-                            "\(one.id) \(other.id)")
+                    if next == 0 {
+                        // white letters on the lighter colors of a white page.
+                        let ground = MatchupGround(game, .tile, isDark: false)
+                        for (half, place) in [(game.leading, 0.255), (game.trailing, 0.745)] {
+                            let white = LogoColor.whiteContrast(ground.color(place, 0.5))
+                            #expect(half.ink == LogoTile.white ? white > 2.5 : 18 / white > 4.5, "\(one.id) \(other.id) \(half.code) \(white)")
+                        }
+                    }
+                    #expect(LogoColor.distance(game.leading.ground, game.trailing.ground) > 0.09, "\(one.id) \(other.id)")
                     for half in [game.leading, game.trailing] {
                         let white = LogoColor.whiteContrast(half.ground)
                         #expect(half.ink == LogoTile.white ? white > 2.95 : 18 / white > 4.5, "\(half.code)")

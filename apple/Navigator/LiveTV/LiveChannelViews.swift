@@ -204,6 +204,12 @@ struct LiveSearchRow: View {
 
     static let tile = CGSize(width: 112, height: 63)
 
+    /// The plate of every other card's hold menu (`TitleCardMenu`).
+    private static let platePadding: CGFloat = 14
+
+    /// The row's width on the page, for the copy over the hold menu.
+    @State private var width: CGFloat = 0
+
     private var channel: LiveChannel { hit.channel }
     private var program: LiveProgram? { hit.program ?? channel.current }
     private var place: String { isNameShared ? channel.nameWithCountry : channel.name }
@@ -237,35 +243,45 @@ struct LiveSearchRow: View {
                 playback.watch(channel, lineup: lineup)
             }
         } label: {
-            HStack(spacing: Spacing.m) {
-                LiveRowPicture(channel: channel, size: Self.tile)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(name)
-                        .navigatorFont(.cardTitle)
-                        .foregroundStyle(Palette.foreground)
-                        .lineLimit(2)
-                    if let detail {
-                        Text(detail)
-                            .navigatorFont(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(Palette.mutedForeground)
-                            // a channel's own name is short, so what is on there has room for two lines. and large text
-                            // must not hide how many channels have a game.
-                            .lineLimit(hit.program == nil || channel.game != nil ? 2 : 1)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .contentShape(Rectangle())
+            content.contentShape(Rectangle())
         }
         .cardButton()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .liveChannelMenu(channel, lineup: { lineup }, showInfo: program.map { program in
             { showInfo(LiveProgramInfo(channel: channel, program: program, lineup: lineup)) }
-        })
+        }) {
+            // the row has no ground of its own, so the shadow of a lifted row would show through its text.
+            content
+                .frame(width: max(0, width - 2 * Self.platePadding))
+                .padding(Self.platePadding)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
+        }
         .accessibilityLabel([name, detail].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(hit.isLater ? "Show program info" : channel.game == nil ? "Watch channel" : "Watch game")
         .accessibilityIdentifier("live-result-\(channel.id)")
+    }
+
+    private var content: some View {
+        HStack(spacing: Spacing.m) {
+            LiveRowPicture(channel: channel, size: Self.tile)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(name)
+                    .navigatorFont(.cardTitle)
+                    .foregroundStyle(Palette.foreground)
+                    .lineLimit(2)
+                if let detail {
+                    Text(detail)
+                        .navigatorFont(.footnote)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.mutedForeground)
+                        // a channel's own name is short, so what is on there has room for two lines. and large text
+                        // must not hide how many channels have a game.
+                        .lineLimit(hit.program == nil || channel.game != nil ? 2 : 1)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -368,7 +384,7 @@ extension View {
         modifier(LiveChannelMenu<EmptyView>(channel: channel, lineup: lineup, showInfo: showInfo, preview: nil))
     }
 
-    /// The same menu under a view of its own, for a cell that is longer than the screen.
+    /// The same menu under a view of its own, for a cell that is longer than the screen or has no ground.
     func liveChannelMenu(_ channel: LiveChannel, lineup: @escaping () -> [LiveChannel], showInfo: (() -> Void)?,
                          @ViewBuilder preview: @escaping () -> some View) -> some View {
         modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo, preview: preview))
@@ -396,18 +412,34 @@ struct LiveProgramSheet: View {
     @State private var fittedHeight: CGFloat = 0
     /// The room the home indicator takes below the content.
     @State private var bottomInset: CGFloat = 0
+    /// The bar over the content.
+    @State private var topInset: CGFloat = 0
+
+    // parity: search.live-games
+    /// A game's two teams.
+    private var game: MatchupTile? { info.channel.game.flatMap(MatchupTile.init) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 content
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: game == nil ? .leading : .center)
                     .padding(.horizontal, Spacing.xl)
-                    .padding(.top, Spacing.s)
+                    .padding(.top, game == nil ? Spacing.s : Self.artUnderBar - Self.artFade)
+                    .background(alignment: .top) {
+                        if let game, topInset > 0 {
+                            // the sheet is about the game, so its colors are the top of the sheet itself, with the bar on them.
+                            GeometryReader { room in
+                                LiveGameArt(tile: game, shape: .sheet, size: CGSize(width: room.size.width, height: topInset + Self.artUnderBar), cornerRadius: 0, hasEdge: false)
+                                    .offset(y: -topInset)
+                            }
+                        }
+                    }
                     // the home indicator's room is part of the gap, not on top of it.
                     .padding(.bottom, max(Spacing.xs, Spacing.xl - bottomInset))
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { bottomInset = $1 }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { topInset = $1 }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top } action: { fittedHeight = $1 }
             .scrollBounceBehavior(.basedOnSize)
             .background {
@@ -435,22 +467,17 @@ struct LiveProgramSheet: View {
         .accessibilityIdentifier("live-info")
     }
 
+    /// How far the art goes below the bar, and how much of that is only its end, where the text starts.
+    private static let artUnderBar: CGFloat = 200, artFade: CGFloat = 56
+
     private var content: some View {
         // beside the logo, very large text would break in the middle of words.
         let header = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.m))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.m))
         return VStack(alignment: .leading, spacing: Spacing.xl) {
-            VStack(alignment: .leading, spacing: Spacing.m) {
-                // parity: search.live-games
-                if let tile = info.channel.game.flatMap(MatchupTile.init) {
-                    // a game's art is a picture of what the sheet is about, so it leads at full width. a logo only says where it is.
-                    Color.clear
-                        .aspectRatio(16 / 9, contentMode: .fit)
-                        .overlay {
-                            GeometryReader { room in LiveGameArt(tile: tile, size: room.size, cornerRadius: Radius.surface) }
-                        }
-                        .padding(.bottom, Spacing.xs)
+            VStack(alignment: game == nil ? .leading : .center, spacing: Spacing.m) {
+                if game != nil {
                     airing
                 } else {
                     header {
@@ -462,6 +489,9 @@ struct LiveProgramSheet: View {
                 }
                 about
             }
+            // the crests are in the middle, so their game's text is under them.
+            .multilineTextAlignment(game == nil ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: game == nil ? .leading : .center)
             Button {
                 haptics.play(.impact)
                 dismiss()
@@ -488,7 +518,7 @@ struct LiveProgramSheet: View {
     /// under it empty.
     private var airing: some View {
         // the line heights space the pair. the day is the description's size, not smaller than it.
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: game == nil ? .leading : .center, spacing: 0) {
             Text(LiveTime.day(info.program.start))
                 .navigatorFont(.bodyMedium)
             Text(LiveTime.range(info.program))
@@ -504,7 +534,7 @@ struct LiveProgramSheet: View {
 
     private var about: some View {
         let program = info.program
-        return VStack(alignment: .leading, spacing: Spacing.xs) {
+        return VStack(alignment: game == nil ? .leading : .center, spacing: Spacing.xs) {
             Text(info.channel.game?.title ?? program.name)
                 .navigatorFont(.sheetHeading)
                 .accessibilityAddTraits(.isHeader)

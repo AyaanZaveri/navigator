@@ -11,7 +11,7 @@ struct LiveRowPicture: View {
     var hasEdge = true
 
     var body: some View {
-        // two sides without colors, such as two colleges, keep the logo of the channel that shows them.
+        // two sides without colors, such as two small clubs, keep the logo of the channel that shows them.
         if let tile = channel.game.flatMap(MatchupTile.init) {
             LiveGameArt(tile: tile, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge)
         } else {
@@ -27,68 +27,86 @@ extension LiveChannel {
     }
 }
 
-/// Two teams' crests on their colors, which meet on a slant (`LiveGameDrawing`).
+/// Two teams' crests on their colors, which flow around each other (`LiveGameDrawing`).
 struct LiveGameArt: View {
     let tile: MatchupTile
+    var shape = MatchupGround.Shape.tile
     let size: CGSize
     var cornerRadius: CGFloat = Radius.large
     var hasEdge = true
 
     @Environment(\.displayScale) private var scale
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loaded: (key: LiveGameArtStore.Key, art: LiveGameArtStore.Art)?
 
-    private var key: LiveGameArtStore.Key { .init(tile: tile, size: size, scale: scale) }
+    // a tile is a picture of its own, as a poster is, so it is the same in light mode. only the sheet's art is a part of the page behind it.
+    private var key: LiveGameArtStore.Key { .init(ground: .init(tile: tile, shape: shape, isDark: shape == .tile || scheme == .dark), size: size, scale: scale) }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let edge = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         // a row that is used again for another game must not show the last one.
         let art = loaded?.key == key ? loaded?.art : LiveGameArtStore.shared.cached(key)
-        ZStack {
-            // the colors need nothing from the web, so they are there with the row's text.
-            Canvas { [tile] context, size in
-                context.withCGContext { LiveGameDrawing.draw(tile, crests: [nil, nil], size: size, in: $0) }
-            }
-            if let image = art?.image {
-                Image(uiImage: image).resizable().transition(.opacity)
-            }
-            if let art, art.missing.contains(true) {
-                HStack(spacing: 0) {
-                    code(tile.leading, shows: art.missing[0])
-                    code(tile.trailing, shows: art.missing[1])
+        Group {
+            if shape == .tile {
+                ZStack {
+                    ground
+                    if let art { whole(art) }
                 }
-                .transition(.opacity)
+            } else {
+                // a sheet's colors are half clear, so the two pictures would add up. each gives way to the other, and the sum stays the same.
+                ZStack {
+                    ZStack { if art == nil { ground.transition(.opacity) } }
+                    ZStack { if let art { whole(art) } }.blendMode(.plusLighter)
+                }
+                .compositingGroup()
             }
         }
         // a scoreboard has the first side on the left in every language.
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: size.width, height: size.height)
-        .clipShape(shape)
-        .overlay { if hasEdge { shape.strokeBorder(LiveChannelLogo.edge, lineWidth: 1) } }
+        .clipShape(edge)
+        .overlay { if hasEdge { edge.strokeBorder(LiveChannelLogo.edge, lineWidth: 1) } }
         .task(id: key) { await load(key) }
         .accessibilityHidden(true)
+    }
+
+    // the colors need nothing from the web, so they are there with the row's text.
+    @ViewBuilder private var ground: some View {
+        if let image = LiveGameArtStore.shared.ground(key.ground) { Image(uiImage: image).resizable().interpolation(.high) }
+    }
+
+    private func whole(_ art: LiveGameArtStore.Art) -> some View {
+        ZStack {
+            Image(uiImage: art.image).resizable()
+            if art.missing[0] { code(tile.leading, side: 0) }
+            if art.missing[1] { code(tile.trailing, side: 1) }
+        }
+        .transition(.opacity)
     }
 
     private func load(_ key: LiveGameArtStore.Key) async {
         guard LiveGameArtStore.shared.cached(key)?.isWhole != true else { return }
         // the codes stand in after the first try, as a channel's name does for its logo.
         for wait in [Duration.seconds(4), .seconds(15), .zero] {
-            let art = await LiveGameArtStore.shared.art(for: key)
-            guard !Task.isCancelled else { return }
+            guard let art = await LiveGameArtStore.shared.art(for: key), !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : Motion.revealTile) { loaded = (key, art) }
             guard !art.isWhole, wait > .zero, (try? await Task.sleep(for: wait)) != nil else { return }
         }
     }
 
     // the size of the letters comes from the tile, as in a logo: the row's text says the names and grows with the viewer's text size.
-    private func code(_ half: MatchupTile.Half, shows: Bool) -> some View {
-        Text(shows ? half.code : "")
-            .font(.custom(NavigatorFace.bold.rawValue, fixedSize: min(size.width * 0.17, size.height * 0.34)))
+    private func code(_ half: MatchupTile.Half, side: Int) -> some View {
+        let spot = LiveGameDrawing.spot(side, shape, size)
+        return Text(half.code)
+            .font(.custom(NavigatorFace.bold.rawValue, fixedSize: spot.tall * 0.5))
             .foregroundStyle(Color(half.ink))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .padding(.horizontal, size.width * 0.045)
-            .frame(width: size.width / 2)
+            // white letters can reach into the yellow between the two sides.
+            .shadow(color: half.ink.red < 128 ? .clear : .black.opacity(0.3), radius: spot.tall * 0.05, y: spot.tall * 0.02)
+            .frame(width: spot.tall * 1.12)
+            .position(spot.center)
     }
 }
 
@@ -98,41 +116,59 @@ struct LiveGameArt: View {
 final class LiveGameArtStore {
     static let shared = LiveGameArtStore()
 
-    struct Key: Hashable {
+    /// The colors without the crests. They are the same at every size.
+    struct Ground: Hashable {
         let tile: MatchupTile
+        let shape: MatchupGround.Shape
+        let isDark: Bool
+    }
+
+    struct Key: Hashable {
+        let ground: Ground
         let size: CGSize
         let scale: CGFloat
     }
 
     final class Art: Sendable {
-        /// Nil when neither crest is there.
-        let image: UIImage?
+        let image: UIImage
         /// The sides without a crest.
         let missing: [Bool]
         var isWhole: Bool { !missing.contains(true) }
 
-        init(image: UIImage?, missing: [Bool]) {
+        init(image: UIImage, missing: [Bool]) {
             self.image = image
             self.missing = missing
         }
     }
 
-    private final class Box: NSObject {
+    private final class Box<Key: Hashable>: NSObject {
         let key: Key
         init(_ key: Key) { self.key = key }
         override var hash: Int { key.hashValue }
         override func isEqual(_ object: Any?) -> Bool { (object as? Box)?.key == key }
     }
 
-    private let cache = NSCache<Box, Art>()
-    private var inFlight: [Key: Task<Art, Never>] = [:]
+    private let cache = NSCache<Box<Key>, Art>()
+    private let grounds = NSCache<Box<Ground>, UIImage>()
+    private var inFlight: [Key: Task<Art?, Never>] = [:]
 
-    private init() { cache.totalCostLimit = 24 << 20 }
+    private init() {
+        cache.totalCostLimit = 24 << 20
+        grounds.countLimit = 60
+    }
 
     func cached(_ key: Key) -> Art? { cache.object(forKey: Box(key)) }
 
+    // it is small and only a formula, so it is made at once, in the row's first frame.
+    func ground(_ ground: Ground) -> UIImage? {
+        if let image = grounds.object(forKey: Box(ground)) { return image }
+        guard let image = LiveGameDrawing.ground(ground.tile, ground.shape, isDark: ground.isDark).map({ UIImage(cgImage: $0) }) else { return nil }
+        grounds.setObject(image, forKey: Box(ground))
+        return image
+    }
+
     /// Rows that ask for the same art share the work.
-    func art(for key: Key) async -> Art {
+    func art(for key: Key) async -> Art? {
         if let art = cached(key), art.isWhole { return art }
         if let task = inFlight[key] { return await task.value }
         let task = Task { await make(key) }
@@ -140,13 +176,13 @@ final class LiveGameArtStore {
         let art = await task.value
         inFlight[key] = nil
         // without a crest it is not kept, so the next look asks the web again.
-        if art.isWhole, let image = art.image?.cgImage { cache.setObject(art, forKey: Box(key), cost: image.bytesPerRow * image.height) }
+        if let art, art.isWhole, let image = art.image.cgImage { cache.setObject(art, forKey: Box(key), cost: image.bytesPerRow * image.height) }
         return art
     }
 
-    private func make(_ key: Key) async -> Art {
-        async let leading = Self.picture(key.tile.leading.icon)
-        async let trailing = Self.picture(key.tile.trailing.icon)
+    private func make(_ key: Key) async -> Art? {
+        async let leading = Self.picture(key.ground.tile.leading.icon)
+        async let trailing = Self.picture(key.ground.tile.trailing.icon)
         return await Self.draw(key, pictures: [leading, trailing])
     }
 
@@ -157,10 +193,11 @@ final class LiveGameArtStore {
     }
 
     @concurrent
-    private nonisolated static func draw(_ key: Key, pictures: [CGImage?]) async -> Art {
-        let crests = pictures.map { $0.flatMap(LiveGameDrawing.Crest.init) }, missing = crests.map { $0 == nil }
-        guard missing.contains(false), let image = LiveGameDrawing.image(key.tile, crests: crests, size: key.size, scale: key.scale) else { return Art(image: nil, missing: [true, true]) }
-        return Art(image: UIImage(cgImage: image, scale: key.scale, orientation: .up), missing: missing)
+    private nonisolated static func draw(_ key: Key, pictures: [CGImage?]) async -> Art? {
+        let crests = pictures.map { $0.flatMap(LiveGameDrawing.Crest.init) }, ground = key.ground
+        return LiveGameDrawing.image(ground.tile, ground.shape, isDark: ground.isDark, crests: crests, size: key.size, scale: key.scale).map {
+            Art(image: UIImage(cgImage: $0, scale: key.scale, orientation: .up), missing: crests.map { $0 == nil })
+        }
     }
 }
 #endif

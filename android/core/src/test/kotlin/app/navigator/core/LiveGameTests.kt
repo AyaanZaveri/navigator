@@ -2,7 +2,6 @@ package app.navigator.core
 
 import java.time.Instant
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -365,15 +364,38 @@ class MatchupTileTests {
     val game = tile("Rockets", "Lakers", LiveSport.basketball)
     assertEquals("HOU" to "LAL", game.leading.code to game.trailing.code)
     assertEquals(rgb(0xCE1141) to rgb(0x552583), game.leading.ground to game.trailing.ground)
-    // the light and the shadow keep the team's hue. white over red is pink.
-    for (half in listOf(game.leading, game.trailing)) {
-      val (glow, ground, shade) = listOf(half.glow, half.ground, half.shade).map { LogoColor.of(it.packed) }
-      assertTrue(glow.lightness > ground.lightness && ground.lightness > shade.lightness)
-      assertTrue(LogoColor.turn(glow.hue, ground.hue) < 4 && LogoColor.turn(shade.hue, ground.hue) < 4)
-    }
+    // the second color is the edge. a gray one is darker than a white crest.
+    assertTrue(LogoColor.of(game.leading.trim.packed).lightness < 0.75 && LogoColor.of(game.trailing.trim.packed).lightness > 0.8)
     // yellow keeps its color and has black letters.
     val yellow = tile("Borussia Dortmund", "Real Madrid", LiveSport.soccer)
     assertEquals(LogoTile.black to LogoTile.white, yellow.leading.ink to yellow.trailing.ink)
+  }
+
+  @Test
+  fun `the colors flow around each other`() {
+    val game = tile("Rockets", "Lakers", LiveSport.basketball)
+    val (dark, light) = listOf(true, false).map { MatchupGround(game, MatchupGround.Shape.Tile, isDark = it) }
+    for (ground in listOf(dark, light)) {
+      assertEquals(Triple(160, 90, 160 * 90), Triple(ground.width, ground.height, ground.pixels.size))
+      assertTrue(ground.pixels.all { it ushr 24 == 255 })
+      // each side keeps its team's hue where its crest is, and has the second color at its rim.
+      for ((half, crest, rim) in listOf(Triple(game.leading, 0.255, 0.1 to 0.97), Triple(game.trailing, 0.745, 0.9 to 0.03))) {
+        assertTrue(LogoColor.turn(LogoColor.of(ground.color(crest, 0.5).packed).hue, LogoColor.of(half.ground.packed).hue) < 6)
+        assertTrue(ground.color(rim.first, rim.second).distance(half.trim) < 0.08)
+      }
+    }
+    // on a white page nothing is dark.
+    assertTrue(LogoColor.of(dark.color(0.95, 0.95).packed).lightness < 0.4 && LogoColor.of(light.color(0.95, 0.95).packed).lightness > 0.5)
+  }
+
+  @Test
+  fun `the colors end in the sheet`() {
+    val ground = MatchupGround(tile("Rockets", "Lakers", LiveSport.basketball), MatchupGround.Shape.Sheet, isDark = false)
+    fun alpha(down: Double) = ground.pixels[(down * ground.height).toInt() * ground.width] ushr 24
+    assertTrue(alpha(0.0) < 80 && alpha(0.4) == 255 && alpha(0.6) == 255 && alpha(0.95) == 0)
+    // both apps have the same grain.
+    assertEquals(-0.334386, MatchupGround.grain(3, 7), 0.00001)
+    assertEquals(0.403143, MatchupGround.grain(400, 250), 0.00001)
   }
 
   @Test
@@ -404,7 +426,9 @@ class MatchupTileTests {
     val red = rgb(0xCE1141)
     val plain = crest(0xC8102E)
     assertEquals(listOf(0.2, 0.3, 0.6, 0.4), listOf(plain.left, plain.top, plain.width, plain.height))
-    assertTrue(plain.needsLine(red) && !plain.needsLine(rgb(0x1D428A)))
+    // a blue that is as dark hides it too. a yellow does not.
+    assertTrue(plain.needsLine(red) && plain.needsLine(rgb(0x1D428A)) && !plain.needsLine(rgb(0xFDE100)))
+    assertTrue(MatchupCrest.isLight(rgb(0xFDE100)) && !MatchupCrest.isLight(red))
     assertFalse(crest(0xC8102E, rim = 0xFFFFFF).needsLine(red))
     assertNull(MatchupCrest.read(IntArray(100), 10, 10))
   }
@@ -418,10 +442,17 @@ class MatchupTileTests {
         SportsTeam(row[0] + row[1], row[0], row[1], row[2], row[3], row[4].split(' ').map { it.toInt(16) }, sport = null)
       }
       for ((at, one) in teams.withIndex()) {
-        for (other in teams.drop(at + 1)) {
+        for ((next, other) in teams.drop(at + 1).withIndex()) {
           val game = assertNotNull(MatchupTile(one, other))
-          val (first, second) = listOf(game.leading, game.trailing).map { it.ground.packed }
-          assertTrue(LogoColor.differs(first, second) || abs(LogoColor.of(first).lightness - LogoColor.of(second).lightness) > 0.08, "${one.id} ${other.id}")
+          if (next == 0) {
+            // white letters on the lighter colors of a white page.
+            val ground = MatchupGround(game, MatchupGround.Shape.Tile, isDark = false)
+            for ((half, place) in listOf(game.leading to 0.255, game.trailing to 0.745)) {
+              val white = LogoColor.whiteContrast(ground.color(place, 0.5).packed)
+              assertTrue(if (half.ink == LogoTile.white) white > 2.5 else 18 / white > 4.5, "${one.id} ${other.id} ${half.code} $white")
+            }
+          }
+          assertTrue(game.leading.ground.distance(game.trailing.ground) > 0.09, "${one.id} ${other.id}")
           for (half in listOf(game.leading, game.trailing)) {
             val white = LogoColor.whiteContrast(half.ground.packed)
             assertTrue(if (half.ink == LogoTile.white) white > 2.95 else 18 / white > 4.5, half.code)

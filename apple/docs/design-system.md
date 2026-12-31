@@ -505,10 +505,24 @@ add their country to the name, never a badge.
 
 A game is one row, with its two teams as art in the place of the logo
 (`LiveRowPicture`, `LiveGameArt`). The second line says how many channels have
-it. The program sheet leads with the same art at full width, and the live
-player has it beside the title at 16:9. `LiveGameDrawing` draws it once for
-each pair and size, off the main thread, with the numbers in `MatchupTile`.
-Android draws the same picture, so change both.
+it, and the live player has the art beside the title at 16:9.
+
+The art is the two teams' colors, which flow into each other like water, with
+each team's second color at its edge, a fine grain, and the two crests on top.
+`MatchupGround` in NavigatorKit is the formula of the colors, so they are there
+at once and a crest that loads later only adds itself. A crest that would be
+lost on its color gets a thin line, white or black. A tile is a picture of its
+own, as a poster is, so it is the same in light and dark mode and over video.
+In the program sheet the art is the top of the sheet itself (`shape: .sheet`):
+it runs under the bar to all three edges and fades into the sheet, and the text
+under it is centered. It is not a card. Only there light mode has a palette of
+its own: the same hues, lighter and with less color, because the full colors
+are too strong on a white sheet.
+`LiveGameDrawing` draws each pair once for each size and mode, off the main
+thread. Android has the same numbers and draws the same picture, so change both.
+
+A held search row lifts on a card plate, as the Library's list rows do. The row
+has no ground of its own, and the shadow of a bare row shows through its text.
 
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in

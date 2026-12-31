@@ -4,8 +4,7 @@ import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -21,11 +20,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
@@ -33,11 +35,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
 import app.navigator.R
 import app.navigator.core.LiveChannel
+import app.navigator.core.MatchupGround
 import app.navigator.core.MatchupTile
 import app.navigator.core.feedName
 import app.navigator.ui.theme.Motion
@@ -45,6 +48,7 @@ import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.SunghyunSans
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -65,10 +69,10 @@ internal fun LiveRowPicture(
   cornerRadius: Dp = Radius.large,
   hasEdge: Boolean = true,
 ) {
-  // two sides without colors, such as two colleges, keep the logo of the channel that shows them.
+  // two sides without colors, such as two fighters, keep the logo of the channel that shows them.
   val tile = remember(channel.game) { channel.game?.let { MatchupTile(it) } }
   if (tile != null) {
-    LiveGameArt(tile, size, modifier, cornerRadius, hasEdge)
+    LiveGameArt(tile, size, modifier, cornerRadius = cornerRadius, hasEdge = hasEdge)
   } else {
     LiveChannelLogo(channel, size, modifier, cornerRadius, hasEdge)
   }
@@ -81,51 +85,72 @@ internal fun LiveChannel.gamePlace(): String? {
   return if (game.isOnSeveral) pluralStringResource(R.plurals.live_game_channels, game.channels.size, game.channels.size) else feedName
 }
 
-/** Two teams' crests on their colors, which meet on a slant ([LiveGameDrawing]). Decorative: the control around it names the game. */
+/** Two teams' crests on their colors, which flow around each other ([LiveGameDrawing]). Decorative: the control around it names the game. */
 @Composable
 internal fun LiveGameArt(
   tile: MatchupTile,
   size: DpSize,
   modifier: Modifier = Modifier,
+  shape: MatchupGround.Shape = MatchupGround.Shape.Tile,
   cornerRadius: Dp = Radius.large,
   hasEdge: Boolean = true,
 ) {
   val density = LocalDensity.current
-  val key = with(density) { LiveGameArtStore.Key(tile, size.width.roundToPx(), size.height.roundToPx()) }
+  val isSheet = shape == MatchupGround.Shape.Sheet
+  // a tile is a picture of its own, as a poster is, so it is the same in light mode. only the sheet's art is a part of the page behind it.
+  val isDark = !isSheet || NavigatorTheme.isDark
+  val key = with(density) {
+    LiveGameArtStore.Key(
+      LiveGameArtStore.Ground(tile, shape, isDark), size.width.roundToPx(), size.height.roundToPx(),
+      grain = if (isSheet) (this.density * 0.67f).roundToInt().coerceAtLeast(1) else 1,
+    )
+  }
   val state = rememberLiveGameArt(key)
-  val shape = RoundedCornerShape(cornerRadius)
+  // the colors need nothing from the web, so they are there with the row's text.
+  val ground = remember(key.ground) { LiveGameArtStore.ground(key.ground) }
+  val corners = RoundedCornerShape(cornerRadius)
   // a scoreboard has the first side on the left in every language.
   CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(
       modifier
         .size(size)
-        .clip(shape)
+        .clip(corners)
+        // a sheet's colors are half clear, so the two pictures would add up. each gives way to the other, and the sum stays the same.
+        .then(if (isSheet) Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen) else Modifier)
         .drawBehind {
           val art = state.art
-          val alpha = state.reveal.value
-          // the colors need nothing from the web, so they are there with the row's text.
-          if (art?.image == null || alpha < 1f) {
-            drawIntoCanvas { LiveGameDrawing.grounds(it.nativeCanvas, tile, this.size.width, this.size.height) }
-          }
-          art?.image?.let { drawImage(it, alpha = alpha) }
+          val alpha = if (art == null) 0f else state.reveal.value
+          val room = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())
+          if (alpha < 1f) drawImage(ground, dstSize = room, alpha = if (isSheet) 1f - alpha else 1f)
+          art?.let { drawImage(it.image, alpha = alpha, blendMode = if (isSheet) BlendMode.Plus else BlendMode.SrcOver) }
         }
-        .then(if (hasEdge) Modifier.border(1.dp, liveChannelLogoEdge, shape) else Modifier)
+        .then(if (hasEdge) Modifier.border(1.dp, liveChannelLogoEdge, corners) else Modifier)
         .clearAndSetSemantics { },
     ) {
-      val missing = state.art?.missing
-      if (missing != null && true in missing) {
-        // the size of the letters comes from the tile, as in a logo: the row's text says the names and grows with the viewer's text size.
-        val letters = with(density) { min(size.width * 0.17f, size.height * 0.34f).toSp() }
-        val style = TextStyle(fontFamily = SunghyunSans, fontWeight = NavigatorFace.bold.weight, fontSize = letters)
-        Row(Modifier.fillMaxSize().graphicsLayer { alpha = state.reveal.value }, verticalAlignment = Alignment.CenterVertically) {
-          for ((side, half) in listOf(tile.leading, tile.trailing).withIndex()) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-              if (missing[side]) Text(half.code, style = style, color = half.ink.toColor(), maxLines = 1, softWrap = false)
-            }
-          }
-        }
+      state.art?.missing?.forEachIndexed { side, isMissing ->
+        if (isMissing) Code(if (side == 0) tile.leading else tile.trailing, LiveGameDrawing.spot(side, shape, size.width.value, size.height.value), state)
       }
     }
+  }
+}
+
+/** The letters of a side without its crest. */
+@Composable
+private fun Code(half: MatchupTile.Half, spot: LiveGameDrawing.Spot, state: LiveGameArtState) {
+  // the size of the letters comes from the tile, as in a logo: the row's text says the names and grows with the viewer's text size.
+  val density = LocalDensity.current
+  val letters = with(density) { (spot.tall * 0.5f).dp.toSp() }
+  // white letters can reach into the yellow between the two sides.
+  val shadow = if (half.ink.red < 128) null else with(density) {
+    Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, (spot.tall * 0.02f).dp.toPx()), (spot.tall * 0.1f).dp.toPx())
+  }
+  val room = (spot.tall * 1.4f).dp
+  Box(Modifier.offset(spot.x.dp - room / 2, spot.y.dp - room / 2).size(room).graphicsLayer { alpha = state.reveal.value }, contentAlignment = Alignment.Center) {
+    Text(
+      half.code,
+      style = TextStyle(fontFamily = SunghyunSans, fontWeight = NavigatorFace.bold.weight, fontSize = letters, shadow = shadow),
+      color = half.ink.toColor(), maxLines = 1, softWrap = false,
+    )
   }
 }
 
@@ -162,11 +187,13 @@ private fun rememberLiveGameArt(key: LiveGameArtStore.Key): LiveGameArtState {
  * crests are in the disk cache with every other picture from the web.
  */
 internal object LiveGameArtStore {
-  data class Key(val tile: MatchupTile, val width: Int, val height: Int)
+  /** The colors without the crests. They are the same at every size. */
+  data class Ground(val tile: MatchupTile, val shape: MatchupGround.Shape, val isDark: Boolean)
+
+  data class Key(val ground: Ground, val width: Int, val height: Int, val grain: Int)
 
   class Art(
-    /** Null when neither crest is there. */
-    val image: ImageBitmap?,
+    val image: ImageBitmap,
     /** The sides without a crest. */
     val missing: List<Boolean>,
   ) {
@@ -178,10 +205,15 @@ internal object LiveGameArtStore {
   private val cache = object : LruCache<Key, Art>(MEMORY) {
     override fun sizeOf(key: Key, value: Art): Int = key.width * key.height * 4
   }
+  private val grounds = LruCache<Ground, ImageBitmap>(60)
   private val inFlight = HashMap<Key, Deferred<Art>>()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   fun cached(key: Key): Art? = cache.get(key)
+
+  // it is small and only a formula, so it is made at once, in the row's first frame.
+  fun ground(ground: Ground): ImageBitmap = grounds.get(ground)
+    ?: LiveGameDrawing.ground(MatchupGround(ground.tile, ground.shape, ground.isDark)).asImageBitmap().also { grounds.put(ground, it) }
 
   /** Rows that ask for the same art share the work, on the main thread's own list. */
   suspend fun art(key: Key): Art {
@@ -195,16 +227,15 @@ internal object LiveGameArtStore {
   }
 
   private suspend fun make(key: Key): Art = coroutineScope {
-    val halves = listOf(key.tile.leading, key.tile.trailing)
+    val halves = listOf(key.ground.tile.leading, key.ground.tile.trailing)
     // the decoded files do not stay: only the finished art is on screen.
     val pictures = halves.map { half -> async { half.icon?.let { LiveLogoTiles.shared?.load(it) } } }.awaitAll()
     withContext(Dispatchers.Default) {
       val crests = pictures.map { it?.let(LiveGameDrawing.Crest::of) }
-      val missing = crests.map { it == null }
-      if (false !in missing || key.width <= 0 || key.height <= 0) return@withContext Art(null, listOf(true, true))
-      val image = LiveGameDrawing.image(key.tile, crests, key.width, key.height)
+      val (tile, shape, isDark) = key.ground
+      val image = LiveGameDrawing.image(tile, shape, isDark, crests, key.width.coerceAtLeast(1), key.height.coerceAtLeast(1), key.grain)
       image.prepareToDraw()
-      Art(image.asImageBitmap(), missing)
+      Art(image.asImageBitmap(), missing = crests.map { it == null })
     }
   }
 }
