@@ -168,7 +168,11 @@ extension Color {
 enum LiveTime {
     static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
-    static func range(_ program: LiveProgram) -> String { (program.start..<program.end).formatted(.interval.hour().minute()) }
+    static func range(_ program: LiveProgram) -> String {
+        // past midnight the system's own form has both dates, and the day is already on the line over it.
+        guard Calendar.current.isDate(program.start, inSameDayAs: program.end) else { return "\(clock(program.start))–\(clock(program.end))" }
+        return (program.start..<program.end).formatted(.interval.hour().minute())
+    }
 
     /// "9:00 PM", with "Tomorrow" before it after midnight.
     static func start(_ program: LiveProgram) -> String { start(program.start) }
