@@ -105,7 +105,9 @@ Haze cannot sample the player's video, because the video draws through a `Surfac
 
 Pushed pages open above the tabs and cover the tab bar. They use Material Shared Axis Z (280ms) and shrink with predictive back on Android 14 and later.
 
-Every predictive back uses the same motion as a title page. The surface shrinks and moves with the finger over the still surface behind it. When back completes, it is thrown off the edge from its last frame. To give a new surface this motion, wrap it in `PredictiveBackContent` (or `PredictiveBackPose`), call `LeavingPages.attach` on its preview, and draw `LeavingPages.Overlay` above it. The stream page and the phone filter pane do this. Sheets keep Material's sheet shrink.
+Every predictive back uses the same motion as a title page. The surface shrinks and moves with the finger over the still surface behind it. When back completes, it is thrown off the edge from its last frame. To give a new surface this motion, wrap it in `PredictiveBackContent` (or `PredictiveBackPose`), call `LeavingPages.attach` on its preview, and draw `LeavingPages.Overlay` above it. The stream page and the phone filter pane do this.
+
+Sheets and drawers use `PanelBack` and `PanelBackHandler` instead. The panel and its content shrink together as one object, then the panel closes by its own edge: a sheet down, a drawer to the side. `FloatingSheet`, `FloatingDrawer` and `PlayerDrawer` already do this.
 
 Tab screens must keep their last row clear of the floating tab bar:
 

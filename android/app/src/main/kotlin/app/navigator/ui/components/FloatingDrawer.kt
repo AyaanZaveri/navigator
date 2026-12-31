@@ -1,9 +1,6 @@
 package app.navigator.ui.components
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animate
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -55,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
 /** Values for [FloatingDrawer], from the player's side drawer. */
@@ -132,8 +126,7 @@ private fun DrawerScaffold(
     val offset = remember { Animatable(if (reduceMotion) 0f else travel) }
     // reduce motion fades the panel in place instead.
     val fade = remember { Animatable(if (reduceMotion) 0f else 1f) }
-    // the back gesture's share, 0 to 1.
-    var backProgress by remember { mutableFloatStateOf(0f) }
+    val back = remember { PanelBack() }
     var closing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -157,16 +150,7 @@ private fun DrawerScaffold(
     val dismiss: () -> Unit = { close(null) }
 
     // back previews the close with a small shrink toward the edge; letting go finishes it.
-    PredictiveBackHandler(enabled = !closing) { progress ->
-      try {
-        progress.collect { event -> backProgress = if (reduceMotion) 0f else BackEasing.transform(event.progress) }
-        dismiss()
-      } catch (cancel: CancellationException) {
-        // this coroutine is cancelled, so the return to full size runs in the drawer's scope.
-        scope.launch { animate(backProgress, 0f, animationSpec = Motion.easeOut(200)) { value, _ -> backProgress = value } }
-        throw cancel
-      }
-    }
+    PanelBackHandler(back, enabled = !closing, onBack = dismiss)
 
     // clear, not dimmed. it takes the tap outside.
     Box(
@@ -192,11 +176,8 @@ private fun DrawerScaffold(
         .width(width)
         .fillMaxHeight()
         .graphicsLayer {
-          translationX = sign * (offset.value + backProgress * BackShift.toPx())
-          transformOrigin = TransformOrigin(if (rtl) 0f else 1f, 0.5f)
-          val shrink = 1f - BackShrink * backProgress
-          scaleX = shrink
-          scaleY = shrink
+          translationX = sign * offset.value
+          shrinkTowardTrailingEdge(back, rtl)
         }
         // the shadow fades on its own, because a layer below full opacity would cut it off at the panel's edge.
         .outsetShadow(FloatingDrawerDefaults.CornerRadius, blur = ShadowSigma * 2, offsetY = ShadowOffsetY, color = ShadowColor, alpha = { fade.value })
@@ -243,10 +224,6 @@ private const val FadeOutMillis = 150
 /** A swipe past this share of the width closes the drawer, or a fling faster than [DismissVelocity]. */
 private const val DismissShare = 0.28f
 private val DismissVelocity = 650.dp
-
-private val BackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-private val BackShift = 16.dp
-private const val BackShrink = 0.06f
 
 /**
  * The swift panel's own shadow. It is wider and stronger than [GlassShadow], because nothing dims the page around

@@ -144,7 +144,7 @@ class FloatingSheetMathTest {
   }
 
   @Test
-  fun `predictive back shrinks by Material's distances`() {
+  fun `predictive back narrows the sheet by up to its shrink`() {
     assertEquals(1f, FloatingSheetMath.backScale(400f, 0f, 48f))
     assertEquals(1f - 48f / 400f, FloatingSheetMath.backScale(400f, 1f, 48f), 0.0001f)
     assertEquals(1f - 24f / 400f, FloatingSheetMath.backScale(400f, 0.5f, 48f), 0.0001f)

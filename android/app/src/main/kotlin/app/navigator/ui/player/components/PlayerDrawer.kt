@@ -3,7 +3,6 @@ package app.navigator.ui.player.components
 import android.os.Build
 import android.view.RoundedCorner
 import android.view.View
-import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
@@ -88,8 +87,11 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.GlassShadow
+import app.navigator.ui.components.PanelBack
+import app.navigator.ui.components.PanelBackHandler
 import app.navigator.ui.components.ProgressCapsule
 import app.navigator.ui.components.ProgressCapsuleGap
+import app.navigator.ui.components.shrinkTowardTrailingEdge
 import app.navigator.ui.streams.StreamFormatLogo
 import app.navigator.ui.streams.hasStreamFormatLogo
 import app.navigator.ui.theme.Motion
@@ -153,7 +155,8 @@ val LocalPlayerDrawerSizes = staticCompositionLocalOf { PlayerDrawerSizes.compac
  * cannot.
  *
  * Tap outside, swipe right, system Back or the TalkBack dismiss element
- * closes it: it animates out, then calls [onDismiss]. With reduce motion it
+ * closes it: it animates out, then calls [onDismiss]. The back gesture first
+ * shrinks it a little toward its edge, as [PanelBack] does for every drawer. With reduce motion it
  * fades instead of sliding.
  */
 @Composable
@@ -200,7 +203,9 @@ fun PlayerDrawer(
     }
   }
   val dismiss: () -> Unit = { close(null) }
-  BackHandler(enabled = !closing, onBack = dismiss)
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val back = remember { PanelBack() }
+  PanelBackHandler(back, enabled = !closing, onBack = dismiss)
 
   val dismissLabel = stringResource(R.string.player_drawer_dismiss, title)
   Box(modifier.fillMaxSize()) {
@@ -234,7 +239,10 @@ fun PlayerDrawer(
         .width(width)
         .fillMaxHeight()
         .offset { IntOffset(offset.value.roundToInt(), 0) }
-        .graphicsLayer { if (reduceMotion) alpha = dim }
+        .graphicsLayer {
+          if (reduceMotion) alpha = dim
+          shrinkTowardTrailingEdge(back, rtl)
+        }
         .draggable(
           state = rememberDraggableState { delta ->
             if (!closing) {

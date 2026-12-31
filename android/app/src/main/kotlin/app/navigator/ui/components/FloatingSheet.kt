@@ -1,8 +1,6 @@
 package app.navigator.ui.components
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,7 +69,6 @@ import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -113,7 +110,7 @@ class FloatingSheetState internal constructor() {
   internal var stretch by mutableFloatStateOf(0f)
   // reduce motion fades the sheet in and out instead of sliding it the whole way.
   internal var visibility by mutableFloatStateOf(1f)
-  internal var backProgress by mutableFloatStateOf(0f)
+  internal val back = PanelBack()
   internal var height by mutableFloatStateOf(0f)
   internal var bottomGap by mutableFloatStateOf(0f)
   internal var closing by mutableStateOf(false)
@@ -151,14 +148,7 @@ class FloatingSheetState internal constructor() {
     job = null
     animating = false
     closing = false
-    backProgress = 0f
-  }
-
-  /** A predictive back gesture was abandoned: grow back to full size. */
-  internal fun cancelBack() {
-    scope.launch {
-      animate(backProgress, 0f, animationSpec = Motion.easeOut(200)) { value, _ -> backProgress = value }
-    }
+    back.reset()
   }
 
   /** Moves the sheet by a finger [delta] and returns the part it used. */
@@ -370,19 +360,8 @@ private fun SheetScaffold(
   val handleLabel = stringResource(R.string.sheet_drag_handle)
   val shape = RoundedCornerShape(FloatingSheetDefaults.CornerRadius)
 
-  // back previews the close with Material's sheet shrink; letting go finishes it.
-  PredictiveBackHandler(enabled = !state.closing) { progress ->
-    try {
-      progress.collect { event ->
-        state.backProgress = if (state.reduceMotion) 0f else PredictiveBackEasing.transform(event.progress)
-      }
-      state.dismiss()
-    } catch (cancel: CancellationException) {
-      // this coroutine is cancelled, so the return to full size runs in the sheet's scope.
-      state.cancelBack()
-      throw cancel
-    }
-  }
+  // back previews the close by shrinking the sheet; letting go finishes it.
+  PanelBackHandler(state.back, enabled = !state.closing) { state.dismiss() }
 
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -441,11 +420,12 @@ private fun SheetScaffold(
         .heightIn(max = frame.maxHeight.dp)
         .onSizeChanged { state.height = it.height.toFloat() }
         .graphicsLayer {
-          val scaleBackX = FloatingSheetMath.backScale(size.width, state.backProgress, BackShrinkX.toPx())
-          val scaleBackY = FloatingSheetMath.backScale(size.height, state.backProgress, BackShrinkY.toPx())
+          // one scale for both sides. material shortens a sheet by only 24dp, which suits a sheet that runs off
+          // the screen's foot; on this detached one the rows shrank and the panel around them did not.
+          val shrink = FloatingSheetMath.backScale(size.width, state.back.progress, BackShrink.toPx())
           transformOrigin = TransformOrigin(0.5f, 1f)
-          scaleX = scaleBackX
-          scaleY = scaleBackY * FloatingSheetMath.stretchScale(size.height, state.stretch)
+          scaleX = shrink
+          scaleY = shrink * FloatingSheetMath.stretchScale(size.height, state.stretch)
           translationY = state.offset + (1f - state.visibility) * state.reducedSlide
           alpha = if (state.reduceMotion) state.visibility else 1f
         }
@@ -470,14 +450,11 @@ private fun SheetScaffold(
           }
         },
     ) {
-      // the content keeps its proportions while the surface stretches or shrinks.
+      // the content keeps its proportions while a pull stretches the surface. the back shrink scales both as one.
       Column(
         Modifier.graphicsLayer {
-          val scaleBackX = FloatingSheetMath.backScale(size.width, state.backProgress, BackShrinkX.toPx())
-          val sheetScaleY = FloatingSheetMath.backScale(state.height, state.backProgress, BackShrinkY.toPx()) *
-            FloatingSheetMath.stretchScale(state.height, state.stretch)
           transformOrigin = TransformOrigin(0.5f, 0f)
-          scaleY = if (sheetScaleY > 0f) scaleBackX / sheetScaleY else 1f
+          scaleY = 1f / FloatingSheetMath.stretchScale(state.height, state.stretch)
         },
       ) {
         DragHandle(
@@ -543,12 +520,8 @@ private class SheetScrollConnection(private val state: FloatingSheetState) : Nes
   }
 }
 
-/** Material's predictive back easing for sheets. */
-private val PredictiveBackEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-
-/** Material's predictive back shrink: up to 48dp narrower and 24dp shorter. */
-private val BackShrinkX = 48.dp
-private val BackShrinkY = 24.dp
+/** The back gesture makes the sheet up to 48dp narrower, as Material's does, and shorter by the same share. */
+private val BackShrink = 48.dp
 
 /** The furthest a pull up can stretch the sheet; the band makes each pixel harder to gain. */
 private val StretchLimit = 56.dp

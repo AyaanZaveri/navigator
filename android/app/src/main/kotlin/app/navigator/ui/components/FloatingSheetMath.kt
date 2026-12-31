@@ -209,8 +209,8 @@ internal object FloatingSheetMath {
   }
 
   /**
-   * The horizontal scale during a predictive back gesture, as Material's
-   * sheet: it narrows by up to [maxShrink] pixels at full [progress].
+   * The scale of the whole sheet during a predictive back gesture: a width
+   * of [size] narrows by up to [maxShrink] pixels at full [progress].
    */
   fun backScale(size: Float, progress: Float, maxShrink: Float): Float {
     if (size <= 0f || maxShrink <= 0f) return 1f
