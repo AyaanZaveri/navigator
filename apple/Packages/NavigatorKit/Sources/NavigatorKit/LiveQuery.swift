@@ -74,6 +74,14 @@ struct LiveQuery: Sendable {
         return words.filter { !$0.isEmpty }
     }
 
+    /// One letter more, less or different: "takers" and "lakers". Not when one is the start of the other, as "laker" is.
+    static func isOneLetterOff(_ one: [UInt16], _ other: [UInt16]) -> Bool {
+        let short = min(one.count, other.count), long = max(one.count, other.count)
+        let start = zip(one, other).prefix { $0 == $1 }.count
+        guard long - short <= 1, start < short else { return false }
+        return start + zip(one.reversed(), other.reversed()).prefix { $0 == $1 }.count >= long - 1
+    }
+
     // MARK: Fit
 
     func fit(_ text: String, inside: Bool = false) -> Fit? {

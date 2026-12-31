@@ -90,6 +90,22 @@ struct MetadataDataTests {
         #expect(facts[3] == nil)
     }
 
+    @Test func titlesOneLetterOffGoLast() {
+        func titles(_ names: [String]) -> [CatalogEntry] { names.map { CatalogEntry(title: CatalogTitle(id: $0, kind: .movie, name: $0)) } }
+        func order(_ term: String, _ names: [String]) -> [String] { SearchResults(term: term, movies: titles(names)).all.map(\.title.name) }
+        #expect(order("lakers", ["Takers", "Winning Time: The Rise of the Lakers Dynasty", "The Lakes", "Access Sportsnet: Los Angeles", "Laker Girls"])
+            == ["Winning Time: The Rise of the Lakers Dynasty", "Access Sportsnet: Los Angeles", "Laker Girls", "Takers", "The Lakes"])
+        // a typing mistake, a name in another language and a name with a hyphen keep the catalog's order.
+        #expect(order("incepton", ["Inception", "Interception"]) == ["Inception", "Interception"])
+        #expect(order("la casa de papel", ["Money Heist", "La Casa de Papel: The Story"]) == ["Money Heist", "La Casa de Papel: The Story"])
+        #expect(order("spiderman", ["Spider-Man: No Way Home", "Spiderman Fan Film"]) == ["Spider-Man: No Way Home", "Spiderman Fan Film"])
+        #expect(order("aliens", ["Alien", "Aliens in the Attic"]) == ["Alien", "Aliens in the Attic"])
+
+        #expect(SearchResults(term: "dune part two", movies: titles(["Dune: Part Two"])).hasNamesake)
+        #expect(!SearchResults(term: "dune", movies: titles(["Dune: Part Two"])).hasNamesake)
+        #expect(!SearchResults(term: "").hasNamesake)
+    }
+
     @Test func searchListsLibraryTitlesFirstAndSortsExactCompatibilityNormalizedTitlesFirst() {
         let index = JellyfinLibraryIndex(movies: ["tt1": "movie"], series: ["tt3": "show"])
         let movies = [CatalogTitle(id: "tt1", kind: .movie, name: "Zulu"), CatalogTitle(id: "tt2", kind: .movie, name: "Ｆ１")]

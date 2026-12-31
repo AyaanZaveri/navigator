@@ -123,6 +123,25 @@ class MetadataDataTests {
   }
 
   @Test
+  fun `titles one letter off go last`() {
+    fun titles(vararg names: String) = names.map { CatalogEntry(CatalogTitle(id = it, kind = CatalogKind.movie, name = it)) }
+    fun order(term: String, vararg names: String) = SearchResults(term = term, movies = titles(*names)).all.map { it.title.name }
+    assertEquals(
+      listOf("Winning Time: The Rise of the Lakers Dynasty", "Access Sportsnet: Los Angeles", "Laker Girls", "Takers", "The Lakes"),
+      order("lakers", "Takers", "Winning Time: The Rise of the Lakers Dynasty", "The Lakes", "Access Sportsnet: Los Angeles", "Laker Girls"),
+    )
+    // a typing mistake, a name in another language and a name with a hyphen keep the catalog's order.
+    assertEquals(listOf("Inception", "Interception"), order("incepton", "Inception", "Interception"))
+    assertEquals(listOf("Money Heist", "La Casa de Papel: The Story"), order("la casa de papel", "Money Heist", "La Casa de Papel: The Story"))
+    assertEquals(listOf("Spider-Man: No Way Home", "Spiderman Fan Film"), order("spiderman", "Spider-Man: No Way Home", "Spiderman Fan Film"))
+    assertEquals(listOf("Alien", "Aliens in the Attic"), order("aliens", "Alien", "Aliens in the Attic"))
+
+    assertTrue(SearchResults(term = "dune part two", movies = titles("Dune: Part Two")).hasNamesake)
+    assertFalse(SearchResults(term = "dune", movies = titles("Dune: Part Two")).hasNamesake)
+    assertFalse(SearchResults(term = "").hasNamesake)
+  }
+
+  @Test
   fun `search lists library titles first and sorts exact compatibility normalized titles first`() {
     val index = JellyfinLibraryIndex(movies = mapOf("tt1" to jf("movie")), series = mapOf("tt3" to jf("show")))
     val movies = listOf(CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Zulu"), CatalogTitle(id = "tt2", kind = CatalogKind.movie, name = "Ｆ１"))

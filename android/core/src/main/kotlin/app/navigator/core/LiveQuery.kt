@@ -162,6 +162,18 @@ internal class LiveQuery private constructor(private val spellings: List<Spellin
       return if (isSame) null else other
     }
 
+    /** One letter more, less or different: "takers" and "lakers". Not when one is the start of the other, as "laker" is. */
+    fun isOneLetterOff(one: IntArray, other: IntArray): Boolean {
+      val short = minOf(one.size, other.size)
+      val long = maxOf(one.size, other.size)
+      var start = 0
+      while (start < short && one[start] == other[start]) start++
+      if (long - short > 1 || start == short) return false
+      var end = 0
+      while (end < short && one[one.size - 1 - end] == other[other.size - 1 - end]) end++
+      return start + end >= long - 1
+    }
+
     fun words(text: String): List<IntArray> {
       val bytes = text.encodeToByteArray()
       val words = ArrayList<IntArray>()

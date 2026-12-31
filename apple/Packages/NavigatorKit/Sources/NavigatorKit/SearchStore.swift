@@ -12,6 +12,8 @@ public enum SearchFilter: String, CaseIterable, Codable, Sendable {
 public struct SearchResults: Equatable, Sendable {
     public let term: String
     public let all: [CatalogEntry]
+    /// A title is called what the viewer typed.
+    public let hasNamesake: Bool
     public var movieCount: Int { all.count { $0.title.kind == .movie } }
     public var seriesCount: Int { all.count { $0.title.kind == .series } }
 
@@ -19,18 +21,32 @@ public struct SearchResults: Equatable, Sendable {
         self.term = term
         let normalized = Self.normalized(term)
         let mixed = interleave(movies, series)
+        let query = LiveQuery(term)
+        hasNamesake = query.map { query in mixed.contains { query.fit($0.title.name) == .exact } } ?? false
         // library titles lead: on a Jellyfin client, Search is mostly for
         // finding your own titles. Exact name matches lead within each group.
         // a catalog title with no poster is mostly an obscure entry, so it goes last.
         func postersFirst(_ entries: [CatalogEntry]) -> [CatalogEntry] {
             entries.filter { $0.title.hasPoster } + entries.filter { !$0.title.hasPoster }
         }
+        // a catalog also answers with names that are one letter off: "lakers" finds Takers. they go behind the titles that
+        // have the word. a search with no such title can be a typing mistake, so there the catalog's order stays.
+        let hasWord = query.map { query in mixed.contains { query.fit($0.title.name) != nil } } ?? false
+        let typed = LiveQuery.words(term).filter { $0.count >= 5 }
+        func isLookalike(_ entry: CatalogEntry) -> Bool {
+            guard hasWord, query?.fit(entry.title.name) == nil else { return false }
+            return LiveQuery.words(entry.title.name).contains { word in typed.contains { LiveQuery.isOneLetterOff($0, word) } }
+        }
+        func lookalikesLast(_ entries: [CatalogEntry]) -> [CatalogEntry] {
+            entries.filter { !isLookalike($0) } + entries.filter(isLookalike)
+        }
         func exactFirst(_ entries: [CatalogEntry]) -> [CatalogEntry] {
             guard !normalized.isEmpty else { return entries }
             return entries.filter { Self.normalized($0.title.name) == normalized }
                 + entries.filter { Self.normalized($0.title.name) != normalized }
         }
-        all = exactFirst(mixed.filter { $0.libraryItemID != nil }) + exactFirst(postersFirst(mixed.filter { $0.libraryItemID == nil }))
+        all = exactFirst(lookalikesLast(mixed.filter { $0.libraryItemID != nil }))
+            + exactFirst(lookalikesLast(postersFirst(mixed.filter { $0.libraryItemID == nil })))
     }
 
     public func items(for filter: SearchFilter) -> [CatalogEntry] {
@@ -187,8 +203,8 @@ public final class SearchStore {
         error = nil
         partial = [:]
         let term = query.nonBlank ?? ""
-        // a viewer who looks for a channel types on in the same filter.
-        if filter != .live || term.isEmpty { filter = .all }
+        // the filter stays on screen while the viewer types, so it keeps its choice until the field is empty.
+        if term.isEmpty { filter = .all }
         results = SearchResults(term: term)
         isSearching = !term.isEmpty
         phase = term.isEmpty ? .idle : .loading

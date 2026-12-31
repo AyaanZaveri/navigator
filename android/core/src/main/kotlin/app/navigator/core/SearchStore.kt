@@ -49,21 +49,35 @@ public class SearchResults(
 ) {
   public val all: List<CatalogEntry>
 
+  /** A title is called what the viewer typed. */
+  public val hasNamesake: Boolean
+
   init {
     val target = normalized(term)
     val mixed = interleave(movies, series)
+    val query = LiveQuery(term)
+    val fits = mixed.map { query?.fit(it.title.name) }
+    hasNamesake = LiveQuery.Fit.exact in fits
     // library titles lead: on a jellyfin client, search is mostly for
     // finding your own titles. exact name matches lead within each group.
     // a catalog title with no poster is mostly an obscure entry, so it goes last.
     fun postersFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
       entries.filter { it.title.hasPoster } + entries.filter { !it.title.hasPoster }
+    // a catalog also answers with names that are one letter off: "lakers" finds Takers. they go behind the titles that
+    // have the word. a search with no such title can be a typing mistake, so there the catalog's order stays.
+    val hasWord = fits.any { it != null }
+    val typed = LiveQuery.words(term).filter { it.size >= 5 }
+    fun isLookalike(entry: CatalogEntry): Boolean = hasWord && query?.fit(entry.title.name) == null &&
+      LiveQuery.words(entry.title.name).any { word -> typed.any { LiveQuery.isOneLetterOff(it, word) } }
+    fun lookalikesLast(entries: List<CatalogEntry>): List<CatalogEntry> = entries.sortedBy(::isLookalike)
     fun exactFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
       if (target.isEmpty()) {
         entries
       } else {
         entries.filter { normalized(it.title.name) == target } + entries.filter { normalized(it.title.name) != target }
       }
-    all = exactFirst(mixed.filter { it.libraryItemID != null }) + exactFirst(postersFirst(mixed.filter { it.libraryItemID == null }))
+    all = exactFirst(lookalikesLast(mixed.filter { it.libraryItemID != null })) +
+      exactFirst(lookalikesLast(postersFirst(mixed.filter { it.libraryItemID == null })))
   }
 
   public val movieCount: Int get() = all.count { it.title.kind == CatalogKind.movie }
@@ -283,8 +297,8 @@ public class SearchStore {
     _error.value = null
     partial = emptyMap()
     val term = query.nonBlank ?: ""
-    // a viewer who looks for a channel types on in the same filter.
-    if (_filter.value != SearchFilter.live || term.isEmpty()) _filter.value = SearchFilter.all
+    // the filter stays on screen while the viewer types, so it keeps its choice until the field is empty.
+    if (term.isEmpty()) _filter.value = SearchFilter.all
     _results.value = SearchResults(term = term)
     _isSearching.value = term.isNotEmpty()
     _phase.value = if (term.isEmpty()) Phase.idle else Phase.loading
