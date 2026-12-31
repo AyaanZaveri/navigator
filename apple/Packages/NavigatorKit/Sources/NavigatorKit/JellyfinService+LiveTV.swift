@@ -177,7 +177,7 @@ extension JellyfinService: LiveTVSource {
 
     /// The channel list's filter for a group.
     // a server splits the names it gets at each "|", so a group called
-    // "24/7 | A-D" is only found by its ID. The last group opens at launch,
+    // "24/7 | E-H" is only found by its ID. The last group opens at launch,
     // before the list of groups has come, so the ID may need its own request.
     private func filter(for group: LiveChannelGroup) async throws -> [(String, String?)] {
         guard case let .named(name) = group, name.contains("|") else { return group.query }

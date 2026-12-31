@@ -8,16 +8,11 @@ import Observation
 @Observable
 public final class LiveSearchStore {
     /// Each channel on its own. A search in the guide needs them all.
-    private(set) var found = LiveSearchResults() {
-        didSet {
-            results = found.grouped(now: clock())
-            changed?()
-        }
-    }
+    private(set) var found = LiveSearchResults()
     /// What Search shows: a game is one row, however many channels have it.
     public private(set) var results = LiveSearchResults()
     /// Nothing was found, but not every channel is known yet and the server has not answered.
-    public private(set) var isWaiting = false { didSet { changed?() } }
+    public private(set) var isWaiting = false
     /// Something came for a search that had nothing, after the page had settled.
     public private(set) var isLate = false
 
@@ -45,7 +40,8 @@ public final class LiveSearchStore {
     /// Searches until its task ends: more can come while the index loads.
     func search(_ term: String, hidden: Set<String>, favorites: Set<String>, now: @escaping @Sendable () -> Date = { .now }) async {
         guard let term = term.nonBlank else {
-            (found, isWaiting, isLate) = (LiveSearchResults(), false, false)
+            (found, results, isWaiting, isLate) = (LiveSearchResults(), LiveSearchResults(), false, false)
+            changed?()
             return
         }
         clock = now
@@ -54,27 +50,35 @@ public final class LiveSearchStore {
         let changes = await index.changes()
         await index.prepare(forSearch: true)
         let known = await index.search(term, hidden: hidden, favorites: favorites, now: now()), isWhole = await index.isComplete
-        guard !Task.isCancelled else { return }
-        found = known.adding(before.current(at: now()))
-        isLate = false
-        isWaiting = found.isEmpty && !isWhole
+        let first = known.adding(before.current(at: now()))
+        await show(first, isWaiting: first.isEmpty && !isWhole, isLate: false)
         guard (try? await Task.sleep(for: settle)) != nil else { return }
         async let channels = Self.find(LiveTVModel.spellings(of: term), in: source)
         async let programs = source.searchLivePrograms(term)
         let answer = await index.results(term, channels: (try? channels) ?? [], programs: (try? programs) ?? [], hidden: hidden, favorites: favorites, now: now())
-        guard !Task.isCancelled else { return }
+        let all = found.adding(answer)
         // a row that opens over the titles now would push them down, so it stays out of their way.
-        isLate = isWhole && found.isEmpty
-        found = found.adding(answer)
-        if found.isEmpty { isLate = true }
-        isWaiting = false
+        await show(all, isWaiting: false, isLate: all.isEmpty || (isWhole && found.isEmpty))
+        guard !Task.isCancelled else { return }
         await addPrograms(now: now())
         for await _ in changes {
             let more = await index.search(term, hidden: hidden, favorites: favorites, now: now())
+            await show(found.adding(more), isWaiting: isWaiting, isLate: isLate)
             guard !Task.isCancelled else { return }
-            found = found.adding(more)
         }
     }
+
+    /// Shows an answer, unless the viewer typed on.
+    // "nfl" has hundreds of rows to put together, and the keyboard would stop for it on the main thread.
+    private func show(_ next: LiveSearchResults, isWaiting: Bool, isLate: Bool) async {
+        let rows = await Self.rows(of: next, now: clock())
+        guard !Task.isCancelled else { return }
+        (found, results, self.isWaiting, self.isLate) = (next, rows, isWaiting, isLate)
+        changed?()
+    }
+
+    @concurrent
+    private static func rows(of found: LiveSearchResults, now: Date) async -> LiveSearchResults { found.grouped(now: now) }
 
     /// Asks the server what is on, for the channels that the index knows nothing about.
     private func addPrograms(now: Date) async {
@@ -86,7 +90,7 @@ public final class LiveSearchStore {
         for place in known.channels.indices {
             if let program = airing[known.channels[place].channel.id] { known.channels[place].channel.current = program }
         }
-        found = known
+        await show(known, isWaiting: isWaiting, isLate: isLate)
     }
 
     /// The answers to some searches, in order.

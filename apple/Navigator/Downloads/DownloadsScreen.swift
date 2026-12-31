@@ -34,10 +34,6 @@ struct DownloadsScreen: View {
                 }
             }
         }
-        .toolbar {
-            // ipad hides the bar; the pill goes on the tab bar's row below.
-            if sizeClass != .regular { AccountToolbarItem() }
-        }
         .tabBarRowControls { AccountPill() }
         .tabRootTitle("Downloads")
         .sheet(isPresented: $showsSignIn) {

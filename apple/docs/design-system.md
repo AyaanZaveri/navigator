@@ -448,8 +448,11 @@ iOS 26; the custom floating pill is Android only. The system `TabView` is
 that same bar. It becomes the top tab bar on iPad and Apple TV.
 `.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
 
-Library, Live TV, Downloads and Search share `tabRootTitle`. A phone uses
-`AccountToolbarItem` and leaves 12 points above the first controls.
+Library, Live TV, Downloads and Search share `tabRootTitle`. No page in a
+tab shows the system navigation bar: when a title page is dragged away, iOS
+brings the bar of the page under it back at once, over the page in hand.
+Give a page its buttons with `tabBarRowControls`. A phone has them on a
+44-point row beside the title and leaves 12 points above the first controls.
 On regular-width iPad windows, the selected tab identifies the page.
 Keep the heading for VoiceOver. Center the buttons on the tab row.
 Anchor the account pill to the trailing edge of the grid. Leave 12 points
@@ -496,8 +499,8 @@ titles come first and the rows are under them.
 
 A `LiveSearchRow` is a 112 by 63 logo tile with the name that fits the search.
 That is the program's name, or the channel's when the viewer typed a channel.
-The second line starts with the time: "On until 4:45 PM · beIN SPORTS 1" for
-what is on, and "9:00 PM · beIN SPORTS 1" for what comes later. The rows are the
+The second line starts with the time: "On until 4:45 PM · VORN 1" for
+what is on, and "9:00 PM · VORN 1" for what comes later. The rows are the
 channels of that name, what is on now, the next program, then other channels. A
 channel with "No Game Today" comes last. "Show all 25" in the header opens the
 Live TV filter, which has the same rows. Channels with the same name and logo

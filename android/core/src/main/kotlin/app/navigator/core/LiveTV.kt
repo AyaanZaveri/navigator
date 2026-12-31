@@ -16,7 +16,7 @@ public data class LiveChannel(
   val id: String,
   /** What the app calls it. */
   val name: String,
-  /** The provider's own name for it, with its marks: "CA | Cable Pulse 24 (CP24) [HD]". */
+  /** The provider's own name for it, with its marks: "CA | Maple Pulse 31 (MP31) [HD]". */
   val serverName: String,
   /** The server's name without the marks. */
   internal val plainName: String,
@@ -89,7 +89,7 @@ public data class LiveChannel(
   /** Whether anything knows what is on it, so a title without a program is only late. */
   public val hasSchedule: Boolean get() = listing != null || versions.any { it.hasGuide }
 
-  /** Both names of a feed for one event, as in "NHL 05: 10pm Maple Leafs @ Kings". */
+  /** Both names of a feed for one event, as in "NHL 11: 10pm Red Wings @ Kings". */
   public data class Event(val feed: String, val name: String)
 
   public val event: Event?
@@ -103,15 +103,27 @@ public data class LiveChannel(
   /** The country in the server's name for it, as the viewer calls it. Null for a channel from home. */
   public val country: String? get() = country(Locale.getDefault())
 
-  /** Its name beside another channel with the same one: "ESPN · Spain". */
+  /** Its name beside another channel with the same one: "VORN · Spain". */
   public val nameWithCountry: String get() = country?.let { "$name · $it" } ?: name
+
+  /** It is known to be another country's. */
+  internal fun isAbroad(home: Locale): Boolean {
+    val slash = if (identity.startsWith("id:")) -1 else identity.indexOf('/')
+    return slash > 0 && region(identity.substring(0, slash)) != home.country
+  }
+
+  private fun region(code: String): String = when (code) {
+    "uk" -> "GB"
+    "car" -> "029"
+    "lam" -> "419"
+    else -> code.uppercase(Locale.ROOT)
+  }
 
   internal fun country(locale: Locale): String? {
     if (identity.startsWith("id:")) return null
     val slash = identity.indexOf('/')
     if (slash < 0) return null
-    val code = identity.substring(0, slash)
-    val region = mapOf("uk" to "GB", "car" to "029", "lam" to "419")[code] ?: code.uppercase(Locale.ROOT)
+    val region = region(identity.substring(0, slash))
     if (region == locale.country) return null
     return Locale("", region).getDisplayCountry(locale).takeIf { it.isNotEmpty() && it != region }
   }
@@ -157,7 +169,7 @@ internal class LiveChannelMerger(channels: List<LiveChannel> = emptyList()) {
       if (!ids.add(copy.id)) continue
       var row = _rows[place]
       row = row.copy(copies = row.copies + copy, logo = row.logo ?: copy.logo)
-      // one provider writes "DISCOVERY LIFE" and the next "Discovery Life".
+      // one provider writes "HARBOR LIFE" and the next "Harbor Life".
       if (row.listing == null && (copy.listing != null || (shouts(row.name) && !shouts(copy.name)))) {
         row = row.copy(listing = copy.listing, name = copy.name)
       }

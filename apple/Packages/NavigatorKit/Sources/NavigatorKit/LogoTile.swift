@@ -24,20 +24,16 @@ public struct LogoTile: Codable, Equatable, Sendable {
     }
 
     /// A white mark can get its color from a version that only appears in another group.
-    public struct SharedColors {
-        private struct Key: Hashable {
-            let source: ChannelLogoSource
-            let identity: String
-            let url: URL
-        }
-        private var colors: [Key: RGB] = [:]
+    // kept between launches, or a channel is gray in search until the guide has shown it.
+    public struct SharedColors: Codable, Equatable, Sendable {
+        private var colors: [String: RGB] = [:]
 
         public init() {}
 
         /// Keep the first readable color for this exact artwork. Never share the provider's image or stream.
         public mutating func resolve(_ tile: LogoTile, channel: LiveChannel, source: ChannelLogoSource, url: URL?) -> LogoTile {
             guard tile.isWhite, source != .server, let url, !channel.identity.hasPrefix("id:") else { return tile }
-            let key = Key(source: source, identity: channel.identity, url: url)
+            let key = [source.rawValue, channel.identity, url.absoluteString].joined(separator: "\n")
             if let known = colors[key] {
                 var result = tile
                 result.color = known
@@ -48,6 +44,9 @@ public struct LogoTile: Codable, Equatable, Sendable {
             }
             return tile
         }
+
+        /// Adds the colors of an earlier launch. A color of this one stays, since it is on screen.
+        public mutating func add(_ saved: SharedColors) { colors.merge(saved.colors) { own, _ in own } }
     }
 
     /// Which rule decided.

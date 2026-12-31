@@ -25,7 +25,7 @@ struct LiveQuery: Sendable {
     private struct Spelling: Sendable {
         let words: [[UInt16]]
         let joined: [UInt16]
-        /// It can go on in the next word: "cp24" is "CP 24".
+        /// It can go on in the next word: "mp31" is "MP 31".
         let crosses: Bool
 
         init(_ words: [[UInt16]]) {
@@ -37,12 +37,19 @@ struct LiveQuery: Sendable {
     }
 
     private let spellings: [Spelling]
+    /// The teams that this is a whole name of: "spurs" is San Antonio and Tottenham.
+    let teams: Set<SportsTeam>
+    /// One or two letters: the start of anything. Only names are read for it.
+    // nearly every description has a word that starts with "l". two signs of Chinese or Japanese can be a whole word.
+    let isShort: Bool
 
     /// Nil when there is no letter or number to look for.
     init?(_ term: String) {
         let words = Self.words(term)
         guard !words.isEmpty else { return nil }
         spellings = [Spelling(words)] + (Self.other(words).map { [Spelling($0)] } ?? [])
+        teams = Set(spellings.flatMap { SportsTeams.shared.named(String(decoding: $0.joined, as: UTF16.self)) })
+        isShort = spellings.allSatisfy { $0.joined.count < 3 && $0.joined.allSatisfy { $0 < Self.plain.count } }
     }
 
     // guides write the long form and fans type the short one.
@@ -119,10 +126,16 @@ struct LiveQuery: Sendable {
         return inside && isInside(text, plain) ? .inside : nil
     }
 
-    /// Every word of it is a whole word of the text: "heat" is one in "Miami Heat", and not in "Heathcliff".
+    /// Every word of it is a whole word of the text: "heat" is one in "Miami Heat", and not in "Heatherton".
     func isWhole(in text: String) -> Bool {
         let words = Set(Self.words(text))
         return spellings.contains { $0.words.allSatisfy(words.contains) }
+    }
+
+    /// A word of the text is the search without its last "s": "The Naked Spur" for "spurs".
+    func hasSingular(in text: String) -> Bool {
+        guard let word = spellings.first?.words.first, spellings[0].words.count == 1, word.count > 3, word.last == 115 else { return false }
+        return Self.words(text).contains(Array(word.dropLast()))
     }
 
     /// The viewer typed a team, or two: "red wings", "miami utah". "new" is only a part of New York.
@@ -133,6 +146,19 @@ struct LiveQuery: Sendable {
             var ends: Set<Int> = [0]
             for end in words.indices where ends.contains(where: { $0 <= end && teams.hasName(words[$0...end].joined()) }) { ends.insert(end + 1) }
             return ends.contains(words.count)
+        }
+    }
+
+    /// The viewer typed more than one word.
+    var hasWords: Bool { spellings.contains { $0.words.count > 1 } }
+
+    /// The teams with this name that have a shorter one, and the search for that: "florida gators" is "Florida" in "Arkansas vs. Florida".
+    func shorter(in teams: SportsTeams = .shared) -> [(team: SportsTeam, query: LiveQuery)] {
+        guard hasWords else { return [] }
+        var seen: Set<SportsTeam> = []
+        return spellings.flatMap { teams.named(String(decoding: $0.joined, as: UTF16.self)) }.compactMap { team in
+            guard seen.insert(team).inserted, fit(team.short) == nil else { return nil }
+            return LiveQuery(team.short).map { (team, $0) }
         }
     }
 
@@ -168,7 +194,7 @@ struct LiveQuery: Sendable {
         var at = from
         while at < text.count {
             let (letter, next) = letter(text, at, plain)
-            // ESPN+ is not ESPN.
+            // VORN+ is not VORN.
             if letter != 0 || text[at] == UInt8(ascii: "+") { return false }
             at = next
         }

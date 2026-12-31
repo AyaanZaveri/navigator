@@ -81,7 +81,6 @@ struct SearchView: View {
             if tab != .search { editing = false }
         }
         #if os(iOS)
-        .toolbar { if sizeClass != .regular { AccountToolbarItem() } }
         .tabBarRowControls { AccountPill() }
         .tabRootTitle("Search")
         // a phone's keyboard comes up where the tab bar is. ipad's is at the
@@ -328,13 +327,14 @@ struct SearchView: View {
         if live.isWaiting(for: term) { return .first }
         guard !live.results.isEmpty else { return .none }
         if store.phase == .empty { return .first }
-        // rows that came late would push the titles down, and a word in a description is a weak answer. both wait in
-        // the filter, unless there are no titles.
-        guard live.results.hasNames, !live.isLate else { return .none }
-        if live.results.isOnNow || store.phase == .failed { return .first }
+        // a word in a description is a weak answer, so it waits in the filter, unless there are no titles.
+        guard live.results.hasNames else { return .none }
+        // a team's whole name is no film's, so its next game does not wait for the titles.
+        if store.phase == .failed || ((live.results.isOnNow || live.results.hasTeamGame) && !live.isLate) { return .first }
         // nothing is on yet, so a film of that name leads. which it is shows when the titles are here, and they come together.
         guard store.results.term == term, store.phase != .loading else { return .none }
-        return store.results.hasNamesake ? .last : .first
+        // rows that came late would push the titles down, so they go under them.
+        return live.isLate || store.results.hasNamesake ? .last : .first
         #else
         return .none
         #endif
@@ -595,8 +595,8 @@ private struct SearchLayout {
         return max(3, Int(ceil(metrics.height / row)))
     }
 
-    /// Live TV is one list on a phone, and has two or three columns on a wide screen.
-    var liveColumns: Int { grid.columns(minimum: 300, phoneLimit: 1) }
+    /// Live TV is one list on a phone, and has two or three columns on a wide screen, wide enough for a time and a channel on one line.
+    var liveColumns: Int { grid.columns(minimum: 340, phoneLimit: 1) }
     /// The rows of live TV beside the titles.
     var liveRows: Int { liveColumns == 1 ? 3 : liveColumns * 2 }
 

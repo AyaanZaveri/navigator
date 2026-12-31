@@ -151,10 +151,13 @@ data class LiveShown(
     isWaiting -> LivePlace.first
     results.isEmpty -> LivePlace.none
     phase == SearchStore.Phase.empty -> LivePlace.first
-    // rows that came late would push the titles down, and a word in a description is a weak answer. both wait in
-    // the filter, unless there are no titles.
-    !results.hasNames || isLate -> LivePlace.none
-    results.isOnNow || phase == SearchStore.Phase.failed -> LivePlace.first
+    // a word in a description is a weak answer, so it waits in the filter, unless there are no titles.
+    !results.hasNames -> LivePlace.none
+    // rows that came late would push the titles down, so they go under them.
+    isLate && phase != SearchStore.Phase.failed ->
+      if (titles.term != term || phase == SearchStore.Phase.loading) LivePlace.none else LivePlace.last
+    // a team's whole name is no film's, so its next game does not wait for the titles.
+    results.isOnNow || results.hasTeamGame || phase == SearchStore.Phase.failed -> LivePlace.first
     // nothing is on yet, so a film of that name leads. which it is shows when the titles are here, and they come together.
     titles.term != term || phase == SearchStore.Phase.loading -> LivePlace.none
     else -> if (titles.hasNamesake) LivePlace.last else LivePlace.first
@@ -187,8 +190,8 @@ data class SearchLayout(val windowWidth: Dp, val windowHeight: Dp, val textScale
 
   val cardWidth: Dp get() = grid.cardWidth
 
-  /** Live TV is one list on a phone, and has two or three columns on a wide screen. */
-  val liveColumns: Int = PosterGridMath(windowWidth, textScale, 300f, 300f, 300f, phoneColumnLimit = 1).columns
+  /** Live TV is one list on a phone, and has two or three columns on a wide screen, wide enough for a time and a channel on one line. */
+  val liveColumns: Int = PosterGridMath(windowWidth, textScale, 340f, 340f, 340f, phoneColumnLimit = 1).columns
 
   /** The rows of live TV beside the titles. */
   val liveRows: Int get() = if (liveColumns == 1) 3 else liveColumns * 2

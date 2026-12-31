@@ -96,17 +96,18 @@ private struct LiveTVBrowser: View {
         .onChange(of: hasGroupList, initial: true) { before, has in
             withAnimation(before == has ? nil : Motion.revealTile) { showsListButton = has }
         }
-        .toolbar {
-            if sizeClass != .regular {
-                ToolbarItem(placement: .topBarTrailing) { searchButton }
-                if showsListButton { ToolbarItem(placement: .topBarTrailing) { groupListButton } }
-                if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
-                AccountToolbarItem()
-            }
-        }
         .tabBarRowControls {
-            searchButton.modifier(OwnGlassCircle(enabled: true))
-            if showsListButton { groupListButton.modifier(OwnGlassCircle(enabled: true)) }
+            if sizeClass == .regular {
+                searchButton.modifier(OwnGlassCircle())
+                if showsListButton { groupListButton.modifier(OwnGlassCircle()) }
+            } else {
+                // one capsule on a phone, which leaves the title more room.
+                HStack(spacing: 0) {
+                    searchButton
+                    if showsListButton { groupListButton }
+                }
+                .glassSurface(in: Capsule(), interactive: true, fallback: .fill(Palette.secondary))
+            }
             TabBarRowSpacer()
             AccountPill()
         }
@@ -130,7 +131,10 @@ private struct LiveTVBrowser: View {
         } label: {
             LucideIcon(.search, size: 20)
                 .foregroundStyle(Palette.foreground)
+                .frame(width: AccountButton.size, height: AccountButton.size)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Search live TV")
         .accessibilityIdentifier("live-open-search")
     }
@@ -146,7 +150,7 @@ private struct LiveTVBrowser: View {
             } label: {
                 LucideIcon(.x, size: 20)
                     .foregroundStyle(Palette.foreground)
-                    .modifier(OwnGlassCircle(enabled: true))
+                    .modifier(OwnGlassCircle())
             }
             .cardButton()
             .accessibilityLabel("Close search")
@@ -186,7 +190,10 @@ private struct LiveTVBrowser: View {
         } label: {
             LucideIcon(.list, size: 20)
                 .foregroundStyle(Palette.foreground)
+                .frame(width: AccountButton.size, height: AccountButton.size)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Channel groups")
         .accessibilityValue(live.selected.label)
         .accessibilityIdentifier("live-open-groups")

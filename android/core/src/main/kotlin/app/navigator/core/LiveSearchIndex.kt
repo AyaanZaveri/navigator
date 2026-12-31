@@ -39,7 +39,7 @@ public data class LiveSearchHit(
   val program: LiveProgram? = null,
   /** The program is not on yet. */
   val isLater: Boolean = false,
-  /** The channel is called what the viewer typed: "espn" is ESPN and ESPN2. */
+  /** The channel is called what the viewer typed: "vorn" is VORN and VORN2. */
   internal val isNamesake: Boolean = false,
   /** Only the program's description has the search in it. */
   internal val isMention: Boolean = false,
@@ -69,7 +69,7 @@ public data class LiveSearchHit(
       return program?.let { "${channel.identity}:${it.start.epochSecond}" } ?: channel.identity
     }
 
-  /** What the program is called, with the words that fit: "Seinfeld", and "Seinfeld: The Contest" for "contest". */
+  /** What the program is called, with the words that fit: "Hillcrest", and "Hillcrest: The Contest" for "contest". */
   // many guides call every game "NBA Basketball" and have the teams in the episode's title.
   public val title: String?
     get() = channel.game?.title ?: program?.let { if (isEpisode) listOfNotNull(it.name, it.episodeTitle).joinToString(": ") else it.name }
@@ -81,12 +81,12 @@ public data class LiveSearchHit(
   /** A game of the team that the viewer typed. */
   internal fun isGame(of: LiveQuery?): Boolean = of != null && hasTeam(of)
 
-  private fun hasTeam(query: LiveQuery): Boolean =
-    channel.game?.sides.orEmpty().any { side -> query.fit(side.name) != null || side.team?.let { query.fit(it.name) } != null }
+  private fun hasTeam(query: LiveQuery): Boolean = channel.game?.hasTeam(query) == true
 
   /** The search is a whole word of a side's name, and not only its start. */
+  // "spurs" is Tottenham too, and its game can have only the club's name.
   internal fun hasWholeTeam(query: LiveQuery): Boolean =
-    channel.game?.sides.orEmpty().any { side -> query.isWhole(side.name) || side.team?.let { query.isWhole(it.name) } == true }
+    channel.game?.sides.orEmpty().any { side -> query.isWhole(side.name) || side.team?.let { query.isWhole(it.name) || it in query.teams } == true }
 
   /** The same for all that it is called. */
   internal fun isWhole(query: LiveQuery): Boolean = query.isWhole(title ?: channel.serverName) || query.isWhole(channel.serverName) || hasWholeTeam(query)
@@ -95,7 +95,7 @@ public data class LiveSearchHit(
   public val isIdle: Boolean
     get() = program == null && matchup == null && (LiveEventName.isFree(channel.current?.name ?: channel.serverName) || notice != null)
 
-  /** What is on is only a note about a later game: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST". */
+  /** What is on is only a note about a later game: "Next Game: Pistons @ Warriors on 2026-12-30 at 10:00PM EST". */
   internal val notice: String? get() = (program ?: channel.current)?.let { LiveEventName.notice(it.name) }
 
   /** The channel of a note, as a feed for the game that the note names. */
@@ -111,6 +111,12 @@ public data class LiveSearchResults(
   val airing: List<LiveSearchHit> = emptyList(),
   /** Programs of later today and of tomorrow. */
   val later: List<LiveSearchHit> = emptyList(),
+  /** A game of the team whose whole name the viewer typed: "florida gators". A name of one word can be a film's: "heat". */
+  val hasTeamGame: Boolean = false,
+  /** Where the viewer is, since channels from there come first. */
+  internal val home: Locale = Locale.getDefault(),
+  /** Every row by its score. The screen draws again and again, so this is made once, with the games. */
+  internal val ranking: Ranking? = null,
 ) {
   public val count: Int get() = channels.size + airing.size + later.size
   public val isEmpty: Boolean get() = count == 0
@@ -118,7 +124,7 @@ public data class LiveSearchResults(
   /** Something has the search in its name, and not only in its description. */
   public val hasNames: Boolean get() = channels.isNotEmpty() || airing.any { !it.isMention } || later.any { !it.isMention }
 
-  /** The names that more than one channel here has: ten countries have an ESPN, with one logo. */
+  /** The names that more than one channel here has: ten countries have a VORN, with one logo. */
   public val sharedNames: Set<String>
     get() = (channels + airing + later).map { it.channel }.groupBy { it.name }
       .filterValues { owners -> owners.map { it.identity }.toSet().size > 1 }.keys
@@ -130,59 +136,50 @@ public data class LiveSearchResults(
   public val startsWithPrograms: Boolean
     get() = channels.none { it.isNamesake && !it.isIdle } && airing.any { !it.isMention }
 
-  /** The few rows beside the titles: the channels of that name, what is on now, the next program, and other channels. */
-  // the next program has a place before a channel that only has the word in its name: a viewer who looks for a team
-  // wants tonight's game too. a channel without a game today comes last.
-  public fun best(count: Int): List<LiveSearchHit> {
-    val names = HashSet<List<List<Int>>>()
-    val repeats = ArrayList<LiveSearchHit>()
-    val hasNames = hasNames
-    // one show can be on many stations at once, so each show has one row before any has two. a word in a description
-    // is no answer to a search for a film, so it waits in the filter unless there is nothing else.
-    fun programs(hits: List<LiveSearchHit>): List<LiveSearchHit> = hits.filter { hit ->
-      val name = hit.title
-      if (name == null || hit.isMention == hasNames) return@filter false
-      names.add(LiveQuery.words(name).map { it.toList() }).also { isNew -> if (!isNew) repeats.add(hit) }
-    }
-    val (idle, busy) = channels.partition { it.isIdle }
+  /** The few rows beside the titles, the best score first. */
+  // a viewer who looks for a team wants its next game, and not the one that a guide happens to describe better.
+  public fun best(count: Int, now: Instant = Instant.now()): List<LiveSearchHit> {
     val query = LiveQuery(term)
-    // the viewer typed the whole name of a team that plays, so "Heathcliff" is no answer to "heat".
-    val isTeam = query?.isTeam() == true && (airing + later).any { it.hasWholeTeam(query) }
-    // "hawks" is also in "Seahawks", and "blue jackets" in the Blue Devils and the Yellow Jackets.
-    fun isSure(hit: LiveSearchHit): Boolean = if (isTeam) hit.isWhole(query!!) else hit.isCalled(query)
-    // a replay at night starts before tomorrow's game, but only the game says that it is live.
-    fun turn(hit: LiveSearchHit): Int {
-      val game = hit.channel.game
-      return when {
-        game?.matchup == null || !hit.isGame(query) -> 3
-        airing.any { it.channel.game?.matchup?.isSame(game.matchup) == true } -> 2
-        else -> if (game.isLive) 0 else 1
-      }
-    }
-    val turns = later.map { it to turn(it) }.sortedWith(
-      compareBy<Pair<LiveSearchHit, Int>> { it.second }.thenBy { it.first.isMention && it.second < 3 }
-        .thenBy { (hit, turn) -> if (turn < 3) hit.program?.start else Instant.MIN },
-    ).map { it.first }
-    val (namesakes, named) = busy.partition { it.isNamesake }
-    val (called, looseCalled) = namesakes.partition(::isSure)
-    val (others, looseChannels) = named.partition(::isSure)
-    val (shows, looseShows) = programs(airing).partition(::isSure)
-    val (next, looseNext) = programs(turns).partition(::isSure)
-    val first = called + shows
-    // with nothing of that name on, one channel stands before the next program. a team's game needs none.
-    val lead = if (first.isEmpty() && !isTeam) others.take(1) else first
-    val rest = if (first.isEmpty()) others.drop(lead.size) else others
-    // a college plays more than one sport in a day.
-    val near = if (isTeam && next.take(2).all { turn(it) == 0 }) 2 else 1
-    val rows = (lead + next.take(near) + rest + repeats + next.drop(near) + looseCalled + looseShows + looseChannels + looseNext + idle).take(count).toMutableList()
+    val ranking = ranking ?: ranked(now)
+    val rows = ranking.hits.take(count).toMutableList()
     if (rows.isEmpty()) return rows
-    // a team's game has a place, or three shows with "magic" in their names and three channels with "jazz" hide it.
-    // three letters can be the start of anything.
-    if ((isTeam || term.length > 3) && rows.none { it.isGame(query) }) (shows + next).firstOrNull { it.isGame(query) }?.let { rows[rows.lastIndex] = it }
+    // a team's game has a place, or three shows with "magic" in their names hide it. three letters can be the start of anything.
+    fun isGame(hit: LiveSearchHit) = hit.program != null && hit.isGame(query)
+    if ((ranking.isTeam || term.length > 3) && rows.none(::isGame)) ranking.hits.firstOrNull(::isGame)?.let { rows[rows.lastIndex] = it }
     // and its next one too: "stars" is a cricket team tonight and a hockey team tomorrow.
-    if (isTeam && !rows.last().isGame(query)) next.firstOrNull { turn(it) == 0 }?.takeIf { game -> rows.none { it.id == game.id } }?.let { rows[rows.lastIndex] = it }
+    if (ranking.isTeam && !isGame(rows.last())) {
+      ranking.hits.firstOrNull { it.isLater && isGame(it) && it.channel.game?.isLive == true }?.takeIf { game -> rows.none { it.id == game.id } }?.let { rows[rows.lastIndex] = it }
+    }
+    // the score says which games are here, and the clock in which order: today's after tomorrow's reads as a mistake.
+    val places = rows.indices.filter { rows[it].isLater && isGame(rows[it]) && rows[it].id !in ranking.repeats }
+    val games = places.map { rows[it] }.sortedBy { it.program?.start ?: now }
+    places.zip(games).forEach { (place, game) -> rows[place] = game }
     return rows
   }
+
+  internal fun ranked(now: Instant): Ranking {
+    val score = LiveSearchScore(this, LiveQuery(term), now)
+    val hasNames = hasNames
+    // a word in a description is no answer to a search for a film, so it waits in the filter unless there is nothing else.
+    val hits = channels + (airing + later).filter { it.isMention != hasNames }
+    // one show can be on many stations, and one game again at night. each has one row before any has two.
+    val names = HashSet<Any>()
+    val repeats = HashSet<String>()
+    val ranked = hits.map { it to score.points(it) }.sortedByDescending { it.second }.map { (hit, points) ->
+      val name = if (hit.program == null && hit.channel.game == null) null else hit.channel.game?.matchup?.key ?: hit.title?.let { title -> LiveQuery.words(title).map { it.toList() } }
+      if (name == null || names.add(name)) return@map hit to points
+      repeats.add(hit.id)
+      hit to points - LiveSearchScore.AGAIN
+    }.sortedByDescending { it.second }.map { it.first }
+    return Ranking(ranked, repeats, score.isTeam)
+  }
+
+  public data class Ranking internal constructor(
+    internal val hits: List<LiveSearchHit>,
+    /** The rows whose show or game a better one has already. */
+    internal val repeats: Set<String>,
+    internal val isTeam: Boolean,
+  )
 
   /** The later programs by the clock, those with the search only in their description last. */
   public val timetable: List<LiveSearchHit>
@@ -224,6 +221,7 @@ public data class LiveSearchResults(
     }
     val all = joined(channels, more.channels)
     return copy(
+      ranking = null,
       channels = all,
       airing = joined(airing, more.airing, besides = all.map { it.channel.identity }.toSet()),
       later = joined(later, more.later),
@@ -231,7 +229,7 @@ public data class LiveSearchResults(
   }
 
   /** Without the coming shows of a channel that is called what the viewer typed. */
-  // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer. a game tonight is one.
+  // "mp31" is one channel, and its "MP31 Midday" tomorrow is no other answer. a game tonight is one.
   internal fun withoutOwnShows(): LiveSearchResults {
     val known = channels.filter { it.isNamesake && !it.isIdle }.map { it.channel.identity }.toSet()
     return copy(later = later.filter { it.channel.identity !in known || it.matchup != null })
@@ -264,6 +262,7 @@ public class LiveSearchIndex internal constructor(
   private val ages: Ages,
   private val rests: List<Duration> = listOf(2.seconds, 6.seconds, 15.seconds),
   private val pageSize: Int = LiveSearchIndex.pageSize,
+  private val home: Locale = Locale.getDefault(),
 ) {
   public constructor(source: LiveTVSource, file: File? = null, build: String = "", network: () -> Network = { Network.free }) :
     this(source, file, network, build, Ages())
@@ -424,8 +423,11 @@ public class LiveSearchIndex internal constructor(
     val job = lock.withLock {
       loading ?: scope.launch(Dispatchers.IO) {
         val base = file ?: return@launch
-        val saved = LiveChannelList.open(File("${base.path}.channels"), reader) ?: return@launch
-        val programs = LiveProgramBook.open(base)
+        // the page opens it, and the first letter waits for it.
+        val written = async { LiveProgramBook.open(base) }
+        val saved = LiveChannelList.open(File("${base.path}.channels"), reader)
+        val programs = written.await()
+        if (saved == null) return@launch
         lock.withLock {
           if (isClosed || list.channels.isNotEmpty()) return@withLock
           list = saved
@@ -639,18 +641,30 @@ public class LiveSearchIndex internal constructor(
   internal suspend fun search(term: String, hidden: Set<String>, favorites: Set<String>, now: Instant = Instant.now()): LiveSearchResults =
     withContext(Dispatchers.Default) {
       val query = LiveQuery(term) ?: return@withContext LiveSearchResults(term = term)
-      val until = end(now)
       val held = heldChannels()
-      var programs = lock.withLock { book.matches(query, book.places.keys, now = now, until = until, checkCancelled = { ensureActive() }) }
-      val text = (source as? LiveListings)?.guideText
-      if (held.isNotEmpty() && text != null) {
-        val owners = held.keys.groupBy { held[it]?.id.orEmpty() }
-        val listed = text.matches(query, held.values.distinct(), now = now, until = until)
-        programs = programs.filter { it.key !in held } + listed.flatMap { match -> owners[match.key].orEmpty().map { match.copy(key = it) } }
+      var programs = programs(query, held, now)
+      // a guide can call the florida gators only "Florida". their games count, and not each show about florida.
+      val year = now.atZone(ZoneId.systemDefault()).year
+      for ((team, shorter) in query.shorter()) {
+        val games = programs(shorter, held, now).filter { it.rank != LiveProgramBook.Match.Rank.overview && matchup(it.program, year)?.has(team) == true }
+        // the same program can have the long name in its description, and here it is found by its own name.
+        val known = games.map { it.key to it.program.id }.toSet()
+        programs = programs.filter { (it.key to it.program.id) !in known } + games
       }
       val picks = lock.withLock { pick(query, term, list, programs, hidden, favorites, now) }
       named(picks, term, now)
     }
+
+  /** The programs that fit, from the server's guide and from the chosen ones. */
+  private suspend fun programs(query: LiveQuery, held: Map<String, EPGListing>, now: Instant): List<LiveProgramBook.Match> {
+    val until = end(now)
+    val programs = lock.withLock { book.search(query, book.places.keys.toList(), now = now, until = until) }
+    val text = (source as? LiveListings)?.guideText
+    if (held.isEmpty() || text == null) return programs
+    val owners = held.keys.groupBy { held[it]?.id.orEmpty() }
+    val listed = text.matches(query, held.values.distinct(), now = now, until = until)
+    return programs.filter { it.key !in held } + listed.flatMap { match -> owners[match.key].orEmpty().map { match.copy(key = it) } }
+  }
 
   /** The same for what a server found by itself. */
   internal suspend fun results(
@@ -683,12 +697,13 @@ public class LiveSearchIndex internal constructor(
     val later: MutableList<Pair<List<LiveChannel>, LiveProgramBook.Match>> = ArrayList(),
   )
 
-  /** What is on these days comes first, then the best fit, a favorite, a channel before a feed for one event, and the server's order. */
+  /** What is on these days comes first, then the best fit, a favorite, a channel before a feed for one event, one from home, and the server's order. */
   private data class Place(
     val days: Int = 0,
     val fit: Int,
     val isOther: Boolean,
     val isFeed: Boolean = false,
+    val isAbroad: Boolean = false,
     val start: Long = 0,
     val row: Int,
   ) : Comparable<Place> {
@@ -696,7 +711,7 @@ public class LiveSearchIndex internal constructor(
 
     companion object {
       val order: Comparator<Place> =
-        compareBy<Place> { it.days }.thenBy { it.fit }.thenBy { it.isOther }.thenBy { it.isFeed }.thenBy { it.start }.thenBy { it.row }
+        compareBy<Place> { it.days }.thenBy { it.fit }.thenBy { it.isOther }.thenBy { it.isFeed }.thenBy { it.isAbroad }.thenBy { it.start }.thenBy { it.row }
     }
   }
 
@@ -724,11 +739,11 @@ public class LiveSearchIndex internal constructor(
       val isFeed = channel.identity.startsWith("id:")
       // some of the feeds with one match have a name that looks like a channel's.
       val days = if (isFeed || " vs" in channel.serverName) events.days(channel.serverName) ?: continue else 0
-      // the marks before a name are not its start: "US: ESPN".
+      // the marks before a name are not its start: "US: VORN".
       var best = minOf(fit, query.fit(channel.plainName, scratch = scratch) ?: fit)
-      // the server lists the viewer's own ESPN2 before the ESPN of ten other countries, and only those with a guide are sure to be a channel of that name.
+      // the server lists the viewer's own VORN2 before the VORN of ten other countries, and only those with a guide are sure to be a channel of that name.
       if (best == LiveQuery.Fit.exact && !channel.hasGuide) best = LiveQuery.Fit.start
-      val place = Place(days = days, fit = best.ordinal, isOther = channel.identity !in favorites, isFeed = isFeed, row = row)
+      val place = Place(days = days, fit = best.ordinal, isOther = channel.identity !in favorites, isFeed = isFeed, isAbroad = channel.isAbroad(home), row = row)
       val known = places[channel.identity]
       if (known == null || place < known) places[channel.identity] = place
     }
@@ -862,7 +877,7 @@ public class LiveSearchIndex internal constructor(
   }
 }
 
-/** Reads the names of feeds that carry one event: "US (ESPN+ 009) | Dayton vs. George Mason (2026-12-30 12:00:10)". */
+/** Reads the names of feeds that carry one event: "US (VORN+ 017) | Akron vs. Drake (2026-12-30 12:00:25)". */
 // providers leave them in the list for months after the event.
 internal class LiveEventName(now: Instant) {
   /** Days since 1970. */
@@ -872,7 +887,7 @@ internal class LiveEventName(now: Instant) {
   /** 0 for one of these days or without a date, and `someDay` for a free slot. Null when the event is over. */
   fun days(until: String): Int? {
     if (isFree(until)) return someDay
-    // "End | Nets vs. Trail Blazers | 30-12-2026".
+    // "End | Hawks vs. Trail Blazers | 30-12-2026".
     if (over.containsMatchIn(until)) return null
     val away = away(until) ?: return 0
     return if (away < 0) null else if (away <= 2) 0 else away
@@ -897,12 +912,12 @@ internal class LiveEventName(now: Instant) {
   companion object {
     const val someDay = 1000
 
-    /** "SEC+ / ACC extra 34: NO EVENT", or a program with the name "No Game Today". */
+    /** "OVAL+ / QCN extra 27: NO EVENT", or a program with the name "No Game Today". */
     fun isFree(name: String): Boolean = noEvent.containsMatchIn(name)
 
     /**
-     * The rest of a program's name that only tells about a later one: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST",
-     * "Upcoming (Warriors v Rockets (2026-12-30 22:00:00))".
+     * The rest of a program's name that only tells about a later one: "Next Game: Pistons @ Warriors on 2026-12-30 at 10:00PM EST",
+     * "Upcoming (Warriors v Pistons (2026-12-30 22:00:00))".
      */
     fun notice(name: String): String? {
       // this runs for each program that fits, and most start with another letter.
@@ -1019,36 +1034,33 @@ internal class LiveChannelList {
   }
 
   companion object {
-    fun open(file: File, reader: String): LiveChannelList? = runCatching {
+    suspend fun open(file: File, reader: String): LiveChannelList? = runCatchingCancellable {
       file.bufferedReader().use { text ->
         val head = text.readLine()?.split('\t') ?: return null
         if (head.size != 4) return null
         val read = head[1].toInt()
         val date = head[3].toDouble()
         val isSame = head[0] == reader
-        val channels = ArrayList<LiveChannel>()
-        while (true) {
-          val fields = (text.readLine() ?: break).split('\t')
-          if (fields.size != 10) continue
+        val channels = sideBySide(text.readLines()) { lines -> lines.mapNotNull { line ->
+          val fields = line.split('\t')
+          if (fields.size != 10) return@mapNotNull null
           val id = fields[0]
           val number = fields[4].nonBlank
           val logo = fields[5].nonBlank?.let { ImageRef(itemID = id, kind = ImageRef.Kind.primary, tag = it) }
           val isFavorite = fields[8] == "1"
           val group = fields[6].nonBlank
           val airs = fields[9] == "1"
-          channels.add(
-            if (!isSame) {
-              // a new version can know the names better.
-              LiveChannel(id = id, name = fields[1], number = number, logo = logo, isFavorite = isFavorite, group = group).copy(airs = airs)
-            } else {
-              LiveChannel(
-                id = id, name = fields[1], serverName = fields[1], plainName = fields[2], identity = fields[3],
-                quality = ChannelQuality(fields[7].toIntOrNull()?.let { ChannelQuality.Size.entries.getOrNull(it) }),
-                number = number, logo = logo, isFavorite = isFavorite, group = group, airs = airs,
-              )
-            },
-          )
-        }
+          if (!isSame) {
+            // a new version can know the names better.
+            LiveChannel(id = id, name = fields[1], number = number, logo = logo, isFavorite = isFavorite, group = group).copy(airs = airs)
+          } else {
+            LiveChannel(
+              id = id, name = fields[1], serverName = fields[1], plainName = fields[2], identity = fields[3],
+              quality = ChannelQuality(fields[7].toIntOrNull()?.let { ChannelQuality.Size.entries.getOrNull(it) }),
+              number = number, logo = logo, isFavorite = isFavorite, group = group, airs = airs,
+            )
+          }
+        } }
         LiveChannelList().also {
           it.append(LiveChannelPage(channels, total = 0, read = read))
           if (head[2] == "1") it.finish(Instant.ofEpochMilli((date * 1000).toLong()))

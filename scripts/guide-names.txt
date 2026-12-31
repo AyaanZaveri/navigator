@@ -1,0 +1,71 @@
+# The names and words that tests, comments and docs may use in lines that look
+# like a TV guide. scripts/check-guide-lines.py reads this file.
+#
+# To add a name, invent one. Never add a channel, a show or a line of a real
+# guide, also not to make the check pass. The teams and the leagues come from
+# SportsTeams.tsv and are not here.
+
+[invented]  # channels
+VORN VORNews VORN+ ZUM OKO PAVO PAVOMUNDO DNW DKO KSN MAPLE+ NordNet OVAL OvalTen Zephyr RIA
+Sparksnet Spartsnet SkySparksnet Sportsreel OLA OLITA LaOlita QCN QUV QUVDrama QUVDramaChannel QLTV QUILL
+MP Pulse PINE SPARK KITE KiteChannel KELP KELPO TANG MELLOW VERANO HARBOR HARBORS HARBOUR HARBOURSIDE Quiver QIX Meadow SPLENDOR
+HOOPS RDQ HEATHERTON LANTERNS Nordlicht Lagoon Hub
+# local stations and their towns
+KQZN KQZW KQTZ KQZM WQZX WQZP WQZL NORTHPORT LAKEVIEW TRI
+# shows and films
+SportsBench Neighbors Hillcrest Quizzard Tidewater Mara Magic Magical Milo Elm Thundercubs POMÉLON Horizons РАДУГА
+Lighthouse Paddock Sideline Dog Lonely Dune Dunes Sofa Magpie Hound Starling Finch Spur Pilot Broken
+# clubs, cups and people
+Norte Julián Juniors Colegiales Blas Norrvik Lumi Oulanka Delvaro Ostrand Marco Dell Anton Ruzic Truro Exeter Árbol
+Harvest Alpine Andino Harold Keller Norwood Dale Bremerhaven Superstars
+
+[words]  # countries, languages and places
+AK AL AR AU BG BR CA CH CZ DE DK EN ES FI FR GR HK HR IE IN IT JP LA LAM LAT MX NL NO NZ PH PL PT RO RS SE SF SP SW TF TN TR TX TY UK US VA
+English French Filipino Greek Korean Español Española Caribbean Carib Latino Dominicana Republica Curacao Nederland National Nations
+Regina Saskatchewan Scottish Kingdom العربية 相撲
+# the quality of a stream and the parts of a channel's name
+HD FHD UHD SD RAW HDR AM PM ET PT EST GMT TBD VIP PRIME PPV NOW LIVE LNH EXT Extra Plus Premium Partial East West
+TV Channel Channels Network Networks News Sport Sports Movie Movies Film Cinema Comedy Drama Kids Family Music Religion Weather Documentary
+One Two Four Seven Eleven Nine Color Field Classics Cable Media Station Numbers Number ᴸᶦᵛᵉ ᴿᴬᵂ
+# events
+AA NCAAB NCAAF NRL BBL UFC CFF CFP SPFL Euroleague Partizan
+Basketball Football Soccer Hockey Ice Boxing Tennis Golf Rugby Darts Fútbol Futbol Futebol Nogomet Košarka Deportes Estelar
+Bowl Cup Copa Prem Premier Premiere Primera División Serie Prix League Liga Champions Final Finale Semifinal Quarterfinal Playoff Undercard
+Event Events Eventos Game Games Gameday Match Feed Pregame Postgame Next End Upcoming No Pay View Rule Sec Solo Week Day Year
+Women Men Español Coverage Special Tour Arena Drive Edge Angle Date Starting Limits Bridge Stop
+Samenvatting Gespeeld Tussen Vandaag Zwei Mei Noche Noticias Numbers Off Hls Ep Report
+Mon Tue Wed Thu Fri Sat Sun Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec Dic Today Tomorrow Tonight Midday Breakfast
+dos Campeões Española Španjolska Río Rey ATP CRI ACC GLB MATCH Formula Grand Infield st nd rd th
+# what the apps and their tests say
+Navigator Swift Server Tuner Adults fps DTS Chapter Chapitre fête war kin doctype html
+User Agent Authorization UserViews Genres LiveTv ChannelId StartDate EndDate PlaybackInfo RequiredHttpHeaders IsRemote SupportsDirectPlay Path URL string File cacheDir device
+EPGChannels EPGSchedules SportsTeams Audio subtitles captions EXTM3U version lang amp desc ABCDEFG
+ABCEast  # an ID in the public guide
+# common words
+a again aired all an and are around as at bein by business cases category ch choice christmas closed content contest context contrast
+crowd dark data dawn debuts die done doors down earth en everyday face far fell feathers for from geo go going gone group host id ii in is it item items
+key large lat later lawyer less life lines locals look main mix my na naked name night notes of on only open or other over party play player
+program programme programs provider range re reason roll sand select show stand start step sub sunrise test tests the this tint title titles to try type unit until up va
+versions visit vo vs we with you your um aus und der del de den van la le les et im il i e y o u v x w n s t c d p r h b
+
+# Real channels, only in the files that follow. Each name is here because the
+# app itself knows it (its logo list, or its rules for names, groups and colors)
+# and the test or the comment is about that rule. The number says how many texts
+# of the file have such a name, so one more text does not go unseen.
+[real ChannelIdentity.swift=26 ChannelIdentity.kt=26 ChannelLogoCatalog.swift=22 ChannelLogoCatalog.kt=22 EPGDirectory.swift=1 EPGDirectory.kt=1 LiveTVModel.swift=1 LiveTVModel.kt=1]
+ABC, CBS, CBS Sports, CBSSN, CW, FOX, NBC, NBCSN, WABC, KABC, ESPN, Disney, MTV, WWE, A&E
+Chicago Sports Network, CHSN, Bally Sports, NBA TV, TSN, Sportsnet, City TV, CTV
+BBC One, ITV2, STV, Sky Sports, Bee n Sport, RTL, Canal, Mediaset Italia, Premiere, Next TV, Fe, Alice, Live 2
+
+[real LiveTVTests.swift=122 LiveTVTests.kt=122]
+ABC, CBS, NBC, FOX, CW, WABC, KABC, WCBS, KCBS, WNBC, KNBC, WNYW, KTTV, KSWB
+NBCSN, NBC Sports, FS1, FOX SPORTS, MSNBC, MS NOW, CHSN, Chicago Sports Network
+CNN, HBO, SyFy, ESPN, Disney, NAT GEO, A&E, The Weather Channel, SEN TV, NBA TV
+TSN, Sportsnet, Global, City TV, CityNews, CP24, CP 24
+BBC One, ITV, DAVE, U&DAVE, RTE, RTÉ, Virgin Media, Virgin, Sky Sports, Sky Sport, Sky Drama, Sky Cinema Family
+beIN SPORTS, Bee n Sport, Bee n Sports, RTL, Canal, CANAL+ FOOT, Eurosport, SPORT TV, Eleven Sports, Las Estrellas, Fe, Alice
+Live 2, Inultra, Stingray Now
+
+# only the logo list knows that a TSN without a country is from Canada.
+[real LiveSearchTests.swift=10 LiveSearchTests.kt=10]
+TSN

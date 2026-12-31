@@ -96,6 +96,12 @@ internal fun rememberLiveChannelLogo(channel: LiveChannel): LiveChannelLogoState
   val reduceMotion = NavigatorTheme.reduceMotion
   // a recycled row starts with its own cached logo on the first frame.
   val state = remember(source.tileKey(channel)) { LiveChannelLogoState(tiles?.cached(channel, source)) }
+  // the tabs stay composed, so a color that the guide found since is not in search yet. it comes with the change of tab.
+  val tab by LocalAppRouter.current.tab.collectAsStateWithLifecycle()
+  LaunchedEffect(state, tab) {
+    val shown = state.logo ?: return@LaunchedEffect
+    tiles?.cached(channel, source)?.takeIf { it.tile.color != shown.tile.color }?.let { state.logo = it }
+  }
   LaunchedEffect(state) {
     if (state.logo != null || tiles == null) return@LaunchedEffect
     // a fling passes hundreds of rows; only the ones that stay load.
@@ -335,7 +341,7 @@ internal fun LiveSearchRow(
   val event = if (program == null) channel.event else null
   val place = if (isNameShared) channel.nameWithCountry else channel.name
   val name = hit.title ?: event?.name ?: place
-  // "On until 4:45 PM · beIN SPORTS 1", and "9:00 PM · beIN SPORTS 1" for a later program. the time is first, so it is
+  // "On until 4:45 PM · VORN 1", and "9:00 PM · VORN 1" for a later program. the time is first, so it is
   // never what a long name cuts off, and the rows can be compared down one edge.
   // parity: search.live-games
   val game = channel.game

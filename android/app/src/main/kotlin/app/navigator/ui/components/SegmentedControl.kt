@@ -187,7 +187,9 @@ internal fun <T> SegmentedControl(
     // read while drawing, so a quick second tap retargets the spring without relayout.
     fun thumb(): Path {
       val size = pill.liveSize(rest, lifted)
-      val bounds = Rect(center() - Offset(size.width / 2, size.height / 2), size)
+      val moving = Rect(center() - Offset(size.width / 2, size.height / 2), size)
+      // only the lens stands past the track.
+      val bounds = if (glass) moving else moving.keptIn(step * segments.size)
       return Path().apply { addRoundRect(RoundRect(bounds, CornerRadius(bounds.height / 2))) }
     }
 
@@ -297,6 +299,12 @@ internal fun <T> SegmentedControl(
  * pace would be gray on gray. So it turns in the middle fifth.
  */
 private fun clearInk(material: Float): Float = ((material - 0.4f) / 0.2f).coerceIn(0f, 1f)
+
+/**
+ * The thumb between the ends of its track. It stretches as it sets off and swings
+ * a little too far as it lands, and at an end the track would cut it off flat.
+ */
+internal fun Rect.keptIn(width: Float): Rect = Rect(left.coerceIn(0f, width), top, right.coerceIn(0f, width), bottom)
 
 /** The hairline inside a white thumb on the light gray track. */
 private fun DrawScope.edge(thumb: Path, color: Color) {

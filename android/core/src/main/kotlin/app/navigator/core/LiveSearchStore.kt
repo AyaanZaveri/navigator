@@ -4,6 +4,7 @@ import java.time.Instant
 import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -13,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
 // parity: search.live-tv
 /**
@@ -49,13 +51,16 @@ public class LiveSearchStore internal constructor(
   /** Runs after each change of the answer. */
   internal var changed: (() -> Unit)? = null
 
-  private fun show(results: LiveSearchResults) {
-    found = results
-    _results.value = results.grouped(clock())
-    changed?.invoke()
-  }
-
-  private fun await(isWaiting: Boolean) {
+  /** Shows an answer, unless the viewer typed on. */
+  // "nfl" has hundreds of rows to put together, and the keyboard would stop for it on the main thread.
+  private suspend fun show(next: LiveSearchResults, isWaiting: Boolean = _isWaiting.value, isLate: Boolean = _isLate.value) {
+    val now = clock()
+    val rows = withContext(Dispatchers.Default) { next.grouped(now) }
+    currentCoroutineContext().ensureActive()
+    // the place comes before the rows, since each is a flow of its own.
+    _isLate.value = isLate
+    found = next
+    _results.value = rows
     _isWaiting.value = isWaiting
     changed?.invoke()
   }
@@ -77,8 +82,10 @@ public class LiveSearchStore internal constructor(
     val wanted = term.nonBlank
     if (wanted == null) {
       _isLate.value = false
-      await(false)
-      show(LiveSearchResults())
+      _isWaiting.value = false
+      found = LiveSearchResults()
+      _results.value = found
+      changed?.invoke()
       return
     }
     clock = now
@@ -89,11 +96,8 @@ public class LiveSearchStore internal constructor(
       index.prepare(forSearch = true)
       val known = index.search(wanted, hidden, favorites, now())
       val isWhole = index.isComplete()
-      currentCoroutineContext().ensureActive()
-      val results = known.adding(before.current(now()))
-      show(results)
-      _isLate.value = false
-      await(results.isEmpty && !isWhole)
+      val first = known.adding(before.current(now()))
+      show(first, isWaiting = first.isEmpty && !isWhole, isLate = false)
       delay(settle)
       val (channels, programs) = coroutineScope {
         val channels = async { runCatchingCancellable { find(LiveTVModel.spellings(wanted), source) }.getOrDefault(emptyList()) }
@@ -101,16 +105,12 @@ public class LiveSearchStore internal constructor(
         channels.await() to programs.await()
       }
       val answer = index.results(wanted, channels, programs, hidden, favorites, now())
-      currentCoroutineContext().ensureActive()
+      val all = found.adding(answer)
       // a row that opens over the titles now would push them down, so it stays out of their way.
-      _isLate.value = isWhole && found.isEmpty
-      show(found.adding(answer))
-      if (found.isEmpty) _isLate.value = true
-      await(false)
+      show(all, isWaiting = false, isLate = all.isEmpty || (isWhole && found.isEmpty))
       addPrograms(now())
       for (change in changes) {
         val more = index.search(wanted, hidden, favorites, now())
-        currentCoroutineContext().ensureActive()
         show(found.adding(more))
       }
     } finally {

@@ -40,10 +40,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,8 +122,25 @@ class LiveLogoTiles private constructor(private val context: Context) {
   private val colors = LogoTile.SharedColors()
 
   private fun resolved(logo: LiveLogoTile, channel: LiveChannel, source: ChannelLogoSource): LiveLogoTile {
+    val known = colors.count
     val tile = colors.resolve(logo.tile, channel, source, logo.url)
+    if (colors.count > known) saveColors()
     return if (tile === logo.tile) logo else LiveLogoTile(tile, logo.bitmap, logo.url)
+  }
+
+  /** The colors of earlier launches. A tile from the disk waits for them, so it is not gray first. */
+  private val earlier = scope.async { colors.add(files.readColors()) }
+
+  private var saving: Job? = null
+
+  private fun saveColors() {
+    // a list that loads finds many at once.
+    saving?.cancel()
+    saving = scope.launch {
+      delay(COLORS_WAIT_MILLIS)
+      earlier.await()
+      withContext(NonCancellable) { files.writeColors(colors.saved) }
+    }
   }
 
   fun cached(channel: LiveChannel, source: ChannelLogoSource): LiveLogoTile? {
@@ -231,6 +250,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
 
   private suspend fun find(channel: LiveChannel, source: ChannelLogoSource, service: JellyfinService?): LiveLogoTile? {
     val key = key(channel, source)
+    earlier.await()
     files.read(key)?.let { (saved, isDue) ->
       val logo = resolved(saved, channel, source)
       cache.put(key, logo)
@@ -380,6 +400,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
     private const val WORKER_LIMIT = 10
     private const val LIST_WAIT_MILLIS = 3_000L
     private const val COLOR_WAIT_MILLIS = 1_000L
+    private const val COLORS_WAIT_MILLIS = 1_000L
 
     /** The stock leaves an address that gave no picture alone for this long. A row on screen asks it in any case. */
     private const val SILENCE_MILLIS = 10L * 60 * 1000
@@ -457,7 +478,25 @@ private class LiveLogoFiles(private val caches: File) {
     }
   }
 
+  suspend fun readColors(): Map<String, LogoTile.RGB> = withContext(Dispatchers.IO) {
+    runCatchingCancellable { json.decodeFromString<Map<String, LogoTile.RGB>>(File(folder, COLORS).readText()) }.getOrNull().orEmpty()
+  }
+
+  suspend fun writeColors(colors: Map<String, LogoTile.RGB>) {
+    withContext(Dispatchers.IO) {
+      runCatchingCancellable {
+        folder.mkdirs()
+        val part = File.createTempFile("part-", null, folder)
+        part.writeText(json.encodeToString(colors))
+        if (!part.renameTo(File(folder, COLORS))) part.delete()
+      }
+    }
+  }
+
   private companion object {
+    /** The colors that white logos got from another copy of their channel. */
+    const val COLORS = "colors.json"
+
     /** Change the number when a rule in `LogoTile`, [LiveLogoTiles], `ChannelIdentity` or `ChannelLogoCatalog` changes. */
     const val NAME = "channel-tiles-11"
 

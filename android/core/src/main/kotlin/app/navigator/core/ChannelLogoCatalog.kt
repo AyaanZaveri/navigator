@@ -18,7 +18,7 @@ class ChannelLogoCatalog private constructor() {
     val url: String,
     /**
      * The logo of the service or league and not the channel itself:
-     * Peacock for "Peacock 12: Lakers at Nets". Better than no logo only.
+     * VORN for "VORN 3: Kings at Jazz". Better than no logo only.
      */
     val isSeries: Boolean,
   )
@@ -137,7 +137,7 @@ class ChannelLogoCatalog private constructor() {
     return order.firstNotNullOfOrNull { found[it] }?.let { url(it) }
   }
 
-  // "Alice" the series is not Alice of Italy, but nobody else is "TSN 1".
+  // "Alice" the series is not Alice of Italy, but nobody else is "TSN".
   /** The address of a name that no country near the viewer has and only one other does. */
   private fun onlyAddress(key: String): String? = lookup(key).values.singleOrNull()?.let { url(it) }
 
@@ -219,7 +219,7 @@ class ChannelLogoCatalog private constructor() {
 
     /** Whether a channel of another country with this key is likely the same one. */
     private fun travels(key: String, written: String, ending: String = "", isInternational: Boolean = false): Boolean {
-      // "Fe" of Mexico is not FETV, and "Anime TV" is not Anime Network.
+      // "Fe" of Mexico is not FETV, and "Kelp TV" is not Kelp Network.
       if (!(written.startsWith(key) || (key.length > 6 && endings.none { it.isNotEmpty() && it != ending && written.endsWith(it) }))) return false
       // a brand such as MTV or Eurosport 1 looks the same abroad. "Canal 5" and "RTL 4" do not.
       return (isInternational || key.all { it.isLetter() } || key.count { it.isLetter() } > 7) && !isGeneric(key)
@@ -275,8 +275,8 @@ internal fun encodedURL(address: String): String {
 
 // parity: settings.channel-logos
 /**
- * What a provider's channel name says: "UK | Sky Cinema Comedy [UHD]" is
- * Sky Cinema Comedy, from the UK.
+ * What a provider's channel name says: "UK | Kelp Cinema Comedy [UHD]" is
+ * Kelp Cinema Comedy, from the UK.
  */
 internal class ChannelName(name: String) {
   var country: String? = null
@@ -322,7 +322,7 @@ internal class ChannelName(name: String) {
       }
     }
 
-    // "NBA: ESPN" and "NFL 02: 8:15PM Patriots at Chiefs" both name the channel around the colon.
+    // "NBA: VORN" and "NFL 05: 8:20PM Titans at Raiders" both name the channel around the colon.
     var before: String? = null
     val colon = body.indexOf(':')
     if (colon >= 0) {
@@ -346,7 +346,7 @@ internal class ChannelName(name: String) {
       isCountryGuessed = false
     }
 
-    // a local station: "AK | FAIRBANKS | ABC - KATN" or "ABC (KABC) Los Angeles CA".
+    // a local station: "AK | NORTHPORT | ABC - KQZN" or "ABC (KABC) Los Angeles CA HD".
     val found = firstWord(callSign, body)
     val station = found?.groupValues?.get(1)
     if (found != null && station != null && station != "WEST") {
@@ -394,7 +394,7 @@ internal class ChannelName(name: String) {
 
   // most notes in brackets are a coast, a language or a date, and some of those
   // are channels too, so only the name's own initials count.
-  /** "Cable Pulse 24 (CP24)" is CP24 to everybody else. */
+  /** "Maple Pulse 31 (MP31)" is MP31 to everybody else. */
   private fun addInitials(name: String) {
     val words = withoutTags(name).split(notASCIIWord).filter { it.isNotEmpty() }
     val initials = words.joinToString("") { if (it[0].isDigit()) it else it.take(1) }.lowercase(Locale.ROOT)
@@ -426,10 +426,10 @@ internal class ChannelName(name: String) {
     if (brand != key && brand.length > 2) loose += brand to null
   }
 
-  /** "Peacock 12" is one of many numbered feeds of Peacock. */
+  /** "VORN 3" is one of many numbered feeds of VORN. */
   private fun addSeries(name: String) {
     val key = ChannelLogoCatalog.key(withoutTags(name).replace(feedNumber, ""))
-    // "PRIME| BBC EARTH" is a provider's best copy.
+    // "PRIME| KELP EARTH" is a provider's best copy.
     if (key.length <= 2 || key == "prime") return
     // the network has no numbered feeds, and the service does.
     if (key == "paramount") series += "paramountplus"
@@ -487,11 +487,11 @@ internal class ChannelName(name: String) {
       return lower.takeIf { it.length == 2 && it.all { letter -> letter in 'a'..'z' } }
     }
 
-    /** The country in a longer tag: "DAZN CA", "MX-VIX" or "US-Music Choice". */
+    /** The country in a longer tag: "OVAL CA", "MX-QIX" or "US-Music Choice". */
     fun countryInside(tag: String): String? {
       val words = tag.split(notLetters).filter { it.isNotEmpty() }
       if (words.size < 2) return null
-      // small letters are words: "Die Welt in HD" is not from India.
+      // small letters are words: "Kelp und Tang in HD" is not from India.
       return listOf(words.last(), words.first()).filter { it == it.uppercase(Locale.ROOT) }.firstNotNullOfOrNull { word ->
         val code = word.lowercase(Locale.ROOT)
         tags[code] ?: code.takeIf { it in EPGDirectory.countries }
@@ -515,7 +515,7 @@ internal class ChannelName(name: String) {
 
 // MARK: Words
 
-// swift's \b breaks words the unicode way (UAX 29), so "ESPN.HD" and "A:HD" are one
+// swift's \b breaks words the unicode way (UAX 29), so "VORN.HD" and "A:HD" are one
 // word each. java's \b splits them, and android's differs again, so the rule is here.
 
 /** The first match that ends where a word ends. */

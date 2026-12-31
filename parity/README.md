@@ -79,6 +79,21 @@ A commit that changes both apps needs no trailer. For a `-todo` change to a list
 4. Add the `Parity:` trailer to the commit.
 5. Run `python3 scripts/parity.py check`.
 
+## No lines of a real TV guide
+
+A provider's channel list is private. Tests, comments and docs use invented channels and shows. Real teams and leagues can stay. A real channel name can stay only where the app has a rule for that name.
+
+Before a push, run both:
+
+```sh
+python3 scripts/check-guide-lines.py
+python3 scripts/check-guide-lines.py --commits origin/<branch>
+```
+
+The first checks the files. The second checks each line that the new commits add, because a push sends all of them. [scripts/guide-names.txt](../scripts/guide-names.txt) has the allowed names. If the check stops at a new name, invent a name and add it there. Never add a name from a real guide.
+
+The check cannot see that a game of two real teams comes from a guide. Read those lines yourself.
+
 ## Weekly sync
 
 1. Run `gaps` and `drift`.

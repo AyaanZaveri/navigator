@@ -37,6 +37,7 @@ import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.FloatingSheetDefaults
 import app.navigator.ui.components.LocalSheetDismiss
 import app.navigator.ui.components.PillButton
+import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.PlayActionLabel
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
@@ -115,16 +116,32 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
           }
         }
       }
-      PillButton(
-        onClick = {
-          dismiss()
-          // a game that is not on yet is still only a channel.
-          actions.watch(if (program.isAiring(Instant.now())) info.channel else info.channel.station, info.lineup)
-        },
-        modifier = Modifier.fillMaxWidth().testTag("live-info-watch"),
-      ) {
-        // the channel, not the program: a later program is not on yet.
-        PlayActionLabel(stringResource(R.string.live_watch))
+      // parity: browse.live-tv
+      // the strong button under a game of tonight promises the game, and then something else plays. so before it starts
+      // the button is quiet, and the line under it says what is on.
+      val now = Instant.now()
+      val isOn = program.isAiring(now)
+      val station = info.channel.station
+      Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(Spacing.s), Alignment.CenterHorizontally) {
+        PillButton(
+          onClick = {
+            dismiss()
+            // a game that is not on yet is still only a channel.
+            actions.watch(if (isOn) info.channel else station, info.lineup)
+          },
+          modifier = Modifier.fillMaxWidth().testTag("live-info-watch"),
+          kind = if (isOn) PillKind.action else PillKind.secondary,
+        ) {
+          PlayActionLabel(stringResource(if (!isOn) R.string.live_watch_now else if (game == null) R.string.live_watch else R.string.live_watch_game))
+        }
+        station.current?.takeIf { !isOn && it.isAiring(now) && it.id != program.id }?.let { current ->
+          Text(
+            stringResource(R.string.live_watch_now_note, current.name, station.name, time.clock(current.end)),
+            style = TypeRole.caption.style.copy(fontFeatureSettings = "tnum"),
+            color = palette.glassMutedForeground,
+            textAlign = TextAlign.Center,
+          )
+        }
       }
       program.overview?.let { Text(it, style = TypeRole.synopsis.style, color = palette.foreground) }
     }

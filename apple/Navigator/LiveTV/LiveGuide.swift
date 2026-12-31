@@ -206,6 +206,7 @@ struct LiveGuide: View {
         .onAppear {
             // a search that fits only tonight's program opens the guide there. "Now" is the way back.
             if let time = store.opensAt, time > start { sideways.scrollTo(x: layout.x(time.timeIntervalSince(start))) }
+            for row in rows { if let channel = store.channel(at: row) { logos[row % max(1, rows.count)].refresh(channel, source: settings.channelLogoSource) } }
         }
         .onChange(of: store.total, initial: true) { load() }
         .onChange(of: settings.channelLogoSource, initial: true) { prepareLogos(up: false, visible: true) }

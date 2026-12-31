@@ -12,7 +12,7 @@ public struct LiveGame: Hashable, Sendable {
         public let team: SportsTeam?
     }
 
-    /// "Rockets at Lakers".
+    /// "Pistons at Lakers".
     public let title: String
     public let sides: [Side]
     /// The one to open first is first.
@@ -24,7 +24,7 @@ public struct LiveGame: Hashable, Sendable {
     public let day: Date?
     /// The same as a time of the viewer, when the feed says of which country its clock is: "7:00PM ET".
     public let start: Date?
-    /// A guide says that it is no replay: "Los Angeles Lakers @ New Orleans Pelicans ᴸᶦᵛᵉ".
+    /// A guide says that it is no replay: "Los Angeles Lakers @ Memphis Grizzlies ᴸᶦᵛᵉ".
     let isLive: Bool
     /// The middle of its program.
     let middle: Date?
@@ -47,6 +47,11 @@ public struct LiveGame: Hashable, Sendable {
         return LiveMatchup.read(program, year: year) { LiveMatchup($0, isFeed: $1, year: year) }?.isSame(as: matchup) == true
     }
 
+    /// One of its sides is a team that the viewer typed, by any of its names.
+    func hasTeam(_ query: LiveQuery) -> Bool {
+        sides.contains { query.fit($0.name) != nil || $0.team.map { query.fit($0.name) != nil || query.teams.contains($0) } == true }
+    }
+
     /// The viewer can choose where to watch it.
     public var isOnSeveral: Bool { channels.count > 1 }
 }
@@ -58,18 +63,18 @@ extension LiveChannel {
     /// The channel itself, without a game.
     public var station: LiveChannel { game?.channels.first ?? self }
 
-    /// Its name beside a game's title. A feed for the game has the game in its name again: "NHL 05: 10pm Maple Leafs @ Kings".
+    /// Its name beside a game's title. A feed for the game has the game in its name again: "NHL 11: 10pm Red Wings @ Kings".
     public var feedName: String {
         func trimmed(_ text: some StringProtocol) -> String { text.trimmingCharacters(in: CharacterSet(charactersIn: " |:-")) }
-        // "TSN+ 10 :" is waiting for the name of its next event.
+        // "MAPLE+ 10 :" is waiting for the name of its next event.
         let whole = trimmed(name).nonBlank ?? name
         guard let game = name.firstRange(of: #/(?i) (?:vs?\.?|@|at) /#) else { return whole }
         let marks = name.ranges(of: /\s*\||:\s+/)
         guard let mark = marks.last(where: { $0.upperBound <= game.lowerBound }) else { return whole }
         var feed = trimmed(name[..<mark.lowerBound])
-        // "CA (TSN+ 029) | NCAA Men`s Basketball: Kansas State vs Baylor". the number says which feed it is, and the crests say the sport.
+        // "CA (MAPLE+ 036) | NCAA Men`s Basketball: Utah State vs Vanderbilt". the number says which feed it is, and the crests say the sport.
         while let bar = feed.lastIndex(of: "|"), !feed[bar...].contains(where: \.isNumber), feed[..<bar].contains(where: \.isNumber) { feed = trimmed(feed[..<bar]) }
-        // "Next | Wizards vs. Raptors | 30-12-2026 | ES: SOCCER PPV 8" has its own name at the end.
+        // "Next | Bucks vs. Bulls | 30-12-2026 | ES: SOCCER PPV 3" has its own name at the end.
         guard feed.isEmpty || ["next", "live", "end"].contains(feed.lowercased()) else { return feed }
         guard let last = marks.last(where: { name[$0].contains("|") }), last.lowerBound > game.upperBound else { return whole }
         return trimmed(name[last.upperBound...]).nonBlank ?? whole
@@ -93,9 +98,9 @@ extension LiveSearchResults {
 
         for hit in self.airing where hit.notice == nil { Self.add(hit, hit.matchup, to: &airing) }
         for hit in self.later { Self.add(hit, hit.matchup, to: &later) }
-        // a note such as "Next Game: Rockets @ Warriors" is not on now. its channel is one for that game.
+        // a note such as "Next Game: Pistons @ Warriors" is not on now. its channel is one for that game.
         for hit in self.channels + self.airing.filter({ $0.notice != nil }).map(\.asFeed) {
-            // "Sportsnet - Lakers" with the game that the viewer looks for.
+            // "NordNet - Lakers" with the game that the viewer looks for.
             if let game = hit.airs, let program = hit.channel.current {
                 if let place = airing.firstIndex(where: { $0.has(game, program) }) {
                     airing[place].add(hit, game)
@@ -107,7 +112,7 @@ extension LiveSearchResults {
                 }
             }
             if hit.airs == nil, let game = hit.matchup {
-                // a provider's feed for one game: "NHL 05: 10pm Maple Leafs @ Kings".
+                // a provider's feed for one game: "NHL 11: 10pm Red Wings @ Kings".
                 let name = hit.notice ?? hit.channel.serverName
                 // the channel that the viewer named keeps its own row here too.
                 if hit.isNamesake, hit.notice != nil { channels.append(Entry(hits: [LiveSearchHit(channel: hit.channel, isNamesake: true)], matchup: nil)) }
@@ -130,7 +135,10 @@ extension LiveSearchResults {
             entry.matchup != nil && entry.matchup?.sport != .cricket && entry.hits.contains { $0.airs == nil && dates.start(in: $0.channel.serverName).map { now.timeIntervalSince($0) > 4 * 3600 } == true }
         }
         var all = self
+        all.home = home
         (all.airing, all.later, all.channels) = (rows(airing), rows(later), rows(channels))
+        all.hasTeamGame = query.map { query in query.hasWords && query.isTeam() && (all.airing + all.later).contains { $0.hasWholeTeam(query) } } == true
+        all.ranking = all.ranked(now: now)
         return all
     }
 
@@ -146,7 +154,8 @@ extension LiveSearchResults {
         /// One more channel, and its name for the game when that one tells who the teams are.
         mutating func add(_ hit: LiveSearchHit, _ game: LiveMatchup) {
             hits.append(hit)
-            if matchup?.hasTeams == false, game.hasTeams { matchup = game }
+            // and "Spurs at Bucks" says more than "Bucks vs Spurs".
+            if let own = matchup, game.hasTeams, !own.hasTeams || (game.isAt && !own.isAt) { matchup = game }
         }
 
         func has(_ other: LiveMatchup) -> Bool { matchup?.isSame(as: other) == true }
@@ -154,7 +163,9 @@ extension LiveSearchResults {
         /// The same game at the same time. A replay at night is another row.
         func has(_ other: LiveMatchup, _ program: LiveProgram) -> Bool {
             guard has(other), let own = hits[0].program else { return false }
-            return own.start < program.end && program.start < own.end
+            // a guide can have the two minutes before a game as a program of their own.
+            let gap = min(own.end.timeIntervalSince(own.start), program.end.timeIntervalSince(program.start)) < 1800 ? 900.0 : 0
+            return own.start < program.end.addingTimeInterval(gap) && program.start < own.end.addingTimeInterval(gap)
         }
 
         /// The same game in two feeds.
@@ -177,7 +188,7 @@ extension LiveSearchResults {
                 var channel = hit.channel
                 if hit.notice != nil { channel.current = nil }
                 // a station first. a feed for the game can be silent until it starts. and a guide can have one game on forty
-                // empty feeds, "TSN+ 10" to "TSN+ 50", so those are the last ones to try.
+                // empty feeds, "MAPLE+ 10" to "MAPLE+ 50", so those are the last ones to try.
                 let kind = hit.program == nil && hit.airs == nil ? 1 : channel.identity.hasPrefix("id:") ? 2 : 0
                 // the viewer's own channels lead, and of one kind the ones from home with the best picture.
                 channels.append((channel, [channel.hasFavorite ? 0 : 1, kind, channel.country(in: home) == nil ? 0 : 1, -(channel.bestFirst.first?.quality.rank ?? 0), channels.count]))
@@ -187,7 +198,8 @@ extension LiveSearchResults {
             let kinds = Dictionary(grouping: channels.filter { $0.order[0] == 1 && $0.order[1] == 2 }) { $0.channel.serverName.filter { !$0.isNumber } }.values.filter { $0.count > 3 }
             let slots = Set(kinds.flatMap { $0.map(\.channel.identity) }), rest = channels.filter { !slots.contains($0.channel.identity) }
             channels = rest.isEmpty ? Array(channels.prefix(3)) : rest
-            var first = hits[0]
+            // the game itself says when it starts, and not the minutes before it.
+            var first = (hits[0].isLater ? hits.first { $0.program.map { $0.end.timeIntervalSince($0.start) >= 1800 } == true } : nil) ?? hits[0]
             first.program = first.program.map { program in
                 guard first.isLater, let start = start(of: program, by: dates) else { return program }
                 var moved = program
@@ -201,7 +213,9 @@ extension LiveSearchResults {
                                 },
                                 start: first.program == nil ? start(of: nil, by: dates) : nil,
                                 isLive: hits.contains { $0.program?.name.contains(/(?i)ᴸᶦᵛᵉ|\blive\b/) == true })
-            return first.showing(game, isMention: hits.allSatisfy(\.isMention) && query?.fit(game.title) == nil)
+            // "florida gators" is only in the description of "Florida vs Arkansas", and still that game is what the viewer wants.
+            let isNamed = query.map { $0.fit(game.title) != nil || game.hasTeam($0) } == true
+            return first.showing(game, isMention: hits.allSatisfy(\.isMention) && !isNamed)
         }
 
         /// When the game starts, as most of its channels say. Nil when that is what the program says too.
@@ -245,8 +259,8 @@ extension LiveEventName {
         return times.overlaps(start.timeIntervalSince1970 - 10 * 3600...start.timeIntervalSince1970 + 4 * 3600)
     }
 
-    /// When a feed starts, if its name says of which country its clock is: "Dec 30 7:00PM ET", "// UK Wed 30 Dec 8:13pm // ET Wed 30 Dec 3:13pm",
-    /// "US (ESPN+ 306) | Baylor vs. Missouri (2026-12-31 19:30:00)".
+    /// When a feed starts, if its name says of which country its clock is: "Dec 28 6:30PM ET", "// UK Thu 14 Jan 7:45pm // ET Thu 14 Jan 2:45pm",
+    /// "US (VORN+ 288) | Vanderbilt vs. Tulane (2026-12-31 19:30:00)".
     // on a phone in Los Angeles, "7:00pm" for a game at four is worse than no time at all.
     func start(in name: String) -> Date? {
         let day: Int?, zone: String, hour: Substring, minute: Substring?, half: Substring

@@ -75,9 +75,11 @@ public actor EPGSchedules {
     @concurrent
     private static func matches(_ query: LiveQuery, on listings: [String: [EPGListing]], in books: [String: LiveProgramBook], now: Date,
                                 until: Date) async -> [LiveProgramBook.Match] {
-        listings.flatMap { country, listings in
-            books[country]?.matches(query, on: listings.map(\.id), prefix: LiveProgram.listedPrefix, now: now, until: until) ?? []
+        var found: [LiveProgramBook.Match] = []
+        for (country, listings) in listings {
+            found += await books[country]?.search(query, on: listings.map(\.id), prefix: LiveProgram.listedPrefix, now: now, until: until) ?? []
         }
+        return found
     }
 
     /// Says when a country's programs arrive.

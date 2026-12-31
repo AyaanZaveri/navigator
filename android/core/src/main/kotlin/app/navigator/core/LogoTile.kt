@@ -73,14 +73,23 @@ data class LogoTile(
   }
 
   /** A white mark can get its color from a version that only appears in another group. */
+  // kept between launches, or a channel is gray in search until the guide has shown it.
   class SharedColors {
-    private data class Key(val source: ChannelLogoSource, val identity: String, val url: String)
-    private val colors = mutableMapOf<Key, RGB>()
+    private val colors = mutableMapOf<String, RGB>()
+
+    /** For the disk. */
+    val saved: Map<String, RGB> get() = colors.toMap()
+
+    /** Goes up with each new color. */
+    val count: Int get() = colors.size
+
+    /** Adds the colors of an earlier launch. A color of this one stays, since it is on screen. */
+    fun add(saved: Map<String, RGB>) = saved.forEach { (key, color) -> colors.putIfAbsent(key, color) }
 
     /** Keep the first readable color for this exact artwork. Never share the provider's image or stream. */
     fun resolve(tile: LogoTile, channel: LiveChannel, source: ChannelLogoSource, url: String?): LogoTile {
       if (!tile.isWhite || source == ChannelLogoSource.server || url == null || channel.identity.startsWith("id:")) return tile
-      val key = Key(source, channel.identity, url)
+      val key = listOf(source.rawValue, channel.identity, url).joinToString("\n")
       val known = colors[key]
       if (known != null) return if (tile.color == known) tile else tile.copy(color = known)
       val color = tile.color ?: return tile

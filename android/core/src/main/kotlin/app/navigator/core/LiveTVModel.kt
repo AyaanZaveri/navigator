@@ -562,7 +562,7 @@ public class LiveTVModel(
     private val letterSpaceDigit = Regex("(\\p{L})\\s+(\\d)")
 
     /** What to search for to find every copy of a channel. */
-    // the server compares letters: "CBS (EAST)" does not find "CBS EAST", and "LA OTRA" does not find "LAOTRA".
+    // the server compares letters: "ZUM (EAST)" does not find "ZUM EAST", and "LA OLITA" does not find "LAOLITA".
     internal fun clues(versions: List<LiveChannel>): List<String> {
       val clues = mutableListOf<String>()
       for (version in versions) {

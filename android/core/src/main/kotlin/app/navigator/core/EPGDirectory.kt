@@ -71,13 +71,13 @@ public fun ChannelLogoSource.logos(server: List<String>, match: ChannelLogoCatal
 public data class EPGListing(
   /** The guide it is in, such as "ca". */
   val country: String,
-  /** Its name in that guide's schedule, such as "CP24.ca". */
+  /** Its name in that guide's schedule, such as "MP31.ca". */
   val id: String,
   val name: String,
   val logo: String? = null,
 ) {
   // the site adds thousands of channels by machine, with ids in small letters
-  // only, and picks a logo by a loose match: "cablepulse24(cp24).ca" had the
+  // only, and picks a logo by a loose match: "maplepulse31(mp31).ca" had the
   // one of a channel called pulse.
   /** People made this entry, so its name and its logo are right. */
   public val isCurated: Boolean get() = id.any { it.isUpperCase() }
@@ -131,7 +131,7 @@ class EPGDirectory internal constructor(
     return found
   }
 
-  /** "ca/cp24" is "/cp24" of Canada. */
+  /** "ca/mp31" is "/mp31" of Canada. */
   private fun split(identity: String): Pair<String, String>? {
     val slash = identity.indexOf('/')
     return if (slash < 0) null else identity.substring(0, slash) to identity.substring(slash)
@@ -327,8 +327,8 @@ class EPGDirectory internal constructor(
     private val notSigns = setOf("KIDS", "WEST", "WILD")
 
     /**
-     * Channels by identity. The names start with their country: "CA - CP 24".
-     * The others, such as "DKO - ESPN+ 058", are some provider's event feeds,
+     * Channels by identity. The names start with their country: "CA - MP 31".
+     * The others, such as "DKO - VORN+ 058", are some provider's event feeds,
      * and their numbers mean nothing to another provider.
      */
     internal fun listings(found: List<Triple<String, String, String?>>, country: String): Map<String, EPGListing> {
@@ -363,7 +363,7 @@ class EPGDirectory internal constructor(
       return listings
     }
 
-    /** "GOLF CHANNEL" with the ID "GolfChannel.ca" is Golf Channel. */
+    /** "KITE CHANNEL" with the ID "KiteChannel.ca" is Kite Channel. */
     internal fun cased(name: String, like: String): String {
       if (name != name.uppercase(Locale.ROOT) || name.codePoints().noneMatch { isLetter(it) } || like == like.lowercase(Locale.ROOT)) return name
       val letters = like.substringBefore('.').filter { isLetter(it.code) || isNumber(it.code) }

@@ -11,7 +11,7 @@ public struct ChannelLogoCatalog: Sendable {
     public struct Match: Equatable, Sendable {
         public let url: URL
         /// The logo of the service or league and not the channel itself:
-        /// Peacock for "Peacock 12: Lakers at Nets". Better than no logo only.
+        /// VORN for "VORN 3: Kings at Jazz". Better than no logo only.
         public let isSeries: Bool
     }
 
@@ -115,7 +115,7 @@ public struct ChannelLogoCatalog: Sendable {
 
     /// Whether a channel of another country with this key is likely the same one.
     private static func travels(_ key: String, as written: String, _ ending: String = "", isInternational: Bool = false) -> Bool {
-        // "Fe" of Mexico is not FETV, and "Anime TV" is not Anime Network.
+        // "Fe" of Mexico is not FETV, and "Kelp TV" is not Kelp Network.
         guard written.hasPrefix(key) || (key.count > 6 && !endings.contains { !$0.isEmpty && $0 != ending && written.hasSuffix($0) }) else { return false }
         // a brand such as MTV or Eurosport 1 looks the same abroad. "Canal 5" and "RTL 4" do not.
         return (isInternational || key.allSatisfy(\.isLetter) || key.filter(\.isLetter).count > 7) && !isGeneric(key)
@@ -142,7 +142,7 @@ public struct ChannelLogoCatalog: Sendable {
         return order.lazy.compactMap { found[$0] }.first.flatMap(Self.url)
     }
 
-    // "Alice" the series is not Alice of Italy, but nobody else is "TSN 1".
+    // "Alice" the series is not Alice of Italy, but nobody else is "TSN".
     /// The address of a name that no country near the viewer has and only one other does.
     private func onlyAddress(_ key: String) -> URL? {
         let found = lookup(key)
@@ -207,8 +207,8 @@ public struct ChannelLogoCatalog: Sendable {
 }
 
 // parity: settings.channel-logos
-/// What a provider's channel name says: "UK | Sky Cinema Comedy [UHD]" is
-/// Sky Cinema Comedy, from the UK.
+/// What a provider's channel name says: "UK | Kelp Cinema Comedy [UHD]" is
+/// Kelp Cinema Comedy, from the UK.
 struct ChannelName {
     private(set) var country: String?
     /// The country comes from a part of a longer tag, so it can be wrong.
@@ -233,7 +233,7 @@ struct ChannelName {
             if country == nil { (country, isCountryGuessed) = (Self.countryInside(parts[0]), true) }
         }
 
-        // "NBA: ESPN" and "NFL 02: 8:15PM Patriots at Chiefs" both name the channel around the colon.
+        // "NBA: VORN" and "NFL 05: 8:20PM Titans at Raiders" both name the channel around the colon.
         var before: String?
         if let colon = body.firstIndex(of: ":") {
             let head = String(body[..<colon]), rest = body[body.index(after: colon)...].trimmingCharacters(in: .whitespaces)
@@ -252,7 +252,7 @@ struct ChannelName {
             (country, isCountryGuessed) = ("nz", false)
         }
 
-        // a local station: "AK | FAIRBANKS | ABC - KATN" or "ABC (KABC) Los Angeles CA".
+        // a local station: "AK | NORTHPORT | ABC - KQZN" or "ABC (KABC) Los Angeles CA HD".
         if let station = body.firstMatch(of: /(?:- *|\()([KW][A-Z]{2,3})\b/), station.1 != "WEST" {
             // the first part is a state here, and CA is not Canada.
             (country, isCountryGuessed) = ("us", false)
@@ -299,7 +299,7 @@ struct ChannelName {
 
     // most notes in brackets are a coast, a language or a date, and some of those
     // are channels too, so only the name's own initials count.
-    /// "Cable Pulse 24 (CP24)" is CP24 to everybody else.
+    /// "Maple Pulse 31 (MP31)" is MP31 to everybody else.
     private mutating func addInitials(_ name: String) {
         let words = Self.withoutTags(name).split { !$0.isASCII || !($0.isLetter || $0.isNumber) }
         let initials = words.map { $0.first?.isNumber == true ? String($0) : String($0.prefix(1)) }.joined().lowercased()
@@ -331,10 +331,10 @@ struct ChannelName {
         if brand != key, brand.count > 2 { fallbacks.append((brand, nil)) }
     }
 
-    /// "Peacock 12" is one of many numbered feeds of Peacock.
+    /// "VORN 3" is one of many numbered feeds of VORN.
     private mutating func addSeries(_ name: String) {
         let key = ChannelLogoCatalog.key(for: Self.withoutTags(name).replacing(/\s*\d+\s*$/, with: ""))
-        // "PRIME| BBC EARTH" is a provider's best copy.
+        // "PRIME| KELP EARTH" is a provider's best copy.
         guard key.count > 2, key != "prime" else { return }
         // the network has no numbered feeds, and the service does.
         if key == "paramount" { seriesKeys.append("paramountplus") }
@@ -370,11 +370,11 @@ struct ChannelName {
         return tag.count == 2 && tag.allSatisfy { $0.isASCII && $0.isLetter } ? tag : nil
     }
 
-    /// The country in a longer tag: "DAZN CA", "MX-VIX" or "US-Music Choice".
+    /// The country in a longer tag: "OVAL CA", "MX-QIX" or "US-Music Choice".
     static func countryInside(_ tag: String) -> String? {
         let words = tag.split { !$0.isLetter }.map(String.init)
         guard words.count > 1 else { return nil }
-        // small letters are words: "Die Welt in HD" is not from India.
+        // small letters are words: "Kelp und Tang in HD" is not from India.
         return [words[words.count - 1], words[0]].lazy.filter { $0 == $0.uppercased() }.compactMap { word in
             let code = word.lowercased()
             return tags[code] ?? (EPGDirectory.countries.contains(code) ? code : nil)

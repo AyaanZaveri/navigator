@@ -53,7 +53,7 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
 
   init {
     val lines = rows.lineSequence().filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }.filter { it.size == 7 }.toList()
-    // "Houston Rockets" without "Rockets".
+    // "Detroit Pistons" without "Pistons".
     val places = lines.filter { it[0] in american && it[2].endsWith(" " + it[3]) }.map { key(it[2].dropLast(it[3].length)) }.toSet()
     fun HashMap<String, MutableList<SportsTeam>>.put(key: String, team: SportsTeam, once: Boolean = true) {
       val teams = getOrPut(key) { ArrayList(1) }
@@ -94,7 +94,7 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     val first = college(one, hasCodes = kind == Kind.colleges) ?: return pros
     val second = college(other, hasCodes = kind == Kind.colleges)
     if (second == null || second == first) return pros
-    // "Miami at Utah" is what a guide writes for two colleges. it calls the others the Heat and the Jazz. only soccer clubs go by their city.
+    // "Memphis at Minnesota" is what a guide writes for two colleges. it calls the others the Grizzlies and the Timberwolves. only soccer clubs go by their city.
     return if (sport == LiveSport.soccer) pros ?: (first to second) else first to second
   }
 
@@ -112,6 +112,9 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     // clubs of two leagues meet in a cup, but in the same league is the better guess.
     return pairs.filter { it.first.league == it.second.league }.ifEmpty { pairs }.singleOrNull()
   }
+
+  /** The teams that are called that, in plain letters without spaces. A city alone is no team's name. */
+  fun named(key: String): List<SportsTeam> = owners[key].orEmpty() + colleges[key].orEmpty()
 
   /** Some team is called that, in plain letters without spaces. */
   fun hasName(key: String): Boolean = key in owners || key in cities || key in colleges
@@ -146,7 +149,7 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
 
     fun key(name: String): String = buildString { for (word in LiveQuery.words(name)) for (letter in word) append(letter.toChar()) }
 
-    /** "Raptors de Toronto" the other way round, as the French guides of Canada have it. */
+    /** "Bulls de Chicago" the other way round, as the French guides of Canada have it. */
     private fun turned(name: String): String? = french.matchEntire(name)?.destructured?.let { (team, city) -> "$city $team" }
   }
 }

@@ -10,7 +10,7 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
     public internal(set) var program: LiveProgram?
     /// The program is not on yet.
     public let isLater: Bool
-    /// The channel is called what the viewer typed: "espn" is ESPN and ESPN2.
+    /// The channel is called what the viewer typed: "vorn" is VORN and VORN2.
     let isNamesake: Bool
     /// Only the program's description has the search in it.
     let isMention: Bool
@@ -57,7 +57,7 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
 
     private var ownID: String { program.map { "\(channel.identity):\(Int($0.start.timeIntervalSince1970))" } ?? channel.identity }
 
-    /// What the program is called, with the words that fit: "Seinfeld", and "Seinfeld: The Contest" for "contest".
+    /// What the program is called, with the words that fit: "Hillcrest", and "Hillcrest: The Contest" for "contest".
     // many guides call every game "NBA Basketball" and have the teams in the episode's title.
     public var title: String? {
         if let game = channel.game { return game.title }
@@ -71,16 +71,15 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
     }
 
     /// A game of the team that the viewer typed.
-    func isGame(of query: LiveQuery?) -> Bool { channel.game != nil && query.map(hasTeam) == true }
+    func isGame(of query: LiveQuery?) -> Bool { query.map(hasTeam) == true }
 
-    private func hasTeam(_ query: LiveQuery) -> Bool {
-        channel.game?.sides.contains { query.fit($0.name) != nil || $0.team.map { query.fit($0.name) != nil } == true } == true
-    }
+    private func hasTeam(_ query: LiveQuery) -> Bool { channel.game?.hasTeam(query) == true }
 
     /// The search is a whole word of a side's name, and not only its start.
     func hasWholeTeam(_ query: LiveQuery?) -> Bool {
         guard let query else { return false }
-        return channel.game?.sides.contains { query.isWhole(in: $0.name) || $0.team.map { query.isWhole(in: $0.name) } == true } == true
+        // "spurs" is Tottenham too, and its game can have only the club's name.
+        return channel.game?.sides.contains { query.isWhole(in: $0.name) || $0.team.map { query.isWhole(in: $0.name) || query.teams.contains($0) } == true } == true
     }
 
     /// The same for all that it is called.
@@ -92,7 +91,7 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
         return channel.current.map { LiveEventName.isFree($0.name) || LiveEventName.notice($0.name) != nil } ?? LiveEventName.isFree(channel.serverName)
     }
 
-    /// What is on is only a note about a later game: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST".
+    /// What is on is only a note about a later game: "Next Game: Pistons @ Warriors on 2026-12-30 at 10:00PM EST".
     var notice: String? { (program ?? channel.current).flatMap { LiveEventName.notice($0.name) } }
 
     /// The channel of a note, as a feed for the game that the note names.
@@ -111,6 +110,20 @@ public struct LiveSearchResults: Equatable, Sendable {
     /// Programs of later today and of tomorrow.
     public internal(set) var later: [LiveSearchHit] = []
 
+    /// A game of the team whose whole name the viewer typed: "florida gators". A name of one word can be a film's: "heat".
+    public internal(set) var hasTeamGame = false
+    /// Where the viewer is, since channels from there come first.
+    var home = Locale.current
+    /// Every row by its score. The screen draws again and again, so this is made once, with the games.
+    var ranking: Ranking?
+
+    struct Ranking: Equatable, Sendable {
+        var hits: [LiveSearchHit]
+        /// The rows whose show or game a better one has already.
+        var repeats: Set<String>
+        var isTeam: Bool
+    }
+
     static let limit = 60
     /// The channels with a game of the team that the viewer typed. One game can be on fifty.
     static let gameLimit = 120
@@ -122,7 +135,7 @@ public struct LiveSearchResults: Equatable, Sendable {
     /// Something has the search in its name, and not only in its description.
     public var hasNames: Bool { !channels.isEmpty || (airing + later).contains { !$0.isMention } }
 
-    /// The names that more than one channel here has: ten countries have an ESPN, with one logo.
+    /// The names that more than one channel here has: ten countries have a VORN, with one logo.
     public var sharedNames: Set<String> {
         let owners = Dictionary(grouping: (channels + airing + later).map(\.channel), by: \.name)
         return Set(owners.filter { Set($0.value.map(\.identity)).count > 1 }.keys)
@@ -136,50 +149,40 @@ public struct LiveSearchResults: Equatable, Sendable {
         !channels.contains { $0.isNamesake && !$0.isIdle } && airing.contains { !$0.isMention }
     }
 
-    /// The few rows beside the titles: the channels of that name, what is on now, the next program, and other channels.
-    // the next program has a place before a channel that only has the word in its name: a viewer who looks for a team
-    // wants tonight's game too. a channel without a game today comes last.
-    public func best(_ count: Int) -> [LiveSearchHit] {
-        var names: Set<[[UInt16]]> = [], repeats: [LiveSearchHit] = []
-        // one show can be on many stations at once, so each show has one row before any has two. a word in a description
-        // is no answer to a search for a film, so it waits in the filter unless there is nothing else.
-        func programs(_ hits: [LiveSearchHit]) -> [LiveSearchHit] {
-            hits.filter { hit in
-                guard let name = hit.title, hit.isMention != hasNames else { return false }
-                if names.insert(LiveQuery.words(name)).inserted { return true }
-                repeats.append(hit)
-                return false
-            }
-        }
-        let query = LiveQuery(term), busy = channels.filter { !$0.isIdle }
-        // the viewer typed the whole name of a team that plays, so "Heathcliff" is no answer to "heat".
-        let isTeam = query?.isTeam() == true && (airing + later).contains { $0.hasWholeTeam(query) }
-        // "hawks" is also in "Seahawks", and "blue jackets" in the Blue Devils and the Yellow Jackets.
-        func isSure(_ hit: LiveSearchHit) -> Bool { isTeam ? query.map(hit.isWhole) == true : hit.isCalled(query) }
-        func split(_ hits: [LiveSearchHit]) -> (fit: [LiveSearchHit], loose: [LiveSearchHit]) { (hits.filter(isSure), hits.filter { !isSure($0) }) }
-        // a replay at night starts before tomorrow's game, but only the game says that it is live.
-        func turn(_ hit: LiveSearchHit) -> Int {
-            guard hit.isGame(of: query), let game = hit.channel.game else { return 3 }
-            if airing.contains(where: { $0.channel.game?.matchup.isSame(as: game.matchup) == true }) { return 2 }
-            return game.isLive ? 0 : 1
-        }
-        let turns = Dictionary(grouping: timetable, by: turn).sorted { $0.key < $1.key }.flatMap { $0.key == 3 ? later.filter { turn($0) == 3 } : $0.value }
-        let (called, looseCalled) = split(busy.filter(\.isNamesake)), (others, looseChannels) = split(busy.filter { !$0.isNamesake })
-        let (shows, looseShows) = split(programs(airing)), (next, looseNext) = split(programs(turns))
-        let first = called + shows
-        // with nothing of that name on, one channel stands before the next program. a team's game needs none.
-        let lead = first.isEmpty && !isTeam ? Array(others.prefix(1)) : first
-        let rest = Array(others.dropFirst(first.isEmpty ? lead.count : 0))
-        // a college plays more than one sport in a day.
-        let near = isTeam && next.prefix(2).allSatisfy { turn($0) == 0 } ? 2 : 1
-        var rows = Array((lead + next.prefix(near) + rest + repeats + next.dropFirst(near) + looseCalled + looseShows + looseChannels + looseNext + channels.filter(\.isIdle)).prefix(count))
-        // a team's game has a place, or three shows with "magic" in their names and three channels with "jazz" hide it.
-        // three letters can be the start of anything.
-        func isGame(_ hit: LiveSearchHit) -> Bool { hit.isGame(of: query) }
-        if isTeam || term.count > 3, let game = (shows + next).first(where: isGame), !rows.isEmpty, !rows.contains(where: isGame) { rows[rows.count - 1] = game }
+    /// The few rows beside the titles, the best score first.
+    // a viewer who looks for a team wants its next game, and not the one that a guide happens to describe better.
+    public func best(_ count: Int, now: Date = .now) -> [LiveSearchHit] {
+        let query = LiveQuery(term), ranking = ranking ?? ranked(now: now), ranked = ranking.hits
+        var rows = Array(ranked.prefix(count))
+        // a team's game has a place, or three shows with "magic" in their names hide it. three letters can be the start of anything.
+        func isGame(_ hit: LiveSearchHit) -> Bool { hit.program != nil && hit.isGame(of: query) }
+        if ranking.isTeam || term.count > 3, let game = ranked.first(where: isGame), !rows.isEmpty, !rows.contains(where: isGame) { rows[rows.count - 1] = game }
         // and its next one too: "stars" is a cricket team tonight and a hockey team tomorrow.
-        if isTeam, let game = next.first(where: { turn($0) == 0 }), rows.last.map(isGame) == false, !rows.contains(where: { $0.id == game.id }) { rows[rows.count - 1] = game }
+        if ranking.isTeam, let game = ranked.first(where: { $0.isLater && isGame($0) && $0.channel.game?.isLive == true }),
+           rows.last.map(isGame) == false, !rows.contains(where: { $0.id == game.id }) { rows[rows.count - 1] = game }
+        // the score says which games are here, and the clock in which order: today's after tomorrow's reads as a mistake.
+        let places = rows.indices.filter { rows[$0].isLater && isGame(rows[$0]) && !ranking.repeats.contains(rows[$0].id) }
+        let games = places.map { rows[$0] }.sorted { ($0.program?.start ?? now) < ($1.program?.start ?? now) }
+        for (place, game) in zip(places, games) { rows[place] = game }
         return rows
+    }
+
+    func ranked(now: Date) -> Ranking {
+        let score = LiveSearchScore(self, query: LiveQuery(term), now: now, home: home)
+        // a word in a description is no answer to a search for a film, so it waits in the filter unless there is nothing else.
+        let hits = channels + (airing + later).filter { $0.isMention != hasNames }
+        func sorted(_ rows: [(hit: LiveSearchHit, points: Double)]) -> [(hit: LiveSearchHit, points: Double)] {
+            rows.enumerated().sorted { ($0.element.points, $1.offset) > ($1.element.points, $0.offset) }.map(\.element)
+        }
+        // one show can be on many stations, and one game again at night. each has one row before any has two.
+        var names: Set<String> = [], repeats: Set<String> = []
+        let ranked = sorted(sorted(hits.map { ($0, score.points(of: $0)) }).map { hit, points in
+            guard hit.program != nil || hit.channel.game != nil, let name = hit.channel.game?.matchup.key ?? hit.title.map({ LiveQuery.words($0).map { String(decoding: $0, as: UTF16.self) }.joined(separator: " ") }) else { return (hit, points) }
+            if names.insert(name).inserted { return (hit, points) }
+            repeats.insert(hit.id)
+            return (hit, points - LiveSearchScore.again)
+        }).map(\.hit)
+        return Ranking(hits: ranked, repeats: repeats, isTeam: score.isTeam)
     }
 
     /// The later programs by the clock, those with the search only in their description last.
@@ -218,6 +221,7 @@ public struct LiveSearchResults: Equatable, Sendable {
             return Array((old + new.filter { !known.contains($0.id) && !shown.contains($0.channel.identity) }).prefix(max(Self.limit, old.count)))
         }
         var all = self
+        all.ranking = nil
         all.channels = joined(channels, more.channels)
         all.airing = joined(airing, more.airing, besides: Set(all.channels.map(\.channel.identity)))
         all.later = joined(later, more.later)
@@ -225,7 +229,7 @@ public struct LiveSearchResults: Equatable, Sendable {
     }
 
     /// Without the coming shows of a channel that is called what the viewer typed.
-    // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer. a game tonight is one.
+    // "mp31" is one channel, and its "MP31 Midday" tomorrow is no other answer. a game tonight is one.
     func withoutOwnShows() -> LiveSearchResults {
         let known = Set(channels.filter { $0.isNamesake && !$0.isIdle }.map(\.channel.identity))
         var left = self
@@ -269,6 +273,7 @@ public actor LiveSearchIndex {
     private let ages: Ages
     private let rests: [Duration]
     private let pageSize: Int
+    private let home: Locale
 
     private var list = LiveChannelList()
     /// A newer list while it loads. The old one answers until it is whole.
@@ -296,7 +301,8 @@ public actor LiveSearchIndex {
     }
 
     init(source: any LiveTVSource, file: URL?, network: @escaping @Sendable () -> Network = { .free }, ages: Ages,
-         rests: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], pageSize: Int = LiveSearchIndex.pageSize) {
+         rests: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], pageSize: Int = LiveSearchIndex.pageSize, home: Locale = .current) {
+        self.home = home
         self.source = source
         base = file
         self.network = network
@@ -375,15 +381,22 @@ public actor LiveSearchIndex {
     private func load() async {
         if loading == nil {
             loading = Task {
-                guard let base, let listFile, let saved = await LiveChannelList.open(listFile), !isClosed, list.channels.isEmpty else { return }
+                guard let base, let listFile else { return }
+                // the page opens it, and the first letter waits for it.
+                async let opened = LiveChannelList.open(listFile)
+                async let written = Self.book(at: base)
+                guard let saved = await opened, !isClosed, list.channels.isEmpty else { return }
                 list = saved
-                guard let programs = LiveProgramBook.open(base) else { return }
+                guard let programs = await written else { return }
                 book = programs
                 bookDate = try? base.appendingPathExtension("tsv").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             }
         }
         await loading?.value
     }
+
+    @concurrent
+    private static func book(at base: URL) async -> LiveProgramBook? { LiveProgramBook.open(base) }
 
     private func save(programs: Bool) async {
         guard let base, let listFile, !isClosed else { return }
@@ -542,8 +555,25 @@ public actor LiveSearchIndex {
     /// What this device knows, at once.
     func search(_ term: String, hidden: Set<String>, favorites: Set<String>, now: Date = .now) async -> LiveSearchResults {
         guard let query = LiveQuery(term) else { return LiveSearchResults(term: term) }
-        let until = Self.end(from: now)
         let held = await heldChannels()
+        var programs = await programs(query, held: held, now: now)
+        // a guide can call the florida gators only "Florida". their games count, and not each show about florida.
+        for (team, shorter) in query.shorter() {
+            let year = Calendar.current.component(.year, from: now)
+            let games = await self.programs(shorter, held: held, now: now).filter { match in
+                match.rank != .overview && LiveMatchup.read(match.program, year: year) { matchup(in: $0, isFeed: $1, year: year) }?.has(team) == true
+            }
+            // the same program can have the long name in its description, and here it is found by its own name.
+            let known = Set(games.map { "\($0.key) \($0.program.id)" })
+            programs = programs.filter { !known.contains("\($0.key) \($0.program.id)") } + games
+        }
+        let found = await Self.pick(query, term: term, from: list, programs: programs, hidden: hidden, favorites: favorites, now: now, home: home)
+        return await named(found, term: term, now: now)
+    }
+
+    /// The programs that fit, from the server's guide and from the chosen ones.
+    private func programs(_ query: LiveQuery, held: [String: EPGListing], now: Date) async -> [LiveProgramBook.Match] {
+        let until = Self.end(from: now)
         var programs = await Self.matches(query, in: book, now: now, until: until)
         if !held.isEmpty, let text = source as? any LiveGuideText {
             let owners = Dictionary(grouping: held.keys, by: { held[$0]?.id ?? "" })
@@ -552,8 +582,7 @@ public actor LiveSearchIndex {
                 programs += (owners[match.key] ?? []).map { LiveProgramBook.Match(key: $0, program: match.program, rank: match.rank) }
             }
         }
-        let found = await Self.pick(query, term: term, from: list, programs: programs, hidden: hidden, favorites: favorites, now: now)
-        return await named(found, term: term, now: now)
+        return programs
     }
 
     /// The same for what a server found by itself.
@@ -571,7 +600,7 @@ public actor LiveSearchIndex {
         for (channel, programs) in Dictionary(grouping: programs, by: \.channelID) { if let key = identities[channel] { own.put(programs, for: key) } }
         let matches = await Self.matches(query, in: own, now: now, until: until)
         let answered = Set(channels.map(\.id))
-        let picked = await Self.pick(query, term: term, from: found, programs: matches, hidden: hidden, favorites: favorites, now: now, answered: answered)
+        let picked = await Self.pick(query, term: term, from: found, programs: matches, hidden: hidden, favorites: favorites, now: now, home: home, answered: answered)
         return await named(picked, term: term, now: now)
     }
 
@@ -585,20 +614,20 @@ public actor LiveSearchIndex {
     // off the actor, so a search does not wait for the list to load, or the other way around.
     @concurrent
     private static func matches(_ query: LiveQuery, in book: LiveProgramBook, now: Date, until: Date) async -> [LiveProgramBook.Match] {
-        book.matches(query, on: book.places.keys, now: now, until: until)
+        await book.search(query, on: Array(book.places.keys), now: now, until: until)
     }
 
     /// Sorts what fits. The server's `answered` channels count even when no word of them starts with the search.
     @concurrent
     private static func pick(_ query: LiveQuery, term: String, from list: LiveChannelList, programs: [LiveProgramBook.Match], hidden: Set<String>,
-                             favorites: Set<String>, now: Date, answered: Set<String> = []) async -> Picks {
-        /// What is on these days comes first, then the best fit, a favorite, a channel before a feed for one event, and the server's order.
+                             favorites: Set<String>, now: Date, home: Locale, answered: Set<String> = []) async -> Picks {
+        /// What is on these days comes first, then the best fit, a favorite, a channel before a feed for one event, one from home, and the server's order.
         struct Place: Comparable {
-            var days = 0, fit: Int, isOther: Bool, isFeed = false, start = 0.0, row: Int
-            private var order: [Double] { [Double(days), Double(fit), isOther ? 1 : 0, isFeed ? 1 : 0, start, Double(row)] }
+            var days = 0, fit: Int, isOther: Bool, isFeed = false, isAbroad = false, start = 0.0, row: Int
+            private var order: [Double] { [Double(days), Double(fit), isOther ? 1 : 0, isFeed ? 1 : 0, isAbroad ? 1 : 0, start, Double(row)] }
             static func < (one: Place, other: Place) -> Bool { one.order.lexicographicallyPrecedes(other.order) }
         }
-        let events = LiveEventName(now: now)
+        let events = LiveEventName(now: now), home = home.region?.identifier
         var places: [String: Place] = [:]
         for (row, channel) in list.channels.enumerated() {
             if row % 512 == 0, Task.isCancelled { return Picks() }
@@ -608,11 +637,11 @@ public actor LiveSearchIndex {
             let isFeed = channel.identity.hasPrefix("id:")
             // some of the feeds with one match have a name that looks like a channel's.
             guard let days = isFeed || channel.serverName.contains(" vs") ? events.days(until: channel.serverName) : 0 else { continue }
-            // the marks before a name are not its start: "US: ESPN".
+            // the marks before a name are not its start: "US: VORN".
             var best = min(fit, query.fit(channel.plainName) ?? fit)
-            // the server lists the viewer's own ESPN2 before the ESPN of ten other countries, and only those with a guide are sure to be a channel of that name.
+            // the server lists the viewer's own VORN2 before the VORN of ten other countries, and only those with a guide are sure to be a channel of that name.
             if best == .exact, !channel.airs { best = .start }
-            let place = Place(days: days, fit: best.rawValue, isOther: !favorites.contains(channel.identity), isFeed: isFeed, row: row)
+            let place = Place(days: days, fit: best.rawValue, isOther: !favorites.contains(channel.identity), isFeed: isFeed, isAbroad: channel.isAbroad(from: home), row: row)
             if places[channel.identity].map({ place < $0 }) ?? true { places[channel.identity] = place }
         }
         var picks = Picks(), names: Set<String> = []
@@ -710,7 +739,7 @@ public actor LiveSearchIndex {
     }
 }
 
-/// Reads the names of feeds that carry one event: "US (ESPN+ 009) | Dayton vs. George Mason (2026-12-30 12:00:10)".
+/// Reads the names of feeds that carry one event: "US (VORN+ 017) | Akron vs. Drake (2026-12-30 12:00:25)".
 // providers leave them in the list for months after the event.
 struct LiveEventName {
     /// Days since 1970.
@@ -721,11 +750,11 @@ struct LiveEventName {
 
     static let someDay = 1000
 
-    /// "SEC+ / ACC extra 34: NO EVENT", or a program with the name "No Game Today".
+    /// "OVAL+ / QCN extra 27: NO EVENT", or a program with the name "No Game Today".
     static func isFree(_ name: String) -> Bool { name.contains(/(?i)\bno (scheduled )?(event|game)/) }
 
-    /// The rest of a program's name that only tells about a later one: "Next Game: Rockets @ Warriors on 2026-12-30 at 10:00PM EST",
-    /// "Upcoming (Warriors v Rockets (2026-12-30 22:00:00))".
+    /// The rest of a program's name that only tells about a later one: "Next Game: Pistons @ Warriors on 2026-12-30 at 10:00PM EST",
+    /// "Upcoming (Warriors v Pistons (2026-12-30 22:00:00))".
     static func notice(_ name: String) -> String? {
         // this runs for each program that fits, and most start with another letter.
         guard let first = name.utf8.first, "NnUu".utf8.contains(first) else { return nil }
@@ -735,7 +764,7 @@ struct LiveEventName {
     /// 0 for one of these days or without a date, and `someDay` for a free slot. Nil when the event is over.
     func days(until name: String) -> Int? {
         if Self.isFree(name) { return Self.someDay }
-        // "End | Nets vs. Trail Blazers | 30-12-2026".
+        // "End | Hawks vs. Trail Blazers | 30-12-2026".
         if name.contains(/^(?i)end ?\|/) { return nil }
         guard let away = away(name) else { return 0 }
         return away < 0 ? nil : away <= 2 ? 0 : away
@@ -849,7 +878,7 @@ struct LiveChannelList: Sendable {
         guard let head = lines.first?.split(separator: "\t"), head.count == 4, let read = Int(head[1]), let date = Double(head[3]) else { return nil }
         let isSame = head[0] == reader
         var list = LiveChannelList()
-        let channels = lines.dropFirst().compactMap { line -> LiveChannel? in
+        let channels = await sideBySide(Array(lines.dropFirst())) { lines in lines.compactMap { line -> LiveChannel? in
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard fields.count == 10 else { return nil }
             let logo = fields[5].nonBlank.map { ImageRef(itemID: fields[0], kind: .primary, tag: $0) }
@@ -862,7 +891,7 @@ struct LiveChannelList: Sendable {
             return LiveChannel(id: fields[0], serverName: fields[1], plainName: fields[2], identity: fields[3],
                                quality: ChannelQuality(size: Int(fields[7]).flatMap(ChannelQuality.Size.init)), number: fields[4].nonBlank, logo: logo,
                                isFavorite: fields[8] == "1", group: fields[6].nonBlank, airs: fields[9] == "1")
-        }
+        } }
         list.append(LiveChannelPage(channels: channels, total: 0, read: read))
         if head[2] == "1" { list.finish(at: Date(timeIntervalSince1970: date)) }
         return list

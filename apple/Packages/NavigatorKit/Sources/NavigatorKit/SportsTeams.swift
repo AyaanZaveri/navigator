@@ -62,7 +62,7 @@ struct SportsTeams: Sendable {
         var cities: [String: [SportsTeam]] = [:], colleges: [String: [SportsTeam]] = [:], collegeCodes: [String: SportsTeam] = [:]
         let rows = text.split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
             .filter { $0.count == 7 }
-        // "Houston Rockets" without "Rockets".
+        // "Detroit Pistons" without "Pistons".
         let places = Set(rows.filter { Self.american.contains($0[0]) && $0[2].hasSuffix(" " + $0[3]) }.map { Self.key(String($0[2].dropLast($0[3].count))) })
         for fields in rows {
             let league = fields[0]
@@ -99,7 +99,7 @@ struct SportsTeams: Sendable {
     func pair(_ one: String, _ other: String, sport: LiveSport?, isWomen: Bool = false, of kind: Kind = .any) -> (SportsTeam, SportsTeam)? {
         let pros = kind == .colleges ? nil : pros(one, other, sport: sport, isWomen: isWomen)
         guard kind != .pros, let first = college(one, hasCodes: kind == .colleges), let second = college(other, hasCodes: kind == .colleges), first != second else { return pros }
-        // "Miami at Utah" is what a guide writes for two colleges. it calls the others the Heat and the Jazz. only soccer clubs go by their city.
+        // "Memphis at Minnesota" is what a guide writes for two colleges. it calls the others the Grizzlies and the Timberwolves. only soccer clubs go by their city.
         return sport == .soccer ? pros ?? (first, second) : (first, second)
     }
 
@@ -127,10 +127,13 @@ struct SportsTeams: Sendable {
         return ((cities[key] ?? []) + (codes[key] ?? [])).filter { fits($0) && (isWomen || !$0.isWomen) }
     }
 
-    /// "Raptors de Toronto" the other way round, as the French guides of Canada have it.
+    /// "Bulls de Chicago" the other way round, as the French guides of Canada have it.
     private static func turned(_ name: String) -> String? {
         name.wholeMatch(of: /(.+?) (?:de la |de l['’]|de |du |d['’])(.+)/).map { "\($0.2) \($0.1)" }
     }
+
+    /// The teams that are called that, in plain letters without spaces. A city alone is no team's name.
+    func named(_ key: String) -> [SportsTeam] { (owners[key] ?? []) + (colleges[key] ?? []) }
 
     /// Some team is called that, in plain letters without spaces.
     func hasName(_ key: String) -> Bool { owners[key] != nil || cities[key] != nil || colleges[key] != nil }

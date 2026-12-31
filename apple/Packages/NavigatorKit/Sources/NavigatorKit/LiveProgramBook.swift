@@ -109,6 +109,11 @@ struct LiveProgramBook: Sendable {
         let rank: Rank
     }
 
+    /// The same as `matches`, on more than one core.
+    func search(_ query: LiveQuery, on keys: [String], prefix: String = "", now: Date, until: Date) async -> [Match] {
+        await sideBySide(keys) { matches(query, on: $0, prefix: prefix, now: now, until: until) }
+    }
+
     /// The programs that fit and are not over: for each channel what is on,
     /// and the first time of each one that comes later.
     func matches(_ query: LiveQuery, on keys: some Collection<String>, prefix: String = "", now: Date, until: Date) -> [Match] {
@@ -128,8 +133,10 @@ struct LiveProgramBook: Sendable {
                     let name = Self.next(UInt8(ascii: "\t"), in: bytes, from: from + 11, to: to) + 1
                     guard name < to, let rank = Self.rank(query, UnsafeRawBufferPointer(rebasing: bytes[name..<to])),
                           let program = Self.program(Substring(String(decoding: bytes[from..<to], as: UTF8.self)), key: key, prefix: prefix),
-                          titles.count < 4, titles.insert(program.name).inserted else { continue }
+                          titles.insert(program.name).inserted else { continue }
                     found.append(Match(key: key, program: program, rank: rank))
+                    // four are enough of one channel, so the rest of its lines is not read.
+                    if titles.count == 4 { break }
                 }
             }
         }
@@ -138,9 +145,9 @@ struct LiveProgramBook: Sendable {
 
     /// Where the search is in "title, sub-title, overview", with a tab between them.
     private static func rank(_ query: LiveQuery, _ text: UnsafeRawBufferPointer) -> Match.Rank? {
+        let title = next(UInt8(ascii: "\t"), in: text, from: 0, to: text.count), episode = next(UInt8(ascii: "\t"), in: text, from: min(title + 1, text.count), to: text.count)
         // one look at the whole line tells for nearly all of them that it is not there.
-        guard query.fit(text) != nil else { return nil }
-        let title = next(UInt8(ascii: "\t"), in: text, from: 0, to: text.count)
+        guard query.fit(query.isShort ? UnsafeRawBufferPointer(rebasing: text[..<episode]) : text) != nil else { return nil }
         switch query.fit(UnsafeRawBufferPointer(rebasing: text[..<title])) {
         case .exact: return .title
         case .start: return .titleStart
@@ -148,7 +155,6 @@ struct LiveProgramBook: Sendable {
         case .scattered, .inside: return .titleWords
         case nil: break
         }
-        let episode = next(UInt8(ascii: "\t"), in: text, from: min(title + 1, text.count), to: text.count)
         return query.fit(UnsafeRawBufferPointer(rebasing: text[..<episode])) != nil ? .episode : .overview
     }
 

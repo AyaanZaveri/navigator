@@ -46,13 +46,13 @@ public enum ChannelLogoSource: String, CaseIterable, Sendable {
 public struct EPGListing: Hashable, Sendable {
     /// The guide it is in, such as "ca".
     public let country: String
-    /// Its name in that guide's schedule, such as "CP24.ca".
+    /// Its name in that guide's schedule, such as "MP31.ca".
     public let id: String
     public let name: String
     public let logo: URL?
 
     // the site adds thousands of channels by machine, with ids in small letters
-    // only, and picks a logo by a loose match: "cablepulse24(cp24).ca" had the
+    // only, and picks a logo by a loose match: "maplepulse31(mp31).ca" had the
     // one of a channel called pulse.
     /// People made this entry, so its name and its logo are right.
     public var isCurated: Bool { id.contains(where: \.isUppercase) }
@@ -125,7 +125,7 @@ public actor EPGDirectory {
         return found
     }
 
-    /// "ca/cp24" is "/cp24" of Canada.
+    /// "ca/mp31" is "/mp31" of Canada.
     private static func split(_ identity: String) -> (country: String, name: Substring)? {
         identity.firstIndex(of: "/").map { (String(identity[..<$0]), identity[$0...]) }
     }
@@ -233,8 +233,8 @@ public actor EPGDirectory {
         return listings(reader.found, country: country)
     }
 
-    /// Channels by identity. The names start with their country: "CA - CP 24".
-    /// The others, such as "DKO - ESPN+ 058", are some provider's event feeds,
+    /// Channels by identity. The names start with their country: "CA - MP 31".
+    /// The others, such as "DKO - VORN+ 058", are some provider's event feeds,
     /// and their numbers mean nothing to another provider.
     static func listings(_ found: [(id: String, name: String, logo: URL?)], country: String) -> Guide {
         // what people made speaks for the channel, and then an entry without "4K" in
@@ -260,7 +260,7 @@ public actor EPGDirectory {
         return Dictionary(ranks.joined(), uniquingKeysWith: { first, _ in first })
     }
 
-    /// "GOLF CHANNEL" with the ID "GolfChannel.ca" is Golf Channel.
+    /// "KITE CHANNEL" with the ID "KiteChannel.ca" is Kite Channel.
     static func cased(_ name: String, like id: String) -> String {
         guard name == name.uppercased(), name.contains(where: \.isLetter), id != id.lowercased() else { return name }
         var letters = id.prefix { $0 != "." }.filter { $0.isLetter || $0.isNumber }[...]

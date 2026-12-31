@@ -39,7 +39,7 @@ internal class LiveQuery private constructor(private val spellings: List<Spellin
     }
 
     // a short one would find too much: "one" is also in "On Edge".
-    /** It can go on in the next word: "cp24" is "CP 24". */
+    /** It can go on in the next word: "mp31" is "MP 31". */
     val crosses = words.size > 1 || joined.size >= 6 || joined.any { it in 48..57 }
   }
 
@@ -76,6 +76,20 @@ internal class LiveQuery private constructor(private val spellings: List<Spellin
       }
       return size
     }
+  }
+
+  /** One or two letters: the start of anything. Only names are read for it. */
+  // nearly every description has a word that starts with "l". two signs of Chinese or Japanese can be a whole word.
+  val isShort: Boolean = spellings.all { spelling -> spelling.joined.size < 3 && spelling.joined.all { it < 0x530 } }
+
+  /** The viewer typed more than one word. */
+  val hasWords: Boolean get() = spellings.any { it.words.size > 1 }
+
+  /** The teams with this name that have a shorter one, and the search for that: "florida gators" is "Florida" in "Arkansas vs. Florida". */
+  fun shorter(teams: SportsTeams = SportsTeams.shared): List<Pair<SportsTeam, LiveQuery>> {
+    if (!hasWords) return emptyList()
+    return spellings.flatMap { teams.named(text(it.joined)) }.distinct().filter { fit(it.short) == null }
+      .mapNotNull { team -> LiveQuery(team.short)?.let { team to it } }
   }
 
   // MARK: Fit
@@ -122,10 +136,21 @@ internal class LiveQuery private constructor(private val spellings: List<Spellin
     return if (inside && isInside(text, from, to)) Fit.inside else null
   }
 
-  /** Every word of it is a whole word of the text: "heat" is one in "Miami Heat", and not in "Heathcliff". */
+  /** Every word of it is a whole word of the text: "heat" is one in "Miami Heat", and not in "Heatherton". */
   fun isWhole(text: String): Boolean {
     val words = words(text).map(::text).toSet()
     return spellings.any { spelling -> spelling.words.all { text(it) in words } }
+  }
+
+  /** The teams that this is a whole name of: "spurs" is San Antonio and Tottenham. */
+  val teams: Set<SportsTeam> by lazy { spellings.flatMap { SportsTeams.shared.named(text(it.joined)) }.toSet() }
+
+  /** A word of the text is the search without its last "s": "The Naked Spur" for "spurs". */
+  fun hasSingular(text: String): Boolean {
+    val word = spellings[0].words.singleOrNull() ?: return false
+    if (word.size <= 3 || word.last() != 's'.code) return false
+    val singular = word.copyOf(word.size - 1)
+    return words(text).any { it.contentEquals(singular) }
   }
 
   /** The viewer typed a team, or two: "red wings", "miami utah". "new" is only a part of New York. */
@@ -229,7 +254,7 @@ internal class LiveQuery private constructor(private val spellings: List<Spellin
       var at = from
       while (at < to) {
         val read = letter(text, at, to)
-        // ESPN+ is not ESPN.
+        // VORN+ is not VORN.
         if (read and 0xFFFF != 0 || text[at] == '+'.code.toByte()) return false
         at += read ushr 16
       }

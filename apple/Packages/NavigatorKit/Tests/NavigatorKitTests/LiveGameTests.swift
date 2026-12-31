@@ -10,69 +10,69 @@ struct LiveMatchupTests {
     private func title(_ name: String, about overview: String) -> String? { LiveMatchup(name, about: overview, year: 2027)?.title }
 
     @Test func aGuidesTitleHasTheTwoSides() {
-        #expect(title("NBA Basketball: Houston Rockets at Los Angeles Lakers") == "Rockets at Lakers")
-        #expect(title("NHL Hockey : Edmonton Oilers at Boston Bruins ᴸᶦᵛᵉ") == "Oilers at Bruins")
-        #expect(title("LaLiga 26/27 : FC Barcelona - Real Madrid") == "Barcelona vs Real Madrid")
-        #expect(title("PL: C Palace v B'mouth") == "Crystal Palace vs Bournemouth")
-        #expect(title("NFL : Week 16: Patriots @ Jets") == "Patriots at Jets")
-        #expect(title("Nogomet - Španjolska liga: Real Madrid - Sevilla") == "Real Madrid vs Sevilla")
-        #expect(title("Futebol - Liga dos Campeões: Final - PSG x Arsenal") == "PSG vs Arsenal")
-        #expect(title("CFP Quarterfinal at the VRBO Fiesta Bowl : Miami vs. Utah") == "Miami vs Utah")
+        #expect(title("NBA Basketball: Detroit Pistons at Los Angeles Lakers") == "Pistons at Lakers")
+        #expect(title("NHL Hockey : Calgary Flames at Nashville Predators ᴸᶦᵛᵉ") == "Flames at Predators")
+        #expect(title("LaLiga 26/27 : FC Barcelona - Valencia") == "Barcelona vs Valencia")
+        #expect(title("PL: Nott'm Forest v Sund'land") == "Nottingham Forest vs Sunderland")
+        #expect(title("NFL : Week 11: Colts @ Browns") == "Colts at Browns")
+        #expect(title("Nogomet - Španjolska liga: Real Madrid - Getafe") == "Real Madrid vs Getafe")
+        #expect(title("Futebol - Liga dos Campeões: Final - Juventus x Liverpool") == "Juventus vs Liverpool")
+        #expect(title("CFP Quarterfinal at the Harvest Bowl : Memphis vs. Minnesota") == "Memphis vs Minnesota")
         // the sides that no list has keep their names.
-        #expect(title("Fútbol Argentino Primera División : Boca Juniors vs. Lanús") == "Boca Juniors vs Lanús")
-        #expect(title("ATP Tour: Y. Hanfmann v V. Gaubas") == "Y. Hanfmann vs V. Gaubas")
-        #expect(title("Pay Per View 1 Boxing Tyson Fury Vs Oleksandr Usyk UnderCard") == "Tyson Fury vs Oleksandr Usyk")
+        #expect(title("Fútbol Andino Primera División : Río Norte vs. San Julián") == "Río Norte vs San Julián")
+        #expect(title("ATP Tour: R. Delvaro v T. Ostrand") == "R. Delvaro vs T. Ostrand")
+        #expect(title("Pay Per View 1 Boxing Marco Dell Vs Anton Ruzic UnderCard") == "Marco Dell vs Anton Ruzic")
     }
 
     @Test func aGuideInFrenchHasTheCityLast() {
-        #expect(title("Basketball NBA : Wizards de Washington c. Raptors de Toronto") == "Wizards vs Raptors")
-        #expect(title("Hockey LNH : Oilers d'Edmonton c. Devils du New Jersey") == "Oilers vs Devils")
+        #expect(title("Basketball NBA : Kings de Sacramento c. Spurs de San Antonio") == "Kings vs Spurs")
+        #expect(title("Hockey LNH : Ducks d'Anaheim c. Avalanche du Colorado") == "Ducks vs Avalanche")
     }
 
     @Test func aFeedHasOneGameInItsName() {
-        #expect(title("NHL 05: 10pm Maple Leafs @ Kings", isFeed: true) == "Maple Leafs at Kings")
-        #expect(title("US (ESPN+ 009) | Dayton vs. George Mason (2027-01-15 12:00:10)", isFeed: true) == "Dayton vs George Mason")
-        #expect(title("Rugby 1: Bath  vs Bristol  7:45pm", isFeed: true) == "Bath vs Bristol")
-        #expect(title("NCAAF03: 7:30PM  7 Miami vs. 2 Utah", isFeed: true) == "Miami vs Utah")
-        #expect(title("FOX ONE 08: College Basketball - Colorado State at Wisconsin (Big Ten Network) @ 30 Dec 08:00 PM ET", isFeed: true) == "Colorado State at Wisconsin")
-        #expect(title("CA (TSN+ 001) | 2027 Spengler Cup: Semifinal _ Frolunda HC vs. Ilves Tampere (2027-01-15 09:00:00)", isFeed: true) == "Frolunda HC vs Ilves Tampere")
-        #expect(title("US (ESPN+ 215) | Hou Christian vs. Texas A&M_CC Dec 30 7:00PM ET", isFeed: true) == "Houston Christian vs Texas A&M-Corpus Christi")
-        #expect(LiveMatchup("NHL 05: 10pm Maple Leafs @ Kings", isFeed: true, year: 2027)?.clock == "10pm")
-        #expect(LiveMatchup("Rugby 1: Bath vs Bristol 7:45 pm", isFeed: true, year: 2027)?.clock == "7:45pm")
-        #expect(LiveMatchup("Dayton vs. George Mason (2027-01-15 12:00:10)", isFeed: true, year: 2027)?.clock == nil)
-        #expect(title("End | 76ers vs. Kings | 15-01-2027", isFeed: true) == nil)
+        #expect(title("NHL 11: 10pm Red Wings @ Kings", isFeed: true) == "Red Wings at Kings")
+        #expect(title("US (VORN+ 017) | Akron vs. Drake (2027-01-15 12:00:25)", isFeed: true) == "Akron vs Drake")
+        #expect(title("Rugby 4: Truro  vs Exeter  7:45pm", isFeed: true) == "Truro vs Exeter")
+        #expect(title("NCAAF06: 7:30PM  7 Memphis vs. 2 Minnesota", isFeed: true) == "Memphis vs Minnesota")
+        #expect(title("OVAL ONE 14: College Basketball - Oregon State at Purdue (Oval Ten Network) @ 30 Dec 08:00 PM ET", isFeed: true) == "Oregon State at Purdue")
+        #expect(title("CA (MAPLE+ 003) | 2027 Alpine Cup: Semifinal _ Norrvik HC vs. Lumi Oulanka (2027-01-15 09:00:00)", isFeed: true) == "Norrvik HC vs Lumi Oulanka")
+        #expect(title("US (VORN+ 233) | Texas A&M_CC vs. Hou Christian Dec 28 6:30PM ET", isFeed: true) == "Texas A&M-Corpus Christi vs Houston Christian")
+        #expect(LiveMatchup("NHL 11: 10pm Red Wings @ Kings", isFeed: true, year: 2027)?.clock == "10pm")
+        #expect(LiveMatchup("Rugby 4: Truro vs Exeter 7:45 pm", isFeed: true, year: 2027)?.clock == "7:45pm")
+        #expect(LiveMatchup("Akron vs. Drake (2027-01-15 12:00:25)", isFeed: true, year: 2027)?.clock == nil)
+        #expect(title("End | Hawks vs. Magic | 15-01-2027", isFeed: true) == nil)
         // two feeds that are no game, and a slot without one.
-        #expect(title("MAX USA 01: Women: Superprestige | Diegem @ 30 Dec 12:27 PM ET", isFeed: true) == nil)
-        #expect(title("Tennis 06: TBD vs TBD - Dic 13 - 12:30 pm", isFeed: true) == nil)
+        #expect(title("RIA USA 03: Women: Hillcrest Cup | Norwood @ 30 Dec 12:27 PM ET", isFeed: true) == nil)
+        #expect(title("Tennis 09: TBD vs TBD - Dic 17 - 11:30 am", isFeed: true) == nil)
     }
 
     @Test func aTitleThatOnlyLooksLikeAGameIsNone() {
-        for text in ["News at Ten", "Harvey Birdman Attorney At Law", "Night at the Museum", "Kramer vs. Kramer", "Batman v Superman: Dawn of Justice", "Sky Sports - Premier League",
-                     "Grey's Anatomy - Pilot", "NL| V ACTION", "NBA Tonight", "The World At War", "Law & Order: Special Victims Unit"] {
+        for text in ["Notes at Nine", "Harold Finch Lawyer At Large", "Night at the Lighthouse", "Keller vs. Keller", "Starling v Magpie: Dawn of Feathers", "Oval Sports - Premier League",
+                     "Mara's Harbour - Pilot", "NL| V HARBOR", "NBA Tonight", "The Valley At War", "Rule & Reason: Special Cases Unit"] {
             #expect(title(text) == nil, "\(text)")
         }
     }
 
     @Test func aGameThatIsOverIsNone() {
-        #expect(title("Premier League : PL: Fulham v Arsenal Hls") == nil)
-        #expect(title("NBA Classics: Celtics v Lakers") == nil)
-        #expect(title("LaLiga 21/22: Levante v Barcelona") == nil)
-        #expect(title("UEFA Champions League: Final 2008: Manchester United v Chelsea") == nil)
-        #expect(title("Next Game: Boston Celtics @ Chicago Bulls on 2027-01-15 at 08:00PM EST") == nil)
+        #expect(title("Premier League : PL: Brentford v Everton Hls") == nil)
+        #expect(title("NBA Classics: Nets v Lakers") == nil)
+        #expect(title("LaLiga 20/21: Getafe v Barcelona") == nil)
+        #expect(title("UEFA Champions League: Final 2009: Manchester United v Liverpool") == nil)
+        #expect(title("Next Game: Brooklyn Nets @ Miami Heat on 2027-01-15 at 08:00PM EST") == nil)
         // a name with its year in it, and a time that looks like one.
-        #expect(title("Serie A: Como 1907 - AS Roma") == "Como vs Roma")
-        #expect(title("Premier League: Fulham vs. Arsenal 20:12") == "Fulham vs Arsenal")
+        #expect(title("Serie A: Como 1907 - Torino") == "Como vs Torino")
+        #expect(title("Premier League: Brentford vs. Everton 20:14") == "Brentford vs Everton")
     }
 
     @Test func aDescriptionNamesTheTeams() {
-        #expect(title("Live NHL Ice Hockey", about: "Boston Bruins v Edmonton Oilers (Face-off 12.30am). Coverage from TD Garden.") == "Bruins vs Oilers")
-        #expect(title("NBA", about: "Verslag van de wedstrijd Phoenix Suns - Philadelphia 76ers, gespeeld in de NBA.") == "Suns vs 76ers")
-        #expect(title("Premier League", about: "Fulham play host to Arsenal at Craven Cottage. Chelsea are next.") == "Fulham vs Arsenal")
+        #expect(title("Live NHL Ice Hockey", about: "Nashville Predators v Calgary Flames (Face-off 12.30am). Coverage from Bridge Hall.") == "Predators vs Flames")
+        #expect(title("NBA", about: "Samenvatting van Denver Nuggets - Indiana Pacers, gespeeld in de NBA.") == "Nuggets vs Pacers")
+        #expect(title("Premier League", about: "Brentford play host to Everton at the River Stand. Chelsea are next.") == "Brentford vs Everton")
         // a show about them, an old final, and two teams that share a last name with others.
-        #expect(title("Inside the NBA", about: "The Lakers and the Celtics, by the numbers.") == nil)
-        #expect(title("UEFA Champions League", about: "De finale van 17 mei 2006 tussen FC Barcelona en Arsenal.") == nil)
-        #expect(title("Elite Ice Hockey League", about: "Dundee Stars host Fife Flyers.") == nil)
-        #expect(title("Bundesliga", about: "Aus der VELTINS-Arena, Gelsenkirchen, Deutschland.") == nil)
+        #expect(title("Around the NBA", about: "The Lakers and the Celtics, by the numbers.") == nil)
+        #expect(title("UEFA Champions League", about: "De finale van 28 mei 2011 tussen FC Barcelona en Everton.") == nil)
+        #expect(title("Northern Ice Hockey League", about: "Harbour Stars host Dale Flyers.") == nil)
+        #expect(title("Bundesliga", about: "Aus der Nordlicht-Arena, Bremerhaven, Deutschland.") == nil)
     }
 
     @Test func aTeamIsTheOneOfItsSport() throws {
@@ -80,19 +80,19 @@ struct LiveMatchupTests {
             let found = LiveMatchup(text, isFeed: true, year: 2027)
             return [found?.first.team?.id, found?.second.team?.id]
         }
-        #expect(teams("NBA liga: New York - San Antonio") == ["NBA NYK", "NBA SAS"])
-        #expect(teams("NHL: Los Angeles at Winnipeg") == ["NHL LAK", "NHL WPG"])
-        #expect(teams("Premier League: Spurs v Brighton") == ["EPL TOT", "EPL BHA"])
-        #expect(teams("NHL: LA vs. MIN") == ["NHL LAK", "NHL MIN"])
-        #expect(teams("Int CRI (W) '26: RSA v IND 3rd T20") == ["INT RSA", "INT IND"])
-        // "SOCCER PPV 9" is a provider's channel, and it can have any sport.
-        #expect(teams("Next | Warriors vs. Rockets | all | 15-01-2027 | 03:57 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 9") == ["NBA GSW", "NBA HOU"])
-        #expect(teams("Next | Fulham vs. Arsenal | all | 15-01-2027 | 20:12 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 9") == ["EPL FUL", "EPL ARS"])
-        #expect(teams("NRL 04: Sharks vs. Panthers") == [nil, nil])
+        #expect(teams("NBA liga: New York - Portland") == ["NBA NYK", "NBA POR"])
+        #expect(teams("NHL: Los Angeles at Vancouver") == ["NHL LAK", "NHL VAN"])
+        #expect(teams("Premier League: Spurs v Sunderland") == ["EPL TOT", "EPL SUN"])
+        #expect(teams("NHL: LA vs. BUF") == ["NHL LAK", "NHL BUF"])
+        #expect(teams("Int CRI (W) '26: ENG v PAK 2nd T20") == ["INT ENG", "INT PAK"])
+        // "SOCCER PPV 4" is a provider's channel, and it can have any sport.
+        #expect(teams("Next | Warriors vs. Pistons | all | 15-01-2027 | 03:41 (GMT) | 8K SPECIAL | ES: SOCCER PPV 4") == ["NBA GSW", "NBA DET"])
+        #expect(teams("Next | Brentford vs. Everton | all | 15-01-2027 | 20:14 (GMT) | 8K SPECIAL | ES: SOCCER PPV 4") == ["EPL BRE", "EPL EVE"])
+        #expect(teams("NRL 07: Sharks vs. Raiders") == [nil, nil])
         // a cricket team and a club of rugby with the name of a known team.
-        #expect(teams("BBL : Hurricanes v Stars") == [nil, nil])
-        #expect(teams("NRL : R6 Broncos v Cowboys") == [nil, nil])
-        #expect(teams("Euroleague: Efes - Barcelona") == [nil, nil])
+        #expect(teams("BBL : Thunder v Hurricanes") == [nil, nil])
+        #expect(teams("NRL : R9 Cowboys v Titans") == [nil, nil])
+        #expect(teams("Euroleague: Partizan - Barcelona") == [nil, nil])
     }
 
     @Test func aCollegeIsNotTheTeamOfItsCity() {
@@ -100,39 +100,43 @@ struct LiveMatchupTests {
             let found = LiveMatchup(text, isFeed: isFeed, year: 2027)
             return [found?.first.team?.id, found?.second.team?.id]
         }
-        #expect(teams("NCAA Men's Basketball: East Carolina vs. Memphis") == ["NCAA ECU", "NCAA MEM"])
-        #expect(teams("US (ESPN+ 044) | Houston vs. Utah Dec 30 4:00PM ET", isFeed: true) == ["NCAA HOU", "NCAA UTAH"])
-        #expect(teams("NBA: Houston at Utah") == ["NBA HOU", "NBA UTA"])
-        #expect(teams("NFL Football: Miami at Buffalo") == ["NFL MIA", "NFL BUF"])
+        #expect(teams("NCAA Men's Basketball: East Carolina vs. Temple") == ["NCAA ECU", "NCAA TEM"])
+        #expect(teams("US (VORN+ 271) | Minnesota vs. Indiana Dec 28 5:30PM ET", isFeed: true) == ["NCAA MINN", "NCAA IU"])
+        #expect(teams("NBA: Minnesota at Indiana") == ["NBA MIN", "NBA IND"])
+        #expect(teams("NFL Football: Houston at Denver") == ["NFL HOU", "NFL DEN"])
         // three guides and a feed with one game, and none of them names the sport in the same way.
-        for text in ["Miami vs. Utah", "Miami Hurricanes v Utah Utes (2027-01-15 19:30:00)", "CFP Quarterfinal at the VRBO Fiesta Bowl : Miami vs. Utah", "College Football Playoff Bowl : Miami vs. Utah (Quarterfinal #1) ᴸᶦᵛᵉ"] {
-            #expect(teams(text) == ["NCAA MIA", "NCAA UTAH"], "\(text)")
+        for text in ["Memphis vs. Minnesota", "Memphis Tigers v Minnesota Golden Gophers (2027-01-15 19:30:00)", "CFP Quarterfinal at the Harvest Bowl : Memphis vs. Minnesota", "College Football Playoff Bowl : Memphis vs. Minnesota (Quarterfinal #1) ᴸᶦᵛᵉ"] {
+            #expect(teams(text) == ["NCAA MEM", "NCAA MINN"], "\(text)")
         }
-        #expect(teams("DAZN UK | Event 1: Gator bowl louisville vs. Auburn // UK Wed 30 Dec 4:28pm", isFeed: true) == ["NCAA LOU", "NCAA AUB"])
-        #expect(teams("NCAA Men`s Basketball: Miami (OH) vs. Ohio St.") == ["NCAA M-OH", "NCAA OSU"])
-        #expect(teams("ESPN+ 195: NCAA Men`s Basketball: OU vs. SMU  CHST vs. MIZ (OU vs. SMU )", isFeed: true) == ["NCAA OU", "NCAA SMU"])
+        #expect(teams("OVAL UK | Event 6: Harvest bowl clemson vs. Auburn // UK Wed 30 Dec 5:45pm", isFeed: true) == ["NCAA CLEM", "NCAA AUB"])
+        #expect(teams("NCAA Men`s Basketball: Miami (OH) vs. Kent St.") == ["NCAA M-OH", "NCAA KENT"])
+        #expect(teams("VORN+ 166: NCAA Men`s Basketball: KU vs. TCU  UNLV vs. ORE (KU vs. TCU )", isFeed: true) == ["NCAA KU", "NCAA TCU"])
         // the codes are only for a text that says college, and the names are no fighters.
-        #expect(teams("OU vs. SMU") == [nil, nil])
-        #expect(teams("UFC: Butler vs. Marshall") == [nil, nil])
+        #expect(teams("KU vs. TCU") == [nil, nil])
+        #expect(teams("UFC: Temple vs. Marshall") == [nil, nil])
         #expect(teams("Georgia - Florida") == [nil, nil])
-        #expect(LiveMatchup("College Football", about: "The SMU Mustangs host the Wake Forest Demon Deacons in Dallas, Texas.", year: 2027)?.title == "SMU vs Wake Forest")
-        #expect(LiveMatchup("College Football Live", about: "The Florida Gators and the Nebraska Cornhuskers, by the numbers.", year: 2027) == nil)
-        #expect(LiveMatchup("Miami vs. Utah College Football Playoff In-Game Live Gameday", year: 2027) == nil)
+        #expect(LiveMatchup("College Football", about: "The SMU Mustangs host the Iowa State Cyclones in Dallas, Texas.", year: 2027)?.title == "SMU vs Iowa State")
+        // "NCAA" is a sport's word too, in each form that guides have.
+        for name in ["NCAA Football", "NCAAF", "NCAA College Football"] {
+            #expect(LiveMatchup(name, about: "Samenvatting van Arkansas Razorbacks - Florida Gators, gespeeld in de Harvest Bowl.", year: 2027)?.title == "Arkansas vs Florida", "\(name)")
+        }
+        #expect(LiveMatchup("College Football Live", about: "The Florida Gators and the Arkansas Razorbacks, by the numbers.", year: 2027) == nil)
+        #expect(LiveMatchup("Memphis vs. Minnesota College Football Playoff In-Game Live Gameday", year: 2027) == nil)
     }
 
     @Test func twoTextsAboutOneGameAreTheSame() throws {
         func game(_ text: String) throws -> LiveMatchup { try #require(LiveMatchup(text, isFeed: true, year: 2027)) }
-        let guide = try game("NBA Basketball: Houston Rockets at Los Angeles Lakers")
-        #expect(guide.isSame(as: try game("NBA 26/27: Lakers v Rockets")))
-        #expect(guide.isSame(as: try game("Košarka - NBA liga: LA Lakers - Houston")))
+        let guide = try game("NBA Basketball: Detroit Pistons at Los Angeles Lakers")
+        #expect(guide.isSame(as: try game("NBA 26/27 : Lakers v Pistons")))
+        #expect(guide.isSame(as: try game("Košarka - NBA liga: LA Lakers - Detroit")))
         #expect(!guide.isSame(as: try game("NBA: Suns at Lakers")))
         // no list has these, so their words tell.
-        #expect(try game("Fútbol: Boca Juniors vs. Gimnasia La Plata").isSame(as: try game("Liga: Gimnasia - Boca")))
+        #expect(try game("Fútbol: Norte Juniors vs. Colegiales San Blas").isSame(as: try game("Liga: Colegiales - Norte")))
         // the women of a club, and two sports of a city.
-        let men = try game("Premier League: Chelsea v Arsenal"), women = try game("Women's Super League Football: Chelsea v Arsenal")
+        let men = try game("Premier League: Chelsea v Everton"), women = try game("Women's Super League Football: Chelsea v Everton")
         #expect(!men.isSame(as: women))
-        #expect((men.title, women.title) == ("Chelsea vs Arsenal", "Chelsea vs Arsenal (W)"))
-        #expect(!(try game("College Basketball: Duke at Virginia")).isSame(as: try game("College Football: Duke at Virginia")))
+        #expect((men.title, women.title) == ("Chelsea vs Everton", "Chelsea vs Everton (W)"))
+        #expect(!(try game("College Basketball: Duke at Syracuse")).isSame(as: try game("College Football: Duke at Syracuse")))
     }
 
     @Test func theTeamListIsWhole() {
@@ -175,35 +179,35 @@ struct LiveGameTests {
 
     @Test func aGameIsOneRowWithItsChannels() {
         let found = grouped("lakers", airing: [
-            show("1", "US: TNT", "NBA: Rockets at Lakers"), show("2", "US: ESPN", "NBA: Suns at Clippers"), show("3", "UK: Sky Sports FHD", "NBA 26/27: Lakers v Rockets", -0.5, 2.5),
-            show("4", "US: ESPN2 FHD", "NBA Basketball: Houston Rockets at Los Angeles Lakers"), show("5", "US: TBS", "Lakers Tonight"),
+            show("1", "US: ZUM", "NBA: Pistons at Lakers"), show("2", "US: VORN", "NBA: Suns at Clippers"), show("3", "UK: Oval Sports FHD", "NBA 26/27 : Lakers v Pistons", -0.5, 2.5),
+            show("4", "US: VORN2 FHD", "NBA Basketball: Detroit Pistons at Los Angeles Lakers"), show("5", "US: OKO", "Lakers Tonight"),
         ])
-        #expect(found.airing.map(\.title) == ["Rockets at Lakers", "Suns at Clippers", "Lakers Tonight"])
+        #expect(found.airing.map(\.title) == ["Pistons at Lakers", "Suns at Clippers", "Lakers Tonight"])
         #expect(found.count == 3)
         // the one from home with the best picture first.
         #expect(found.airing[0].channels.map(\.id) == ["4", "1", "3"])
         #expect(found.airing[0].channel.id == "4")
-        #expect(found.airing[0].channel.game?.sides.map { $0.team?.code } == ["HOU", "LAL"])
+        #expect(found.airing[0].channel.game?.sides.map { $0.team?.code } == ["DET", "LAL"])
         #expect(found.airing[2].channel.game == nil)
-        #expect(found.airing[0].id == grouped("lakers", airing: [show("1", "US: TNT", "NBA: Rockets at Lakers")]).airing[0].id)
+        #expect(found.airing[0].id == grouped("lakers", airing: [show("1", "US: ZUM", "NBA: Pistons at Lakers")]).airing[0].id)
     }
 
     @Test func aStationComesBeforeAFeedAndAnEmptyFeed() {
         func slot(_ id: String, _ name: String) -> LiveSearchHit {
-            let hit = show(id, name, "NBA: Rockets at Lakers")
+            let hit = show(id, name, "NBA: Pistons at Lakers")
             #expect(hit.channel.identity.hasPrefix("id:"))
             return hit
         }
-        let found = grouped("lakers", channels: [channel("4", "NBA 05: 10pm Rockets @ Lakers")], airing: [
-            slot("1", "TSN+ 10 :"), slot("2", "TSN+ 11 :"), show("3", "US: ESPN", "NBA: Rockets at Lakers"),
+        let found = grouped("lakers", channels: [channel("4", "NBA 13: 10pm Pistons @ Lakers")], airing: [
+            slot("1", "MAPLE+ 10 :"), slot("2", "MAPLE+ 11 :"), show("3", "US: VORN", "NBA: Pistons at Lakers"),
         ])
         #expect(found.airing[0].channels.map(\.id) == ["3", "4", "1", "2"])
     }
 
     /// "62 channels" would be 18 and 44 empty ones.
     @Test func aGameOnEverySlotOfAFeedIsNotOnThem() {
-        let slots = (1...20).map { show("\($0)", "Sportsnet+ \($0) :", "NBA: Rockets at Lakers") }
-        #expect(grouped("lakers", airing: slots + [show("30", "US: ESPN", "NBA: Rockets at Lakers"), show("31", "TSN+ 10 :", "NBA: Rockets at Lakers")]).airing[0].channels.map(\.id) == ["30", "31"])
+        let slots = (1...20).map { show("\($0)", "NordNet+ \($0) :", "NBA: Pistons at Lakers") }
+        #expect(grouped("lakers", airing: slots + [show("30", "US: VORN", "NBA: Pistons at Lakers"), show("31", "MAPLE+ 10 :", "NBA: Pistons at Lakers")]).airing[0].channels.map(\.id) == ["30", "31"])
         // with nothing else, some of them are better than none.
         #expect(grouped("lakers", airing: slots).airing[0].channels.map(\.id) == ["1", "2", "3"])
     }
@@ -212,114 +216,136 @@ struct LiveGameTests {
     @Test func aFeedsClockIsTurnedIntoTheViewersTime() throws {
         let names = LiveEventName(now: now)
         func hours(_ name: String) -> Double? { names.start(in: name).map { $0.timeIntervalSince(now) / 3600 } }
-        #expect(hours("US (ESPN+ 096) | Texas Tech vs. Baylor Jan 15 7:00PM ET (2027-01-15 19:01:15)") == 16)
-        #expect(hours("DAZN CA | Event 14: Aston Villa vs. Liverpool // UK Fri 15 Jan 8:15pm // ET Fri 15 Jan 3:15pm") == 12.25)
-        #expect(hours("USA | NBA 03: Boston Celtics at Chicago Bulls | Sat 16th Jan 12:30AM PT") == 24.5)
-        #expect(hours("US (ESPN+ 306) | Football: Baylor vs. Missouri (2027-01-15 19:30:00)") == 16.5)
-        #expect(hours("(UK) (Dazn 035) | NCAA Football | Texas Bowl: Baylor vs. Missouri (2027-01-16 00:30:00)") == 16.5)
+        #expect(hours("US (VORN+ 142) | West Virginia vs. Vanderbilt Jan 15 7:00PM ET (2027-01-15 19:02:20)") == 16)
+        #expect(hours("OVAL CA | Event 22: Aston Villa vs. Newcastle // UK Fri 15 Jan 8:15pm // ET Fri 15 Jan 3:15pm") == 12.25)
+        #expect(hours("USA | NBA 06: Brooklyn Nets at Miami Heat | Sat 16th Jan 12:30AM PT") == 24.5)
+        #expect(hours("US (VORN+ 288) | Football: Vanderbilt vs. Tulane (2027-01-15 19:30:00)") == 16.5)
+        #expect(hours("(UK) (Oval 061) | NCAA Football | Harvest Bowl: Vanderbilt vs. Tulane (2027-01-16 00:30:00)") == 16.5)
         // it does not say of which country its clock is.
-        #expect(hours("NCAAB01: 12:00 pm Toledo vs Michigan") == nil)
-        #expect(hours("(NBA 16) | Jazz vs Knicks (Knicks In_Arena) (2027-01-15 21:00:15)") == nil)
-        let row = grouped("baylor", channels: [channel("1", "US (ESPN+ 096) | Texas Tech vs. Baylor Jan 15 7:00PM ET")]).channels[0]
+        #expect(hours("NCAAB04: 12:00 pm Toledo vs Iowa") == nil)
+        #expect(hours("(NBA 23) | Jazz vs Magic (Magic In_Arena) (2027-01-15 21:00:15)") == nil)
+        let row = grouped("vanderbilt", channels: [channel("1", "US (VORN+ 142) | West Virginia vs. Vanderbilt Jan 15 7:00PM ET")]).channels[0]
         #expect(row.channel.game?.start == now.addingTimeInterval(16 * 3600))
         // ten hours after it began, nobody plays any more.
-        #expect(grouped("baylor", channels: [channel("1", "US (ESPN+ 096) | Texas Tech vs. Baylor Jan 14 5:00PM ET")]).isEmpty)
-        #expect(names.days(until: "End | Nets vs. Trail Blazers | all | 15-01-2027") == nil)
+        #expect(grouped("vanderbilt", channels: [channel("1", "US (VORN+ 142) | West Virginia vs. Vanderbilt Jan 14 5:00PM ET")]).isEmpty)
+        #expect(names.days(until: "End | Hawks vs. Trail Blazers | all | 15-01-2027") == nil)
     }
 
     /// One guide has the wrong time zone.
     @Test func aGameStartsWhenMostOfItsChannelsSay() {
-        let guide = show("1", "NL: ESPN", "Texas Bowl : Baylor vs. Missouri", 17.5, 19.5)
-        let feeds = [channel("2", "US (ESPN+ 306) | Football: Baylor vs. Missouri (2027-01-15 19:30:00)"), channel("3", "(UK) (Dazn 035) | Baylor vs. Missouri (2027-01-16 00:30:00)")]
+        let guide = show("1", "NL: VORN", "Harvest Bowl : Vanderbilt vs. Tulane", 17.5, 19.5)
+        let feeds = [channel("2", "US (VORN+ 288) | Football: Vanderbilt vs. Tulane (2027-01-15 19:30:00)"), channel("3", "(UK) (Oval 061) | Vanderbilt vs. Tulane (2027-01-16 00:30:00)")]
         func start(_ later: [LiveSearchHit], _ channels: [LiveSearchHit]) -> Double? {
-            grouped("baylor", channels: channels, later: later).later[0].program.map { $0.start.timeIntervalSince(now) / 3600 }
+            grouped("vanderbilt", channels: channels, later: later).later[0].program.map { $0.start.timeIntervalSince(now) / 3600 }
         }
         #expect(start([guide], feeds) == 16.5)
-        #expect(grouped("baylor", channels: feeds, later: [guide]).later[0].program?.end == now.addingTimeInterval(18.5 * 3600))
+        #expect(grouped("vanderbilt", channels: feeds, later: [guide]).later[0].program?.end == now.addingTimeInterval(18.5 * 3600))
         // one against one: the guide knows better than a feed's name.
-        #expect(start([guide], [feeds[0], channel("4", "US (ESPN+ 306) | Football: Baylor vs. Missouri (2027-01-15 19:30:00)")]) == 17.5)
+        #expect(start([guide], [feeds[0], channel("4", "US (VORN+ 288) | Football: Vanderbilt vs. Tulane (2027-01-15 19:30:00)")]) == 17.5)
         // the talk before the game is a part of it.
-        #expect(start([show("1", "US: ESPN", "Texas Bowl : Baylor vs. Missouri", 16.25, 20)], feeds) == 16.25)
+        #expect(start([show("1", "US: VORN", "Harvest Bowl : Vanderbilt vs. Tulane", 16.25, 20)], feeds) == 16.25)
         // with no program they are still one row, although it is the next day in london.
-        #expect(grouped("baylor", channels: feeds).channels.map { $0.channels.map(\.id) } == [["2", "3"]])
+        #expect(grouped("vanderbilt", channels: feeds).channels.map { $0.channels.map(\.id) } == [["2", "3"]])
         // two feeds that do not agree: who comes early misses nothing.
-        let match = [channel("1", "US (Paramount 015) | Torino vs. Venezia (2027-01-15 09:50:05)"), channel("2", "(CA) (Dazn 038) | Serie A | Torino vs. Venezia (2027-01-15 09:00:00)")]
+        let match = [channel("1", "US (Zephyr 027) | Torino vs. Lecce (2027-01-15 09:50:20)"), channel("2", "(CA) (Oval 064) | Serie A | Torino vs. Lecce (2027-01-15 09:00:00)")]
         #expect(grouped("torino", channels: match).channels.map(\.channel.game?.start) == [now.addingTimeInterval(6 * 3600)])
     }
 
+    /// A guide has "Florida vs Arkansas" as the name, and the viewer types what the team is called.
+    @Test func aTeamsWholeNameFindsItsGame() {
+        let game = show("1", "US: VORN U", "College Basketball: Florida vs Arkansas", 5, 7, isMention: true)
+        let other = show("2", "US: Meadow", "Tidewater", 20, 21, isMention: true)
+        let found = grouped("florida gators", later: [other, game])
+        #expect(found.hasNames)
+        #expect(found.best(4, now: now).map(\.title) == ["Florida vs Arkansas"])
+        // a description that names a team is no answer when the game is another one.
+        #expect(!grouped("miami hurricanes", later: [game]).hasNames)
+    }
+
     @Test func aTeamsNextGameHasAPlaceUnderWhatIsOn() {
-        let shows = ["Magical Land of Oz", "Practical Magic", "Magic Mike"].enumerated().map { show("\($0.offset)", "US: CH \($0.offset)", $0.element) }
-        let game = show("9", "US: TNT", "NBA: Magic at Pacers", 20, 23)
-        #expect(grouped("magic", airing: shows, later: [game]).best(3).map(\.title) == ["Practical Magic", "Magic Mike", "Magic at Pacers"])
-        #expect(grouped("oz", airing: shows, later: [game]).best(3).map(\.title) == ["Magical Land of Oz", "Practical Magic", "Magic Mike"])
+        let shows = ["Magical Town of Elm", "Everyday Magic", "Magic Milo"].enumerated().map { show("\($0.offset)", "US: CH \($0.offset)", $0.element) }
+        let game = show("9", "US: ZUM", "NBA: Magic at Grizzlies", 20, 23)
+        #expect(grouped("magic", airing: shows, later: [game]).best(3, now: now).map(\.title) == ["Magic Milo", "Magic at Grizzlies", "Everyday Magic"])
+        #expect(grouped("elm", airing: shows, later: [game]).best(3, now: now).map(\.title) == ["Magical Town of Elm", "Everyday Magic", "Magic Milo"])
+    }
+
+    /// Tottenham is called "Spurs" too, and one guide has two minutes before a game as a program of their own.
+    @Test func aTeamsOtherNameAndTheMinutesBeforeAGame() {
+        let match = show("1", "NZ: FIELD SEVEN", "Premier League: Tottenham v Sunderland", 5, 7, isMention: true), recap = show("2", "NZ: FIELD TWO", "Football: Spurs v Sunderland Hls", 1, 1.25)
+        #expect(grouped("spurs", later: [recap, match]).best(2, now: now).map(\.channel.id) == ["1", "2"])
+        let game = grouped("spurs", later: [show("3", "PT: OVAL TV", "NBA: Bucks x Spurs", 9.96, 10), show("4", "US: VORN", "NBA: Spurs at Bucks", 10, 12.5)])
+        #expect(game.later.map(\.title) == ["Spurs at Bucks"] && game.later.map { $0.channels.count } == [2] && game.later[0].program?.start == now.addingTimeInterval(36000))
     }
 
     /// A replay at night starts before tomorrow's game.
     @Test func theLiveGameComesBeforeAReplay() {
-        let replay = show("1", "UK: Sky Sports", "NBA: Rockets v Lakers", 6, 8), game = show("2", "US: ESPN", "NBA: Lakers at Pelicans ᴸᶦᵛᵉ", 21, 24)
-        let again = show("3", "US: TNT", "NBA: Suns at Lakers", 3, 5), now = show("4", "US: ABC", "NBA: Suns at Lakers")
-        #expect(grouped("lakers", later: [replay, game]).best(1).map(\.title) == ["Lakers at Pelicans"])
-        #expect(grouped("lakers", airing: [now], later: [again, replay, game]).best(3).map(\.title) == ["Suns at Lakers", "Lakers at Pelicans", "Suns at Lakers"])
+        let replay = show("1", "UK: Oval Sports", "NBA: Pistons v Lakers", 6, 8), game = show("2", "US: VORN", "NBA: Lakers at Grizzlies ᴸᶦᵛᵉ", 21, 24)
+        let again = show("3", "US: ZUM", "NBA: Suns at Lakers", 3, 5), onNow = show("4", "US: OLA", "NBA: Suns at Lakers")
+        #expect(grouped("lakers", later: [replay, game]).best(1, now: now).map(\.title) == ["Lakers at Grizzlies"])
+        #expect(grouped("lakers", airing: [onNow], later: [again, replay, game]).best(3, now: now).map(\.title) == ["Suns at Lakers", "Pistons vs Lakers", "Lakers at Grizzlies"])
+        // no guide marks tonight's game, but six channels have it, so it is no replay and comes before tomorrow's.
+        let tonight = (1...6).map { show("\($0)", "US: CH \($0)", "NBA: Lakers at Hornets", 8, 10.5) }
+        #expect(grouped("lakers", later: [show("9", "US: VORN", "NBA: Lakers at Bucks ᴸᶦᵛᵉ", 36, 39)] + tonight).best(2, now: now).map(\.title) == ["Lakers at Hornets", "Lakers at Bucks"])
         // the list keeps the order of the clock.
-        #expect(grouped("lakers", later: [replay, game]).timetable.map(\.title) == ["Rockets vs Lakers", "Lakers at Pelicans"])
+        #expect(grouped("lakers", later: [replay, game]).timetable.map(\.title) == ["Pistons vs Lakers", "Lakers at Grizzlies"])
         // a college plays two sports in a day.
-        let day = [show("1", "ACCN", "College Basketball: SMU at Wake Forest ᴸᶦᵛᵉ", 10, 12), show("2", "CBS", "College Football: SMU vs. UCLA ᴸᶦᵛᵉ", 11, 15)]
-        #expect(grouped("smu", channels: [channel("3", "SMU Network")], later: day).best(3).map(\.channel.id) == ["1", "2", "3"])
+        let day = [show("1", "QCN", "College Basketball: SMU at Iowa State ᴸᶦᵛᵉ", 10, 12), show("2", "OLA", "College Football: SMU vs. Tulsa ᴸᶦᵛᵉ", 11, 15)]
+        #expect(grouped("smu", channels: [channel("3", "SMU Network")], later: day).best(3, now: now).map(\.channel.id) == ["1", "2", "3"])
     }
 
     @Test func aTeamsWholeNameLeavesOutLongerWords() {
-        let game = show("9", "US: TNT", "NBA: Heat at Thunder ᴸᶦᵛᵉ", 21, 24)
-        let others = [channel("1", "24/7 HEATHCLIFF", isNamesake: true), channel("2", "In the Heat of the Night")]
-        #expect(grouped("heat", channels: others, later: [game]).best(3).map(\.channel.id) == ["9", "2", "1"])
+        let game = show("9", "US: ZUM", "NBA: Heat at Nets ᴸᶦᵛᵉ", 21, 24)
+        let others = [channel("1", "24/7 HEATHERTON", isNamesake: true), channel("2", "In the Heat of the Harbour")]
+        #expect(grouped("heat", channels: others, later: [game]).best(3, now: now).map(\.channel.id) == ["9", "2", "1"])
         // the viewer is not done: "heath" is no team.
-        #expect(grouped("heath", channels: others).best(3).map(\.channel.id) == ["1", "2"])
+        #expect(grouped("heath", channels: others).best(3, now: now).map(\.channel.id) == ["1", "2"])
         // three radio channels are called that too.
-        let radio = (1...3).map { channel("\($0)", "JAZZ DE VILLE \($0)", isNamesake: true) }
-        #expect(grouped("jazz", channels: radio, airing: [show("4", "US: ESPN", "NBA: Knicks at Jazz")]).best(3).map(\.channel.id) == ["1", "2", "4"])
+        let radio = (1...3).map { channel("\($0)", "JAZZ DU PORT \($0)", isNamesake: true) }
+        #expect(grouped("jazz", channels: radio, airing: [show("4", "US: VORN", "NBA: Nets at Jazz")]).best(3, now: now).map(\.channel.id) == ["4", "1", "2"])
     }
 
     @Test func aSearchIsATeam() throws {
         func isTeam(_ term: String) throws -> Bool { try #require(LiveQuery(term)).isTeam() }
-        for term in ["heat", "Red Wings", "miami utah", "golden state", "man utd", "SMU", "76ers", "wake forest duke"] { #expect(try isTeam(term), "\(term)") }
+        for term in ["heat", "Red Wings", "miami utah", "golden state", "man utd", "SMU", "76ers", "iowa state duke"] { #expect(try isTeam(term), "\(term)") }
         for term in ["new", "state", "red", "thunderc", "news", "real", "lakers tonight"] { #expect(try !isTeam(term), "\(term)") }
     }
 
     @Test func aNameInTheMiddleOfAWordWaits() {
-        let found = grouped("hawks", channels: [channel("1", "NFL 03: Seahawks at Panthers")], later: [show("2", "US: TNT", "NBA: Bucks at Hawks", 20, 23)])
-        #expect(found.best(3).map(\.title) == ["Bucks at Hawks", "Seahawks at Panthers"])
-        let jackets = grouped("blue jackets", airing: [show("1", "US: ESPN", "Georgia Tech Yellow Jackets v Duke Blue Devils (2027-01-15 19:30:00)")], later: [show("2", "US: TNT", "NHL: Capitals at Blue Jackets", 20, 23)])
-        #expect(jackets.best(3).map(\.title) == ["Capitals at Blue Jackets", "Georgia Tech vs Duke"])
+        let found = grouped("hawks", channels: [channel("1", "NFL 07: Seahawks at Browns")], later: [show("2", "US: ZUM", "NBA: Bucks at Hawks", 20, 23)])
+        #expect(found.best(3, now: now).map(\.title) == ["Bucks at Hawks", "Seahawks at Browns"])
+        let jackets = grouped("blue jackets", airing: [show("1", "US: VORN", "Georgia Tech Yellow Jackets v DePaul Blue Demons (2027-01-15 19:30:00)")], later: [show("2", "US: ZUM", "NHL: Sabres at Blue Jackets", 20, 23)])
+        #expect(jackets.best(3, now: now).map(\.title) == ["Sabres at Blue Jackets", "Georgia Tech vs DePaul"])
     }
 
     @Test func aFeedIsCalledWhatIsNotTheGame() {
         func name(_ name: String) -> String { LiveChannel(id: "1", name: name).feedName }
-        #expect(name("NHL 05: 10pm Maple Leafs @ Kings") == "NHL 05")
-        #expect(name("USA | NBA 02: Washington Wizards at Toronto Raptors | Wed 30th Dec 7:30PM ET") == "USA | NBA 02")
-        #expect(name("Next | Raptors vs. Wizards | all | 31-12-2026 | 00:27 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 8") == "ES: SOCCER PPV 8")
-        #expect(name("(NBA 05) | Raptors vs Wizards (Raptors In_Arena) (2026-12-30 19:30:00)") == "(NBA 05)")
-        #expect(name("CA (TSN+ 029) | NCAA Men`s Basketball: Kansas State vs Baylor (2027-01-02 12:00:00)") == "CA (TSN+ 029)")
-        #expect(name("(UK) (Dazn 035) | NCAA Football | Texas Bowl: Baylor vs. Missouri (2027-01-01 00:30:00)") == "(UK) (Dazn 035)")
-        #expect(name("US | ESPN+ 05 | Lakers vs Rockets") == "US | ESPN+ 05")
-        #expect(name("TSN+ 10 :") == "TSN+ 10")
-        #expect(name("US: ESPN") == LiveChannel(id: "1", name: "US: ESPN").name)
-        #expect(name("Raptors vs Wizards") == "Raptors vs Wizards")
+        #expect(name("NHL 11: 10pm Red Wings @ Kings") == "NHL 11")
+        #expect(name("USA | NBA 04: Milwaukee Bucks at Chicago Bulls | Tue 29th Dec 8:30PM ET") == "USA | NBA 04")
+        #expect(name("Next | Bulls vs. Bucks | all | 31-12-2026 | 00:36 (GMT) | 8K SPECIAL | ES: SOCCER PPV 3") == "ES: SOCCER PPV 3")
+        #expect(name("(NBA 08) | Kings vs Spurs (Kings In_Arena) (2026-12-30 20:30:00)") == "(NBA 08)")
+        #expect(name("CA (MAPLE+ 036) | NCAA Men`s Basketball: Utah State vs Vanderbilt (2027-01-02 12:00:00)") == "CA (MAPLE+ 036)")
+        #expect(name("(UK) (Oval 061) | NCAA Football | Harvest Bowl: Vanderbilt vs. Tulane (2027-01-01 00:30:00)") == "(UK) (Oval 061)")
+        #expect(name("US | VORN+ 08 | Lakers vs Pistons") == "US | VORN+ 08")
+        #expect(name("MAPLE+ 10 :") == "MAPLE+ 10")
+        #expect(name("US: VORN") == LiveChannel(id: "1", name: "US: VORN").name)
+        #expect(name("Bulls vs Bucks") == "Bulls vs Bucks")
     }
 
     @Test func aFavoriteLeads() {
-        var own = show("3", "UK: Sky Sports", "NBA: Rockets at Lakers")
+        var own = show("3", "UK: Oval Sports", "NBA: Pistons at Lakers")
         own.channel.isFavorite = true
-        #expect(grouped("lakers", airing: [show("1", "US: TNT FHD", "NBA: Rockets at Lakers"), own]).airing[0].channels.map(\.id) == ["3", "1"])
+        #expect(grouped("lakers", airing: [show("1", "US: ZUM FHD", "NBA: Pistons at Lakers"), own]).airing[0].channels.map(\.id) == ["3", "1"])
     }
 
     @Test func aFeedForAGameGoesWithIt() {
         let found = grouped("lakers", channels: [
-            channel("1", "NBA 05: 10pm Rockets @ Lakers"), channel("2", "US (ESPN+ 009) | Rockets vs. Lakers (2027-01-15 01:00:00)"),
-            channel("3", "US (ESPN+ 010) | Rockets vs. Lakers (2027-01-18 22:00:00)"), channel("4", "NBA 07: 7pm Suns @ Lakers"), channel("5", "NBA 08: 7pm Lakers vs Suns"),
-            channel("6", "Sportsnet - Lakers", on: "NBA: Rockets at Lakers"), channel("7", "NBA: LOS ANGELES LAKERS", on: "No Game Today"),
-        ], airing: [show("8", "US: TNT", "NBA: Rockets at Lakers")])
+            channel("1", "NBA 13: 10pm Pistons @ Lakers"), channel("2", "US (VORN+ 017) | Pistons vs. Lakers (2027-01-15 01:00:00)"),
+            channel("3", "US (VORN+ 018) | Pistons vs. Lakers (2027-01-18 22:00:00)"), channel("4", "NBA 07: 7pm Suns @ Lakers"), channel("5", "NBA 08: 7pm Lakers vs Suns"),
+            channel("6", "NordNet - Lakers", on: "NBA: Pistons at Lakers"), channel("7", "NBA: LA LAKERS", on: "No Game Today"),
+        ], airing: [show("8", "US: ZUM", "NBA: Pistons at Lakers")])
         // a feed that has no program is after the ones that have.
         #expect(found.airing.map { $0.channels.map(\.id) } == [["8", "6", "1", "2"]])
-        #expect(found.channels.map(\.title) == ["Rockets vs Lakers", "Suns at Lakers", nil])
+        #expect(found.channels.map(\.title) == ["Pistons vs Lakers", "Suns at Lakers", nil])
         #expect(found.channels[0].channel.game?.day != nil && found.channels[0].channel.game?.clock == nil)
         #expect(found.channels[1].channels.map(\.id) == ["4", "5"])
         #expect(found.channels[1].channel.game?.clock == "7pm")
@@ -328,20 +354,20 @@ struct LiveGameTests {
     }
 
     @Test func aNoteAboutALaterGameIsNotOnNow() {
-        #expect(LiveEventName.notice("Next Game: Rockets @ Lakers on 2027-01-15 at 10:00PM EST") == "Rockets @ Lakers on 2027-01-15 at 10:00PM EST")
-        #expect(LiveEventName.notice("Next EVENT: Serie A - Cagliari vs. Genoa")?.hasPrefix("Serie A") == true)
-        #expect(LiveEventName.notice("Upcoming - MLB Network Strike Zone") != nil)
-        #expect(["Next of Kin", "Upcoming Superstars", "NBA: Rockets at Lakers", "Up"].allSatisfy { LiveEventName.notice($0) == nil })
+        #expect(LiveEventName.notice("Next Game: Pistons @ Lakers on 2027-01-15 at 10:00PM EST") == "Pistons @ Lakers on 2027-01-15 at 10:00PM EST")
+        #expect(LiveEventName.notice("Next EVENT: Serie A - Udinese vs. Parma")?.hasPrefix("Serie A") == true)
+        #expect(LiveEventName.notice("Upcoming - MLB Infield Report") != nil)
+        #expect(["Next of Kin", "Upcoming Superstars", "NBA: Pistons at Lakers", "Up"].allSatisfy { LiveEventName.notice($0) == nil })
 
         func note(_ id: String, _ channel: String, _ name: String) -> LiveSearchHit {
             var hit = show(id, channel, name)
             hit = LiveSearchHit(channel: hit.channel, program: hit.program, matchup: LiveEventName.notice(name).flatMap { matchup($0, isFeed: true) })
             return hit
         }
-        let tonight = show("1", "US: TNT", "NBA: Rockets at Lakers", 18, 21)
+        let tonight = show("1", "US: ZUM", "NBA: Pistons at Lakers", 18, 21)
         let notes = [
-            note("2", "NBA 01", "Next Game: Houston Rockets @ Los Angeles Lakers on 2027-01-15 at 10:00PM EST"),
-            note("3", "NBA 02", "Upcoming (Los Angeles Lakers v Houston Rockets (2027-01-15 22:00:00) | 2027-01-15 10:00:00 PM)"),
+            note("2", "NBA 01", "Next Game: Detroit Pistons @ Los Angeles Lakers on 2027-01-15 at 10:00PM EST"),
+            note("3", "NBA 02", "Upcoming (Los Angeles Lakers v Detroit Pistons (2027-01-15 22:00:00) | 2027-01-15 10:00:00 PM)"),
             note("4", "NBA 03", "Next Game: Los Angeles Lakers @ Phoenix Suns on 2027-01-18 at 08:00PM EST"),
             note("5", "NHL 01", "Next Game: NHL Hockey on 2027-01-15 at 08:00PM EST"),
         ]
@@ -354,41 +380,41 @@ struct LiveGameTests {
         #expect(found.channels[0].channel.game?.day != nil)
 
         // the channel that the viewer named says when it has something.
-        let named = grouped("lakers tv", channels: [channel("1", "Lakers TV", on: "Next Game: Rockets @ Lakers on 2027-01-15 at 10:00PM EST", isNamesake: true)])
-        #expect(named.channels.map(\.title) == [nil, "Rockets at Lakers"] && named.channels[0].isIdle)
+        let named = grouped("lakers tv", channels: [channel("1", "Lakers TV", on: "Next Game: Pistons @ Lakers on 2027-01-15 at 10:00PM EST", isNamesake: true)])
+        #expect(named.channels.map(\.title) == [nil, "Pistons at Lakers"] && named.channels[0].isIdle)
     }
 
     @Test func theTextThatKnowsTheTeamsNamesTheGame() {
-        let found = grouped("lakers", channels: [channel("1", "PPV 3: Houston vs Lakers (2027-01-15 22:00:00)"), channel("2", "NBA 05: Rockets @ Lakers (2027-01-15 22:00:00)")])
+        let found = grouped("lakers", channels: [channel("1", "PPV 7: Detroit vs Lakers (2027-01-15 22:00:00)"), channel("2", "NBA 13: Pistons @ Lakers (2027-01-15 22:00:00)")])
         #expect(found.channels.count == 1)
-        #expect(found.channels[0].channel.game?.sides.map { $0.team?.code } == ["HOU", "LAL"])
+        #expect(found.channels[0].channel.game?.sides.map { $0.team?.code } == ["DET", "LAL"])
     }
 
     @Test func aFeedsClockIsOfAnyCountry() {
         let dates = LiveEventName(now: now)
         // the game starts at 02:00 utc on the 16th, which is the evening of the 15th in america.
         let start = now.addingTimeInterval(18 * 3600)
-        #expect(dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-15 21:00:00)", to: start))
-        #expect(dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-16 03:00:00)", to: start))
-        #expect(dates.isNear("Rockets v Lakers | Fri 15th Jan 9:00PM", to: start) && dates.isNear("NBA 05: 10pm Rockets @ Lakers", to: start))
-        #expect(!dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-16 21:00:00)", to: start))
-        #expect(!dates.isNear("ESPN+ 009 | Rockets vs. Lakers (2027-01-14 21:00:00)", to: start))
+        #expect(dates.isNear("VORN+ 017 | Pistons vs. Lakers (2027-01-15 21:00:00)", to: start))
+        #expect(dates.isNear("VORN+ 017 | Pistons vs. Lakers (2027-01-16 03:00:00)", to: start))
+        #expect(dates.isNear("Pistons v Lakers | Fri 15th Jan 9:00PM", to: start) && dates.isNear("NBA 13: 10pm Pistons @ Lakers", to: start))
+        #expect(!dates.isNear("VORN+ 017 | Pistons vs. Lakers (2027-01-16 21:00:00)", to: start))
+        #expect(!dates.isNear("VORN+ 017 | Pistons vs. Lakers (2027-01-14 21:00:00)", to: start))
     }
 
     @Test func aChannelThatFitsShowsItsGame() {
         // the viewer looks for the team, so the game is the answer.
-        let team = grouped("lakers", channels: [channel("1", "Sportsnet - Lakers", on: "NBA: Rockets at Lakers")])
-        #expect(team.airing.map(\.title) == ["Rockets at Lakers"] && team.channels.isEmpty)
+        let team = grouped("lakers", channels: [channel("1", "NordNet - Lakers", on: "NBA: Pistons at Lakers")])
+        #expect(team.airing.map(\.title) == ["Pistons at Lakers"] && team.channels.isEmpty)
         // and here for the channel.
-        let named = grouped("tnt", channels: [channel("1", "US: TNT", on: "NBA: Rockets at Lakers", isNamesake: true)])
+        let named = grouped("zum", channels: [channel("1", "US: ZUM", on: "NBA: Pistons at Lakers", isNamesake: true)])
         #expect(named.channels.map(\.title) == [nil] && named.airing.isEmpty)
         // the channel is about another game now.
-        #expect(grouped("lakers", channels: [channel("1", "Sportsnet - Lakers", on: "NBA: Suns at Clippers")]).channels.map(\.channel.id) == ["1"])
+        #expect(grouped("lakers", channels: [channel("1", "NordNet - Lakers", on: "NBA: Suns at Clippers")]).channels.map(\.channel.id) == ["1"])
     }
 
     @Test func eachTimeIsARowOfItsOwn() {
-        let found = grouped("lakers", airing: [show("1", "TNT", "NBA: Rockets at Lakers")], later: [
-            show("2", "ESPN", "NBA: Rockets at Lakers", 1, 3), show("3", "TBS", "NBA: Rockets at Lakers", 1, 3), show("4", "TBS", "NBA: Rockets at Lakers", 9, 11),
+        let found = grouped("lakers", airing: [show("1", "ZUM", "NBA: Pistons at Lakers")], later: [
+            show("2", "VORN", "NBA: Pistons at Lakers", 1, 3), show("3", "OKO", "NBA: Pistons at Lakers", 1, 3), show("4", "OKO", "NBA: Pistons at Lakers", 9, 11),
         ])
         #expect(found.airing.map(\.channels.count) == [1])
         #expect(found.later.map { $0.channels.map(\.id) } == [["2", "3"], ["4"]])
@@ -397,21 +423,21 @@ struct LiveGameTests {
 
     @Test func aGameFromADescriptionIsNoMention() {
         let found = grouped("lakers", airing: [
-            show("1", "TNT", "A Film", isMention: true), show("2", "ESPN", "NBA Basketball", isMention: true, about: "Houston Rockets at Los Angeles Lakers. From Crypto.com Arena."),
+            show("1", "ZUM", "A Film", isMention: true), show("2", "VORN", "NBA Basketball", isMention: true, about: "Detroit Pistons at Los Angeles Lakers. From the Harbour Arena."),
         ])
-        #expect(found.airing.map(\.title) == ["Rockets vs Lakers", "A Film"])
+        #expect(found.airing.map(\.title) == ["Pistons vs Lakers", "A Film"])
         #expect(found.airing.map(\.isMention) == [false, true] && found.isOnNow)
     }
 
     @Test func aGameIsWhatIsOnInItsMiddle() throws {
-        let game = try #require(grouped("lakers", airing: [show("1", "TNT", "NBA: Rockets at Lakers", -1, 2)]).airing[0].channel.game)
+        let game = try #require(grouped("lakers", airing: [show("1", "ZUM", "NBA: Pistons at Lakers", -1, 2)]).airing[0].channel.game)
         #expect(game.isShown(by: program("NBA Basketball", -0.5, 1.5, on: "2")))
         #expect(!game.isShown(by: program("Postgame", 2, 3, on: "1")) && !game.isShown(by: program("Pregame", -2, -0.5, on: "2")))
         // a channel that gives the game less time, and one that cuts it into parts.
-        #expect(game.isShown(by: program("NBA Basketball: Lakers vs Rockets", -1, 0.4, on: "2")) && game.isShown(by: program("NBA: Rockets at Lakers", 1, 2, on: "3")))
-        #expect(!game.isShown(by: program("Next Game: Rockets @ Lakers", -2, 0, on: "2")) && !game.isShown(by: program("NBA: Suns at Clippers", 1, 2, on: "2")))
+        #expect(game.isShown(by: program("NBA Basketball: Lakers vs Pistons", -1, 0.4, on: "2")) && game.isShown(by: program("NBA: Pistons at Lakers", 1, 2, on: "3")))
+        #expect(!game.isShown(by: program("Next Game: Pistons @ Lakers", -2, 0, on: "2")) && !game.isShown(by: program("NBA: Suns at Clippers", 1, 2, on: "2")))
         // a feed is for its game only.
-        let feed = try #require(grouped("lakers", channels: [channel("1", "NBA 05: 10pm Rockets @ Lakers")]).channels[0].channel.game)
+        let feed = try #require(grouped("lakers", channels: [channel("1", "NBA 13: 10pm Pistons @ Lakers")]).channels[0].channel.game)
         #expect(feed.isShown(by: program("NBA", 0, 1, on: "1")))
     }
 }
@@ -466,7 +492,7 @@ struct MatchupTileTests {
     }
 
     @Test func aSideThatNoListHasLeavesTheLogo() throws {
-        let known = try #require(LiveMatchup("Premier League: Spurs v Brighton", year: 2027)), half = try #require(LiveMatchup("Copa del Rey: Real Ávila v Real Madrid", year: 2027))
+        let known = try #require(LiveMatchup("Premier League: Spurs v Sunderland", year: 2027)), half = try #require(LiveMatchup("Copa del Rey: Real Árbol v Real Madrid", year: 2027))
         #expect(MatchupTile(LiveGame(known, channels: [])) != nil && MatchupTile(LiveGame(half, channels: [])) == nil)
     }
 

@@ -86,30 +86,32 @@ class SearchLogicTest {
 
   @Test
   fun `live TV adds its type and its words`() {
-    val results = SearchResults(term = "espn")
+    val results = SearchResults(term = "vorn")
     assertEquals(listOf(SearchFilter.all, SearchFilter.movie, SearchFilter.series), FilterLabel.all(results).map { it.filter })
-    val hit = LiveSearchHit(LiveChannel(id = "1", name = "ESPN"))
+    val hit = LiveSearchHit(LiveChannel(id = "1", name = "VORN"))
     assertEquals(
       FilterLabel(SearchFilter.live, R.string.search_filter_live, 1),
-      FilterLabel.all(results, LiveSearchResults(term = "espn", channels = listOf(hit))).last(),
+      FilterLabel.all(results, LiveSearchResults(term = "vorn", channels = listOf(hit))).last(),
     )
     assertEquals(R.string.search_nothing_title, SearchEmptyState.of(Phase.empty, hasLiveTV = true).title)
   }
 
   @Test
-  fun `live rows are there from the first letter and never come late`() {
-    val hit = LiveSearchHit(LiveChannel(id = "1", name = "ESPN"))
-    val found = LiveSearchResults(term = "espn", channels = listOf(hit))
+  fun `live rows are there from the first letter and late ones go under the titles`() {
+    val hit = LiveSearchHit(LiveChannel(id = "1", name = "VORN"))
+    val found = LiveSearchResults(term = "vorn", channels = listOf(hit))
     fun place(live: LiveShown, phase: Phase = Phase.results, filter: SearchFilter = SearchFilter.all) =
-      live.place("espn", filter, SearchResults(term = "espn"), phase)
+      live.place("vorn", filter, SearchResults(term = "vorn"), phase)
     assertEquals(LivePlace.first, place(LiveShown(isWaiting = true)))
     assertEquals(LivePlace.first, place(LiveShown(found)))
     assertEquals(LivePlace.first, place(LiveShown(found), Phase.loading))
     assertEquals(LivePlace.none, place(LiveShown(found), filter = SearchFilter.movie))
-    assertEquals(LivePlace.none, place(LiveShown(found, isLate = true)))
+    assertEquals(LivePlace.last, place(LiveShown(found, isLate = true)))
+    assertEquals(LivePlace.none, place(LiveShown(found, isLate = true), Phase.loading))
+    assertEquals(LivePlace.first, place(LiveShown(found, isLate = true), Phase.failed))
     assertEquals(LivePlace.first, place(LiveShown(found, isLate = true), Phase.empty))
     assertEquals(LivePlace.none, place(LiveShown()))
-    assertTrue(LiveShown().isAlone("espn", SearchFilter.live))
+    assertTrue(LiveShown().isAlone("vorn", SearchFilter.live))
     assertFalse(LiveShown().isAlone("", SearchFilter.live))
   }
 
@@ -125,6 +127,9 @@ class SearchLogicTest {
     assertEquals(LivePlace.none, place(SearchResults(term = "dune"), Phase.loading))
     assertEquals(LivePlace.none, place(SearchResults(term = "dun")))
     assertEquals(LivePlace.first, place(SearchResults(term = "dune"), Phase.empty))
+    // a team's whole name is no film's.
+    val team = later.copy(results = later.results.copy(hasTeamGame = true))
+    assertEquals(LivePlace.first, team.place("dune", SearchFilter.all, SearchResults(term = "dun"), Phase.loading))
   }
 
   @Test

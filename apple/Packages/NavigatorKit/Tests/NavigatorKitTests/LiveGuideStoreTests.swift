@@ -270,7 +270,7 @@ struct LiveGuideStoreTests {
     @Test func aLaterCopyWithGuideDataIsAskedForItsSchedule() async {
         let server = GuideServer()
         let now = LiveProgram(id: "now", channelID: "hd", name: "Now", start: at(0), end: at(2))
-        await server.answer(with: [LiveChannel(id: "sd", name: "ABC (EAST SD)"), LiveChannel(id: "hd", name: "ABC (EAST)", current: now)])
+        await server.answer(with: [LiveChannel(id: "sd", name: "ZUM (EAST SD)"), LiveChannel(id: "hd", name: "ZUM (EAST)", current: now)])
         await server.holdPages(true)
         let store = LiveGuideStore(group: .all, source: server, opening: 1, pageSize: 1)
         await store.start()

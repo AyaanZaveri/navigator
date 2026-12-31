@@ -142,7 +142,7 @@ data class LivePlayerState(
   /** The game, when there is more than one channel to watch it on. */
   val game: LiveGame? get() = place.game?.takeIf { it.isOnSeveral }
 
-  /** "Rockets at Lakers", while the game is on. */
+  /** "Pistons at Lakers", while the game is on. */
   // each channel has another name for it, and the title must not change with the channel.
   val gameTitle: String? get() = place.game?.takeIf { game -> program?.let(game::isShown) ?: true }?.title
 

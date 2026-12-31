@@ -532,7 +532,7 @@ class LiveTVStoreTests {
     val every = model.guide.value
     model.select(LiveChannelGroup.Named("NEWS"))
     until { model.guide.value.total.value == 150 }
-    server.names = listOf(LiveChannel(id = "new", name = "CNN"))
+    server.names = listOf(LiveChannel(id = "new", name = "DNW"))
     model.select(LiveChannelGroup.All)
     // the old rows are there at once, and then the new list takes their place.
     assertSame(every, model.guide.value)
@@ -654,13 +654,13 @@ class LiveTVServiceTests {
       "/UserViews" -> StubResponse(200, """{"Items":[{"Id":"l","Name":"Live TV","CollectionType":"livetv"}]}""")
       "/Genres" -> StubResponse(
         if (request.url.host == "broken.test") 503 else 200,
-        """{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | A-D"}]}""",
+        """{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | E-H"}]}""",
       )
       "/LiveTv/Channels" -> when {
         // names are split at each "|", as a server does, so only the ID finds this one.
         // and a group it does not have is empty, unless it ignores the filter.
         !tuner && request.query("genres").let { it != null && it !in listOf("NEWS", "KIDS") } -> StubResponse(200, """{"TotalRecordCount":0,"Items":[]}""")
-        request.query("genreIds") == "d" -> StubResponse(200, """{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Batman"}]}""")
+        request.query("genreIds") == "d" -> StubResponse(200, """{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Lanterns"}]}""")
         else -> {
           val filtered = if (tuner) request.query("isNews") != null || request.query("isSports") != null else request.query("genres") != null
           StubResponse(
@@ -725,14 +725,14 @@ class LiveTVServiceTests {
   @Test
   fun `a group with a bar in its name has its channels`() = runTest {
     // straight away, as at launch with this group saved.
-    val page = service("playlist.test").liveChannels(LiveChannelGroup.Named("24/7 | A-D"), startIndex = 0, limit = 60)
-    assertEquals(listOf("Batman"), page.channels.map { it.name })
+    val page = service("playlist.test").liveChannels(LiveChannelGroup.Named("24/7 | E-H"), startIndex = 0, limit = 60)
+    assertEquals(listOf("Lanterns"), page.channels.map { it.name })
   }
 
   @Test
   fun `a providers groups count only when the server filters by them`() = runTest {
     assertEquals(
-      listOf<LiveChannelGroup>(LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("KIDS"), LiveChannelGroup.Named("24/7 | A-D")),
+      listOf<LiveChannelGroup>(LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("KIDS"), LiveChannelGroup.Named("24/7 | E-H")),
       service("playlist.test").liveGroups(),
     )
     // this one ignores the group filter, and knows which channels show news and sports.
@@ -745,7 +745,7 @@ class LiveTVServiceTests {
     )
     // this one has not counted its channels yet, and gives every list the same total.
     assertEquals(
-      listOf<LiveChannelGroup>(LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("KIDS"), LiveChannelGroup.Named("24/7 | A-D")),
+      listOf<LiveChannelGroup>(LiveChannelGroup.Named("NEWS"), LiveChannelGroup.Named("KIDS"), LiveChannelGroup.Named("24/7 | E-H")),
       service("cold.test").liveGroups(),
     )
     // no answer is not the same as no groups.
@@ -790,14 +790,14 @@ private fun logo(name: String, group: String? = null, region: String? = "US"): C
 class ChannelInitialsTests {
   @Test
   fun `a note with the name's initials is a name`() {
-    assertEquals("cp24", ChannelName("CA | Cable Pulse 24 (CP24)").keys.last())
-    assertEquals("cp24", ChannelName("CA | Cable Pulse 24 (CP24) [HD]").keys.last())
-    assertTrue(assertNotNull(logo("CA | Cable Pulse 24 (CP24)")).url.endsWith("/cp24-ca.png"))
+    assertEquals("mp31", ChannelName("CA | Maple Pulse 31 (MP31)").keys.last())
+    assertEquals("mp31", ChannelName("CA | Maple Pulse 31 (MP31) [HD]").keys.last())
+    assertTrue(assertNotNull(logo("CA | Cable Pulse 24 (CP24) [UHD]")).url.endsWith("/cp24-ca.png"))
   }
 
   @Test
   fun `any other note is not`() {
-    for (name in listOf("US | Bravo (EAST)", "Telemundo (KOREAN)", "ESPN (2)", "Fox News (FOX)", "BBC One (BO)")) {
+    for (name in listOf("US | Pavo (EAST)", "Pavomundo (KOREAN)", "VORN (2)", "Oval News (OVAL)", "Vorn One (VO)")) {
       assertEquals(ChannelName(name.substringBefore('(')).keys, ChannelName(name).keys, name)
     }
   }
@@ -861,7 +861,7 @@ class LiveChannelInSearchTests {
     fun item(json: String) = decodeJellyfinFixture(BaseItemDto.serializer(), json)
     // aiostreams answers a movie search with live channels too.
     val channel = item(
-      """{"Genres":["SPORTS NETWORKS"],"Id":"${jf("1")}","Name":"SPORTSNET","PrimaryImageAspectRatio":1,"Type":"Movie"}""",
+      """{"Genres":["SPORTS NETWORKS"],"Id":"${jf("1")}","Name":"SPARKSNET","PrimaryImageAspectRatio":1,"Type":"Movie"}""",
     )
     val movie = item("""{"Id":"${jf("2")}","Name":"Dune","PrimaryImageAspectRatio":0.67,"ProductionYear":2021,"Type":"Movie"}""")
     // a home video has a wide picture, but also a length.
@@ -965,8 +965,8 @@ class LogoTileTests {
   }
 
   @Test fun `white CP24 artwork keeps its color across guide groups`() {
-    val canada = LiveChannel(id = "canada", name = "CA: CP 24")
-    val favorite = LiveChannel(id = "favorite", name = "CA | Cable Pulse 24 (CP24)")
+    val canada = LiveChannel(id = "canada", name = "CA: CP 24 FHD")
+    val favorite = LiveChannel(id = "favorite", name = "CA | Cable Pulse 24 (CP24) [UHD]")
     val url = assertNotNull(ChannelLogoCatalog.shared.match(canada)).url
     assertEquals(url, ChannelLogoCatalog.shared.match(favorite)?.url)
     val colors = LogoTile.SharedColors()
@@ -981,7 +981,11 @@ class LogoTileTests {
     assertEquals(red, colors.resolve(white.copy(color = LogoTile.RGB(0, 90, 170)), canada, source, url))
     assertEquals(white, colors.resolve(white, canada, ChannelLogoSource.iptvEPG, url))
     assertEquals(white, colors.resolve(white, canada, source, "$url?v=2"))
-    assertEquals(white, colors.resolve(white, LiveChannel(id = "cnn", name = "US: CNN"), source, url))
+    assertEquals(white, colors.resolve(white, LiveChannel(id = "cnn", name = "US: DNW"), source, url))
+    // the next launch starts with search, before the guide has shown the channel.
+    val next = LogoTile.SharedColors()
+    next.add(colors.saved)
+    assertEquals(red, next.resolve(white, canada, source, url))
   }
 
   private fun pixel(tile: LogoTile, x: Int, y: Int): List<Int>? =
@@ -1378,9 +1382,9 @@ class ChannelLogoCatalogTests {
   @CsvSource(
     delimiter = ';',
     value = [
-      "CNN;cnn-us.png", "CNN (SD);cnn-us.png", "HBO (WEST);hbo-us.png", "US | A&E (West);a-and-e-us.png",
-      "UK | SyFy [UHD];syfy-uk.png", "PT | SPORT TV 2 HD;sport-tv-2-pt.png", "FR | CANAL+ FOOT;canal-plus-foot-fr.png",
-      "NBA: ESPN (GAMES ONLY);espn-us.png", "NAT GEO;national-geographic-us.png",
+      "CNN;cnn-us.png", "CNN (FHD);cnn-us.png", "HBO HD (WEST);hbo-us.png", "US | A&E HD (West);a-and-e-us.png",
+      "UK | SyFy [FHD];syfy-uk.png", "PT | SPORT TV 2 FHD;sport-tv-2-pt.png", "FR | CANAL+ FOOT HD;canal-plus-foot-fr.png",
+      "NBA: ESPN (MATCH FEED);espn-us.png", "NAT GEO;national-geographic-us.png",
     ],
   )
   fun `finds a channel behind its provider tags`(name: String, file: String) {
@@ -1388,10 +1392,10 @@ class ChannelLogoCatalogTests {
   }
 
   @Test fun `a local station uses its own logo or its networks`() {
-    assertEquals("abc-7-kabc-us.png", path("ABC (KABC) Los Angeles CA"))
+    assertEquals("abc-7-kabc-us.png", path("ABC (KABC) Los Angeles CA HD"))
     // CA is California here.
-    assertEquals("fox-5-kswb-us.png", path("CA | SAN DIEGO | FOX - KSWB"))
-    assertEquals("nbc-us.png", path("TX | EL PASO | NBC - KTSM"))
+    assertEquals("fox-5-kswb-us.png", path("CA | HARBOR CITY | FOX - KSWB"))
+    assertEquals("nbc-us.png", path("TX | HARBOR CITY | NBC - KQZM"))
   }
 
   @Test fun `the country decides between channels with one name`() {
@@ -1403,12 +1407,12 @@ class ChannelLogoCatalogTests {
     for (number in 1..9) {
       assertEquals("sky-sport-$number-nz.png", path("SKY SPORT $number (NZ)", region = "DE"))
     }
-    assertEquals("sky-sport-select-nz.png", path("SKY SPORT SELECT (NZ)"))
+    assertEquals("sky-sport-select-nz.png", path("SKY SPORT SELECT HD (NZ)"))
     assertEquals("sky-sport-1-nz.png", path("Sky Sport 1 [nz] HD"))
     assertEquals("sky-sport-1-de.png", path("DE | Sky Sport 1 (NZ)"))
     assertNull(path("Sky Sport 1"))
     assertNull(ChannelName("Sky Sport 1 (SD)").country)
-    val select = ChannelName("SKY SPORT SELECT (NZ)")
+    val select = ChannelName("SKY SPORT SELECT HD (NZ)")
     assertTrue(select.country == "nz" && !select.isCountryGuessed)
   }
 
@@ -1419,30 +1423,30 @@ class ChannelLogoCatalogTests {
       assertEquals(expected, path("Bee N Sport $number HD"))
     }
     assertEquals(path("beIN SPORTS 10"), path("Bee N Sports 10"))
-    assertEquals(path("beIN SPORTS 1"), path("beIN Sport 1"))
+    assertEquals(path("beIN SPORTS 1 HD"), path("beIN Sport 1"))
     assertNull(path("Bee n Sport 1 Extra"))
     assertNull(path("Bee n Sport 99"))
   }
 
   @Test fun `a network with an ordinary word for a name needs its country`() {
-    assertEquals("city-tv-ca.png", path("CA | City TV Vancouver"))
-    assertEquals("global-news-ca.png", path("CA | Global News BC"))
+    assertEquals("city-tv-ca.png", path("CA | City TV Maple Bay"))
+    assertEquals("global-news-ca.png", path("CA | Global News Maple Bay"))
     assertNull(path("US: City Life"))
     assertNull(path("US: Global Music"))
   }
 
   @Test fun `a numbered feed is only a match for its series`() {
-    val match = assertNotNull(logo("ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET"))
+    val match = assertNotNull(logo("ESPN+ 12: Kings at Jazz Jan 9 9:00PM ET"))
     assertTrue(match.isSeries)
     assertEquals("espn-plus-us.png", match.url.toHttpUrl().pathSegments.last())
   }
 
   @Test fun `a name of one far country must be rare`() {
-    assertEquals("tsn-1-ca.png", path("TSN 1"))
+    assertEquals("tsn-1-ca.png", path("TSN 1 HD"))
     assertEquals("sportsnet-east-ca.png", path("Sportsnet (East)"))
     // a series, a number and a short name. each is a channel in one other country.
     assertNull(path("Alice"))
-    assertNull(path("Triller TV | 24/7"))
+    assertNull(path("Quiver TV | 24/7"))
     assertNull(path("MX | Fe"))
     assertEquals("eurosport-1-uk.png", path("IT | Eurosport 1"))
   }
@@ -1452,8 +1456,8 @@ class ChannelLogoCatalogTests {
   @CsvSource(
     delimiter = ';',
     value = [
-      "CA: CP 24;cp24-ca.png", "US | FS1;fox-sports-1-us.png", "DE | RTL II;rtl-zwei-de.png",
-      "US | Disney (WEST);disney-channel-us.png", "UK| ITV 2 +1;itv-2-uk.png", "US | The Weather Channel;weather-channel-us.png",
+      "CA: CP 24 FHD;cp24-ca.png", "US | FS1;fox-sports-1-us.png", "DE | RTL II;rtl-zwei-de.png",
+      "US | Disney (WEST);disney-channel-us.png", "UK| ITV 2 +1;itv-2-uk.png", "US | The Weather Channel HD;weather-channel-us.png",
       "CA: NBA TV CANADA;nba-tv-ca.png", "AT | Sky Cinema Family;sky-cinema-family-de.png",
     ],
   )
@@ -1462,7 +1466,7 @@ class ChannelLogoCatalogTests {
   }
 
   @Test fun `a regional feed takes the logo of its channel`() {
-    val match = assertNotNull(logo("UK | BBC One Yorkshire"))
+    val match = assertNotNull(logo("UK | BBC One Harbourside"))
     assertTrue(match.isSeries && match.url.toHttpUrl().pathSegments.last() == "bbc-one-uk.png")
     // the game is not from the channel of its first team.
     assertNull(logo("US | Fox vs. Hound"))
@@ -1477,43 +1481,43 @@ class ChannelLogoCatalogTests {
   @Test
   fun aFourKFeedMayUseALooserName() {
     val names = mapOf(
-      "UHD: Sky Sports 1 4K" to "sky-sports-hz-uk.png",
-      "UHD: Now HK Sports 4K" to "now-sports-4k-hk.png",
-      "UHD: Inultra 4K" to "inultra-cz.png",
-      "UHD: Stingray Now 4K" to "stingray-now-4k-ca.png",
+      "4K: Sky Sports 1 UHD" to "sky-sports-hz-uk.png",
+      "4K: Now HK Sports UHD" to "now-sports-4k-hk.png",
+      "4K: Inultra UHD" to "inultra-cz.png",
+      "4K: Stingray Now UHD" to "stingray-now-4k-ca.png",
       // its own name still comes first.
-      "UHD: ESPN2 4K" to "espn-2-us.png",
-      "UHD: Sky Sports F1 4K" to "sky-sports-f1-uk.png",
+      "4K: ESPN2 UHD" to "espn-2-us.png",
+      "4K: Sky Sports F1 UHD" to "sky-sports-f1-uk.png",
     )
     for ((name, file) in names) assertEquals(file, path(name), name)
   }
 
   @Test
   fun onlyAFourKFeedUsesALooserName() {
-    for (name in listOf("Sky Sports 1", "Inultra", "Now HK Sports", "UHD: 4K Live", "UHD: 4K Live 2")) assertNull(path(name), name)
+    for (name in listOf("Sky Sports 1 HD", "Inultra", "Now HK Sports", "4K: 4K Live UHD", "4K: 4K Live 2 UHD")) assertNull(path(name), name)
     assertEquals("live-2-sg.png", path("SG | Live 2"))
     // a known country is never swapped for another.
     assertTrue(ChannelName("ES | Canal 5 UHD").fallbacks.isEmpty())
   }
 
   @Test fun `a longer tag has its country inside`() {
-    assertEquals("canal-5-mx.png", path("MX-VIX | Canal 5"))
-    assertEquals("eleven-sports-2-pt.png", path("SP-PT | Eleven Sports 2"))
+    assertEquals("canal-5-mx.png", path("MX-QIX | Canal 5"))
+    assertEquals("eleven-sports-2-pt.png", path("SP-PT | Eleven Sports 2 HD"))
     assertEquals("las-estrellas-mx.png", path("LAT | Las Estrellas HD"))
-    assertEquals("ca", ChannelName("DAZN CA | Event 1").country)
+    assertEquals("ca", ChannelName("OVAL CA | Event 1").country)
     // small letters are a word.
-    assertNull(ChannelName("Live in HD | CNN").country)
-    assertEquals("us", ChannelName("TN-VA | TRI-CITIES | CBS - WJHL").country)
+    assertNull(ChannelName("Live in HD | DNW").country)
+    assertEquals("us", ChannelName("TN-VA | TRI-HARBORS | CBS - WQZL").country)
   }
 
   @Test fun `a feed number in the tag names its service`() {
-    val match = assertNotNull(logo("US (ESPN+ 012) | Alabama vs. Marquette"))
+    val match = assertNotNull(logo("US (ESPN+ 012) | Temple vs. Drake"))
     assertTrue(match.isSeries)
     assertEquals("espn-plus-us.png", match.url.toHttpUrl().pathSegments.last())
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
+  @ValueSource(strings = ["", "|", "MX | Canal 5000", "24/7 LANTERNS", "Tennis 08: NO EVENT", "العربية"])
   fun `an unknown name finds nothing`(name: String) {
     assertNotEquals(false, logo(name)?.isSeries)
   }
@@ -1532,25 +1536,25 @@ class ChannelIdentityTests {
   @Test
   fun `copies are one channel`() {
     val tables = listOf(
-      listOf("CA | Cable Pulse 24 (CP24)", "CA: CP 24", "CA: CP24 HD"),
-      listOf("ABC (EAST)", "ABC (EAST SD)", "US | ABC (East)", "US: ABC EAST"),
-      listOf("TSN 1", "CA | TSN 1", "CA: TSN1 FHD"),
+      listOf("CA | Maple Pulse 31 (MP31)", "CA: MP 31", "CA: MP31 HD"),
+      listOf("ZUM (EAST)", "ZUM (EAST SD)", "US | ZUM (East)", "US: ZUM EAST"),
+      listOf("TSN 1 [HD]", "CA | TSN 1 [FHD]", "CA: TSN1 FHD"),
       listOf("US | FS1", "FOX SPORTS 1 (HD)"),
-      listOf("CA: (GLB) ABC SPARK", "CA | ABC Spark"),
-      listOf("CA | City TV Toronto", "CA: CITY TORONTO"),
-      listOf("UK: DAVE | VIP", "UK| U&DAVE FHD"),
-      listOf("AK | FAIRBANKS | ABC - KATN", "ABC (KATN) Fairbanks AK"),
+      listOf("CA: (GLB) PINE SPARK", "CA | Pine Spark"),
+      listOf("CA | City TV Maple Bay", "CA: CITY MAPLE BAY"),
+      listOf("UK: DAVE | FHD VIP", "UK| U&DAVE FHD"),
+      listOf("AK | NORTHPORT | ABC - KQZN", "ABC (KQZN) Northport AK"),
       // a note, a country at the end, and an old name.
-      listOf("CA | Sportsnet East", "Sportsnet (East)"),
-      listOf("CA | NBA TV Canada", "CA: NBA TV HD"),
-      listOf("US | Chicago Sports Network (CHSN)", "US: CHSN"),
-      listOf("US | NBC Sports Boston", "US: NBCSN BOSTON"),
-      listOf("CA | CityNews 24/7 Toronto", "CA: CITY NEWS TORONTO"),
-      listOf("US: MSNBC - MS NOW", "US | MS NOW", "US: MSNBC"),
-      listOf("UK | Sky Sports Main Event", "UK| SKY SPORTS MAIN EVENTS FHD"),
+      listOf("CA | Sportsnet East [FHD]", "Sportsnet (East)"),
+      listOf("CA | PINE TV Canada", "CA: PINE TV HD"),
+      listOf("US | Chicago Sports Network [CHSN]", "US: CHSN"),
+      listOf("US | NBC Sports Harbor City", "US: NBCSN HARBOR CITY"),
+      listOf("CA | CityNews 24/7 Maple Bay", "CA: CITY NEWS MAPLE BAY"),
+      listOf("US: MSNBC - MS NOW FHD", "US | MS NOW", "US: MSNBC"),
+      listOf("UK | Sky Sports Main Event [UHD]", "UK| SKY SPORTS MAIN EVENTS FHD"),
       // most lists put ireland's channels with the ones of the uk.
-      listOf("UK | RTE 1 [UHD]", "UK: RTE ONE", "IE: RTÉ One"),
-      listOf("UK | Virgin 1", "IRE: Virgin One", "IE | Virgin Media One HD"),
+      listOf("UK | RTE 1 [FHD]", "UK: RTE ONE VIP", "IE: RTÉ One"),
+      listOf("UK | Virgin 1 [UHD]", "IRE: Virgin One FHD", "IE | Virgin Media One HD"),
     )
     for (names in tables) {
       assertEquals(1, names.map { key(it) }.toSet().size, names.toString())
@@ -1561,10 +1565,10 @@ class ChannelIdentityTests {
   @Test
   fun `other channels stay apart`() {
     val pairs = listOf(
-      "ABC (EAST)" to "ABC (WEST)", "CA | Sportsnet East" to "CA | Sportsnet West", "CA | TSN 1" to "CA | TSN 2",
-      "US | CNN" to "UK | CNN", "OH | COLUMBUS | ABC - WSYX" to "OH | COLUMBUS | FOX - WSYX", "UK | ITV 2" to "UK | ITV 2 +1",
+      "ZUM (EAST)" to "ZUM (WEST)", "CA | Sportsreel East" to "CA | Sportsreel West", "CA | KSN 1" to "CA | KSN 2",
+      "US | DNW" to "UK | DNW", "OH | LAKEVIEW | ABC - WQZX" to "OH | LAKEVIEW | FOX - WQZX", "UK | QUV 2" to "UK | QUV 2 +1",
       // the one of Wales.
-      "UK: BBC One" to "UK: BBC One (W)",
+      "UK: QUV One" to "UK: QUV One (W)",
     )
     for ((one, other) in pairs) assertNotEquals(key(one), key(other), "$one and $other")
   }
@@ -1576,47 +1580,47 @@ class ChannelIdentityTests {
     assertEquals(listOf("foxsports1", "fs1"), names("us/foxsports1+backup"))
     // the station's own logo, and then its network's.
     assertEquals(listOf("wabc", "abcwabc", "abc"), names("us/=wabc-abc"))
-    assertEquals(listOf("hbo"), names("us/hbo-west"))
-    assertTrue("itv2" in assertNotNull(names("uk/itv2plus1")))
+    assertEquals(listOf("zum"), names("us/zum-west"))
+    assertTrue("quv2" in assertNotNull(names("uk/quv2plus1")))
     assertNull(names("id:42"))
   }
 
   @Test
   fun `a station is not a country and ireland is not iran`() {
-    assertEquals("us/=kbcw-cw", key("CW (KBCW) San Francisco"))
-    assertEquals("ie/rteone", key("IR| RTE ONE HD", group = "IR| IRELAND"))
-    assertEquals(true, key("IR| IRIB 1", group = "IR| IRAN")?.startsWith("ir/"))
+    assertEquals("us/=kqzw-cw", key("CW (KQZW) Harbor City"))
+    assertEquals("ie/quvone", key("IR| QUV ONE HD", group = "IR| IRELAND UHD"))
+    assertEquals(true, key("IR| VORN 1", group = "IR| IRAN")?.startsWith("ir/"))
   }
 
   @Test
   fun `the groups country wins over the one in a longer tag`() {
     // not from Curacao, and not from Poland.
-    assertEquals(key("NL: NPO 1"), key("NL-CW| NPO 1", group = "NL| NEDERLAND"))
-    assertEquals(true, key("SKY PL: SKY SPORTS F1", group = "UK| SPORTS")?.startsWith("uk/skysportsf1"))
+    assertEquals(key("NL: QUV 1"), key("NL-CW| QUV 1", group = "NL| NEDERLAND"))
+    assertEquals(true, key("OVAL PL: OVAL SPORTS 4", group = "UK| SPORTS UHD")?.startsWith("uk/ovalsports4"))
   }
 
   @Test
   fun `an event feed is never a copy`() {
-    assertNull(key("Tennis 03: NO EVENT"))
+    assertNull(key("Tennis 08: NO EVENT"))
     assertNotEquals(LiveChannel(id = "1", name = "PPV 01").identity, LiveChannel(id = "2", name = "PPV 01").identity)
   }
 
   @Test
   fun `the name has no marks and the marks say the picture`() {
-    val channel = LiveChannel(id = "1", name = "US-SD | ESPNews")
-    assertEquals("ESPNews", channel.plainName)
+    val channel = LiveChannel(id = "1", name = "US-SD | VORNews")
+    assertEquals("VORNews", channel.plainName)
     assertEquals("SD", channel.quality.label)
-    assertEquals("4K", LiveChannel(id = "1", name = "UK| SKY SPORTS F1 UHD").quality.label)
-    assertNull(LiveChannel(id = "1", name = "TSN 1").quality.label)
+    assertEquals("4K", LiveChannel(id = "1", name = "UK| OVAL SPORTS 4 UHD").quality.label)
+    assertNull(LiveChannel(id = "1", name = "KSN 1").quality.label)
   }
 }
 
 // parity: browse.live-versions
 class LiveVersionTests {
   private val list = listOf(
-    LiveChannel(id = "sd", name = "ABC (EAST SD)", group = "NEWS"), LiveChannel(id = "hd", name = "ABC (EAST)"), LiveChannel(id = "cnn", name = "CNN"),
-    LiveChannel(id = "pony", name = "US | ABC (East)"), LiveChannel(id = "old", name = "CA: CP 24"),
-    LiveChannel(id = "pulse", name = "CA | Cable Pulse 24 (CP24)"), LiveChannel(id = "4k", name = "US: ABC EAST 4K"),
+    LiveChannel(id = "sd", name = "ZUM (EAST SD)", group = "NEWS"), LiveChannel(id = "hd", name = "ZUM (EAST)"), LiveChannel(id = "cnn", name = "DNW"),
+    LiveChannel(id = "pony", name = "US | ZUM (East)"), LiveChannel(id = "old", name = "CA: MP 31"),
+    LiveChannel(id = "pulse", name = "CA | Maple Pulse 31 (MP31)"), LiveChannel(id = "4k", name = "US: ZUM EAST 4K"),
   )
 
   private fun TestScope.model(server: FakeLiveTV, closingTime: Duration = 2.seconds) =
@@ -1649,7 +1653,7 @@ class LiveVersionTests {
   @Test
   fun `the schedule comes from the copy that has one`() = runTest {
     val server = FakeLiveTV()
-    server.names = listOf(list[0], LiveChannel(id = "hd", name = "ABC (EAST)", current = program("now", 0.0, 1.0, channel = "hd")))
+    server.names = listOf(list[0], LiveChannel(id = "hd", name = "ZUM (EAST)", current = program("now", 0.0, 1.0, channel = "hd")))
     val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope)
     store.start()
     assertFalse(list[0].hasSchedule)
@@ -1680,18 +1684,18 @@ class LiveVersionTests {
     val server = FakeLiveTV()
     server.names = list
     val model = model(server)
-    for (term in listOf("CP24", "cp 24")) {
+    for (term in listOf("MP31", "mp 31")) {
       val task = launch { model.search(term) }
       // the index runs on its own threads, so the wait is in real time.
       withContext(Dispatchers.Default) { until { model.finder.results.value.term == term && !model.finder.results.value.isEmpty } }
       val found = model.finder.results.value.channels.map { it.channel }
-      assertEquals(listOf("ca/cp24"), found.map { it.identity })
+      assertEquals(listOf("ca/mp31"), found.map { it.identity })
       assertEquals(setOf("old", "pulse"), found[0].versions.map { it.id }.toSet())
       task.cancel()
     }
-    assertEquals(listOf("CP24", "CP 24"), LiveTVModel.spellings("CP24"))
-    assertEquals(listOf("CBS", "CBS East", "CBS (East)"), LiveTVModel.clues(listOf(LiveChannel(id = "1", name = "US: CBS EAST"))))
-    assertEquals(listOf("wfor"), LiveTVModel.clues(listOf(LiveChannel(id = "1", name = "FL | Miami | CBS WFOR"))))
+    assertEquals(listOf("MP31", "MP 31"), LiveTVModel.spellings("MP31"))
+    assertEquals(listOf("ZUM", "ZUM East", "ZUM (East)"), LiveTVModel.clues(listOf(LiveChannel(id = "1", name = "US: ZUM EAST"))))
+    assertEquals(listOf("wqzp"), LiveTVModel.clues(listOf(LiveChannel(id = "1", name = "FL | Harbor City | CBS WQZP"))))
   }
 
   @Test
@@ -1835,7 +1839,7 @@ class LiveVersionTests {
     val names = mapOf("1" to "A", "2" to "A", "3" to "B", "4" to "B", "5" to "C", "6" to "D")
     server.providers = names
     val model = model(server)
-    val versions = (1..8).map { LiveChannel(id = "$it", name = "CP24") }
+    val versions = (1..8).map { LiveChannel(id = "$it", name = "MP31") }
     val open = mutableListOf<String>()
     var most = 0
     model.measurePictures(of = versions, besides = null, playing = true) { version ->
@@ -1859,7 +1863,7 @@ class LiveVersionTests {
     server.providers = mapOf("1" to "A", "2" to "A", "3" to "A", "4" to "A")
     val model = model(server)
     val asked = mutableListOf<String>()
-    model.measurePictures(of = (1..4).map { LiveChannel(id = "$it", name = "CP24") }, besides = null, playing = true) { version ->
+    model.measurePictures(of = (1..4).map { LiveChannel(id = "$it", name = "MP31") }, besides = null, playing = true) { version ->
       val before = asked.count { it == version.id }
       asked += version.id
       // the provider still counts the first stream, and the other two are broken.
@@ -1927,23 +1931,23 @@ class LiveListingsTests {
   private fun listings(choice: ChannelLogoSource, server: FakeLiveTV, start: Instant = at(0.0)): LiveListings {
     val folder = Files.createTempDirectory("listings").toFile()
     val from = start.epochSecond
-    val text = "$from\t${from + 3600}\tCP24 Breakfast\t\tNews.\n"
-    File(folder, "ca.tsv").writeText("ca/cp24\tCP24.ca\tCP 24\thttps://e.org/a\nca/ytv\tytvcanada.ca\tCANADA YTV\t\n")
+    val text = "$from\t${from + 3600}\tMP31 Breakfast\t\tNews.\n"
+    File(folder, "ca.tsv").writeText("ca/mp31\tMP31.ca\tMP 31\thttps://e.org/a\nca/qltv\tqltvcanada.ca\tCANADA QLTV\t\n")
     val books = File(folder, "books").also { it.mkdirs() }
     File(books, "ca.txt").writeText(text)
-    File(books, "ca.tsv").writeText("CP24.ca\t0\t${text.encodeToByteArray().size}\n")
+    File(books, "ca.tsv").writeText("MP31.ca\t0\t${text.encodeToByteArray().size}\n")
     val directory = EPGDirectory(folder)
     return LiveListings(server, choice, directory, EPGSchedules(books, directory))
   }
 
-  private val channels = listOf(LiveChannel(id = "1", name = "CA | Cable Pulse 24 (CP24)"), LiveChannel(id = "2", name = "CA: YTV HD"))
+  private val channels = listOf(LiveChannel(id = "1", name = "CA | Maple Pulse 31 (MP31)"), LiveChannel(id = "2", name = "CA: QLTV HD"))
 
   @Test
   fun `the chosen source names the channels`() = runTest {
     val server = FakeLiveTV()
-    assertEquals(listOf("CP 24", "YTV"), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.name })
-    assertEquals(listOf("CP24", "YTV"), listings(ChannelLogoSource.automatic, server).named(channels).map { it.name })
-    assertEquals(listOf("CA | Cable Pulse 24 (CP24)", "CA: YTV HD"), listings(ChannelLogoSource.server, server).named(channels).map { it.name })
+    assertEquals(listOf("MP 31", "QLTV"), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.name })
+    assertEquals(listOf("MP31", "QLTV"), listings(ChannelLogoSource.automatic, server).named(channels).map { it.name })
+    assertEquals(listOf("CA | Maple Pulse 31 (MP31)", "CA: QLTV HD"), listings(ChannelLogoSource.server, server).named(channels).map { it.name })
   }
 
   @Test
@@ -1962,7 +1966,7 @@ class LiveListingsTests {
       return listings(choice, FakeLiveTV(), start = start).named(known).map { it.current?.name }
     }
     // the second channel is in the list, but the guide has no programs for it.
-    assertEquals(listOf("CP24 Breakfast", "Server"), named(ChannelLogoSource.iptvEPG))
+    assertEquals(listOf("MP31 Breakfast", "Server"), named(ChannelLogoSource.iptvEPG))
     assertEquals(listOf("Server", "Server"), named(ChannelLogoSource.automatic))
   }
 
@@ -1971,7 +1975,7 @@ class LiveListingsTests {
     val server = FakeLiveTV()
     val listings = listings(ChannelLogoSource.iptvEPG, server)
     val programs = listings.liveProgramsFor(listings.named(channels), from = at(0.0), to = at(1.0))
-    assertEquals(listOf("CP24 Breakfast", "Show"), programs.map { it.name })
+    assertEquals(listOf("MP31 Breakfast", "Show"), programs.map { it.name })
     assertEquals(listOf("1", "2"), programs.map { it.channelID })
     assertEquals(listOf(listOf("2")), server.scheduleRequests)
     // another choice brings the server's guide back.
@@ -1982,22 +1986,22 @@ class LiveListingsTests {
   @ParameterizedTest
   @ValueSource(ints = [1, 7, 4096])
   fun `keeps the programs of the next days`(pieceSize: Int) {
-    val xml = "<tv><channel id=\"CP24.ca\"/>\n" +
-      "<programme start=\"20270115080000 +0000\" stop=\"20270115090000 +0000\" channel=\"CP24.ca\"><title lang=\"en\">Rock &amp; Roll &#39;n&#39; More</title>" +
+    val xml = "<tv><channel id=\"MP31.ca\"/>\n" +
+      "<programme start=\"20270115080000 +0000\" stop=\"20270115090000 +0000\" channel=\"MP31.ca\"><title lang=\"en\">Rock &amp; Roll &#39;n&#39; More</title>" +
       "<sub-title>One</sub-title><desc>Two\n lines</desc></programme>\n" +
-      "<programme start=\"20270115040000 -0500\" stop=\"20270115050000 -0500\" channel=\"CP24.ca\"><title>Later</title><desc/></programme>\n" +
+      "<programme start=\"20270115040000 -0500\" stop=\"20270115050000 -0500\" channel=\"MP31.ca\"><title>Later</title><desc/></programme>\n" +
       "<programme start=\"20270115080000 +0000\" stop=\"20270115090000 +0000\" channel=\"Other.ca\"><title>Other</title></programme>\n" +
-      "<programme start=\"20270125080000 +0000\" stop=\"20270125090000 +0000\" channel=\"CP24.ca\"><title>Far</title></programme></tv>"
+      "<programme start=\"20270125080000 +0000\" stop=\"20270125090000 +0000\" channel=\"MP31.ca\"><title>Far</title></programme></tv>"
     // 2027-01-15 08:00 in utc.
     val kept = java.io.ByteArrayOutputStream()
-    val scanner = ProgramScanner(setOf("CP24.ca"), at(-3.0).epochSecond.toDouble()..at(75.0).epochSecond.toDouble(), kept)
+    val scanner = ProgramScanner(setOf("MP31.ca"), at(-3.0).epochSecond.toDouble()..at(75.0).epochSecond.toDouble(), kept)
     val bytes = xml.encodeToByteArray()
     for (start in bytes.indices step pieceSize) scanner.add(bytes.copyOfRange(start, minOf(bytes.size, start + pieceSize)))
     assertEquals(
       "1800000000\t1800003600\tRock & Roll 'n' More\tOne\tTwo lines\n1800003600\t1800007200\tLater\t\t\n",
       kept.toString(Charsets.UTF_8),
     )
-    assertEquals(mapOf("CP24.ca" to (0L until scanner.size)), scanner.places)
+    assertEquals(mapOf("MP31.ca" to (0L until scanner.size)), scanner.places)
   }
 
   @Test
@@ -2005,18 +2009,18 @@ class LiveListingsTests {
     fun program(id: String) =
       "<programme start=\"20270115080000 +0000\" stop=\"20270115090000 +0000\" channel=\"$id\"><title>A</title></programme>"
     val scanner = ProgramScanner(emptySet(), at(-3.0).epochSecond.toDouble()..at(75.0).epochSecond.toDouble(), java.io.ByteArrayOutputStream())
-    scanner.add("<tv>${program("cnn(hd).us")}${program("cnn(hd).us")}${program("tnt.us")}".encodeToByteArray())
+    scanner.add("<tv>${program("dnw(hd).us")}${program("dnw(hd).us")}${program("zum.us")}".encodeToByteArray())
     assertEquals(2, scanner.strangers)
-    scanner.add(program("CNN.us").encodeToByteArray())
+    scanner.add(program("DNW.us").encodeToByteArray())
     assertEquals(0, scanner.strangers)
   }
 
   @Test
   fun `a name in capitals takes the ones of its id`() {
-    assertEquals("Golf Channel", EPGDirectory.cased("GOLF CHANNEL", like = "GolfChannel.ca"))
-    assertEquals("CTV DRAMA", EPGDirectory.cased("CTV DRAMA", like = "CTVDramaChannel.ca"))
-    assertEquals("TSN 1", EPGDirectory.cased("TSN 1", like = "TSN1.ca"))
-    val found = EPGDirectory.listings(listOf(Triple("ABCEast_WABC.us", "US - ABC East WABC", null), Triple("X.us", "DKO - ESPN+ 058", null)), country = "us")
+    assertEquals("Kite Channel", EPGDirectory.cased("KITE CHANNEL", like = "KiteChannel.ca"))
+    assertEquals("QUV DRAMA", EPGDirectory.cased("QUV DRAMA", like = "QUVDramaChannel.ca"))
+    assertEquals("KSN 1", EPGDirectory.cased("KSN 1", like = "KSN1.ca"))
+    val found = EPGDirectory.listings(listOf(Triple("ABCEast_WABC.us", "US - ABC East WABC", null), Triple("X.us", "DKO - VORN+ 058", null)), country = "us")
     assertEquals("ABC East", found["us/abc"]?.name)
     assertEquals("ABCEast_WABC.us", found["us/=wabc-abc"]?.id)
     assertEquals(2, found.size)
@@ -2060,31 +2064,31 @@ class EPGDirectoryTests {
 
   @Test fun `what people made wins over a machines entry`() {
     val pulse = "https://e.org/pulse"
-    val cp24 = "https://e.org/cp24"
+    val mp31 = "https://e.org/mp31"
     val found = EPGDirectory.listings(
       listOf(
-        Triple("cablepulse24(cp24).ca", "CA - Cable Pulse 24 (CP24)", pulse),
-        Triple("CP24.ca", "CA - CP 24 HD", cp24),
+        Triple("maplepulse31(mp31).ca", "CA - Maple Pulse 31 (MP31)", pulse),
+        Triple("MP31.ca", "CA - MP 31 HD", mp31),
         Triple("lonely.ca", "CA - Lonely", null),
       ),
       country = "ca",
     )
-    assertTrue(found["ca/cp24"]?.logo == cp24 && found["ca/cp24"]?.isCurated == true)
+    assertTrue(found["ca/mp31"]?.logo == mp31 && found["ca/mp31"]?.isCurated == true)
     assertEquals(false, found["ca/lonely"]?.isCurated)
   }
 
   @Test fun `the logo of the channel itself comes first`() {
     fun url(name: String) = "https://e.org/$name"
-    fun listing(id: String) = EPGListing(country = "ca", id = id, name = "CP24", logo = url("guide"))
+    fun listing(id: String) = EPGListing(country = "ca", id = id, name = "MP31", logo = url("guide"))
     fun order(source: ChannelLogoSource, isSeries: Boolean = false, listing: EPGListing? = null): List<String> =
-      source.logos(listOf(url("one"), url("two")), ChannelLogoCatalog.Match(url("public"), isSeries), listing, identity = "ca/cp24").map { it.substringAfterLast('/') }
+      source.logos(listOf(url("one"), url("two")), ChannelLogoCatalog.Match(url("public"), isSeries), listing, identity = "ca/mp31").map { it.substringAfterLast('/') }
     assertEquals(listOf("public", "one", "two"), order(ChannelLogoSource.automatic))
     assertEquals(listOf("one", "two", "public"), order(ChannelLogoSource.automatic, isSeries = true))
     assertEquals(listOf("one", "two"), order(ChannelLogoSource.server))
-    assertEquals(listOf("guide", "public", "one", "two"), order(ChannelLogoSource.iptvEPG, listing = listing("CP24.ca")))
+    assertEquals(listOf("guide", "public", "one", "two"), order(ChannelLogoSource.iptvEPG, listing = listing("MP31.ca")))
     // a machine gave this one the logo of a channel called pulse.
-    assertEquals(listOf("public", "one", "two", "guide"), order(ChannelLogoSource.iptvEPG, listing = listing("cablepulse24(cp24).ca")))
-    assertTrue(ChannelLogoSource.iptvEPG.logos(emptyList(), match = null, listing = null, identity = "ca/cp24").isEmpty())
+    assertEquals(listOf("public", "one", "two", "guide"), order(ChannelLogoSource.iptvEPG, listing = listing("maplepulse31(mp31).ca")))
+    assertTrue(ChannelLogoSource.iptvEPG.logos(emptyList(), match = null, listing = null, identity = "ca/mp31").isEmpty())
   }
 
   @Test fun `a network keeps the stations schedule without its logo`() {
@@ -2113,7 +2117,7 @@ class EPGDirectoryTests {
 
   @Test fun `a copy can have the logo`() {
     fun channel(id: String, tag: String?): LiveChannel =
-      LiveChannel(id = id, name = "CA: CP24", logo = tag?.let { ImageRef(itemID = id, kind = ImageRef.Kind.primary, tag = it) })
+      LiveChannel(id = id, name = "CA: MP31", logo = tag?.let { ImageRef(itemID = id, kind = ImageRef.Kind.primary, tag = it) })
     val merger = LiveChannelMerger()
     val keys = mutableListOf<String>()
     for ((id, tag) in listOf("1" to null, "2" to "a", "3" to "a", "4" to "b", "5" to "c", "6" to "d")) {

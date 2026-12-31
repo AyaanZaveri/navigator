@@ -23,12 +23,6 @@ public struct SearchResults: Equatable, Sendable {
         let mixed = interleave(movies, series)
         let query = LiveQuery(term)
         hasNamesake = query.map { query in mixed.contains { $0.title.hasPoster && $0.title.year != nil && query.fit($0.title.name) == .exact } } ?? false
-        // library titles lead: on a Jellyfin client, Search is mostly for
-        // finding your own titles. Exact name matches lead within each group.
-        // a catalog title with no poster is mostly an obscure entry, so it goes last.
-        func postersFirst(_ entries: [CatalogEntry]) -> [CatalogEntry] {
-            entries.filter { $0.title.hasPoster } + entries.filter { !$0.title.hasPoster }
-        }
         // a catalog also answers with names that are one letter off: "lakers" finds Takers. they go behind the titles that
         // have the word. a search with no such title can be a typing mistake, so there the catalog's order stays.
         let hasWord = query.map { query in mixed.contains { query.fit($0.title.name) != nil } } ?? false
@@ -37,16 +31,23 @@ public struct SearchResults: Equatable, Sendable {
             guard hasWord, query?.fit(entry.title.name) == nil else { return false }
             return LiveQuery.words(entry.title.name).contains { word in typed.contains { LiveQuery.isOneLetterOff($0, word) } }
         }
-        func lookalikesLast(_ entries: [CatalogEntry]) -> [CatalogEntry] {
-            entries.filter { !isLookalike($0) } + entries.filter(isLookalike)
+        // "spurs" also finds Zodiac, since its German name has "Spur" in it. several words are mostly a whole name in another
+        // language, "la casa de papel" is Money Heist, so there the catalog knows better.
+        let isOneWord = LiveQuery.words(term).count == 1
+        func points(_ entry: CatalogEntry) -> Int {
+            let name = entry.title.name, isOwn = entry.libraryItemID != nil, isExact = !normalized.isEmpty && Self.normalized(name) == normalized
+            var points = 0
+            // own titles lead: on a Jellyfin client, Search is mostly for finding them.
+            if isOwn { points += 100 }
+            if isExact { points += 50 }
+            // a catalog title with no poster is mostly an obscure entry.
+            if !isOwn, !isExact, !entry.title.hasPoster { points -= 300 }
+            if isLookalike(entry) { points -= isOwn ? 90 : 400 }
+            guard isOneWord, !isExact, let query else { return points }
+            if query.fit(name) == nil, !query.hasSingular(in: name) { points -= 150 }
+            return points
         }
-        func exactFirst(_ entries: [CatalogEntry]) -> [CatalogEntry] {
-            guard !normalized.isEmpty else { return entries }
-            return entries.filter { Self.normalized($0.title.name) == normalized }
-                + entries.filter { Self.normalized($0.title.name) != normalized }
-        }
-        all = exactFirst(lookalikesLast(mixed.filter { $0.libraryItemID != nil }))
-            + exactFirst(lookalikesLast(postersFirst(mixed.filter { $0.libraryItemID == nil })))
+        all = mixed.map { ($0, points($0)) }.enumerated().sorted { ($0.element.1, $1.offset) > ($1.element.1, $0.offset) }.map(\.element.0)
     }
 
     public func items(for filter: SearchFilter) -> [CatalogEntry] {

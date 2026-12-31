@@ -2,8 +2,8 @@ import Foundation
 
 // parity: search.live-games
 /// Two sides that play each other, read from what a guide or a provider
-/// writes: "NBA Basketball: Houston Rockets at Los Angeles Lakers",
-/// "PL: C Palace v B'mouth", "NHL 05: 10pm Maple Leafs @ Kings".
+/// writes: "NBA Basketball: Detroit Pistons at Los Angeles Lakers",
+/// "PL: Nott'm Forest v Sund'land", "NHL 11: 10pm Red Wings @ Kings".
 ///
 /// A missed game stays a row of its own, and a wrong one puts a news show
 /// under a game, so a text that is not surely a game is none.
@@ -15,7 +15,7 @@ struct LiveMatchup: Hashable, Sendable {
         /// The words that tell it apart, in plain letters.
         let words: Set<String>
 
-        /// "LA Lakers" and "Los Angeles Lakers" are one team by the list, and "Rockets" and "Houston Rockets" by their words.
+        /// "LA Lakers" and "Los Angeles Lakers" are one team by the list, and "Pistons" and "Detroit Pistons" by their words.
         func isSame(as other: Side) -> Bool {
             if let team, let known = other.team { return team == known }
             return words.isSubset(of: other.words) || other.words.isSubset(of: words)
@@ -31,9 +31,12 @@ struct LiveMatchup: Hashable, Sendable {
     /// The time in the text, as it is written: "10pm".
     let clock: String?
 
-    /// "Rockets at Lakers", "Barcelona vs Real Madrid", "Chelsea vs Arsenal (W)".
+    /// "Pistons at Lakers", "Barcelona vs Valencia", "Chelsea vs Everton (W)".
     // the club has one name for both of its teams, so the title has to tell which one plays.
     var title: String { "\(first.name) \(isAt ? "at" : "vs") \(second.name)\(isWomen && first.team?.isWomen != true ? " (W)" : "")" }
+
+    /// One of its sides is this team.
+    func has(_ team: SportsTeam) -> Bool { first.team == team || second.team == team }
 
     /// The same for each text about one game, as long as the sides have the same names.
     var key: String { [first, second].map { $0.team?.id ?? $0.words.sorted().joined() }.sorted().joined(separator: "-") }
@@ -52,7 +55,7 @@ struct LiveMatchup: Hashable, Sendable {
     /// The game in a program's title, its episode's, or its description. `reader` gets a text, and whether it is only about the game.
     static func read(_ program: LiveProgram, year: Int, by reader: (String, Bool) -> LiveMatchup?) -> LiveMatchup? {
         if let notice = LiveEventName.notice(program.name) { return reader(notice, true) }
-        // "SMU at Wake Forest", and only the description says "Women's college basketball coverage."
+        // "SMU at Iowa State", and only the description says "Women's college basketball coverage."
         let name = program.overview?.lowercased().hasPrefix("women") == true ? "\(program.name) (W)" : program.name
         return reader(name, false) ?? program.episodeTitle.flatMap { reader("\(program.name): \($0)", false) }
             ?? program.overview.flatMap { LiveMatchup(program.name, about: $0, year: year) }
@@ -68,7 +71,7 @@ struct LiveMatchup: Hashable, Sendable {
 
     private init?(_ reader: Reader, marks: [Reader.Mark], isFeed: Bool, year: Int, teams: SportsTeams) {
         guard !reader.isAbout(before: year) else { return nil }
-        // the surest mark first: "Quarterfinal at the Fiesta Bowl: Miami vs. Utah" has both.
+        // the surest mark first: "Quarterfinal at the Harvest Bowl: Memphis vs. Minnesota" has both.
         for mark in marks {
             for segment in reader.segments {
                 if let found = reader.sides(in: segment, by: mark, isFeed: isFeed, teams: teams) {
@@ -82,8 +85,8 @@ struct LiveMatchup: Hashable, Sendable {
         return nil
     }
 
-    /// The game that a description names, for a guide that calls each one "NBA Basketball": "Fulham play host to Arsenal."
-    // only with a title that has nothing but the sport in it. "Inside the NBA" names two teams as well.
+    /// The game that a description names, for a guide that calls each one "NBA Basketball": "Brentford play host to Everton."
+    // only with a title that has nothing but the sport in it. "Around the NBA" names two teams as well.
     init?(_ title: String, about overview: String, year: Int, teams: SportsTeams = .shared) {
         let reader = Reader(title)
         // "College Football Live" is a talk show.
@@ -101,11 +104,11 @@ struct LiveMatchup: Hashable, Sendable {
             let hit = (1...4).reversed().lazy.filter { at + $0 <= words.count }.compactMap { length -> (SportsTeam, Int)? in
                 // a word that starts small is a word, and not the Heat or the Wild.
                 guard words[at].first?.isLowercase == false else { return nil }
-                // "Fife Flyers" are not the Flyers.
+                // "Dale Flyers" are not the Flyers.
                 guard length > 1 || at == 0 || words[at - 1].first?.isUppercase != true else { return nil }
                 let name = words[at..<at + length].joined(separator: " ").replacing(/['’]s?$/, with: "")
                 let team = teams.team(name, sport: reader.sport, isWomen: reader.isWomen, hasCodes: false, of: reader.isCollege ? .colleges : .pros)
-                // "in Lincoln, Nebraska" is a place, and the Nebraska Cornhuskers are the team.
+                // "in Little Rock, Arkansas" is a place, and the Arkansas Razorbacks are the team.
                 return team.flatMap { !$0.isCollege || SportsTeams.key(name) == SportsTeams.key($0.name) ? ($0, length) : nil }
             }.first
             if let (team, length) = hit {
@@ -123,7 +126,7 @@ struct LiveMatchup: Hashable, Sendable {
     /// Up to a dot that is not the one of "vs." or "St."
     private static func firstSentence(of text: String) -> String {
         var words: [Substring] = []
-        // some guides put the episode in front of it: "S.0 - 2026-2027-Ep.Aston Villa vs. Liverpool".
+        // some guides put the episode in front of it: "S.0 - 2026-2027-Ep.Newcastle vs. Leeds".
         for word in text.replacing(/^S\.\d+ - \S*?Ep\./, with: "").split(whereSeparator: \.isWhitespace) {
             words.append(word)
             if words.count == 60 || (word.count > 4 && word.last.map { ".!?".contains($0) } == true) { break }
@@ -185,7 +188,7 @@ private struct Token {
 
     var isWhen: Bool { isNumber || isMonth || isDay || isTime || isDate }
 
-    /// The 7 of "7 Miami vs. 2 Utah" is a rank. "1. FC Köln" has a dot.
+    /// The 7 of "7 Memphis vs. 2 Minnesota" is a rank. "1. FC Köln" has a dot.
     var isRank: Bool { text.count <= 2 && text.allSatisfy(\.isNumber) && !text.isEmpty }
 
     /// "57th" match.
@@ -211,7 +214,7 @@ private struct Reader {
     private(set) var isCollege = false
     /// The text names a league of the pros.
     private var hasLeague = false
-    /// The sport is only in the name of a provider's channel for any event: "Rockets vs. Warriors | ES: SOCCER PPV 9".
+    /// The sport is only in the name of a provider's channel for any event: "Pistons vs. Warriors | ES: SOCCER PPV 4".
     private(set) var isGuess = false
     /// What brackets have in them, which is a note and not a name.
     private var notes: [Token] = []
@@ -244,7 +247,7 @@ private struct Reader {
                 break
             } else if character.isWhitespace {
                 end(&segments)
-                // two spaces are where a provider had a dot between two games, and in "Bath  vs Bristol" they are nothing.
+                // two spaces are where a provider had a dot between two games, and in "Truro  vs Exeter" they are nothing.
                 if next.isWhitespace, at + 1 < characters.count, let last = segments.last, let token = last.last, !Mark.versus.fits(token), last.contains(where: Mark.versus.fits) {
                     segments.append([])
                 }
@@ -278,7 +281,7 @@ private struct Reader {
         // football is the other game in america, and guides there say so in more than one language.
         let words = (segments.joined() + notes).map(\.plain), pairs = zip(words, words.dropFirst()).map { "\($0) \($1)" }
         if pairs.contains(where: { ["college football", "futbol americano", "american football", "football playoff"].contains($0) }) { (hasSport, sport) = (true, .gridiron) }
-        // the "ReliaQuest Bowl", and not the Super Bowl.
+        // the "Harvest Bowl", and not the Super Bowl.
         if words.contains("bowl"), !pairs.contains(where: { ["super bowl", "pro bowl"].contains($0) }) { (hasSport, isCollege, sport) = (true, true, sport ?? .gridiron) }
     }
 
@@ -294,20 +297,20 @@ private struct Reader {
     func isAbout(before year: Int) -> Bool {
         let words = (segments.joined() + notes).map(\.plain)
         if words.contains(where: { Self.past.contains($0) || $0.hasPrefix("bestof") }) { return true }
-        // "End | 76ers vs. Kings" is what a provider calls a feed after the game.
+        // "End | Hawks vs. Magic" is what a provider calls a feed after the game.
         if segments.first?.map(\.plain) == ["end"] { return true }
         if zip(words, words.dropFirst()).contains(where: { Self.pastPairs.contains("\($0) \($1)") }) { return true }
-        // "20:12" is a time, so the text counts and not the plain letters.
+        // "20:14" is a time, so the text counts and not the plain letters.
         return (segments.joined() + notes).contains { token in
             // "Como 1907" is a name: no guide shows a game from before television.
             token.text.count == 4 && Int(token.text).map { (1950..<year - 1).contains($0) } == true || token.seasonEnd.map { $0 < year % 100 } == true
         }
     }
 
-    /// The text has only the sport and its league in it: "Live NHL Ice Hockey", "FIFA World Cup 2026".
+    /// The text has only the sport and its league in it: "Live NHL Ice Hockey", "UEFA Nations League 2027".
     var isGeneric: Bool {
         hasSport && segments.joined().allSatisfy { token in
-            Self.sports[token.plain] != nil || Self.leading.contains(token.plain) || Self.women.contains(token.plain) || Self.generic.contains(token.plain)
+            Self.sports[token.plain] != nil || token.plain.hasPrefix("ncaa") || Self.leading.contains(token.plain) || Self.women.contains(token.plain) || Self.generic.contains(token.plain)
                 || token.isNumber || token.isSeason || token.isDash || token.plain.isEmpty
         }
     }
@@ -344,7 +347,7 @@ private struct Reader {
 
     func sides(in segment: [Token], by mark: Mark, isFeed: Bool, teams: SportsTeams) -> Found? {
         if mark != .dash {
-            // the "@" of "Wisconsin @ 30 Dec 08:00 PM" is for the time.
+            // the "@" of "Purdue @ 30 Dec 08:00 PM" is for the time.
             let place = segment.indices.first { at in
                 at > 0 && mark.fits(segment[at]) && !(segment[at].text == "@" && at + 1 < segment.count && segment[at + 1].isWhen)
             }
@@ -352,13 +355,13 @@ private struct Reader {
             let start = segment[..<place].lastIndex(where: \.isDash).map { $0 + 1 } ?? 0
             let one = Self.front(Array(segment[start..<place]), isFirst: true), other = Self.back(Array(segment[(place + 1)...]))
             guard Self.isName(one, limit: 5), Self.isName(other, limit: 5) else { return nil }
-            // "News at Ten" has the same words as a game, so the teams or the sport have to be known.
+            // "Notes at Nine" has the same words as a game, so the teams or the sport have to be known.
             return found(one, other, isAt: ["at", "@"].contains(segment[place].text.lowercased()), isSure: hasSport || (isFeed && mark == .versus), of: kind, teams: teams)
         }
         // "Bayern München - Borussia Dortmund" looks like any title with a part after it.
         let dashes = segment.indices.filter { segment[$0].isDash }
         guard dashes.count == 1, dashes[0] > 0 else { return nil }
-        // and "Sky Sports - Premier League" is a channel.
+        // and "Oval Sports - Premier League" is a channel.
         guard !segment.contains(where: { Self.sports.keys.contains($0.plain) || $0.plain == "network" }) else { return nil }
         let one = Self.front(Array(segment[..<dashes[0]]), isFirst: true), other = Self.back(Array(segment[(dashes[0] + 1)...]))
         guard Self.isName(one, limit: 4), Self.isName(other, limit: 4) else { return nil }
@@ -384,15 +387,15 @@ private struct Reader {
         return Found(first: sides[0], second: sides[1], isAt: isAt, sport: isGuess ? nil : sport)
     }
 
-    /// The first side without what stands before it: "Women's Basketball", "No 7", "10pm", "Betway Prem 26/27".
+    /// The first side without what stands before it: "Women's Basketball", "No 7", "10pm", "Kelp Prem 26/27".
     private static func front(_ tokens: [Token], isFirst: Bool = false) -> [Token] {
         var tokens = tokens[...]
         if let last = tokens.lastIndex(where: { $0.isTime || $0.isSeason }) { tokens = tokens[(last + 1)...] }
-        // "Prime Vision 2026 Week 17", "No 7".
+        // "Prime Angle 2026 Week 11", "No 7".
         if let last = tokens.indices.last(where: { $0 > tokens.startIndex && tokens[$0].isNumber && counted.contains(tokens[$0 - 1].plain) }) { tokens = tokens[(last + 1)...] }
-        // "Pay Per View 1 Boxing Tyson Fury".
+        // "Pay Per View 1 Boxing Marco Dell".
         if isFirst, let last = tokens.dropLast().lastIndex(where: { sports.keys.contains($0.plain) && $0.plain != "sport" }) { tokens = tokens[(last + 1)...] }
-        // "Gator bowl louisville".
+        // "Harvest bowl clemson".
         if isFirst, let last = tokens.dropLast().lastIndex(where: { $0.plain == "bowl" }) { tokens = tokens[(last + 1)...] }
         while let token = tokens.first {
             let isMark = (token.isRank && tokens.count > 1) || token.isRound || token.text.hasPrefix("#") || token.isNumber && token.plain.count == 4
@@ -403,11 +406,11 @@ private struct Reader {
         return tokens.filter { !$0.plain.isEmpty }
     }
 
-    /// The second side without what comes after it: "Wed @ Dec 30 07:00PM ET", "En Español".
+    /// The second side without what comes after it: "Mon @ Dec 28 06:30PM ET", "En Español".
     private static func back(_ tokens: [Token]) -> [Token] {
         let tokens = front(Array(tokens.prefix { !$0.isDash && !$0.isTime }))
         let end = tokens.indices.first { at in
-            // "V. Gaubas" is a name.
+            // "T. Ostrand" is a name.
             guard at > 0 else { return false }
             let token = tokens[at], next = at + 1 < tokens.count ? tokens[at + 1] : nil, before = tokens[at - 1]
             return token.isDay || token.isRound || token.isDate || (token.plain == "on" && next.map { $0.isDate || $0.isDay || $0.isNumber } == true) || token.isSeason || token.isOrdinal || token.text.lowercased().hasPrefix("start:")

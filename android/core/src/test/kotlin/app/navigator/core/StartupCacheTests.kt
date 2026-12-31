@@ -291,11 +291,11 @@ class StartupCacheTests {
         start = Instant.ofEpochSecond(1_800_000_000), end = Instant.ofEpochSecond(1_800_003_600),
       )
       val listed = LiveChannel(
-        id = "1", name = "CA | News One [HD]", number = "4", logo = ImageRef(itemID = "1", kind = ImageRef.Kind.primary, tag = "t"),
+        id = "1", name = "CA | Oval One [HD]", number = "4", logo = ImageRef(itemID = "1", kind = ImageRef.Kind.primary, tag = "t"),
         isFavorite = true, current = program, group = "NEWS",
       )
       val quiet = LiveChannel(id = "2", name = "Quiet")
-      cache.saveLiveChannels(listOf(listed.copy(name = "News One"), quiet), news, account)
+      cache.saveLiveChannels(listOf(listed.copy(name = "Oval One"), quiet), news, account)
       // the server's name comes back, since the viewer can choose another source of names.
       assertEquals(listOf(listed, quiet), cache.liveChannels(news, account))
       assertTrue(cache.liveChannels(LiveChannelGroup.All, account).isEmpty())

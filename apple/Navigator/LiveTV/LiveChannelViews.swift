@@ -64,6 +64,14 @@ final class LiveLogoDisplay {
         }
         return Frame(channel: channel, source: source, request: request, result: request.result)
     }
+
+    /// Takes a color that another page found since. A tab keeps its rows, so without this
+    /// a channel stays gray in Search and is red in the guide.
+    func refresh(_ channel: LiveChannel, source: ChannelLogoSource) {
+        guard let current, current.key == LiveLogoTiles.key(channel, source) as String, let shown = current.result?.logo,
+              let known = LiveLogoTiles.shared.cached(channel, source: source), known.tile.color != shown.tile.color else { return }
+        current.result = Loaded(known)
+    }
 }
 
 // parity: browse.live-tv
@@ -86,6 +94,7 @@ struct LiveChannelLogo: View {
     var body: some View {
         let frame = ownDisplay.frame(channel, source: settings.channelLogoSource)
         LiveLogoTileView(frame: frame, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge)
+            .onAppear { ownDisplay.refresh(channel, source: settings.channelLogoSource) }
     }
 }
 
@@ -220,7 +229,7 @@ struct LiveSearchRow: View {
     private var event: (feed: String, name: String)? { program == nil ? channel.event : nil }
     private var name: String { hit.title ?? event?.name ?? place }
 
-    /// "On until 4:45 PM · beIN SPORTS 1", and "9:00 PM · beIN SPORTS 1" for a later program.
+    /// "On until 4:45 PM · VORN 1", and "9:00 PM · VORN 1" for a later program.
     // the time is first, so it is never what a long name cuts off, and the rows can be compared down one edge.
     private var detail: String? {
         guard let program else {
@@ -495,23 +504,42 @@ struct LiveProgramSheet: View {
             // the crests are in the middle, so their game's text is under them.
             .multilineTextAlignment(game == nil ? .leading : .center)
             .frame(maxWidth: .infinity, alignment: game == nil ? .leading : .center)
-            Button {
-                haptics.play(.impact)
-                dismiss()
-                // a game that is not on yet is still only a channel.
-                playback.watch(info.program.isAiring(at: .now) ? info.channel : info.channel.station, lineup: info.lineup)
-            } label: {
-                // the channel, not the program: a later program is not on yet.
-                PlayActionLabel(verb: "Watch channel")
-                    .frame(maxWidth: .infinity)
-            }
-            // it starts playback, so it is the title page's Play pill.
-            .pillButton(.action)
-            .accessibilityIdentifier("live-info-watch")
+            watch
             if let overview = info.program.overview {
                 Text(overview)
                     .navigatorFont(.synopsis)
                     .foregroundStyle(Palette.foreground)
+            }
+        }
+    }
+
+    // parity: browse.live-tv
+    /// Plays the program, or what its channel has on now when it has not started.
+    // the strong button under a game of tonight promises the game, and then something else plays. so that one is quiet
+    // and the line under it says what is on.
+    private var watch: some View {
+        let isOn = info.program.isAiring(at: .now), station = info.channel.station
+        let current = isOn ? nil : station.current.flatMap { $0.isAiring(at: .now) && $0.id != info.program.id ? $0 : nil }
+        return VStack(spacing: Spacing.s) {
+            Button {
+                haptics.play(.impact)
+                dismiss()
+                // a game that is not on yet is still only a channel.
+                playback.watch(isOn ? info.channel : station, lineup: info.lineup)
+            } label: {
+                PlayActionLabel(verb: !isOn ? "Watch what’s on now" : game == nil ? "Watch channel" : "Watch game")
+                    .frame(maxWidth: .infinity)
+            }
+            // it starts playback, so it is the title page's Play pill.
+            .pillButton(isOn ? .action : .secondary)
+            .accessibilityIdentifier("live-info-watch")
+            if let current {
+                Text("\(current.name) is on \(station.name) until \(LiveTime.clock(current.end))")
+                    .navigatorFont(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.glassMutedForeground)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
         }
     }

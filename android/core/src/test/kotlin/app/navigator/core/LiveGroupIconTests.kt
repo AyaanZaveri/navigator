@@ -38,17 +38,17 @@ class LiveGroupIconTests {
   companion object {
     @JvmStatic
     fun countries(): List<Arguments> = listOf(
-      "USA SPORTS" to "us", "US PARAMOUNT+" to "us", "CA TSN+ EVENTS" to "ca", "CANADA FRENCH" to "ca", "UK SKY NETWORK" to "gb",
-      "ESPAÑA" to "es", "LA LIGA ESPAÑOLA MOVISTAR⚽" to "es", "BRASIL" to "br", "REPUBLICA DOMINICANA" to "do", "FILIPINO" to "ph",
-      "PERU DEPORTES EXCLUSIVO" to "pe", "CUBA/MIAMI" to "cu", "CARIBBEAN / CURACAO AMP" to "cw", "Scottish SPFL" to "gb-sct",
-      "GR | SPORTS" to "gr", "IT: CINEMA" to "it", "English Canada" to "ca", "DAZN CANADA & UK" to "ca",
+      "USA SPORTS" to "us", "US QUILL+" to "us", "CA MAPLE+ EVENTS" to "ca", "CANADA FRENCH" to "ca", "UK OVAL NETWORK" to "gb",
+      "ESPAÑA" to "es", "LA LIGA ESPAÑOLA VERANO⚽" to "es", "BRASIL" to "br", "REPUBLICA DOMINICANA" to "do", "FILIPINO" to "ph",
+      "PERU DEPORTES ESTELAR" to "pe", "CUBA/HARBOR" to "cu", "CARIBBEAN / CURACAO HUB" to "cw", "Scottish SPFL" to "gb-sct",
+      "GR | SPORTS" to "gr", "IT: CINEMA" to "it", "English Canada" to "ca", "OVAL CANADA & UK" to "ca",
     ).map { Arguments.of(it.first, it.second) }
 
     @JvmStatic
     fun subjects(): List<Arguments> = listOf(
-      "NETWORK TV" to Lucide.tv, "SPORTSNET+" to Lucide.trophy, "SEC+ / ACC extra" to Lucide.trophy, "NCAAF" to Lucide.trophy,
+      "NETWORK TV" to Lucide.tv, "SPORTSREEL+" to Lucide.trophy, "SEC+ / ACC plus" to Lucide.trophy, "NCAAF" to Lucide.trophy,
       "LAT DEPORTES" to Lucide.trophy, "PREMIUM MOVIE CHANNELS" to Lucide.clapperboard, "24/7 KIDS" to Lucide.toyBrick,
-      "24/7 | A-D" to Lucide.repeat, "24/7 CHRISTMAS" to Lucide.treePine, "LAT NOTICIAS" to Lucide.newspaper, "LOCALS" to Lucide.radioTower,
+      "24/7 | E-H" to Lucide.repeat, "24/7 CHRISTMAS" to Lucide.treePine, "LAT NOTICIAS" to Lucide.newspaper, "LOCALS" to Lucide.radioTower,
       "PPV - EVENTS" to Lucide.ticket, "UHD/4K" to Lucide.ultraHd, "4K CHANNELS" to Lucide.ultraHd, "VIP" to Lucide.crown,
       "LATINO" to Lucide.globe, "FOR ADULTS" to Lucide.lock, "RELIGION" to Lucide.church, "IT CROWD" to Lucide.tv,
       "NO LIMITS" to Lucide.tv, "" to Lucide.tv,

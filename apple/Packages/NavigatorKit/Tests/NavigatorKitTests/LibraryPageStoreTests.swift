@@ -156,7 +156,8 @@ struct LibraryPageStoreTests {
         #expect(store.item(at: 300) == nil)
         #expect(store.item(at: 0)?.id == "new-0")
         store.show(visible: 300..<330)
-        await settle()
+        // the page comes from an actor, and an optimized build gets through all the yields before that.
+        for _ in 0..<200 where store.item(at: 300) == nil { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(store.item(at: 300)?.id == "new-300")
     }
 

@@ -5,8 +5,8 @@ import java.util.Locale
 // parity: search.live-games
 /**
  * Two sides that play each other, read from what a guide or a provider
- * writes: "NBA Basketball: Houston Rockets at Los Angeles Lakers",
- * "PL: C Palace v B'mouth", "NHL 05: 10pm Maple Leafs @ Kings".
+ * writes: "NBA Basketball: Detroit Pistons at Los Angeles Lakers",
+ * "PL: Nott'm Forest v Sund'land", "NHL 11: 10pm Red Wings @ Kings".
  *
  * A missed game stays a row of its own, and a wrong one puts a news show
  * under a game, so a text that is not surely a game is none.
@@ -30,20 +30,23 @@ public data class LiveMatchup(
   ) {
     internal constructor(team: SportsTeam) : this(team.short, team, LiveQuery.words(team.name).map { word -> String(CharArray(word.size) { word[it].toChar() }) }.toSet())
 
-    /** "LA Lakers" and "Los Angeles Lakers" are one team by the list, and "Rockets" and "Houston Rockets" by their words. */
+    /** "LA Lakers" and "Los Angeles Lakers" are one team by the list, and "Pistons" and "Detroit Pistons" by their words. */
     internal fun isSame(other: Side): Boolean {
       if (team != null && other.team != null) return team == other.team
       return other.words.containsAll(words) || words.containsAll(other.words)
     }
   }
 
-  /** "Rockets at Lakers", "Barcelona vs Real Madrid", "Chelsea vs Arsenal (W)". */
+  /** "Pistons at Lakers", "Barcelona vs Valencia", "Chelsea vs Everton (W)". */
   // the club has one name for both of its teams, so the title has to tell which one plays.
   internal val title: String
     get() = "${first.name} ${if (isAt) "at" else "vs"} ${second.name}${if (isWomen && first.team?.isWomen != true) " (W)" else ""}"
 
   /** The same for each text about one game, as long as the sides have the same names. */
   internal val key: String get() = listOf(first, second).map { it.team?.id ?: it.words.sorted().joinToString("") }.sorted().joinToString("-")
+
+  /** One of its sides is this team. */
+  internal fun has(team: SportsTeam): Boolean = first.team == team || second.team == team
 
   /** Both sides are teams that the app knows. */
   internal val hasTeams: Boolean get() = first.team != null && second.team != null
@@ -57,7 +60,7 @@ public data class LiveMatchup(
     /** The game in a program's title, its episode's, or its description. [reader] gets a text, and whether it is only about the game. */
     internal inline fun read(program: LiveProgram, year: Int, reader: (String, Boolean) -> LiveMatchup?): LiveMatchup? {
       LiveEventName.notice(program.name)?.let { return reader(it, true) }
-      // "SMU at Wake Forest", and only the description says "Women's college basketball coverage."
+      // "SMU at Iowa State", and only the description says "Women's college basketball coverage."
       val name = if (program.overview?.startsWith("women", ignoreCase = true) == true) "${program.name} (W)" else program.name
       return reader(name, false)
         ?: program.episodeTitle?.let { reader("${program.name}: $it", false) }
@@ -73,7 +76,7 @@ public data class LiveMatchup(
 
     private fun read(reader: MatchupReader, marks: List<MatchupReader.Mark>, isFeed: Boolean, year: Int, teams: SportsTeams): LiveMatchup? {
       if (reader.isAbout(before = year)) return null
-      // the surest mark first: "Quarterfinal at the Fiesta Bowl: Miami vs. Utah" has both.
+      // the surest mark first: "Quarterfinal at the Harvest Bowl: Memphis vs. Minnesota" has both.
       for (mark in marks) {
         for (segment in reader.segments) {
           val found = reader.sides(segment, mark, isFeed, teams) ?: continue
@@ -90,8 +93,8 @@ public data class LiveMatchup(
     private val episode = Regex("^S\\.[0-9]+ - \\S*?Ep\\.")
     private val space = Regex("\\s+")
 
-    /** The game that a description names, for a guide that calls each one "NBA Basketball": "Fulham play host to Arsenal." */
-    // only with a title that has nothing but the sport in it. "Inside the NBA" names two teams as well.
+    /** The game that a description names, for a guide that calls each one "NBA Basketball": "Brentford play host to Everton." */
+    // only with a title that has nothing but the sport in it. "Around the NBA" names two teams as well.
     internal fun about(title: String, overview: String, year: Int, teams: SportsTeams = SportsTeams.shared): LiveMatchup? {
       val reader = MatchupReader(title)
       // "College Football Live" is a talk show.
@@ -106,11 +109,11 @@ public data class LiveMatchup(
       while (at < words.size) {
         // the longest name first: "Manchester United" and not a team called Manchester.
         val hit = (4 downTo 1).firstNotNullOfOrNull { length ->
-          // a word that starts small is a word, and not the Heat or the Wild. and "Fife Flyers" are not the Flyers.
+          // a word that starts small is a word, and not the Heat or the Wild. and "Dale Flyers" are not the Flyers.
           if (at + length > words.size || words[at][0].isLowerCase() || (length == 1 && at > 0 && words[at - 1][0].isUpperCase())) return@firstNotNullOfOrNull null
           val name = words.subList(at, at + length).joinToString(" ").replace(possessive, "")
           teams.team(name, reader.sport, reader.isWomen, hasCodes = false, kind = if (reader.isCollege) SportsTeams.Kind.colleges else SportsTeams.Kind.pros)
-            // "in Lincoln, Nebraska" is a place, and the Nebraska Cornhuskers are the team.
+            // "in Little Rock, Arkansas" is a place, and the Arkansas Razorbacks are the team.
             ?.takeIf { !it.isCollege || SportsTeams.key(name) == SportsTeams.key(it.name) }?.let { it to length }
         }
         if (hit != null && hit.first !in found) found.add(hit.first)
@@ -126,7 +129,7 @@ public data class LiveMatchup(
     /** Up to a dot that is not the one of "vs." or "St." */
     private fun firstSentence(text: String): String {
       val words = ArrayList<String>()
-      // some guides put the episode in front of it: "S.0 - 2026-2027-Ep.Aston Villa vs. Liverpool".
+      // some guides put the episode in front of it: "S.0 - 2026-2027-Ep.Newcastle vs. Leeds".
       for (word in text.replace(episode, "").splitToSequence(space)) {
         if (word.isEmpty()) continue
         words.add(word)
@@ -177,7 +180,7 @@ private class Token(val text: String) {
 
   val isWhen: Boolean get() = isNumber || isMonth || isDay || isTime || isDate
 
-  /** The 7 of "7 Miami vs. 2 Utah" is a rank. "1. FC Köln" has a dot. */
+  /** The 7 of "7 Memphis vs. 2 Minnesota" is a rank. "1. FC Köln" has a dot. */
   val isRank: Boolean get() = text.length in 1..2 && text.all(Char::isDigit)
 
   /** "57th" match. */
@@ -217,7 +220,7 @@ private class MatchupReader(text: String) {
   /** The text names a league of the pros. */
   private var hasLeague = false
 
-  /** The sport is only in the name of a provider's channel for any event: "Rockets vs. Warriors | ES: SOCCER PPV 9". */
+  /** The sport is only in the name of a provider's channel for any event: "Pistons vs. Warriors | ES: SOCCER PPV 4". */
   private val isGuess: Boolean
 
   /** What brackets have in them, which is a note and not a name. */
@@ -252,7 +255,7 @@ private class MatchupReader(text: String) {
         break
       } else if (character.isWhitespace()) {
         end()
-        // two spaces are where a provider had a dot between two games, and in "Bath  vs Bristol" they are nothing.
+        // two spaces are where a provider had a dot between two games, and in "Truro  vs Exeter" they are nothing.
         val last = parts.last()
         if (next.isWhitespace() && !isLast && last.isNotEmpty() && !Mark.versus.fits(last.last()) && last.any(Mark.versus::fits)) parts.add(ArrayList())
       } else if (character == '_' && word.isNotEmpty() && !next.isWhitespace()) {
@@ -290,7 +293,7 @@ private class MatchupReader(text: String) {
       hasSport = true
       sport = LiveSport.gridiron
     }
-    // the "ReliaQuest Bowl", and not the Super Bowl.
+    // the "Harvest Bowl", and not the Super Bowl.
     if (tokens.any { it.plain == "bowl" } && pairs.none { it == "super bowl" || it == "pro bowl" }) {
       hasSport = true
       isCollege = true
@@ -313,20 +316,20 @@ private class MatchupReader(text: String) {
     val tokens = segments.flatten() + notes
     val words = tokens.map { it.plain }
     if (words.any { it in past || it.startsWith("bestof") }) return true
-    // "End | 76ers vs. Kings" is what a provider calls a feed after the game.
+    // "End | Hawks vs. Magic" is what a provider calls a feed after the game.
     if (segments[0].singleOrNull()?.plain == "end") return true
     if (words.zipWithNext { one, other -> "$one $other" }.any { it in pastPairs }) return true
-    // "20:12" is a time, so the text counts and not the plain letters.
+    // "20:14" is a time, so the text counts and not the plain letters.
     return tokens.any { token ->
       // "Como 1907" is a name: no guide shows a game from before television.
       (token.text.length == 4 && token.text.toIntOrNull()?.let { it in 1950 until before - 1 } == true) || token.seasonEnd?.let { it < before % 100 } == true
     }
   }
 
-  /** The text has only the sport and its league in it: "Live NHL Ice Hockey", "FIFA World Cup 2026". */
+  /** The text has only the sport and its league in it: "Live NHL Ice Hockey", "UEFA Nations League 2027". */
   val isGeneric: Boolean
     get() = hasSport && segments.all { part ->
-      part.all { it.plain in sports || it.plain in leading || it.plain in women || it.plain in generic || it.isNumber || it.isSeason || it.isDash || it.plain.isEmpty() }
+      part.all { it.plain in sports || it.plain.startsWith("ncaa") || it.plain in leading || it.plain in women || it.plain in generic || it.isNumber || it.isSeason || it.isDash || it.plain.isEmpty() }
     }
 
   /** "10pm", and "7:30 pm" of two words. A clock without them could be a part of a date for a machine. */
@@ -357,7 +360,7 @@ private class MatchupReader(text: String) {
 
   fun sides(segment: List<Token>, mark: Mark, isFeed: Boolean, teams: SportsTeams): Found? {
     if (mark != Mark.dash) {
-      // the "@" of "Wisconsin @ 30 Dec 08:00 PM" is for the time.
+      // the "@" of "Purdue @ 30 Dec 08:00 PM" is for the time.
       val place = segment.indices.firstOrNull { at ->
         at > 0 && mark.fits(segment[at]) && !(segment[at].text == "@" && segment.getOrNull(at + 1)?.isWhen == true)
       } ?: return null
@@ -365,13 +368,13 @@ private class MatchupReader(text: String) {
       val one = front(segment.subList(start, place), isFirst = true)
       val other = back(segment.subList(place + 1, segment.size))
       if (!isName(one, 5) || !isName(other, 5)) return null
-      // "News at Ten" has the same words as a game, so the teams or the sport have to be known.
+      // "Notes at Nine" has the same words as a game, so the teams or the sport have to be known.
       return found(one, other, isAt = segment[place].text.lowercase(Locale.ROOT) in setOf("at", "@"), isSure = hasSport || (isFeed && mark == Mark.versus), kind = kind, teams = teams)
     }
     // "Bayern München - Borussia Dortmund" looks like any title with a part after it.
     val dash = segment.indexOfFirst { it.isDash }
     if (dash <= 0 || segment.count { it.isDash } != 1) return null
-    // and "Sky Sports - Premier League" is a channel.
+    // and "Oval Sports - Premier League" is a channel.
     if (segment.any { it.plain in sports || it.plain == "network" }) return null
     val one = front(segment.subList(0, dash), isFirst = true)
     val other = back(segment.subList(dash + 1, segment.size))
@@ -419,14 +422,14 @@ private class MatchupReader(text: String) {
     return LiveMatchup.Side(tokens.joinToString(" ") { calm(it.text) }, null, (words - common).ifEmpty { words })
   }
 
-  /** The first side without what stands before it: "Women's Basketball", "No 7", "10pm", "Betway Prem 26/27". */
+  /** The first side without what stands before it: "Women's Basketball", "No 7", "10pm", "Kelp Prem 26/27". */
   private fun front(all: List<Token>, isFirst: Boolean = false): List<Token> {
     var tokens = all.drop(all.indexOfLast { it.isTime || it.isSeason } + 1)
-    // "Prime Vision 2026 Week 17", "No 7".
+    // "Prime Angle 2026 Week 11", "No 7".
     tokens = tokens.drop(tokens.indices.indexOfLast { it > 0 && tokens[it].isNumber && tokens[it - 1].plain in counted } + 1)
-    // "Pay Per View 1 Boxing Tyson Fury".
+    // "Pay Per View 1 Boxing Marco Dell".
     if (isFirst) tokens = tokens.drop(tokens.dropLast(1).indexOfLast { it.plain in sports && it.plain != "sport" } + 1)
-    // "Gator bowl louisville".
+    // "Harvest bowl clemson".
     if (isFirst) tokens = tokens.drop(tokens.dropLast(1).indexOfLast { it.plain == "bowl" } + 1)
     while (tokens.isNotEmpty()) {
       val token = tokens[0]
@@ -438,11 +441,11 @@ private class MatchupReader(text: String) {
     return tokens.filter { it.plain.isNotEmpty() }
   }
 
-  /** The second side without what comes after it: "Wed @ Dec 30 07:00PM ET", "En Español". */
+  /** The second side without what comes after it: "Mon @ Dec 28 06:30PM ET", "En Español". */
   private fun back(all: List<Token>): List<Token> {
     val tokens = front(all.takeWhile { !it.isDash && !it.isTime })
     val end = tokens.indices.firstOrNull { at ->
-      // "V. Gaubas" is a name.
+      // "T. Ostrand" is a name.
       if (at == 0) return@firstOrNull false
       val token = tokens[at]
       val next = tokens.getOrNull(at + 1)

@@ -322,7 +322,7 @@ class LiveGuideStoreTests {
   fun `a later copy with guide data is asked for its schedule`() = runTest {
     val server = GuideServer()
     val now = LiveProgram(id = "now", channelID = "hd", name = "Now", start = at(0.0), end = at(2.0))
-    server.list = listOf(LiveChannel(id = "sd", name = "ABC (EAST SD)"), LiveChannel(id = "hd", name = "ABC (EAST)", current = now))
+    server.list = listOf(LiveChannel(id = "sd", name = "ZUM (EAST SD)"), LiveChannel(id = "hd", name = "ZUM (EAST)", current = now))
     server.holdsPages = true
     val store = LiveGuideStore(LiveChannelGroup.All, server, backgroundScope, opening = 1, pageSize = 1)
     store.start()

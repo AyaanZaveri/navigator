@@ -59,6 +59,9 @@
     <!-- channels -->
     <string name="live_watch">Watch channel</string>
     <string name="live_watch_game">Watch game</string>
+    <string name="live_watch_now">Watch what’s on now</string>
+    <!-- "NHL Hockey is on VORN 1 until 3:00 AM" -->
+    <string name="live_watch_now_note">%1$s is on %2$s until %3$s</string>
     <plurals name="live_game_channels">
         <item quantity="one">%1$d channel</item>
         <item quantity="other">%1$d channels</item>

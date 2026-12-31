@@ -89,8 +89,7 @@ class EPGSchedules internal constructor(
   internal suspend fun matches(query: LiveQuery, listings: List<EPGListing>, now: Instant, until: Instant): List<LiveProgramBook.Match> =
     withContext(Dispatchers.Default) {
       listings.groupBy { it.country }.flatMap { (country, found) ->
-        book(country)?.matches(query, found.map { it.id }, prefix = LiveProgram.listedPrefix, now = now, until = until, checkCancelled = { ensureActive() })
-          .orEmpty()
+        book(country)?.search(query, found.map { it.id }, prefix = LiveProgram.listedPrefix, now = now, until = until).orEmpty()
       }
     }
 

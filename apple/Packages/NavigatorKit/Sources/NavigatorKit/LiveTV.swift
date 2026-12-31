@@ -7,7 +7,7 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     public let id: String
     /// What the app calls it.
     public var name: String
-    /// The provider's own name for it, with its marks: "CA | Cable Pulse 24 (CP24) [HD]".
+    /// The provider's own name for it, with its marks: "CA | Maple Pulse 31 (MP31) [HD]".
     public let serverName: String
     /// The server's name without the marks.
     let plainName: String
@@ -87,7 +87,7 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     /// Whether anything knows what is on it, so a title without a program is only late.
     public var hasSchedule: Bool { listing != nil || versions.contains(where: \.airs) }
 
-    /// A feed for one event has both in its name: "NHL 05: 10pm Maple Leafs @ Kings".
+    /// A feed for one event has both in its name: "NHL 11: 10pm Red Wings @ Kings".
     public var event: (feed: String, name: String)? {
         guard identity.hasPrefix("id:") || serverName.contains(#/(?i) vs\.? | @ |\d ?[ap]m .+ at /#),
               let mark = name.firstRange(of: /\s*[|:]\s+/), mark.lowerBound > name.startIndex, mark.upperBound < name.endIndex else { return nil }
@@ -97,12 +97,20 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     /// The country in the server's name for it, as the viewer calls it. Nil for a channel from home.
     public var country: String? { country(in: .current) }
 
-    /// Its name beside another channel with the same one: "ESPN · Spain".
+    /// Its name beside another channel with the same one: "VORN · Spain".
     public var nameWithCountry: String { country.map { "\(name) · \($0)" } ?? name }
+
+    /// It is known to be another country's.
+    func isAbroad(from home: String?) -> Bool {
+        guard !identity.hasPrefix("id:"), let slash = identity.firstIndex(of: "/") else { return false }
+        return slash > identity.startIndex && Self.region(identity[..<slash]) != home
+    }
+
+    private static func region(_ code: Substring) -> String { ["uk": "GB", "car": "029", "lam": "419"][code] ?? code.uppercased() }
 
     func country(in locale: Locale) -> String? {
         guard !identity.hasPrefix("id:"), let slash = identity.firstIndex(of: "/") else { return nil }
-        let code = String(identity[..<slash]), region = ["uk": "GB", "car": "029", "lam": "419"][code] ?? code.uppercased()
+        let region = Self.region(identity[..<slash])
         guard region != locale.region?.identifier else { return nil }
         return locale.localizedString(forRegionCode: region)
     }
@@ -136,7 +144,7 @@ struct LiveChannelMerger {
         for copy in channel.versions where ids.insert(copy.id).inserted {
             rows[place].copies.append(copy)
             rows[place].logo = rows[place].logo ?? copy.logo
-            // one provider writes "DISCOVERY LIFE" and the next "Discovery Life".
+            // one provider writes "HARBOR LIFE" and the next "Harbor Life".
             if rows[place].listing == nil, copy.listing != nil || (Self.shouts(rows[place].name) && !Self.shouts(copy.name)) {
                 rows[place].listing = copy.listing
                 rows[place].name = copy.name

@@ -58,26 +58,30 @@ public class SearchResults(
     val query = LiveQuery(term)
     val fits = mixed.map { query?.fit(it.title.name) }
     hasNamesake = mixed.indices.any { fits[it] == LiveQuery.Fit.exact && mixed[it].title.hasPoster && mixed[it].title.year != null }
-    // library titles lead: on a jellyfin client, search is mostly for
-    // finding your own titles. exact name matches lead within each group.
-    // a catalog title with no poster is mostly an obscure entry, so it goes last.
-    fun postersFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
-      entries.filter { it.title.hasPoster } + entries.filter { !it.title.hasPoster }
     // a catalog also answers with names that are one letter off: "lakers" finds Takers. they go behind the titles that
     // have the word. a search with no such title can be a typing mistake, so there the catalog's order stays.
     val hasWord = fits.any { it != null }
     val typed = LiveQuery.words(term).filter { it.size >= 5 }
     fun isLookalike(entry: CatalogEntry): Boolean = hasWord && query?.fit(entry.title.name) == null &&
       LiveQuery.words(entry.title.name).any { word -> typed.any { LiveQuery.isOneLetterOff(it, word) } }
-    fun lookalikesLast(entries: List<CatalogEntry>): List<CatalogEntry> = entries.sortedBy(::isLookalike)
-    fun exactFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
-      if (target.isEmpty()) {
-        entries
-      } else {
-        entries.filter { normalized(it.title.name) == target } + entries.filter { normalized(it.title.name) != target }
-      }
-    all = exactFirst(lookalikesLast(mixed.filter { it.libraryItemID != null })) +
-      exactFirst(lookalikesLast(postersFirst(mixed.filter { it.libraryItemID == null })))
+    // "spurs" also finds Zodiac, since its German name has "Spur" in it. several words are mostly a whole name in another
+    // language, "la casa de papel" is Money Heist, so there the catalog knows better.
+    val isOneWord = LiveQuery.words(term).size == 1
+    fun points(entry: CatalogEntry): Int {
+      val name = entry.title.name
+      val isOwn = entry.libraryItemID != null
+      val isExact = target.isNotEmpty() && normalized(name) == target
+      var points = 0
+      // own titles lead: on a jellyfin client, search is mostly for finding them.
+      if (isOwn) points += 100
+      if (isExact) points += 50
+      // a catalog title with no poster is mostly an obscure entry.
+      if (!isOwn && !isExact && !entry.title.hasPoster) points -= 300
+      if (isLookalike(entry)) points -= if (isOwn) 90 else 400
+      if (isOneWord && !isExact && query != null && query.fit(name) == null && !query.hasSingular(name)) points -= 150
+      return points
+    }
+    all = mixed.map { it to points(it) }.sortedByDescending { it.second }.map { it.first }
   }
 
   public val movieCount: Int get() = all.count { it.title.kind == CatalogKind.movie }

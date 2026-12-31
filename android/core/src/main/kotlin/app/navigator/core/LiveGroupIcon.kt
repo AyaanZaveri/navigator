@@ -7,8 +7,8 @@ import java.util.Locale
  * What stands beside a channel group in the list: a country's flag when
  * the group names one, else a Lucide icon for its subject.
  *
- * Providers name groups as they like: "USA SPORTS", "CA TSN+ EVENTS",
- * "ESPAÑA", "FILIPINO", "24/7 | A-D". A country wins over a subject, since
+ * Providers name groups as they like: "USA SPORTS", "CA MAPLE+ EVENTS",
+ * "ESPAÑA", "FILIPINO", "24/7 | E-H". A country wins over a subject, since
  * the list sorts by country and a column of trophies says nothing.
  */
 sealed interface LiveGroupIcon {
@@ -47,7 +47,7 @@ sealed interface LiveGroupIcon {
       val words = words(plain)
       val first = words.firstOrNull()
       val code = first?.let { codes[it] }
-      // one provider's "IR| IRELAND" is not Iran.
+      // one provider's "IR| IRELAND UHD" is not Iran.
       if (first != null && code != null && !(first == "ir" && "ireland" in words)) {
         // "GR | SPORTS" is a code, but "IT" or "NO" before a space can be a word.
         val trimmed = plain.trim { it == '\t' || Character.getType(it) == Character.SPACE_SEPARATOR.toInt() }

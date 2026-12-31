@@ -100,7 +100,9 @@ struct MetadataDataTests {
         }
         func order(_ term: String, _ names: [String]) -> [String] { SearchResults(term: term, movies: titles(names)).all.map(\.title.name) }
         #expect(order("lakers", ["Takers", "Winning Time: The Rise of the Lakers Dynasty", "The Lakes", "Access Sportsnet: Los Angeles", "Laker Girls"])
-            == ["Winning Time: The Rise of the Lakers Dynasty", "Access Sportsnet: Los Angeles", "Laker Girls", "Takers", "The Lakes"])
+            == ["Winning Time: The Rise of the Lakers Dynasty", "Laker Girls", "Access Sportsnet: Los Angeles", "Takers", "The Lakes"])
+        // the German names of these have "Spur" in them.
+        #expect(order("spurs", ["Zodiac", "Evil", "The Naked Spur", "Black Spurs"]) == ["The Naked Spur", "Black Spurs", "Zodiac", "Evil"])
         // a typing mistake, a name in another language and a name with a hyphen keep the catalog's order.
         #expect(order("incepton", ["Inception", "Interception"]) == ["Inception", "Interception"])
         #expect(order("la casa de papel", ["Money Heist", "La Casa de Papel: The Story"]) == ["Money Heist", "La Casa de Papel: The Story"])
@@ -119,9 +121,9 @@ struct MetadataDataTests {
         let movies = [CatalogTitle(id: "tt1", kind: .movie, name: "Zulu"), CatalogTitle(id: "tt2", kind: .movie, name: "Ｆ１")]
         let series = [CatalogTitle(id: "tt3", kind: .series, name: "F1"), CatalogTitle(id: "tt4", kind: .series, name: "Later")]
         let result = SearchResults(term: " f1 ", movies: movies.map(index.entry), series: series.map(index.entry))
-        #expect(result.all.map(\.title.id) == ["tt3", "tt1", "tt2", "tt4"])
-        #expect(result.all.map(\.libraryItemID) == ["show", "movie", nil, nil])
-        #expect(result.items(for: .movie).map(\.title.id) == ["tt1", "tt2"])
+        #expect(result.all.map(\.title.id) == ["tt3", "tt2", "tt1", "tt4"])
+        #expect(result.all.map(\.libraryItemID) == ["show", nil, "movie", nil])
+        #expect(result.items(for: .movie).map(\.title.id) == ["tt2", "tt1"])
         #expect(result.movieCount == 2 && result.seriesCount == 2)
     }
 

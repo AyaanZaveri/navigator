@@ -140,7 +140,7 @@ final class LivePlayerModel {
     /// The game, when there is more than one channel to watch it on.
     var game: LiveGame? { place.game.flatMap { $0.isOnSeveral ? $0 : nil } }
 
-    /// "Rockets at Lakers", while the game is on.
+    /// "Pistons at Lakers", while the game is on.
     // each channel has another name for it, and the title must not change with the channel.
     var gameTitle: String? {
         guard let game = place.game, program.map(game.isShown) ?? true else { return nil }

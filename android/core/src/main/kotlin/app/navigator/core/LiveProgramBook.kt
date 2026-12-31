@@ -8,6 +8,8 @@ import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 // parity: search.live-tv
 /**
@@ -139,6 +141,12 @@ internal class LiveProgramBook(
     enum class Rank { title, titleStart, titleWord, titleWords, episode, overview }
   }
 
+  /** The same as `matches`, on more than one core. */
+  suspend fun search(query: LiveQuery, keys: List<String>, prefix: String = "", now: Instant, until: Instant): List<Match> {
+    val job = currentCoroutineContext()
+    return sideBySide(keys) { matches(query, it, prefix = prefix, now = now, until = until, checkCancelled = { job.ensureActive() }) }
+  }
+
   /**
    * The programs that fit and are not over: for each channel what is on, and
    * the first time of each one that comes later.
@@ -177,8 +185,10 @@ internal class LiveProgramBook(
         if (name >= to) continue
         val rank = rank(query, bytes, name, to) ?: continue
         val program = program(bytes.decodeToString(line, to), key, prefix) ?: continue
-        if (titles.size >= 4 || !titles.add(program.name)) continue
+        if (!titles.add(program.name)) continue
         found.add(Match(key, program, rank))
+        // four are enough of one channel, so the rest of its lines is not read.
+        if (titles.size == 4) break
       }
     }
     return found
@@ -186,9 +196,10 @@ internal class LiveProgramBook(
 
   /** Where the search is in "title, sub-title, overview", with a tab between them. */
   private fun rank(query: LiveQuery, text: ByteArray, from: Int, to: Int): Match.Rank? {
-    // one look at the whole line tells for nearly all of them that it is not there.
-    if (query.fit(text, from, to) == null) return null
     val title = next('\t', text, from, to)
+    val episode = next('\t', text, minOf(title + 1, to), to)
+    // one look at the whole line tells for nearly all of them that it is not there.
+    if (query.fit(text, from, if (query.isShort) episode else to) == null) return null
     when (query.fit(text, from, title)) {
       LiveQuery.Fit.exact -> return Match.Rank.title
       LiveQuery.Fit.start -> return Match.Rank.titleStart
@@ -196,7 +207,6 @@ internal class LiveProgramBook(
       LiveQuery.Fit.scattered, LiveQuery.Fit.inside -> return Match.Rank.titleWords
       null -> {}
     }
-    val episode = next('\t', text, minOf(title + 1, to), to)
     return if (query.fit(text, from, episode) != null) Match.Rank.episode else Match.Rank.overview
   }
 

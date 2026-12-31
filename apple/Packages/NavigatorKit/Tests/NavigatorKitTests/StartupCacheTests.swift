@@ -237,10 +237,10 @@ struct StartupCacheTests {
         let cache = StartupCache(directory: directory)
         let program = LiveProgram(id: "p", channelID: "1", name: "News", episodeTitle: "Tonight", overview: "The day.",
                                   start: Date(timeIntervalSince1970: 1_800_000_000), end: Date(timeIntervalSince1970: 1_800_003_600))
-        var renamed = LiveChannel(id: "1", name: "CA | News One [HD]", number: "4", logo: ImageRef(itemID: "1", kind: .primary, tag: "t"),
+        var renamed = LiveChannel(id: "1", name: "CA | Oval One [HD]", number: "4", logo: ImageRef(itemID: "1", kind: .primary, tag: "t"),
                                   isFavorite: true, current: program, group: "NEWS")
         let listed = renamed
-        renamed.name = "News One"
+        renamed.name = "Oval One"
         let quiet = LiveChannel(id: "2", name: "Quiet")
         try await cache.saveLiveChannels([renamed, quiet], in: .named("NEWS"), scope: .publicDiscovery)
         // the server's name comes back, since the viewer can choose another source of names.
