@@ -424,7 +424,8 @@ struct LiveTVStoreTests {
         let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
         await model.start()
         model.guide.show(rows: 0..<10, from: at(0))
-        await until { model.guide.program(on: "c5", at: at(0.5)) != nil }
+        // all of them, because the rows past the screen load in requests of their own
+        await until { (0..<150).allSatisfy { model.guide.program(on: "c\($0)", at: at(0.5)) != nil } }
         let asked = await server.scheduleRequests.count
         model.select(.named("NEWS"))
         await until { model.guide.total != nil }

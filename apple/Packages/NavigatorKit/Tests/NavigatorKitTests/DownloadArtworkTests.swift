@@ -69,6 +69,8 @@ struct DownloadArtworkTests {
             "https://image.tmdb.org/t/p/w500/poster.jpg", "https://images.metahub.space/background/medium/tt1/img",
         ])
         #expect(publicRequests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
+        // no picture is needed while the first ones load, and the subtitle comes after them in the same task
+        try await wait { manager.needsArtwork(id, revision: 4) }
         #expect(!manager.needsArtwork(id, revision: 3))
         #expect(manager.needsArtwork(id, revision: 4))
     }
