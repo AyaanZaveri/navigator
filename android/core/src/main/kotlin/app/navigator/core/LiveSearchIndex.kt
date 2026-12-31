@@ -151,7 +151,14 @@ public data class LiveSearchResults(
       channels = all,
       airing = joined(airing, more.airing, besides = all.map { it.channel.identity }.toSet()),
       later = joined(later, more.later),
-    )
+    ).withoutOwnShows()
+  }
+
+  /** Without the coming shows of a channel that is called what the viewer typed. */
+  // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer.
+  internal fun withoutOwnShows(): LiveSearchResults {
+    val known = channels.filter { it.isNamesake && !it.isIdle }.map { it.channel.identity }.toSet()
+    return copy(later = later.filter { it.channel.identity !in known })
   }
 
   internal companion object {
@@ -718,7 +725,7 @@ public class LiveSearchIndex internal constructor(
       },
       airing = hits(picks.airing, isLater = false),
       later = hits(picks.later, isLater = true),
-    )
+    ).withoutOwnShows()
   }
 
   internal companion object {

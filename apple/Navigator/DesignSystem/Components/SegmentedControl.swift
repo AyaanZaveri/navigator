@@ -5,6 +5,7 @@ import SwiftUI
 /// result type. It has the account pill's shape: a 44-point glass track with
 /// a 36-point thumb 4 points inside it. The thumb has the size and the
 /// colors of a selected `FilterChip`, so a choice looks the same on every tab.
+/// Beside a search field it takes the field's `height`.
 ///
 /// A tap or a slide along the track moves the thumb. The labels never move.
 /// With Liquid Glass on, the thumb is the system's (`GlassSegments`): held, it
@@ -23,6 +24,7 @@ struct SegmentedControl<Value: Hashable>: View {
     let identifier: String
     let segments: [Segment]
     let selection: Value
+    var height: CGFloat = ControlMetrics.railHeight
     let select: (Value) -> Void
 
     private struct Touch: Equatable {
@@ -53,7 +55,7 @@ struct SegmentedControl<Value: Hashable>: View {
                 drawn(selected: selected)
             }
         }
-        .frame(height: max(ControlMetrics.railHeight, line + Spacing.s * 2))
+        .frame(height: max(height, line + Spacing.s * 2))
         .glassSurface(in: Capsule(), fallback: .fill(Palette.muted))
         // four labels share a phone's width, so they stop where the tab bar's do.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -79,7 +81,7 @@ struct SegmentedControl<Value: Hashable>: View {
         .padding(inset)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // 48 points for the finger.
-        .contentShape(Rectangle().inset(by: (ControlMetrics.railHeight - ControlMetrics.minHeight) / 2))
+        .contentShape(Rectangle().inset(by: min(0, (height - ControlMetrics.minHeight) / 2)))
         .gesture(slide)
     }
 

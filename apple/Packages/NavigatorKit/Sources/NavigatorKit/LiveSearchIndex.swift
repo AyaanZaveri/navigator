@@ -137,7 +137,16 @@ public struct LiveSearchResults: Equatable, Sendable {
         all.channels = joined(channels, more.channels)
         all.airing = joined(airing, more.airing, besides: Set(all.channels.map(\.channel.identity)))
         all.later = joined(later, more.later)
-        return all
+        return all.withoutOwnShows()
+    }
+
+    /// Without the coming shows of a channel that is called what the viewer typed.
+    // "cp24" is one channel, and its "CP24 Dayside" tomorrow is no other answer.
+    func withoutOwnShows() -> LiveSearchResults {
+        let known = Set(channels.filter { $0.isNamesake && !$0.isIdle }.map(\.channel.identity))
+        var left = self
+        left.later.removeAll { known.contains($0.channel.identity) }
+        return left
     }
 }
 
@@ -571,7 +580,7 @@ public actor LiveSearchIndex {
         }
         results.airing = hits(picks.airing, isLater: false)
         results.later = hits(picks.later, isLater: true)
-        return results
+        return results.withoutOwnShows()
     }
 }
 

@@ -156,7 +156,9 @@ struct SearchView: View {
                 HStack(spacing: sizeClass == .regular ? layout.gap : Spacing.xl) {
                     field.frame(width: sizeClass == .regular ? layout.gridFieldWidth : layout.fieldWidth)
                     if showsFilters(phase) {
-                        typeFilter.frame(width: sizeClass == .regular ? layout.gridFilterWidth : layout.filterWidth)
+                        // side by side, two capsules of different heights look like a mistake.
+                        typeFilter(height: ControlMetrics.fieldHeight)
+                            .frame(width: sizeClass == .regular ? layout.gridFilterWidth : layout.filterWidth)
                     }
                 }
                 .padding(.horizontal, layout.gutter)
@@ -167,7 +169,7 @@ struct SearchView: View {
                     .padding(.horizontal, layout.gutter)
                     .padding(.top, TabRootBar.contentGap(sizeClass))
                 if showsFilters(phase) {
-                    typeFilter
+                    typeFilter()
                         .frame(maxWidth: layout.fieldWidth)
                         .padding(.horizontal, layout.gutter)
                         .padding(.top, Spacing.m)
@@ -181,11 +183,11 @@ struct SearchView: View {
     /// The type filter. One of a few short choices is always on, so it is a
     /// segmented control and not chips, and it is as wide as the field.
     // it stays while a search runs, so nothing blinks from one letter to the next.
-    private var typeFilter: some View {
+    private func typeFilter(height: CGFloat = ControlMetrics.railHeight) -> some View {
         SegmentedControl(title: "Result type", identifier: "search-filters", segments: filters.map { filter in
             let (label, spoken) = filterNames(filter)
             return .init(value: filter, label: label, spoken: spoken, identifier: "search-filter-\(filter.rawValue)")
-        }, selection: store.filter, select: selectFilter)
+        }, selection: store.filter, height: height, select: selectFilter)
     }
     #else
     private func toolbar(layout: SearchLayout, phase: SearchStore.Phase) -> some View {

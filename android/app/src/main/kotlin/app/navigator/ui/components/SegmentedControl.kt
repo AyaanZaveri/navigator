@@ -109,7 +109,8 @@ internal object SegmentedControlMetrics {
  *   to the segment that is on.
  * - A [filter] is what sits under a search field. Its thumb has the size and
  *   the colors of a selected [FilterChip], so a choice looks the same on
- *   every tab. Compose takes touches up to 48dp for it.
+ *   every tab. Compose takes touches up to 48dp for it. Beside the field it
+ *   takes the field's [filterHeight].
  */
 @Composable
 internal fun <T> SegmentedControl(
@@ -121,6 +122,7 @@ internal fun <T> SegmentedControl(
   tag: String? = null,
   minSegment: Dp = 0.dp,
   filter: Boolean = false,
+  filterHeight: Dp = SegmentedControlMetrics.filterHeight,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
@@ -135,7 +137,7 @@ internal fun <T> SegmentedControl(
   LaunchedEffect(index) { pill.animateTo(index) }
   val touches = remember(segments.size) { List(segments.size) { MutableInteractionSource() } }
   val line = with(density) { TypeRole.control.style.lineHeight.toDp() }
-  val height = if (filter) maxOf(SegmentedControlMetrics.filterHeight, line + Spacing.s * 2) else SegmentedControlMetrics.height
+  val height = if (filter) maxOf(filterHeight, line + Spacing.s * 2) else SegmentedControlMetrics.height
   val fill = when {
     filter -> palette.action.fill
     palette.isDark -> palette.tabBarIndicator

@@ -215,6 +215,13 @@ struct LiveSearchIndexTests {
         let espn = LiveSearchResults(channels: [hit("7", "ESPN", isNamesake: true)], airing: [game])
         #expect(espn.best(3).map(\.channel.id) == ["7", "3"])
         #expect(!espn.startsWithPrograms)
+        // a channel called what was typed has one row, and not one more for each of its shows with its name in them.
+        func dayside(_ channel: LiveChannel) -> LiveSearchHit {
+            LiveSearchHit(channel: channel, program: program("CP24 Dayside", 3, 4, on: channel.id), isLater: true)
+        }
+        let cp24 = hit("8", "CP 24", isNamesake: true)
+        let own = LiveSearchResults(channels: [cp24]).adding(LiveSearchResults(later: [dayside(cp24.channel), dayside(LiveChannel(id: "9", name: "CTV"))]))
+        #expect(own.best(3).map(\.channel.id) == ["8", "9"] && own.count == 2)
 
         // only later, or only a channel without a game: a film of that name leads.
         #expect(!LiveSearchResults(channels: [idle], later: [next]).isOnNow)

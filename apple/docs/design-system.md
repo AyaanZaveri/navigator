@@ -472,8 +472,9 @@ so the page starts higher. A chip in a pane or a sheet keeps 48.
 A short set of fixed choices is `SegmentedControl`. Search uses it for All,
 Movies, TV shows and Live TV. On a phone it is as wide as the search field. On
 a wide screen it stands beside the field: at least 360 points, and on iPad it
-ends on a poster edge. The track is 44 points of glass, the thumb is 36 with 4
-points around it on every side, and the thumb has the fill of a selected chip.
+ends on a poster edge. The track is 44 points of glass, or 52 beside the field,
+so the two capsules have one height. The thumb has 4 points around it on every
+side and the fill of a selected chip.
 Every part has the same width, so labels never move and nothing changes size
 when the choice changes. When a finger holds the thumb, it grows into the lens
 of the tab bar and follows the finger. With Liquid Glass off or before iOS 26

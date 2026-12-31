@@ -238,6 +238,13 @@ class LiveSearchIndexTests {
     val espn = LiveSearchResults(channels = listOf(hit("7", "ESPN", isNamesake = true)), airing = listOf(game))
     assertEquals(listOf("7", "3"), ids(espn.best(3)))
     assertFalse(espn.startsWithPrograms)
+    // a channel called what was typed has one row, and not one more for each of its shows with its name in them.
+    fun dayside(channel: LiveChannel) = LiveSearchHit(channel, program("CP24 Dayside", 3.0, 4.0, on = channel.id), isLater = true)
+    val cp24 = hit("8", "CP 24", isNamesake = true)
+    val own = LiveSearchResults(channels = listOf(cp24))
+      .adding(LiveSearchResults(later = listOf(dayside(cp24.channel), dayside(LiveChannel(id = "9", name = "CTV")))))
+    assertEquals(listOf("8", "9"), ids(own.best(3)))
+    assertEquals(2, own.count)
 
     // only later, or only a channel without a game: a film of that name leads.
     assertFalse(LiveSearchResults(channels = listOf(idle), later = listOf(next)).isOnNow)

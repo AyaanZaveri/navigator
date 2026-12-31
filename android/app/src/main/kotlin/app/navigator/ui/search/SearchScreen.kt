@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -539,7 +540,8 @@ private fun SearchHeader(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         SearchField(query, placeholder, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
-        TypeFilter(slot, results, live, filter, onFilter, Modifier.width(layout.filterWidth))
+        // side by side, two capsules of different heights look like a mistake.
+        TypeFilter(slot, results, live, filter, onFilter, Modifier.width(layout.filterWidth), height = ControlMetrics.fieldHeight)
       }
     } else {
       SearchField(
@@ -575,6 +577,7 @@ private fun TypeFilter(
   selected: SearchFilter,
   onSelect: (SearchFilter) -> Unit,
   modifier: Modifier = Modifier,
+  height: Dp = ControlMetrics.railHeight,
 ) {
   if (slot == FilterSlot.none) return
   val segments = FilterLabel.all(results, live?.results).map { label ->
@@ -600,6 +603,7 @@ private fun TypeFilter(
     tag = "search-filters",
     minSegment = widest + Spacing.s * 2,
     filter = true,
+    filterHeight = height,
   )
 }
 
