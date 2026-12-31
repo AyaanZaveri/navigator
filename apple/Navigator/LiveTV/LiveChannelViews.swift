@@ -171,10 +171,9 @@ enum LiveTime {
     static func range(_ program: LiveProgram) -> String { (program.start..<program.end).formatted(.interval.hour().minute()) }
 
     /// "9:00 PM", with "Tomorrow" before it after midnight.
-    static func start(_ program: LiveProgram) -> String {
-        let clock = clock(program.start)
-        return Calendar.current.isDateInToday(program.start) ? clock : "\(day(program.start)) \(clock)"
-    }
+    static func start(_ program: LiveProgram) -> String { start(program.start) }
+
+    static func start(_ date: Date) -> String { Calendar.current.isDateInToday(date) ? clock(date) : "\(day(date)) \(clock(date))" }
 
     /// "Today", "Tomorrow" or the weekday.
     static func day(_ date: Date) -> String {
@@ -221,14 +220,14 @@ struct LiveSearchRow: View {
     // the time is first, so it is never what a long name cuts off, and the rows can be compared down one edge.
     private var detail: String? {
         guard let program else {
-            // the provider's own words for the time, since its clock is of another country.
-            let start = [channel.game?.day.map(LiveTime.day), channel.game?.clock].compactMap { $0 }.joined(separator: " ")
+            // the provider's own words for the time when it does not say of which country its clock is.
+            let start = channel.game?.start.map(LiveTime.start) ?? [channel.game?.day.map(LiveTime.day), channel.game?.clock].compactMap { $0 }.joined(separator: " ")
             let parts = [start.isEmpty ? nil : start, channel.gamePlace ?? event?.feed].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
         if hit.isIdle { return program.name }
         // a game on one channel names it, with its country beside another of that name.
-        let source = channel.game?.isOnSeveral == true ? channel.gamePlace ?? place : hit.program == nil && channel.game == nil ? program.name : place
+        let source = channel.game.map { $0.isOnSeveral || !isNameShared ? channel.gamePlace ?? place : place } ?? (hit.program == nil ? program.name : place)
         return "\(hit.isLater ? LiveTime.start(program) : "On until \(LiveTime.clock(program.end))") · \(source)"
     }
 

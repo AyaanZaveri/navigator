@@ -50,7 +50,7 @@ class LiveMatchupTests {
     assertEquals("Miami vs Utah", title("NCAAF03: 7:30PM  7 Miami vs. 2 Utah", isFeed = true))
     assertEquals("Colorado State at Wisconsin", title("FOX ONE 08: College Basketball - Colorado State at Wisconsin (Big Ten Network) @ 30 Dec 08:00 PM ET", isFeed = true))
     assertEquals("Frolunda HC vs Ilves Tampere", title("CA (TSN+ 001) | 2027 Spengler Cup: Semifinal _ Frolunda HC vs. Ilves Tampere (2027-01-15 09:00:00)", isFeed = true))
-    assertEquals("Hou Christian vs Texas A&M CC", title("US (ESPN+ 215) | Hou Christian vs. Texas A&M_CC Dec 30 7:00PM ET", isFeed = true))
+    assertEquals("Houston Christian vs Texas A&M-Corpus Christi", title("US (ESPN+ 215) | Hou Christian vs. Texas A&M_CC Dec 30 7:00PM ET", isFeed = true))
     assertEquals("10pm", matchup("NHL 05: 10pm Maple Leafs @ Kings", isFeed = true)?.clock)
     assertEquals("7:45pm", matchup("Rugby 1: Bath vs Bristol 7:45 pm", isFeed = true)?.clock)
     assertNull(matchup("Dayton vs. George Mason (2027-01-15 12:00:10)", isFeed = true)?.clock)
@@ -105,13 +105,35 @@ class LiveMatchupTests {
     assertEquals(listOf("NBA GSW", "NBA HOU"), teams("Next | Warriors vs. Rockets | all | 15-01-2027 | 03:57 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 9"))
     assertEquals(listOf("EPL FUL", "EPL ARS"), teams("Next | Fulham vs. Arsenal | all | 15-01-2027 | 20:12 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 9"))
     assertEquals(listOf<String?>(null, null), teams("NRL 04: Sharks vs. Panthers"))
-    // a college, a cricket team and a club of rugby with the name of a known team.
-    assertEquals(listOf<String?>(null, null), teams("NCAA Men's Basketball: East Carolina vs. Memphis"))
-    assertEquals(listOf<String?>(null, null), teams("US (ESPN+ 044) | Houston vs. Utah Dec 30 4:00PM ET"))
+    // a cricket team and a club of rugby with the name of a known team.
     assertEquals(listOf<String?>(null, null), teams("BBL : Hurricanes v Stars"))
     assertEquals(listOf<String?>(null, null), teams("NRL : R6 Broncos v Cowboys"))
     assertEquals(listOf<String?>(null, null), teams("Euroleague: Efes - Barcelona"))
-    assertEquals(listOf<String?>(null, null), teams("NCAA Women's Basketball: Miami vs. Houston"))
+  }
+
+  @Test
+  fun `a college is not the team of its city`() {
+    fun teams(text: String, isFeed: Boolean = false): List<String?> = matchup(text, isFeed).let { listOf(it?.first?.team?.id, it?.second?.team?.id) }
+    val none = listOf<String?>(null, null)
+    assertEquals(listOf("NCAA ECU", "NCAA MEM"), teams("NCAA Men's Basketball: East Carolina vs. Memphis"))
+    assertEquals(listOf("NCAA HOU", "NCAA UTAH"), teams("US (ESPN+ 044) | Houston vs. Utah Dec 30 4:00PM ET", isFeed = true))
+    assertEquals(listOf("NBA HOU", "NBA UTA"), teams("NBA: Houston at Utah"))
+    assertEquals(listOf("NFL MIA", "NFL BUF"), teams("NFL Football: Miami at Buffalo"))
+    // three guides and a feed with one game, and none of them names the sport in the same way.
+    for (text in listOf(
+      "Miami vs. Utah", "Miami Hurricanes v Utah Utes (2027-01-15 19:30:00)", "CFP Quarterfinal at the VRBO Fiesta Bowl : Miami vs. Utah",
+      "College Football Playoff Bowl : Miami vs. Utah (Quarterfinal #1) ᴸᶦᵛᵉ",
+    )) assertEquals(listOf("NCAA MIA", "NCAA UTAH"), teams(text), text)
+    assertEquals(listOf("NCAA LOU", "NCAA AUB"), teams("DAZN UK | Event 1: Gator bowl louisville vs. Auburn // UK Wed 30 Dec 4:28pm", isFeed = true))
+    assertEquals(listOf("NCAA M-OH", "NCAA OSU"), teams("NCAA Men`s Basketball: Miami (OH) vs. Ohio St."))
+    assertEquals(listOf("NCAA OU", "NCAA SMU"), teams("ESPN+ 195: NCAA Men`s Basketball: OU vs. SMU  CHST vs. MIZ (OU vs. SMU )", isFeed = true))
+    // the codes are only for a text that says college, and the names are no fighters.
+    assertEquals(none, teams("OU vs. SMU"))
+    assertEquals(none, teams("UFC: Butler vs. Marshall"))
+    assertEquals(none, teams("Georgia - Florida"))
+    assertEquals("SMU vs Wake Forest", titleAbout("College Football", "The SMU Mustangs host the Wake Forest Demon Deacons in Dallas, Texas."))
+    assertNull(titleAbout("College Football Live", "The Florida Gators and the Nebraska Cornhuskers, by the numbers."))
+    assertNull(title("Miami vs. Utah College Football Playoff In-Game Live Gameday"))
   }
 
   @Test
@@ -211,6 +233,111 @@ class LiveGameTests {
     assertEquals(listOf(listOf("3", "4", "1", "2")), ids(found.airing))
   }
 
+  /** "62 channels" would be 18 and 44 empty ones. */
+  @Test
+  fun `a game on every slot of a feed is not on them`() {
+    val slots = (1..20).map { show("$it", "Sportsnet+ $it :", "NBA: Rockets at Lakers") }
+    val others = listOf(show("30", "US: ESPN", "NBA: Rockets at Lakers"), show("31", "TSN+ 10 :", "NBA: Rockets at Lakers"))
+    assertEquals(listOf(listOf("30", "31")), ids(grouped("lakers", airing = slots + others).airing))
+    // with nothing else, some of them are better than none.
+    assertEquals(listOf(listOf("1", "2", "3")), ids(grouped("lakers", airing = slots).airing))
+  }
+
+  /** 08:00 UTC is three at night in New York. */
+  @Test
+  fun `a feed's clock is turned into the viewer's time`() {
+    val names = LiveEventName(now)
+    fun away(name: String): Double? = names.start(name)?.let { (it.epochSecond - now.epochSecond) / 3600.0 }
+    assertEquals(16.0, away("US (ESPN+ 096) | Texas Tech vs. Baylor Jan 15 7:00PM ET (2027-01-15 19:01:15)"))
+    assertEquals(12.25, away("DAZN CA | Event 14: Aston Villa vs. Liverpool // UK Fri 15 Jan 8:15pm // ET Fri 15 Jan 3:15pm"))
+    assertEquals(24.5, away("USA | NBA 03: Boston Celtics at Chicago Bulls | Sat 16th Jan 12:30AM PT"))
+    assertEquals(16.5, away("US (ESPN+ 306) | Football: Baylor vs. Missouri (2027-01-15 19:30:00)"))
+    assertEquals(16.5, away("(UK) (Dazn 035) | NCAA Football | Texas Bowl: Baylor vs. Missouri (2027-01-16 00:30:00)"))
+    // it does not say of which country its clock is.
+    assertNull(away("NCAAB01: 12:00 pm Toledo vs Michigan"))
+    assertNull(away("(NBA 16) | Jazz vs Knicks (Knicks In_Arena) (2027-01-15 21:00:15)"))
+    val row = grouped("baylor", channels = listOf(channel("1", "US (ESPN+ 096) | Texas Tech vs. Baylor Jan 15 7:00PM ET"))).channels[0]
+    assertEquals(hours(16.0), row.channel.game?.start)
+    // ten hours after it began, nobody plays any more.
+    assertTrue(grouped("baylor", channels = listOf(channel("1", "US (ESPN+ 096) | Texas Tech vs. Baylor Jan 14 5:00PM ET"))).isEmpty)
+    assertNull(names.days("End | Nets vs. Trail Blazers | all | 15-01-2027"))
+  }
+
+  /** One guide has the wrong time zone. */
+  @Test
+  fun `a game starts when most of its channels say`() {
+    val guide = show("1", "NL: ESPN", "Texas Bowl : Baylor vs. Missouri", 17.5, 19.5)
+    val feeds = listOf(channel("2", "US (ESPN+ 306) | Football: Baylor vs. Missouri (2027-01-15 19:30:00)"), channel("3", "(UK) (Dazn 035) | Baylor vs. Missouri (2027-01-16 00:30:00)"))
+    fun program(later: LiveSearchHit, channels: List<LiveSearchHit>) = grouped("baylor", channels = channels, later = listOf(later)).later[0].program
+    assertEquals(hours(16.5), program(guide, feeds)?.start)
+    assertEquals(hours(18.5), program(guide, feeds)?.end)
+    // one against one: the guide knows better than a feed's name.
+    assertEquals(hours(17.5), program(guide, listOf(feeds[0], channel("4", "US (ESPN+ 306) | Football: Baylor vs. Missouri (2027-01-15 19:30:00)")))?.start)
+    // the talk before the game is a part of it.
+    assertEquals(hours(16.25), program(show("1", "US: ESPN", "Texas Bowl : Baylor vs. Missouri", 16.25, 20.0), feeds)?.start)
+    // with no program they are still one row, although it is the next day in london.
+    assertEquals(listOf(listOf("2", "3")), ids(grouped("baylor", channels = feeds).channels))
+    // two feeds that do not agree: who comes early misses nothing.
+    val match = listOf(channel("1", "US (Paramount 015) | Torino vs. Venezia (2027-01-15 09:50:05)"), channel("2", "(CA) (Dazn 038) | Serie A | Torino vs. Venezia (2027-01-15 09:00:00)"))
+    assertEquals(listOf(hours(6.0)), grouped("torino", channels = match).channels.map { it.channel.game?.start })
+  }
+
+  @Test
+  fun `a team's next game has a place under what is on`() {
+    val shows = listOf("Magical Land of Oz", "Practical Magic", "Magic Mike").mapIndexed { at, name -> show("$at", "US: CH $at", name) }
+    val game = show("9", "US: TNT", "NBA: Magic at Pacers", 20.0, 23.0)
+    fun titles(term: String): List<String?> = grouped(term, airing = shows, later = listOf(game)).best(3).map { it.title }
+    assertEquals(listOf<String?>("Practical Magic", "Magic Mike", "Magic at Pacers"), titles("magic"))
+    assertEquals(listOf<String?>("Magical Land of Oz", "Practical Magic", "Magic Mike"), titles("oz"))
+  }
+
+  /** A replay at night starts before tomorrow's game. */
+  @Test
+  fun `the live game comes before a replay`() {
+    val replay = show("1", "UK: Sky Sports", "NBA: Rockets v Lakers", 6.0, 8.0)
+    val game = show("2", "US: ESPN", "NBA: Lakers at Pelicans ᴸᶦᵛᵉ", 21.0, 24.0)
+    val again = show("3", "US: TNT", "NBA: Suns at Lakers", 3.0, 5.0)
+    assertEquals(listOf<String?>("Lakers at Pelicans"), grouped("lakers", later = listOf(replay, game)).best(1).map { it.title })
+    val found = grouped("lakers", airing = listOf(show("4", "US: ABC", "NBA: Suns at Lakers")), later = listOf(again, replay, game))
+    assertEquals(listOf<String?>("Suns at Lakers", "Lakers at Pelicans", "Suns at Lakers"), found.best(3).map { it.title })
+    // the list keeps the order of the clock.
+    assertEquals(listOf<String?>("Rockets vs Lakers", "Lakers at Pelicans"), grouped("lakers", later = listOf(replay, game)).timetable.map { it.title })
+    // a college plays two sports in a day.
+    val day = listOf(show("1", "ACCN", "College Basketball: SMU at Wake Forest ᴸᶦᵛᵉ", 10.0, 12.0), show("2", "CBS", "College Football: SMU vs. UCLA ᴸᶦᵛᵉ", 11.0, 15.0))
+    assertEquals(listOf("1", "2", "3"), grouped("smu", channels = listOf(channel("3", "SMU Network")), later = day).best(3).map { it.channel.id })
+  }
+
+  @Test
+  fun `a team's whole name leaves out longer words`() {
+    val game = show("9", "US: TNT", "NBA: Heat at Thunder ᴸᶦᵛᵉ", 21.0, 24.0)
+    val others = listOf(channel("1", "24/7 HEATHCLIFF", isNamesake = true), channel("2", "In the Heat of the Night"))
+    assertEquals(listOf("9", "2", "1"), grouped("heat", channels = others, later = listOf(game)).best(3).map { it.channel.id })
+    // the viewer is not done: "heath" is no team.
+    assertEquals(listOf("1", "2"), grouped("heath", channels = others).best(3).map { it.channel.id })
+    // three radio channels are called that too.
+    val radio = (1..3).map { channel("$it", "JAZZ DE VILLE $it", isNamesake = true) }
+    assertEquals(listOf("1", "2", "4"), grouped("jazz", channels = radio, airing = listOf(show("4", "US: ESPN", "NBA: Knicks at Jazz"))).best(3).map { it.channel.id })
+  }
+
+  @Test
+  fun `a search is a team`() {
+    fun isTeam(term: String): Boolean = LiveQuery(term)!!.isTeam()
+    for (term in listOf("heat", "Red Wings", "miami utah", "golden state", "man utd", "SMU", "76ers", "wake forest duke")) assertTrue(isTeam(term), term)
+    for (term in listOf("new", "state", "red", "thunderc", "news", "real", "lakers tonight")) assertFalse(isTeam(term), term)
+  }
+
+  @Test
+  fun `a name in the middle of a word waits`() {
+    val found = grouped("hawks", channels = listOf(channel("1", "NFL 03: Seahawks at Panthers")), later = listOf(show("2", "US: TNT", "NBA: Bucks at Hawks", 20.0, 23.0)))
+    assertEquals(listOf<String?>("Bucks at Hawks", "Seahawks at Panthers"), found.best(3).map { it.title })
+    val jackets = grouped(
+      "blue jackets",
+      airing = listOf(show("1", "US: ESPN", "Georgia Tech Yellow Jackets v Duke Blue Devils (2027-01-15 19:30:00)")),
+      later = listOf(show("2", "US: TNT", "NHL: Capitals at Blue Jackets", 20.0, 23.0)),
+    )
+    assertEquals(listOf<String?>("Capitals at Blue Jackets", "Georgia Tech vs Duke"), jackets.best(3).map { it.title })
+  }
+
   @Test
   fun `a feed is called what is not the game`() {
     fun name(name: String): String = LiveChannel(id = "1", name = name).feedName
@@ -218,6 +345,9 @@ class LiveGameTests {
     assertEquals("USA | NBA 02", name("USA | NBA 02: Washington Wizards at Toronto Raptors | Wed 30th Dec 7:30PM ET"))
     assertEquals("ES: SOCCER PPV 8", name("Next | Raptors vs. Wizards | all | 31-12-2026 | 00:27 (GMT) | 8K EXCLUSIVE | ES: SOCCER PPV 8"))
     assertEquals("(NBA 05)", name("(NBA 05) | Raptors vs Wizards (Raptors In_Arena) (2026-12-30 19:30:00)"))
+    assertEquals("CA (TSN+ 029)", name("CA (TSN+ 029) | NCAA Men`s Basketball: Kansas State vs Baylor (2027-01-02 12:00:00)"))
+    assertEquals("(UK) (Dazn 035)", name("(UK) (Dazn 035) | NCAA Football | Texas Bowl: Baylor vs. Missouri (2027-01-01 00:30:00)"))
+    assertEquals("US | ESPN+ 05", name("US | ESPN+ 05 | Lakers vs Rockets"))
     assertEquals("TSN+ 10", name("TSN+ 10 :"))
     assertEquals("US: ESPN", name("US: ESPN"))
     assertEquals("Raptors vs Wizards", name("Raptors vs Wizards"))

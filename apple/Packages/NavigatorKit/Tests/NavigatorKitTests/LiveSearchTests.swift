@@ -192,6 +192,18 @@ struct LiveSearchIndexTests {
     }
 
     // parity: search.live-games
+    /// Every cartoon with "Thunder" in its name starts before the game, and one search has only sixty of them.
+    @Test func aTeamsGameHasRoomBesideCartoons() async {
+        let channels = (1...90).map { LiveChannel(id: "\($0)", name: "US: STATION \($0)") }
+        let index = index(Server(channels, programs: (1...90).map { program("Movie", 0, 1, on: "\($0)") } + (1...89).map { program("Thundercats \($0)", 1, 2, on: "\($0)") } + [program("NBA: Heat at Thunder", 20, 22, on: "90")]))
+        await index.prepare(forSearch: true, now: now)
+        await index.wait()
+        let found = await search(index, "thunder")
+        #expect(found.later.count == LiveSearchResults.limit + 1 && found.later.first?.program?.name == "NBA: Heat at Thunder")
+        #expect(await search(index, "thunderc").later.count == LiveSearchResults.limit)
+    }
+
+    // parity: search.live-games
     @Test func aTeamsGameLeadsAndANoteIsNoProgram() async {
         let channels = (1...7).map { LiveChannel(id: "\($0)", name: "US: STATION \(["A", "B", "C", "D", "E", "F", "G"][$0 - 1])") }
         let index = index(Server(channels, programs: [

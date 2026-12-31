@@ -49,7 +49,7 @@ public class SearchResults(
 ) {
   public val all: List<CatalogEntry>
 
-  /** A title is called what the viewer typed. */
+  /** A title is called what the viewer typed. One without a poster is mostly an obscure entry and does not count. */
   public val hasNamesake: Boolean
 
   init {
@@ -57,7 +57,7 @@ public class SearchResults(
     val mixed = interleave(movies, series)
     val query = LiveQuery(term)
     val fits = mixed.map { query?.fit(it.title.name) }
-    hasNamesake = LiveQuery.Fit.exact in fits
+    hasNamesake = mixed.indices.any { fits[it] == LiveQuery.Fit.exact && mixed[it].title.hasPoster && mixed[it].title.year != null }
     // library titles lead: on a jellyfin client, search is mostly for
     // finding your own titles. exact name matches lead within each group.
     // a catalog title with no poster is mostly an obscure entry, so it goes last.

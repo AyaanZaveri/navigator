@@ -91,7 +91,13 @@ struct MetadataDataTests {
     }
 
     @Test func titlesOneLetterOffGoLast() {
-        func titles(_ names: [String]) -> [CatalogEntry] { names.map { CatalogEntry(title: CatalogTitle(id: $0, kind: .movie, name: $0)) } }
+        func titles(_ names: [String], poster: URL? = URL(string: "https://example.com/p.jpg"), year: Int? = 2020) -> [CatalogEntry] {
+            names.map { name in
+                var title = CatalogTitle(id: name, kind: .movie, name: name)
+                (title.poster, title.year) = (poster, year)
+                return CatalogEntry(title: title)
+            }
+        }
         func order(_ term: String, _ names: [String]) -> [String] { SearchResults(term: term, movies: titles(names)).all.map(\.title.name) }
         #expect(order("lakers", ["Takers", "Winning Time: The Rise of the Lakers Dynasty", "The Lakes", "Access Sportsnet: Los Angeles", "Laker Girls"])
             == ["Winning Time: The Rise of the Lakers Dynasty", "Access Sportsnet: Los Angeles", "Laker Girls", "Takers", "The Lakes"])
@@ -104,6 +110,8 @@ struct MetadataDataTests {
         #expect(SearchResults(term: "dune part two", movies: titles(["Dune: Part Two"])).hasNamesake)
         #expect(!SearchResults(term: "dune", movies: titles(["Dune: Part Two"])).hasNamesake)
         #expect(!SearchResults(term: "").hasNamesake)
+        // a film that nobody has a poster or a year of does not move tonight's game down.
+        #expect(!SearchResults(term: "red wings", movies: titles(["Red Wings"], poster: nil) + titles(["Red Wings"], year: nil)).hasNamesake)
     }
 
     @Test func searchListsLibraryTitlesFirstAndSortsExactCompatibilityNormalizedTitlesFirst() {

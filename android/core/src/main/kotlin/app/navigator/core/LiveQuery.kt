@@ -122,6 +122,21 @@ internal class LiveQuery private constructor(private val spellings: List<Spellin
     return if (inside && isInside(text, from, to)) Fit.inside else null
   }
 
+  /** Every word of it is a whole word of the text: "heat" is one in "Miami Heat", and not in "Heathcliff". */
+  fun isWhole(text: String): Boolean {
+    val words = words(text).map(::text).toSet()
+    return spellings.any { spelling -> spelling.words.all { text(it) in words } }
+  }
+
+  /** The viewer typed a team, or two: "red wings", "miami utah". "new" is only a part of New York. */
+  fun isTeam(teams: SportsTeams = SportsTeams.shared): Boolean = spellings.any { spelling ->
+    val words = spelling.words.map(::text)
+    // where a name can end. a short name can be the start of a longer one.
+    val ends = hashSetOf(0)
+    for (end in words.indices) if (ends.any { it <= end && teams.hasName(words.subList(it, end + 1).joinToString("")) }) ends.add(end + 1)
+    words.size in ends
+  }
+
   private fun hasAll(found: Long, index: Int): Boolean =
     found != 0L && java.lang.Long.bitCount(found) == minOf(64, spellings[index].words.size)
 

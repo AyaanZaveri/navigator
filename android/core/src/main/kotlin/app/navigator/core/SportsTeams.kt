@@ -24,6 +24,7 @@ public class SportsTeam internal constructor(
   public val icon: String? = null,
 ) {
   internal val isWomen: Boolean get() = league == "WNBA"
+  internal val isCollege: Boolean get() = league == "NCAA"
 
   override fun equals(other: Any?): Boolean = other is SportsTeam && other.id == id
 
@@ -43,6 +44,13 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
   private val codes = HashMap<String, MutableList<SportsTeam>>()
   private val cities = HashMap<String, MutableList<SportsTeam>>()
 
+  /** The colleges, apart from the others: "Miami" is a college, and the city of four teams. */
+  private val colleges = HashMap<String, MutableList<SportsTeam>>()
+  private val collegeCodes = HashMap<String, SportsTeam>()
+
+  /** Whose names a text can have in it. */
+  enum class Kind { pros, colleges, any }
+
   init {
     val lines = rows.lineSequence().filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }.filter { it.size == 7 }.toList()
     // "Houston Rockets" without "Rockets".
@@ -55,9 +63,14 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
       val (league, code, name, short, colors) = fields
       val team = SportsTeam(
         id = "$league $code", league = league, code = code, name = name, short = short,
-        colors = colors.split(' ').mapNotNull { it.toIntOrNull(16) }, sport = if (league == "INT") null else sports[league] ?: LiveSport.soccer,
+        colors = colors.split(' ').mapNotNull { it.toIntOrNull(16) }, sport = if (league == "INT" || league == "NCAA") null else sports[league] ?: LiveSport.soccer,
         icon = fields[6],
       )
+      if (team.isCollege) {
+        for (known in (listOf(name, short) + fields[5].split('|')).map(::key).toSet()) if (known.isNotEmpty()) colleges.put(known, team)
+        collegeCodes[key(code)] = team
+        continue
+      }
       for (known in listOf(name, short) + fields[5].split('|')) {
         val key = key(known)
         if (key.isEmpty()) continue
@@ -75,7 +88,23 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
   }
 
   /** The two teams that play each other. "New York" is a team in four leagues, so both have to be in one sport, and null means that more than one pair is. */
-  fun pair(one: String, other: String, sport: LiveSport?, isWomen: Boolean = false): Pair<SportsTeam, SportsTeam>? {
+  fun pair(one: String, other: String, sport: LiveSport?, isWomen: Boolean = false, kind: Kind = Kind.any): Pair<SportsTeam, SportsTeam>? {
+    val pros = if (kind == Kind.colleges) null else pros(one, other, sport, isWomen)
+    if (kind == Kind.pros) return pros
+    val first = college(one, hasCodes = kind == Kind.colleges) ?: return pros
+    val second = college(other, hasCodes = kind == Kind.colleges)
+    if (second == null || second == first) return pros
+    // "Miami at Utah" is what a guide writes for two colleges. it calls the others the Heat and the Jazz. only soccer clubs go by their city.
+    return if (sport == LiveSport.soccer) pros ?: (first to second) else first to second
+  }
+
+  private fun college(name: String, hasCodes: Boolean): SportsTeam? {
+    val key = key(name)
+    val found = colleges[key].orEmpty()
+    return found.singleOrNull() ?: if (found.isEmpty() && hasCodes) collegeCodes[key] else null
+  }
+
+  private fun pros(one: String, other: String, sport: LiveSport?, isWomen: Boolean): Pair<SportsTeam, SportsTeam>? {
     val first = teams(one, sport, isWomen)
     if (first.isEmpty()) return null
     val second = teams(other, sport, isWomen)
@@ -84,9 +113,12 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     return pairs.filter { it.first.league == it.second.league }.ifEmpty { pairs }.singleOrNull()
   }
 
+  /** Some team is called that, in plain letters without spaces. */
+  fun hasName(key: String): Boolean = key in owners || key in cities || key in colleges
+
   /** The team of that name, when only one has it. */
-  fun team(name: String, sport: LiveSport?, isWomen: Boolean = false, hasCodes: Boolean = true): SportsTeam? =
-    teams(name, sport, isWomen, hasCodes).singleOrNull()
+  fun team(name: String, sport: LiveSport?, isWomen: Boolean = false, hasCodes: Boolean = true, kind: Kind = Kind.pros): SportsTeam? =
+    if (kind == Kind.colleges) college(name, hasCodes) else teams(name, sport, isWomen, hasCodes).singleOrNull()
 
   private fun teams(name: String, sport: LiveSport?, isWomen: Boolean, hasCodes: Boolean = true): List<SportsTeam> {
     val key = key(name)

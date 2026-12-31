@@ -7,7 +7,7 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
     /// With what is on it now, when that is known.
     public var channel: LiveChannel
     /// The program that fits. Nil when the channel's name does.
-    public let program: LiveProgram?
+    public internal(set) var program: LiveProgram?
     /// The program is not on yet.
     public let isLater: Bool
     /// The channel is called what the viewer typed: "espn" is ESPN and ESPN2.
@@ -64,6 +64,28 @@ public struct LiveSearchHit: Identifiable, Hashable, Sendable {
         return program.map { program in isEpisode ? [program.name, program.episodeTitle].compactMap { $0 }.joined(separator: ": ") : program.name }
     }
 
+    /// The search is in its name, and not only in the middle of a word or spread over two teams.
+    func isCalled(_ query: LiveQuery?) -> Bool {
+        guard let query else { return true }
+        return query.fit(title ?? channel.serverName) != nil || (channel.game == nil && program != nil) || query.fit(channel.name) != nil || hasTeam(query)
+    }
+
+    /// A game of the team that the viewer typed.
+    func isGame(of query: LiveQuery?) -> Bool { channel.game != nil && query.map(hasTeam) == true }
+
+    private func hasTeam(_ query: LiveQuery) -> Bool {
+        channel.game?.sides.contains { query.fit($0.name) != nil || $0.team.map { query.fit($0.name) != nil } == true } == true
+    }
+
+    /// The search is a whole word of a side's name, and not only its start.
+    func hasWholeTeam(_ query: LiveQuery?) -> Bool {
+        guard let query else { return false }
+        return channel.game?.sides.contains { query.isWhole(in: $0.name) || $0.team.map { query.isWhole(in: $0.name) } == true } == true
+    }
+
+    /// The same for all that it is called.
+    func isWhole(_ query: LiveQuery) -> Bool { query.isWhole(in: title ?? channel.serverName) || query.isWhole(in: channel.serverName) || hasWholeTeam(query) }
+
     /// The channel says that it shows nothing: "No Game Today".
     public var isIdle: Bool {
         guard program == nil, matchup == nil else { return false }
@@ -86,10 +108,12 @@ public struct LiveSearchResults: Equatable, Sendable {
     public internal(set) var channels: [LiveSearchHit] = []
     /// Programs that are on now, on other channels than those.
     public internal(set) var airing: [LiveSearchHit] = []
-    /// Programs of the next day.
+    /// Programs of later today and of tomorrow.
     public internal(set) var later: [LiveSearchHit] = []
 
     static let limit = 60
+    /// The channels with a game of the team that the viewer typed. One game can be on fifty.
+    static let gameLimit = 120
     /// The channels whose program is asked for when the index does not know it yet: the rows, and the start of the full list.
     static let scheduleLimit = 20
 
@@ -127,13 +151,35 @@ public struct LiveSearchResults: Equatable, Sendable {
                 return false
             }
         }
-        let busy = channels.filter { !$0.isIdle }
-        let others = busy.filter { !$0.isNamesake }
-        let first = busy.filter(\.isNamesake) + programs(airing), next = programs(later)
-        // with nothing of that name on, one channel stands before the next program.
-        let lead = first.isEmpty ? Array(others.prefix(1)) : first
-        let rest = first.isEmpty ? Array(others.dropFirst()) : others
-        return Array((lead + next.prefix(1) + rest + repeats + next.dropFirst() + channels.filter(\.isIdle)).prefix(count))
+        let query = LiveQuery(term), busy = channels.filter { !$0.isIdle }
+        // the viewer typed the whole name of a team that plays, so "Heathcliff" is no answer to "heat".
+        let isTeam = query?.isTeam() == true && (airing + later).contains { $0.hasWholeTeam(query) }
+        // "hawks" is also in "Seahawks", and "blue jackets" in the Blue Devils and the Yellow Jackets.
+        func isSure(_ hit: LiveSearchHit) -> Bool { isTeam ? query.map(hit.isWhole) == true : hit.isCalled(query) }
+        func split(_ hits: [LiveSearchHit]) -> (fit: [LiveSearchHit], loose: [LiveSearchHit]) { (hits.filter(isSure), hits.filter { !isSure($0) }) }
+        // a replay at night starts before tomorrow's game, but only the game says that it is live.
+        func turn(_ hit: LiveSearchHit) -> Int {
+            guard hit.isGame(of: query), let game = hit.channel.game else { return 3 }
+            if airing.contains(where: { $0.channel.game?.matchup.isSame(as: game.matchup) == true }) { return 2 }
+            return game.isLive ? 0 : 1
+        }
+        let turns = Dictionary(grouping: timetable, by: turn).sorted { $0.key < $1.key }.flatMap { $0.key == 3 ? later.filter { turn($0) == 3 } : $0.value }
+        let (called, looseCalled) = split(busy.filter(\.isNamesake)), (others, looseChannels) = split(busy.filter { !$0.isNamesake })
+        let (shows, looseShows) = split(programs(airing)), (next, looseNext) = split(programs(turns))
+        let first = called + shows
+        // with nothing of that name on, one channel stands before the next program. a team's game needs none.
+        let lead = first.isEmpty && !isTeam ? Array(others.prefix(1)) : first
+        let rest = Array(others.dropFirst(first.isEmpty ? lead.count : 0))
+        // a college plays more than one sport in a day.
+        let near = isTeam && next.prefix(2).allSatisfy { turn($0) == 0 } ? 2 : 1
+        var rows = Array((lead + next.prefix(near) + rest + repeats + next.dropFirst(near) + looseCalled + looseShows + looseChannels + looseNext + channels.filter(\.isIdle)).prefix(count))
+        // a team's game has a place, or three shows with "magic" in their names and three channels with "jazz" hide it.
+        // three letters can be the start of anything.
+        func isGame(_ hit: LiveSearchHit) -> Bool { hit.isGame(of: query) }
+        if isTeam || term.count > 3, let game = (shows + next).first(where: isGame), !rows.isEmpty, !rows.contains(where: isGame) { rows[rows.count - 1] = game }
+        // and its next one too: "stars" is a cricket team tonight and a hockey team tomorrow.
+        if isTeam, let game = next.first(where: { turn($0) == 0 }), rows.last.map(isGame) == false, !rows.contains(where: { $0.id == game.id }) { rows[rows.count - 1] = game }
+        return rows
     }
 
     /// The later programs by the clock, those with the search only in their description last.
@@ -169,7 +215,7 @@ public struct LiveSearchResults: Equatable, Sendable {
     func adding(_ more: LiveSearchResults) -> LiveSearchResults {
         func joined(_ old: [LiveSearchHit], _ new: [LiveSearchHit], besides shown: Set<String> = []) -> [LiveSearchHit] {
             let known = Set(old.map(\.id))
-            return Array((old + new.filter { !known.contains($0.id) && !shown.contains($0.channel.identity) }).prefix(Self.limit))
+            return Array((old + new.filter { !known.contains($0.id) && !shown.contains($0.channel.identity) }).prefix(max(Self.limit, old.count)))
         }
         var all = self
         all.channels = joined(channels, more.channels)
@@ -188,11 +234,11 @@ public struct LiveSearchResults: Equatable, Sendable {
     }
 }
 
-/// Every channel of the server and what is on in the next day, on this
+/// Every channel of the server and what is on until the end of tomorrow, on this
 /// device, so a search answers at each key.
 // a server needs seconds to search thirty thousand channels, and most have no search for programs at all.
 public actor LiveSearchIndex {
-    /// What the network is good for now. All of it is about 10 MB a day for the largest providers.
+    /// What the network is good for now. All of it is about 15 MB for the largest providers.
     public enum Network: Sendable {
         /// Low Data Mode.
         case nothing
@@ -209,8 +255,11 @@ public actor LiveSearchIndex {
 
     static let pageSize = 500
     static let scheduleBatch = 40
-    /// How far ahead a search looks.
-    static let ahead: TimeInterval = 24 * 3600
+    /// How far ahead a search looks: to the end of tomorrow.
+    // 24 hours from the last time it loaded did not have tomorrow night's game yet.
+    static func end(from now: Date) -> Date {
+        Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: now)) ?? now.addingTimeInterval(48 * 3600)
+    }
     /// The guide on screen reads from the same server, so this leaves it room.
     private static let requestLimit = 2
 
@@ -436,7 +485,7 @@ public actor LiveSearchIndex {
         if incoming != nil { incoming?.append(page) } else { list.append(page) }
     }
 
-    /// Reads the next day of every channel that has a guide.
+    /// Reads today and tomorrow of every channel that has a guide.
     private func readPrograms(now: Date) async {
         let held = await heldChannels()
         // the viewer went back to the server's guide, and the book has holes where the other one was.
@@ -451,7 +500,7 @@ public actor LiveSearchIndex {
                 // a server in trouble is left alone.
                 while running < Self.requestLimit, failures < 3, !waiting.isEmpty, !Task.isCancelled {
                     let batch = waiting.removeFirst(), ids = batches[batch].map(\.channelID)
-                    group.addTask { [source] in (batch, try? await source.livePrograms(channelIDs: ids, from: now, to: now.addingTimeInterval(Self.ahead))) }
+                    group.addTask { [source] in (batch, try? await source.livePrograms(channelIDs: ids, from: now, to: Self.end(from: now))) }
                     running += 1
                 }
                 guard let (batch, programs) = await group.next() else { return }
@@ -493,7 +542,7 @@ public actor LiveSearchIndex {
     /// What this device knows, at once.
     func search(_ term: String, hidden: Set<String>, favorites: Set<String>, now: Date = .now) async -> LiveSearchResults {
         guard let query = LiveQuery(term) else { return LiveSearchResults(term: term) }
-        let until = now.addingTimeInterval(Self.ahead)
+        let until = Self.end(from: now)
         let held = await heldChannels()
         var programs = await Self.matches(query, in: book, now: now, until: until)
         if !held.isEmpty, let text = source as? any LiveGuideText {
@@ -511,7 +560,7 @@ public actor LiveSearchIndex {
     func results(_ term: String, channels: [LiveChannel], programs: [LiveProgram], hidden: Set<String>, favorites: Set<String>,
                  now: Date = .now) async -> LiveSearchResults {
         guard let query = LiveQuery(term) else { return LiveSearchResults(term: term) }
-        let until = now.addingTimeInterval(Self.ahead)
+        let until = Self.end(from: now)
         // the programs only have the ID of their channel.
         let ids = Set(programs.map(\.channelID))
         var found = LiveChannelList()
@@ -587,12 +636,21 @@ public actor LiveSearchIndex {
             sorted.append((Place(days: notice == nil ? 0 : 1, fit: isLater ? max(1, match.rank.rawValue) : match.rank.rawValue, isOther: !favorites.contains(match.key),
                                  start: isLater ? match.program.start.timeIntervalSince1970 : 0, row: list.row(of: first.identity) ?? 0), versions, match))
         }
+        // the games of a team have room of their own: "thunder" is in the names of a hundred cartoons that start before its game.
+        let isTeam = query.isTeam(), year = Calendar.current.component(.year, from: now)
+        var games: [String: Bool] = [:], room = [LiveSearchResults.limit, LiveSearchResults.limit], gameRoom = [LiveSearchResults.gameLimit, LiveSearchResults.gameLimit]
+        func isGame(_ match: LiveProgramBook.Match) -> Bool {
+            guard isTeam, match.rank != .overview else { return false }
+            let text = [match.program.name, match.program.episodeTitle].compactMap { $0 }.joined(separator: ": ")
+            if let known = games[text] { return known }
+            let found = LiveMatchup(text, year: year) != nil
+            games[text] = found
+            return found
+        }
         for (_, versions, match) in sorted.sorted(by: { $0.place < $1.place }) {
-            if match.program.start > now {
-                if picks.later.count < LiveSearchResults.limit { picks.later.append((versions, match)) }
-            } else if picks.airing.count < LiveSearchResults.limit {
-                picks.airing.append((versions, match))
-            }
+            let isLater = match.program.start > now, part = isLater ? 1 : 0
+            if gameRoom[part] > 0, isGame(match) { gameRoom[part] -= 1 } else if room[part] > 0 { room[part] -= 1 } else { continue }
+            if isLater { picks.later.append((versions, match)) } else { picks.airing.append((versions, match)) }
         }
         return picks
     }
@@ -677,6 +735,8 @@ struct LiveEventName {
     /// 0 for one of these days or without a date, and `someDay` for a free slot. Nil when the event is over.
     func days(until name: String) -> Int? {
         if Self.isFree(name) { return Self.someDay }
+        // "End | Nets vs. Trail Blazers | 30-12-2026".
+        if name.contains(/^(?i)end ?\|/) { return nil }
         guard let away = away(name) else { return 0 }
         return away < 0 ? nil : away <= 2 ? 0 : away
     }

@@ -119,6 +119,23 @@ struct LiveQuery: Sendable {
         return inside && isInside(text, plain) ? .inside : nil
     }
 
+    /// Every word of it is a whole word of the text: "heat" is one in "Miami Heat", and not in "Heathcliff".
+    func isWhole(in text: String) -> Bool {
+        let words = Set(Self.words(text))
+        return spellings.contains { $0.words.allSatisfy(words.contains) }
+    }
+
+    /// The viewer typed a team, or two: "red wings", "miami utah". "new" is only a part of New York.
+    func isTeam(in teams: SportsTeams = .shared) -> Bool {
+        spellings.contains { spelling in
+            let words = spelling.words.map { String(decoding: $0, as: UTF16.self) }
+            // where a name can end. a short name can be the start of a longer one.
+            var ends: Set<Int> = [0]
+            for end in words.indices where ends.contains(where: { $0 <= end && teams.hasName(words[$0...end].joined()) }) { ends.insert(end + 1) }
+            return ends.contains(words.count)
+        }
+    }
+
     private func hasAll(_ found: UInt64, of index: Int) -> Bool { found != 0 && found.nonzeroBitCount == min(64, spellings[index].words.count) }
 
     private func isInside(_ text: UnsafeRawBufferPointer, _ plain: [UInt16]) -> Bool {

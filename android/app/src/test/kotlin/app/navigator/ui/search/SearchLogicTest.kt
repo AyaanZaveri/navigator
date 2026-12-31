@@ -118,7 +118,7 @@ class SearchLogicTest {
     val golf = LiveProgram(id = "1", channelID = "1", name = "Dunes and Debuts", start = Instant.ofEpochSecond(1_000), end = Instant.ofEpochSecond(2_000))
     val later = LiveShown(LiveSearchResults(term = "dune", later = listOf(LiveSearchHit(LiveChannel(id = "1", name = "Golf"), golf, isLater = true))))
     fun place(titles: SearchResults, phase: Phase = Phase.results) = later.place("dune", SearchFilter.all, titles, phase)
-    val dune = SearchResults(term = "dune", movies = listOf(entry("tt1", CatalogKind.movie, "Dune")))
+    val dune = SearchResults(term = "dune", movies = listOf(CatalogEntry(CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Dune", poster = "https://example.com/p.jpg", year = 2021))))
     assertEquals(LivePlace.last, place(dune))
     assertEquals(LivePlace.first, place(SearchResults(term = "dune", movies = listOf(entry("tt1", CatalogKind.movie, "Sand")))))
     // it waits for the titles, so that nothing moves when they come.

@@ -12,7 +12,7 @@ public enum SearchFilter: String, CaseIterable, Codable, Sendable {
 public struct SearchResults: Equatable, Sendable {
     public let term: String
     public let all: [CatalogEntry]
-    /// A title is called what the viewer typed.
+    /// A title is called what the viewer typed. One without a poster or a year is mostly an obscure entry and does not count.
     public let hasNamesake: Bool
     public var movieCount: Int { all.count { $0.title.kind == .movie } }
     public var seriesCount: Int { all.count { $0.title.kind == .series } }
@@ -22,7 +22,7 @@ public struct SearchResults: Equatable, Sendable {
         let normalized = Self.normalized(term)
         let mixed = interleave(movies, series)
         let query = LiveQuery(term)
-        hasNamesake = query.map { query in mixed.contains { query.fit($0.title.name) == .exact } } ?? false
+        hasNamesake = query.map { query in mixed.contains { $0.title.hasPoster && $0.title.year != nil && query.fit($0.title.name) == .exact } } ?? false
         // library titles lead: on a Jellyfin client, Search is mostly for
         // finding your own titles. Exact name matches lead within each group.
         // a catalog title with no poster is mostly an obscure entry, so it goes last.

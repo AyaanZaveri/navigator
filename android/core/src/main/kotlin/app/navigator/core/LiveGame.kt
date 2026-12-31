@@ -23,6 +23,10 @@ public data class LiveGame(
   val clock: String? = null,
   /** The day of the feed, when it is not today. */
   val day: LocalDate? = null,
+  /** The same as a time of the viewer, when the feed says of which country its clock is: "7:00PM ET". */
+  val start: Instant? = null,
+  /** A guide says that it is no replay: "Los Angeles Lakers @ New Orleans Pelicans ᴸᶦᵛᵉ". */
+  internal val isLive: Boolean = false,
   /** The middle of its program. */
   internal val middle: Instant? = null,
   internal val matchup: LiveMatchup? = null,
@@ -34,10 +38,13 @@ public data class LiveGame(
     val team: SportsTeam?,
   )
 
-  internal constructor(matchup: LiveMatchup, channels: List<LiveChannel>, program: LiveProgram? = null, clock: String? = null, day: LocalDate? = null) : this(
+  internal constructor(
+    matchup: LiveMatchup, channels: List<LiveChannel>, program: LiveProgram? = null, clock: String? = null, day: LocalDate? = null, start: Instant? = null,
+    isLive: Boolean = false,
+  ) : this(
     title = matchup.title,
     sides = listOf(matchup.first, matchup.second).map { Side(it.name, it.team) },
-    channels = channels, clock = clock, day = day,
+    channels = channels, clock = clock, day = day, start = start, isLive = isLive,
     middle = program?.let { it.start.plus(Duration.between(it.start, it.end).dividedBy(2)) },
     matchup = matchup,
   )
@@ -70,7 +77,11 @@ public val LiveChannel.feedName: String
     val game = feedGame.find(name)?.range ?: return whole
     val marks = feedMark.findAll(name).toList()
     val mark = marks.lastOrNull { it.range.last < game.first } ?: return whole
-    val feed = name.substring(0, mark.range.first).trim(*feedMarks)
+    var feed = name.substring(0, mark.range.first).trim(*feedMarks)
+    // "CA (TSN+ 029) | NCAA Men`s Basketball: Kansas State vs Baylor". the number says which feed it is, and the crests say the sport.
+    while ('|' in feed && feed.substringAfterLast('|').none(Char::isDigit) && feed.substringBeforeLast('|').any(Char::isDigit)) {
+      feed = feed.substringBeforeLast('|').trim(*feedMarks)
+    }
     // "Next | Wizards vs. Raptors | 30-12-2026 | ES: SOCCER PPV 8" has its own name at the end.
     if (feed.isNotEmpty() && feed.lowercase(Locale.ROOT) !in feedStates) return feed
     val last = marks.lastOrNull { '|' in it.value }?.range?.takeIf { it.first > game.last } ?: return whole
@@ -130,18 +141,27 @@ internal fun LiveSearchResults.grouped(now: Instant = Instant.now(), home: Local
     // the channel that the viewer named keeps its own row here too.
     if (hit.isNamesake && hit.notice != null) named.add(GameEntry(LiveSearchHit(hit.channel, isNamesake = true), null))
     val day = dates.date(name)
+    val start = dates.start(name)
     val entry = onNow.firstOrNull { it.has(game, name, dates) } ?: next.firstOrNull { it.has(game, name, dates) }
-      ?: named.firstOrNull { it.has(game) && it.day == day }
-    if (entry == null) named.add(GameEntry(hit, game, day)) else entry.add(hit, game)
+      ?: named.firstOrNull { it.has(game, day ?: dates.today, start, dates.today) }
+    if (entry == null) named.add(GameEntry(hit, game, day, start)) else entry.add(hit, game)
   }
   val today = now.atZone(zone).toLocalDate()
   fun rows(entries: List<GameEntry>): List<LiveSearchHit> {
-    val (mentions, names) = entries.map { it.row(query, today, home) }.partition { it.isMention }
+    val (mentions, names) = entries.map { it.row(query, dates, today, home) }.partition { it.isMention }
     // a game that only a description names has the word in its title now, so it is no longer among the last.
     return names + mentions
   }
+  // one feed of a game can say when it started. four hours later the others are silent too.
+  named.removeAll { entry ->
+    entry.matchup != null && entry.matchup?.sport != LiveSport.cricket && entry.hits.any { hit ->
+      hit.airs == null && dates.start(hit.channel.serverName)?.let { it < now.minusSeconds(4 * 3600) } == true
+    }
+  }
   return copy(airing = rows(onNow), later = rows(next), channels = rows(named))
 }
+
+private val liveMark = Regex("ᴸᶦᵛᵉ|\\blive\\b", RegexOption.IGNORE_CASE)
 
 /** The hits that are one row. */
 private class GameEntry(
@@ -149,6 +169,8 @@ private class GameEntry(
   var matchup: LiveMatchup?,
   /** The day of a feed, in days since 1970. Null for one that does not say. */
   val day: Int? = null,
+  /** When its first feed starts. */
+  val start: Instant? = null,
 ) {
   val hits = arrayListOf(hit)
 
@@ -166,31 +188,66 @@ private class GameEntry(
     return own.start < program.end && program.start < own.end && has(other)
   }
 
+  /** The same game in two feeds. */
+  // half past four in los angeles is the next day in london, so the date alone would make two rows of it.
+  fun has(other: LiveMatchup, day: Int, start: Instant?, today: Int): Boolean {
+    if (!has(other)) return false
+    if (this.start != null && start != null) return Duration.between(this.start, start).abs() <= Duration.ofHours(4)
+    return (this.day ?: today) == day
+  }
+
   /** The game of a feed for one event. */
   fun has(other: LiveMatchup, name: String, dates: LiveEventName): Boolean {
     val own = hits[0].program ?: return false
     return has(other) && dates.isNear(name, own.start)
   }
 
-  fun row(query: LiveQuery?, today: LocalDate, home: Locale): LiveSearchHit {
+  fun row(query: LiveQuery?, dates: LiveEventName, today: LocalDate, home: Locale): LiveSearchHit {
     val matchup = matchup ?: return hits[0]
     // a station first. a feed for the game can be silent until it starts. and a guide can have one game on forty
     // empty feeds, "TSN+ 10" to "TSN+ 50", so those are the last ones to try.
     fun kind(hit: LiveSearchHit) = if (hit.program == null && hit.airs == null) 1 else if (hit.channel.identity.startsWith("id:")) 2 else 0
     // the viewer's own channels lead, and of one kind the ones from home with the best picture.
-    val channels = hits.distinctBy { it.channel.identity }
+    val sorted = hits.distinctBy { it.channel.identity }
       .sortedWith(
         compareBy<LiveSearchHit> { !it.channel.hasFavorite }.thenBy(::kind).thenBy { it.channel.country(home) != null }
           .thenByDescending { it.channel.bestFirst.first().quality.rank },
       )
+    // most of those feeds stay empty, and "62 channels" would be 18 and 44 of one kind. a few are enough when there is nothing else.
+    val slots = sorted.filter { !it.channel.hasFavorite && kind(it) == 2 }.groupBy { hit -> hit.channel.serverName.filterNot(Char::isDigit) }
+      .values.filter { it.size > 3 }.flatten().toSet()
+    val channels = (sorted - slots).ifEmpty { sorted.take(3) }
       .map { if (it.notice == null) it.channel else it.channel.copy(current = null) }
-    val program = hits[0].program
+    val program = hits[0].program?.let { program ->
+      val start = (if (hits[0].isLater) start(program, dates) else null) ?: return@let program
+      program.copy(start = start, end = program.end.plus(Duration.between(program.start, start)))
+    }
     val game = LiveGame(
       matchup, channels, program,
       clock = if (program == null) matchup.clock else null,
       day = day?.let { LocalDate.ofEpochDay(it.toLong()) }?.takeIf { it > today },
+      start = if (program == null) start(null, dates) else null,
+      isLive = hits.any { hit -> hit.program?.name?.let(liveMark::containsMatchIn) == true },
     )
-    return hits[0].showing(game, isMention = hits.all { it.isMention } && query?.fit(game.title) == null)
+    return hits[0].copy(program = program).showing(game, isMention = hits.all { it.isMention } && query?.fit(game.title) == null)
+  }
+
+  /** When the game starts, as most of its channels say. Null when that is what the program says too. */
+  // a guide can have the wrong time zone, and then the viewer comes an hour late. a show before the game is a smaller difference.
+  private fun start(program: LiveProgram?, dates: LiveEventName): Instant? {
+    val feeds = HashSet<String>()
+    val votes = HashMap<Instant, Int>()
+    for (hit in hits) {
+      val name = hit.notice ?: hit.channel.serverName
+      val start = hit.program?.start ?: (if (feeds.add(name)) dates.start(name) else null) ?: continue
+      votes[start] = (votes[start] ?: 0) + 1
+    }
+    if (program != null) {
+      val own = votes[program.start] ?: 0
+      votes.entries.removeAll { (start, count) -> count <= own || Duration.between(start, program.start).abs() < Duration.ofMinutes(30) }
+    }
+    // one against one: who comes early misses nothing.
+    return votes.entries.sortedBy { it.key }.maxByOrNull { it.value }?.key
   }
 }
 
@@ -202,9 +259,51 @@ private val hourOfDay = Regex("20[0-9]{2}-[0-9]{2}-[0-9]{2} ([0-9]{2}):")
 /** Whether a feed's name has the time of a program that starts then. A name without a day counts. */
 // the name has the clock of America or of Europe and does not say which, and a program can start before its game.
 internal fun LiveEventName.isNear(name: String, start: Instant): Boolean {
+  start(name)?.let { return kotlin.math.abs(it.epochSecond - start.epochSecond) <= 4 * 3600 }
   val first = (date(name) ?: return true) * 86_400L
   val hour = hourOfDay.find(name)?.groupValues?.get(1)?.toLong()
   val from = if (hour == null) first else first + hour * 3600
   val to = if (hour == null) first + 86_400 else from
   return from <= start.epochSecond + 4 * 3600 && to >= start.epochSecond - 10 * 3600
+}
+
+private val zoneFirst = Regex("// ?(UK|ET) [a-z]{3} ([0-9]{1,2} [a-z]{3})[a-z]* ([0-9]{1,2})(?::([0-9]{2}))? ?([ap])m", RegexOption.IGNORE_CASE)
+private val zoneLast = Regex(
+  "\\b([0-9]{1,2})(?::([0-9]{2}))?(?::[0-9]{2})? ?([ap])m \\(?(ET|EST|EDT|CT|CST|CDT|MT|MST|PT|PST|PDT|UK|GMT|BST|UTC|CET|CEST)\\b", RegexOption.IGNORE_CASE,
+)
+
+// the feeds of one country have its clock. canada's sports channels go by toronto's.
+private val zoneCountry = Regex("^\\W*(USA?|CA|UK)\\b.*20[0-9]{2}-[0-9]{2}-[0-9]{2} ([0-9]{2}):([0-9]{2}):[0-9]{2}")
+
+/**
+ * When a feed starts, if its name says of which country its clock is: "Dec 30 7:00PM ET", "// UK Wed 30 Dec 8:13pm // ET Wed 30 Dec 3:13pm",
+ * "US (ESPN+ 306) | Baylor vs. Missouri (2026-12-31 19:30:00)".
+ */
+// on a phone in Los Angeles, "7:00pm" for a game at four is worse than no time at all.
+internal fun LiveEventName.start(name: String): Instant? {
+  val first = zoneFirst.find(name)?.groupValues
+  val last = if (first == null) zoneLast.find(name)?.groupValues else null
+  if (first == null && last == null) {
+    val (country, hour, minute) = zoneCountry.find(name)?.destructured ?: return null
+    val day = date(name)?.takeIf { hour.toInt() < 24 } ?: return null
+    val time = LocalDate.ofEpochDay(day.toLong()).atTime(hour.toInt(), minute.toInt().coerceAtMost(59))
+    return time.atZone(ZoneId.of(if (country == "UK") "Europe/London" else "America/New_York")).toInstant()
+  }
+  val day = (if (first != null) date(first[2]) else date(name) ?: today) ?: return null
+  val (hour, minute, half) = first?.drop(3) ?: last!!.drop(1)
+  val zone = when (val zone = (first?.get(1) ?: last!![4]).uppercase(Locale.ROOT)) {
+    "UK", "BST" -> "Europe/London"
+    "GMT", "UTC" -> "GMT"
+    "CET", "CEST" -> "Europe/Paris"
+    else -> when (zone[0]) {
+      'E' -> "America/New_York"
+      'C' -> "America/Chicago"
+      'M' -> "America/Denver"
+      else -> "America/Los_Angeles"
+    }
+  }
+  if (hour.toInt() !in 1..12) return null
+  val hours = hour.toInt() % 12 + if (half.lowercase(Locale.ROOT) == "p") 12 else 0
+  val time = LocalDate.ofEpochDay(day.toLong()).atStartOfDay().plusHours(hours.toLong()).plusMinutes(minute.toLongOrNull() ?: 0)
+  return time.atZone(ZoneId.of(zone)).toInstant()
 }

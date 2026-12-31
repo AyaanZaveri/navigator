@@ -215,6 +215,18 @@ class LiveSearchIndexTests {
     index.search(term, hidden, favorites, now)
 
   // parity: search.live-games
+  /** Every cartoon with "Thunder" in its name starts before the game, and one search has only sixty of them. */
+  @Test
+  fun `a team's game has room beside cartoons`() = runBlocking {
+    val channels = (1..90).map { LiveChannel(id = "$it", name = "US: STATION $it") }
+    val cartoons = (1..89).map { program("Thundercats $it", 1.0, 2.0, "$it") }
+    val index = filled(index(Server(channels, (1..90).map { program("Movie", 0.0, 1.0, "$it") } + cartoons + program("NBA: Heat at Thunder", 20.0, 22.0, "90"))))
+    val found = search(index, "thunder").later
+    assertEquals(LiveSearchResults.limit + 1 to "NBA: Heat at Thunder", found.size to found.first().program?.name)
+    assertEquals(LiveSearchResults.limit, search(index, "thunderc").later.size)
+  }
+
+  // parity: search.live-games
   @Test
   fun `a team's game leads and a note is no program`() = runBlocking {
     val channels = "ABCDEFG".mapIndexed { index, letter -> LiveChannel(id = "${index + 1}", name = "US: STATION $letter") }

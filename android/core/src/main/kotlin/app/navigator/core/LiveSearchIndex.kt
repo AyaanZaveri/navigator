@@ -74,6 +74,23 @@ public data class LiveSearchHit(
   public val title: String?
     get() = channel.game?.title ?: program?.let { if (isEpisode) listOfNotNull(it.name, it.episodeTitle).joinToString(": ") else it.name }
 
+  /** The search is in its name, and not only in the middle of a word or spread over two teams. */
+  internal fun isCalled(query: LiveQuery?): Boolean = query == null || query.fit(title ?: channel.serverName) != null ||
+    (channel.game == null && program != null) || query.fit(channel.name) != null || hasTeam(query)
+
+  /** A game of the team that the viewer typed. */
+  internal fun isGame(of: LiveQuery?): Boolean = of != null && hasTeam(of)
+
+  private fun hasTeam(query: LiveQuery): Boolean =
+    channel.game?.sides.orEmpty().any { side -> query.fit(side.name) != null || side.team?.let { query.fit(it.name) } != null }
+
+  /** The search is a whole word of a side's name, and not only its start. */
+  internal fun hasWholeTeam(query: LiveQuery): Boolean =
+    channel.game?.sides.orEmpty().any { side -> query.isWhole(side.name) || side.team?.let { query.isWhole(it.name) } == true }
+
+  /** The same for all that it is called. */
+  internal fun isWhole(query: LiveQuery): Boolean = query.isWhole(title ?: channel.serverName) || query.isWhole(channel.serverName) || hasWholeTeam(query)
+
   /** The channel says that it shows nothing: "No Game Today". */
   public val isIdle: Boolean
     get() = program == null && matchup == null && (LiveEventName.isFree(channel.current?.name ?: channel.serverName) || notice != null)
@@ -92,7 +109,7 @@ public data class LiveSearchResults(
   val channels: List<LiveSearchHit> = emptyList(),
   /** Programs that are on now, on other channels than those. */
   val airing: List<LiveSearchHit> = emptyList(),
-  /** Programs of the next day. */
+  /** Programs of later today and of tomorrow. */
   val later: List<LiveSearchHit> = emptyList(),
 ) {
   public val count: Int get() = channels.size + airing.size + later.size
@@ -128,13 +145,43 @@ public data class LiveSearchResults(
       names.add(LiveQuery.words(name).map { it.toList() }).also { isNew -> if (!isNew) repeats.add(hit) }
     }
     val (idle, busy) = channels.partition { it.isIdle }
-    val (namesakes, others) = busy.partition { it.isNamesake }
-    val first = namesakes + programs(airing)
-    val next = programs(later)
-    // with nothing of that name on, one channel stands before the next program.
-    val lead = first.ifEmpty { others.take(1) }
-    val rest = if (first.isEmpty()) others.drop(1) else others
-    return (lead + next.take(1) + rest + repeats + next.drop(1) + idle).take(count)
+    val query = LiveQuery(term)
+    // the viewer typed the whole name of a team that plays, so "Heathcliff" is no answer to "heat".
+    val isTeam = query?.isTeam() == true && (airing + later).any { it.hasWholeTeam(query) }
+    // "hawks" is also in "Seahawks", and "blue jackets" in the Blue Devils and the Yellow Jackets.
+    fun isSure(hit: LiveSearchHit): Boolean = if (isTeam) hit.isWhole(query!!) else hit.isCalled(query)
+    // a replay at night starts before tomorrow's game, but only the game says that it is live.
+    fun turn(hit: LiveSearchHit): Int {
+      val game = hit.channel.game
+      return when {
+        game?.matchup == null || !hit.isGame(query) -> 3
+        airing.any { it.channel.game?.matchup?.isSame(game.matchup) == true } -> 2
+        else -> if (game.isLive) 0 else 1
+      }
+    }
+    val turns = later.map { it to turn(it) }.sortedWith(
+      compareBy<Pair<LiveSearchHit, Int>> { it.second }.thenBy { it.first.isMention && it.second < 3 }
+        .thenBy { (hit, turn) -> if (turn < 3) hit.program?.start else Instant.MIN },
+    ).map { it.first }
+    val (namesakes, named) = busy.partition { it.isNamesake }
+    val (called, looseCalled) = namesakes.partition(::isSure)
+    val (others, looseChannels) = named.partition(::isSure)
+    val (shows, looseShows) = programs(airing).partition(::isSure)
+    val (next, looseNext) = programs(turns).partition(::isSure)
+    val first = called + shows
+    // with nothing of that name on, one channel stands before the next program. a team's game needs none.
+    val lead = if (first.isEmpty() && !isTeam) others.take(1) else first
+    val rest = if (first.isEmpty()) others.drop(lead.size) else others
+    // a college plays more than one sport in a day.
+    val near = if (isTeam && next.take(2).all { turn(it) == 0 }) 2 else 1
+    val rows = (lead + next.take(near) + rest + repeats + next.drop(near) + looseCalled + looseShows + looseChannels + looseNext + idle).take(count).toMutableList()
+    if (rows.isEmpty()) return rows
+    // a team's game has a place, or three shows with "magic" in their names and three channels with "jazz" hide it.
+    // three letters can be the start of anything.
+    if ((isTeam || term.length > 3) && rows.none { it.isGame(query) }) (shows + next).firstOrNull { it.isGame(query) }?.let { rows[rows.lastIndex] = it }
+    // and its next one too: "stars" is a cricket team tonight and a hockey team tomorrow.
+    if (isTeam && !rows.last().isGame(query)) next.firstOrNull { turn(it) == 0 }?.takeIf { game -> rows.none { it.id == game.id } }?.let { rows[rows.lastIndex] = it }
+    return rows
   }
 
   /** The later programs by the clock, those with the search only in their description last. */
@@ -173,7 +220,7 @@ public data class LiveSearchResults(
   internal fun adding(more: LiveSearchResults): LiveSearchResults {
     fun joined(old: List<LiveSearchHit>, new: List<LiveSearchHit>, besides: Set<String> = emptySet()): List<LiveSearchHit> {
       val known = old.map { it.id }.toSet()
-      return (old + new.filter { it.id !in known && it.channel.identity !in besides }).take(limit)
+      return (old + new.filter { it.id !in known && it.channel.identity !in besides }).take(maxOf(limit, old.size))
     }
     val all = joined(channels, more.channels)
     return copy(
@@ -193,14 +240,17 @@ public data class LiveSearchResults(
   internal companion object {
     const val limit = 60
 
+    /** The channels with a game of the team that the viewer typed. One game can be on fifty. */
+    const val gameLimit = 120
+
     /** The channels whose program is asked for when the index does not know it yet: the rows, and the start of the full list. */
     const val scheduleLimit = 20
   }
 }
 
 /**
- * Every channel of the server and what is on in the next day, on this
- * device, so a search answers at each key.
+ * Every channel of the server and what is on until the end of tomorrow, on
+ * this device, so a search answers at each key.
  */
 // a server needs seconds to search thirty thousand channels, and most have no search for programs at all.
 // swift makes this an actor. here `lock` guards the state, and no network call holds it.
@@ -218,7 +268,7 @@ public class LiveSearchIndex internal constructor(
   public constructor(source: LiveTVSource, file: File? = null, build: String = "", network: () -> Network = { Network.free }) :
     this(source, file, network, build, Ages())
 
-  /** What the network is good for now. All of it is about 10 MB a day for the largest providers. */
+  /** What the network is good for now. All of it is about 15 MB for the largest providers. */
   public enum class Network {
     /** Low data use. */
     nothing,
@@ -533,7 +583,7 @@ public class LiveSearchIndex internal constructor(
             // a server in trouble is left alone.
             val batch = synchronized(waiting) { if (failures < 3) waiting.removeFirstOrNull() else null } ?: break
             val programs = try {
-              source.livePrograms(batch.map { it.channelID }, from = now, to = now.plusSeconds(ahead))
+              source.livePrograms(batch.map { it.channelID }, from = now, to = end(now))
             } catch (error: Throwable) {
               currentCoroutineContext().ensureActive()
               null
@@ -589,7 +639,7 @@ public class LiveSearchIndex internal constructor(
   internal suspend fun search(term: String, hidden: Set<String>, favorites: Set<String>, now: Instant = Instant.now()): LiveSearchResults =
     withContext(Dispatchers.Default) {
       val query = LiveQuery(term) ?: return@withContext LiveSearchResults(term = term)
-      val until = now.plusSeconds(ahead)
+      val until = end(now)
       val held = heldChannels()
       var programs = lock.withLock { book.matches(query, book.places.keys, now = now, until = until, checkCancelled = { ensureActive() }) }
       val text = (source as? LiveListings)?.guideText
@@ -612,7 +662,7 @@ public class LiveSearchIndex internal constructor(
     now: Instant = Instant.now(),
   ): LiveSearchResults = withContext(Dispatchers.Default) {
     val query = LiveQuery(term) ?: return@withContext LiveSearchResults(term = term)
-    val until = now.plusSeconds(ahead)
+    val until = end(now)
     // the programs only have the ID of their channel.
     val ids = programs.map { it.channelID }.toSet()
     val owners = if (ids.isEmpty()) emptyList() else lock.withLock { list.channels.filter { it.id in ids } }
@@ -713,12 +763,21 @@ public class LiveSearchIndex internal constructor(
       sorted.add(Triple(place, versions, match))
     }
     sorted.sortBy { it.first }
-    for ((_, versions, match) in sorted) {
-      if (match.program.start > now) {
-        if (picks.later.size < LiveSearchResults.limit) picks.later.add(versions to match)
-      } else if (picks.airing.size < LiveSearchResults.limit) {
-        picks.airing.add(versions to match)
+    // the games of a team have room of their own: "thunder" is in the names of a hundred cartoons that start before its game.
+    val isTeam = query.isTeam()
+    val year = now.atZone(ZoneId.systemDefault()).year
+    val games = HashMap<String, Boolean>()
+    fun isGame(match: LiveProgramBook.Match): Boolean = isTeam && match.rank != LiveProgramBook.Match.Rank.overview &&
+      games.getOrPut(listOfNotNull(match.program.name, match.program.episodeTitle).joinToString(": ")) {
+        LiveMatchup(listOfNotNull(match.program.name, match.program.episodeTitle).joinToString(": "), year = year) != null
       }
+    val room = intArrayOf(LiveSearchResults.limit, LiveSearchResults.limit)
+    val gameRoom = intArrayOf(LiveSearchResults.gameLimit, LiveSearchResults.gameLimit)
+    for ((_, versions, match) in sorted) {
+      val isLater = match.program.start > now
+      val part = if (isLater) 1 else 0
+      if (gameRoom[part] > 0 && isGame(match)) gameRoom[part]-- else if (room[part] > 0) room[part]-- else continue
+      (if (isLater) picks.later else picks.airing).add(versions to match)
     }
     return picks
   }
@@ -794,8 +853,9 @@ public class LiveSearchIndex internal constructor(
     const val pageSize = 500
     const val scheduleBatch = 40
 
-    /** How far ahead a search looks, in seconds. */
-    const val ahead = 24L * 3600
+    /** How far ahead a search looks: to the end of tomorrow. */
+    // 24 hours from the last time it loaded did not have tomorrow night's game yet.
+    fun end(now: Instant, zone: ZoneId = ZoneId.systemDefault()): Instant = now.atZone(zone).toLocalDate().plusDays(2).atStartOfDay(zone).toInstant()
 
     /** The guide on screen reads from the same server, so this leaves it room. */
     private const val requestLimit = 2
@@ -812,6 +872,8 @@ internal class LiveEventName(now: Instant) {
   /** 0 for one of these days or without a date, and `someDay` for a free slot. Null when the event is over. */
   fun days(until: String): Int? {
     if (isFree(until)) return someDay
+    // "End | Nets vs. Trail Blazers | 30-12-2026".
+    if (over.containsMatchIn(until)) return null
     val away = away(until) ?: return 0
     return if (away < 0) null else if (away <= 2) 0 else away
   }
@@ -849,6 +911,7 @@ internal class LiveEventName(now: Instant) {
     }
 
     private val noteStart = Regex("^(?:next (?:game|event|match)|upcoming) ?[:(\\-|]\\s*", RegexOption.IGNORE_CASE)
+    private val over = Regex("^end ?\\|", RegexOption.IGNORE_CASE)
     private val noEvent = Regex("\\bno (scheduled )?(event|game)", RegexOption.IGNORE_CASE)
     private val yearFirst = Regex("\\b(20[0-9]{2})-([0-9]{2})-([0-9]{2})\\b")
     private val dayFirst = Regex("\\b([0-9]{2})-([0-9]{2})-(20[0-9]{2})\\b")

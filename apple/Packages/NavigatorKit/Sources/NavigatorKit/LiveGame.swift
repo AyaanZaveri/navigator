@@ -22,15 +22,19 @@ public struct LiveGame: Hashable, Sendable {
     public let clock: String?
     /// The day of the feed, when it is not today.
     public let day: Date?
+    /// The same as a time of the viewer, when the feed says of which country its clock is: "7:00PM ET".
+    public let start: Date?
+    /// A guide says that it is no replay: "Los Angeles Lakers @ New Orleans Pelicans ᴸᶦᵛᵉ".
+    let isLive: Bool
     /// The middle of its program.
     let middle: Date?
     let matchup: LiveMatchup
 
-    init(_ matchup: LiveMatchup, channels: [LiveChannel], program: LiveProgram? = nil, clock: String? = nil, day: Date? = nil) {
+    init(_ matchup: LiveMatchup, channels: [LiveChannel], program: LiveProgram? = nil, clock: String? = nil, day: Date? = nil, start: Date? = nil, isLive: Bool = false) {
         title = matchup.title
         sides = [matchup.first, matchup.second].map { Side(name: $0.name, team: $0.team) }
         middle = program.map { $0.start.addingTimeInterval($0.end.timeIntervalSince($0.start) / 2) }
-        (self.matchup, self.channels, self.clock, self.day) = (matchup, channels, clock, day)
+        (self.matchup, self.channels, self.clock, self.day, self.start, self.isLive) = (matchup, channels, clock, day, start, isLive)
     }
 
     /// Whether a program on one of its channels is this game, and not the show before or after it.
@@ -62,7 +66,9 @@ extension LiveChannel {
         guard let game = name.firstRange(of: #/(?i) (?:vs?\.?|@|at) /#) else { return whole }
         let marks = name.ranges(of: /\s*\||:\s+/)
         guard let mark = marks.last(where: { $0.upperBound <= game.lowerBound }) else { return whole }
-        let feed = trimmed(name[..<mark.lowerBound])
+        var feed = trimmed(name[..<mark.lowerBound])
+        // "CA (TSN+ 029) | NCAA Men`s Basketball: Kansas State vs Baylor". the number says which feed it is, and the crests say the sport.
+        while let bar = feed.lastIndex(of: "|"), !feed[bar...].contains(where: \.isNumber), feed[..<bar].contains(where: \.isNumber) { feed = trimmed(feed[..<bar]) }
         // "Next | Wizards vs. Raptors | 30-12-2026 | ES: SOCCER PPV 8" has its own name at the end.
         guard feed.isEmpty || ["next", "live", "end"].contains(feed.lowercased()) else { return feed }
         guard let last = marks.last(where: { name[$0].contains("|") }), last.lowerBound > game.upperBound else { return whole }
@@ -107,17 +113,21 @@ extension LiveSearchResults {
                 if hit.isNamesake, hit.notice != nil { channels.append(Entry(hits: [LiveSearchHit(channel: hit.channel, isNamesake: true)], matchup: nil)) }
                 if let place = airing.firstIndex(where: { $0.has(game, on: name, by: dates) }) { airing[place].add(hit, game); continue }
                 if let place = later.firstIndex(where: { $0.has(game, on: name, by: dates) }) { later[place].add(hit, game); continue }
-                let day = dates.date(in: name)
-                if let place = channels.firstIndex(where: { $0.has(game) && $0.day == day }) { channels[place].add(hit, game); continue }
-                channels.append(Entry(hits: [hit], matchup: game, day: day))
+                let day = dates.date(in: name), start = dates.start(in: name)
+                if let place = channels.firstIndex(where: { $0.has(game, on: day ?? dates.today, at: start, today: dates.today) }) { channels[place].add(hit, game); continue }
+                channels.append(Entry(hits: [hit], matchup: game, day: day, start: start))
                 continue
             }
             channels.append(Entry(hits: [hit], matchup: nil))
         }
         func rows(_ entries: [Entry]) -> [LiveSearchHit] {
-            let rows = entries.map { $0.row(query, now: now, home: home) }
+            let rows = entries.map { $0.row(query, dates, now: now, home: home) }
             // a game that only a description names has the word in its title now, so it is no longer among the last.
             return rows.filter { !$0.isMention } + rows.filter(\.isMention)
+        }
+        // one feed of a game can say when it started. four hours later the others are silent too.
+        channels.removeAll { entry in
+            entry.matchup != nil && entry.matchup?.sport != .cricket && entry.hits.contains { $0.airs == nil && dates.start(in: $0.channel.serverName).map { now.timeIntervalSince($0) > 4 * 3600 } == true }
         }
         var all = self
         (all.airing, all.later, all.channels) = (rows(airing), rows(later), rows(channels))
@@ -130,6 +140,8 @@ extension LiveSearchResults {
         var matchup: LiveMatchup?
         /// The day of a feed, in days since 1970. Nil for one that does not say.
         var day: Int?
+        /// When its first feed starts.
+        var start: Date?
 
         /// One more channel, and its name for the game when that one tells who the teams are.
         mutating func add(_ hit: LiveSearchHit, _ game: LiveMatchup) {
@@ -145,12 +157,20 @@ extension LiveSearchResults {
             return own.start < program.end && program.start < own.end
         }
 
+        /// The same game in two feeds.
+        // half past four in los angeles is the next day in london, so the date alone would make two rows of it.
+        func has(_ other: LiveMatchup, on day: Int, at start: Date?, today: Int) -> Bool {
+            guard has(other) else { return false }
+            if let own = self.start, let start { return abs(own.timeIntervalSince(start)) <= 4 * 3600 }
+            return (self.day ?? today) == day
+        }
+
         /// The game of a feed for one event.
         func has(_ other: LiveMatchup, on name: String, by dates: LiveEventName) -> Bool {
             has(other) && hits[0].program.map { dates.isNear(name, to: $0.start) } == true
         }
 
-        func row(_ query: LiveQuery?, now: Date, home: Locale) -> LiveSearchHit {
+        func row(_ query: LiveQuery?, _ dates: LiveEventName, now: Date, home: Locale) -> LiveSearchHit {
             guard let matchup else { return hits[0] }
             var channels: [(channel: LiveChannel, order: [Int])] = [], seen: Set<String> = []
             for hit in hits where seen.insert(hit.channel.identity).inserted {
@@ -163,12 +183,42 @@ extension LiveSearchResults {
                 channels.append((channel, [channel.hasFavorite ? 0 : 1, kind, channel.country(in: home) == nil ? 0 : 1, -(channel.bestFirst.first?.quality.rank ?? 0), channels.count]))
             }
             channels.sort { $0.order.lexicographicallyPrecedes($1.order) }
-            let game = LiveGame(matchup, channels: channels.map(\.channel), program: hits[0].program, clock: hits[0].program == nil ? matchup.clock : nil,
+            // most of those feeds stay empty, and "62 channels" would be 18 and 44 of one kind. a few are enough when there is nothing else.
+            let kinds = Dictionary(grouping: channels.filter { $0.order[0] == 1 && $0.order[1] == 2 }) { $0.channel.serverName.filter { !$0.isNumber } }.values.filter { $0.count > 3 }
+            let slots = Set(kinds.flatMap { $0.map(\.channel.identity) }), rest = channels.filter { !slots.contains($0.channel.identity) }
+            channels = rest.isEmpty ? Array(channels.prefix(3)) : rest
+            var first = hits[0]
+            first.program = first.program.map { program in
+                guard first.isLater, let start = start(of: program, by: dates) else { return program }
+                var moved = program
+                (moved.start, moved.end) = (start, program.end.addingTimeInterval(start.timeIntervalSince(program.start)))
+                return moved
+            }
+            let game = LiveGame(matchup, channels: channels.map(\.channel), program: first.program, clock: first.program == nil ? matchup.clock : nil,
                                 day: day.flatMap { day in
                                     let away = day - Int((now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: now))) / 86400)
                                     return away > 0 ? Calendar.current.date(byAdding: .day, value: away, to: now) : nil
-                                })
-            return hits[0].showing(game, isMention: hits.allSatisfy(\.isMention) && query?.fit(game.title) == nil)
+                                },
+                                start: first.program == nil ? start(of: nil, by: dates) : nil,
+                                isLive: hits.contains { $0.program?.name.contains(/(?i)ᴸᶦᵛᵉ|\blive\b/) == true })
+            return first.showing(game, isMention: hits.allSatisfy(\.isMention) && query?.fit(game.title) == nil)
+        }
+
+        /// When the game starts, as most of its channels say. Nil when that is what the program says too.
+        // a guide can have the wrong time zone, and then the viewer comes an hour late. a show before the game is a smaller difference.
+        private func start(of program: LiveProgram?, by dates: LiveEventName) -> Date? {
+            var feeds: Set<String> = [], votes: [Date: Int] = [:]
+            for hit in hits {
+                if let own = hit.program?.start { votes[own, default: 0] += 1; continue }
+                let name = hit.notice ?? hit.channel.serverName
+                if feeds.insert(name).inserted, let start = dates.start(in: name) { votes[start, default: 0] += 1 }
+            }
+            if let program {
+                let own = votes[program.start] ?? 0
+                votes = votes.filter { $0.value > own && abs($0.key.timeIntervalSince(program.start)) >= 1800 }
+            }
+            // one against one: who comes early misses nothing.
+            return votes.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
         }
     }
 
@@ -188,9 +238,37 @@ extension LiveEventName {
     /// Whether a feed's name has the time of a program that starts then. A name without a day counts.
     // the name has the clock of America or of Europe and does not say which, and a program can start before its game.
     func isNear(_ name: String, to start: Date) -> Bool {
+        if let own = self.start(in: name) { return abs(own.timeIntervalSince(start)) <= 4 * 3600 }
         guard let day = date(in: name) else { return true }
         let first = Double(day) * 86400, hour = name.firstMatch(of: /20\d\d-\d\d-\d\d (\d\d):/).flatMap { Double($0.1) }
         let times = hour.map { first + $0 * 3600...first + $0 * 3600 } ?? first...first + 86400
         return times.overlaps(start.timeIntervalSince1970 - 10 * 3600...start.timeIntervalSince1970 + 4 * 3600)
+    }
+
+    /// When a feed starts, if its name says of which country its clock is: "Dec 30 7:00PM ET", "// UK Wed 30 Dec 8:13pm // ET Wed 30 Dec 3:13pm",
+    /// "US (ESPN+ 306) | Baylor vs. Missouri (2026-12-31 19:30:00)".
+    // on a phone in Los Angeles, "7:00pm" for a game at four is worse than no time at all.
+    func start(in name: String) -> Date? {
+        let day: Int?, zone: String, hour: Substring, minute: Substring?, half: Substring
+        if let found = name.firstMatch(of: /(?i)\/\/ ?(UK|ET) [a-z]{3} (\d{1,2} [a-z]{3})[a-z]* (\d{1,2})(?::(\d\d))? ?([ap])m/) {
+            (day, zone, hour, minute, half) = (date(in: String(found.2)), found.1.uppercased(), found.3, found.4, found.5)
+        } else if let found = name.firstMatch(of: /(?i)\b(\d{1,2})(?::(\d\d))?(?::\d\d)? ?([ap])m \(?(ET|EST|EDT|CT|CST|CDT|MT|MST|PT|PST|PDT|UK|GMT|BST|UTC|CET|CEST)\b/) {
+            (day, zone, hour, minute, half) = (date(in: name) ?? today, found.4.uppercased(), found.1, found.2, found.3)
+        } else if let found = name.firstMatch(of: /^\W*(USA?|CA|UK)\b.*20\d\d-\d\d-\d\d (\d\d):(\d\d):\d\d/), let whole = Int(found.2), whole < 24 {
+            // the feeds of one country have its clock. canada's sports channels go by toronto's.
+            (day, zone, hour, minute, half) = (date(in: name), found.1 == "UK" ? "UK" : "ET", "\((whole + 11) % 12 + 1)", found.3, whole < 12 ? "a" : "p")
+        } else {
+            return nil
+        }
+        let place = switch zone {
+        case "UK", "BST": "Europe/London"
+        case "GMT", "UTC": "GMT"
+        case "CET", "CEST": "Europe/Paris"
+        default: ["E": "America/New_York", "C": "America/Chicago", "M": "America/Denver"][zone.prefix(1)] ?? "America/Los_Angeles"
+        }
+        guard let day, let hour = Int(hour), (1...12).contains(hour), let zone = TimeZone(identifier: place) else { return nil }
+        let hours = hour % 12 + (half.lowercased() == "p" ? 12 : 0)
+        let there = Date(timeIntervalSince1970: Double(day * 86400 + hours * 3600 + (minute.flatMap { Int($0) } ?? 0) * 60))
+        return there.addingTimeInterval(-Double(zone.secondsFromGMT(for: there)))
     }
 }

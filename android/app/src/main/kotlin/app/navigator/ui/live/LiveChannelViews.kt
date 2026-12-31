@@ -342,8 +342,8 @@ internal fun LiveSearchRow(
   val gamePlace = channel.gamePlace()
   val detail = when {
     program == null -> {
-      // the provider's own words for the time, since its clock is of another country.
-      val start = listOfNotNull(game?.day?.let(time::day), game?.clock).joinToString(" ").ifEmpty { null }
+      // the provider's own words for the time when it does not say of which country its clock is.
+      val start = game?.start?.let(time::start) ?: listOfNotNull(game?.day?.let(time::day), game?.clock).joinToString(" ").ifEmpty { null }
       listOfNotNull(start, gamePlace ?: event?.feed).joinToString(" · ").ifEmpty { null }
     }
     hit.isIdle -> program.name
@@ -351,7 +351,7 @@ internal fun LiveSearchRow(
       val on = if (hit.isLater) time.start(program) else stringResource(R.string.search_live_until, time.clock(program.end))
       // a game on one channel names it, with its country beside another of that name.
       val source = when {
-        game?.isOnSeveral == true -> gamePlace ?: place
+        game != null && (game.isOnSeveral || !isNameShared) -> gamePlace ?: place
         hit.program == null && game == null -> program.name
         else -> place
       }

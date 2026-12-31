@@ -124,7 +124,8 @@ class MetadataDataTests {
 
   @Test
   fun `titles one letter off go last`() {
-    fun titles(vararg names: String) = names.map { CatalogEntry(CatalogTitle(id = it, kind = CatalogKind.movie, name = it)) }
+    fun titles(vararg names: String, poster: String? = "https://example.com/p.jpg", year: Int? = 2020) =
+      names.map { CatalogEntry(CatalogTitle(id = it, kind = CatalogKind.movie, name = it, poster = poster, year = year)) }
     fun order(term: String, vararg names: String) = SearchResults(term = term, movies = titles(*names)).all.map { it.title.name }
     assertEquals(
       listOf("Winning Time: The Rise of the Lakers Dynasty", "Access Sportsnet: Los Angeles", "Laker Girls", "Takers", "The Lakes"),
@@ -139,6 +140,8 @@ class MetadataDataTests {
     assertTrue(SearchResults(term = "dune part two", movies = titles("Dune: Part Two")).hasNamesake)
     assertFalse(SearchResults(term = "dune", movies = titles("Dune: Part Two")).hasNamesake)
     assertFalse(SearchResults(term = "").hasNamesake)
+    // a film that nobody has a poster or a year of does not move tonight's game down.
+    assertFalse(SearchResults(term = "red wings", movies = titles("Red Wings", poster = null) + titles("Red Wings", year = null)).hasNamesake)
   }
 
   @Test
