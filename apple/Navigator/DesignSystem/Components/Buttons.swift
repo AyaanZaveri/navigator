@@ -488,6 +488,14 @@ private struct CardPressBody<Label: View>: View {
     }
 }
 
+/// A text action's press: it dims, as the synopsis "More" does, since a
+/// scale on bare text reads as a jitter.
+struct HeaderActionPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 extension EnvironmentValues {
     /// Runs when a card button is pressed down, before the tap ends, so the
     /// page it opens can start loading (`TitlePrefetch`).

@@ -463,6 +463,8 @@ public struct ChannelQuality: Hashable, Sendable {
     /// Nil when the name does not say, which is usually HD.
     public private(set) var size: Size?
 
+    init(size: Size? = nil) { self.size = size }
+
     public var label: String? {
         switch size {
         case .standard: "SD"

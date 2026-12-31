@@ -1,7 +1,6 @@
 package app.navigator.ui.search
 
 import app.navigator.core.InMemorySettingsStore
-import app.navigator.core.LiveChannel
 import app.navigator.core.LiveChannelGroup
 import app.navigator.core.LiveChannelPage
 import app.navigator.core.LiveProgram
@@ -130,28 +129,20 @@ class SearchModelTest {
   }
 
   @Test
-  fun `channels search once for the last term, and not without live TV`() = runTest {
+  fun `live TV is searched with each term, and not without live TV`() = runTest {
     val live = LiveTVModel(source = EmptyLiveTV(), accountKey = "test", defaults = InMemorySettingsStore(), scope = backgroundScope)
     val asked = mutableListOf<String>()
-    val model = SearchModel(
-      scope = backgroundScope,
-      search = {},
-      discover = {},
-      findChannels = { request, publish ->
-        asked += request.term
-        publish(listOf(LiveChannel(id = request.term, name = request.term)))
-      },
-    )
-    model.searchChannels(ChannelRequest("t", live))
-    advanceTimeBy(100)
-    model.searchChannels(ChannelRequest("tsn", live))
-    advanceTimeBy(400)
-    assertEquals(listOf("tsn"), asked)
-    assertEquals(listOf("tsn"), model.channels.value.map { it.id })
-    model.searchChannels(ChannelRequest("tsn", live = null))
+    val model = SearchModel(scope = backgroundScope, search = {}, discover = {}, searchLiveTV = { _, term -> asked += term })
+    model.searchLive(LiveSearchRequest("t", live))
     runCurrent()
-    assertTrue(model.channels.value.isEmpty())
-    assertEquals(listOf("tsn"), asked)
+    model.searchLive(LiveSearchRequest("tsn", live))
+    runCurrent()
+    // the store waits before it asks the server, so there is no wait here.
+    assertEquals(listOf("t", "tsn"), asked)
+    model.searchLive(LiveSearchRequest("tsn", live))
+    model.searchLive(LiveSearchRequest("tsn", live = null))
+    runCurrent()
+    assertEquals(listOf("t", "tsn"), asked)
   }
 }
 

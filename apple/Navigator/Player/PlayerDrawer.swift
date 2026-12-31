@@ -514,8 +514,8 @@ struct DrawerRow: View {
         #if os(iOS)
         case .channel(let channel):
             // the guide's tile in the guide's shape, with the chapter frame's corner.
-            LiveChannelLogo(channel: channel, size: CGSize(width: sizes.channelLogoWidth, height: sizes.channelLogoHeight),
-                            cornerRadius: pictureRadius, hasEdge: false)
+            LiveRowPicture(channel: channel, size: CGSize(width: sizes.channelLogoWidth, height: sizes.channelLogoHeight),
+                           cornerRadius: pictureRadius, hasEdge: false)
         #endif
         }
     }

@@ -2,14 +2,18 @@ package app.navigator.ui.live
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -35,6 +39,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,17 +58,18 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveSearchHit
 import app.navigator.core.LiveTVModel
 import app.navigator.core.LogoTile
 import app.navigator.core.Lucide
 import app.navigator.core.runCatchingCancellable
+import app.navigator.core.station
 import app.navigator.core.tileKey
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.navigation.LocalAppRouter
-import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
@@ -275,9 +281,10 @@ internal fun LiveChannelMenu(
   val live by LocalAppContainer.current.appModel.liveTV.collectAsStateWithLifecycle()
   val favorites = live?.favorites?.collectAsStateWithLifecycle()?.value.orEmpty()
   // the row stands for all its copies, so the favorite is by what the channel is.
-  val favorite = if (live != null) favorites.any { it.identity == channel.identity } else channel.hasFavorite
+  val station = channel.station
+  val favorite = if (live != null) favorites.any { it.identity == station.identity } else channel.hasFavorite
   MenuItem(
-    stringResource(R.string.live_watch),
+    stringResource(if (channel.game == null) R.string.live_watch else R.string.live_watch_game),
     icon = Lucide.play,
     onClick = { actions.watch(channel, lineup()) },
     modifier = Modifier.testTag("live-menu-watch"),
@@ -290,59 +297,140 @@ internal fun LiveChannelMenu(
       modifier = Modifier.testTag("live-menu-info"),
     )
   }
+  // a favorite is a channel, and a game on several does not say which.
+  if (channel.game?.isOnSeveral == true) return
   MenuItem(
     stringResource(if (favorite) R.string.live_remove_favorite else R.string.live_add_favorite),
     icon = Lucide.heart,
-    onClick = { actions.setFavorite(!favorite, channel) },
+    onClick = { actions.setFavorite(!favorite, station) },
     modifier = Modifier.testTag("live-menu-favorite"),
   )
 }
 
-/** A channel as a rail card on Home and in Search: its logo, its name and what is on now. */
+// parity: search.live-tv
+/**
+ * A channel or a program in Search: the logo, the name that fits the search,
+ * and under it when it is on and where. A later program opens its sheet, one
+ * that is on plays.
+ */
+// a viewer types the name of a game or a show, so that name leads. the guide leads with the channel, because there it stays in place.
 @Composable
-fun LiveChannelCard(
-  channel: LiveChannel,
-  width: Dp,
+internal fun LiveSearchRow(
+  hit: LiveSearchHit,
+  /** Another result has the same channel name, so this one says where its channel is from. */
+  isNameShared: Boolean,
   /** The channels beside it, for channel up and down in the player. */
   lineup: List<LiveChannel>,
   actions: LiveChannelActions,
+  showInfo: (LiveProgramInfo) -> Unit,
   modifier: Modifier = Modifier,
   onOpen: () -> Unit = {},
 ) {
   val palette = NavigatorTheme.palette
-  val spoken = listOfNotNull(channel.name, channel.current?.name).joinToString()
-  Column(
+  val haptics = LocalHaptics.current
+  val time = rememberLiveTime()
+  val channel = hit.channel
+  val program = hit.program ?: channel.current
+  // what the feed of one event shows is only in its name.
+  val event = if (program == null) channel.event else null
+  val place = if (isNameShared) channel.nameWithCountry else channel.name
+  val name = hit.title ?: event?.name ?: place
+  // "On until 4:45 PM · beIN SPORTS 1", and "9:00 PM · beIN SPORTS 1" for a later program. the time is first, so it is
+  // never what a long name cuts off, and the rows can be compared down one edge.
+  // parity: search.live-games
+  val game = channel.game
+  val gamePlace = channel.gamePlace()
+  val detail = when {
+    program == null -> {
+      // the provider's own words for the time when it does not say of which country its clock is.
+      val start = game?.start?.let(time::start) ?: listOfNotNull(game?.day?.let(time::day), game?.clock).joinToString(" ").ifEmpty { null }
+      listOfNotNull(start, gamePlace ?: event?.feed).joinToString(" · ").ifEmpty { null }
+    }
+    hit.isIdle -> program.name
+    else -> {
+      val on = if (hit.isLater) time.start(program) else stringResource(R.string.search_live_until, time.clock(program.end))
+      // a game on one channel names it, with its country beside another of that name.
+      val source = when {
+        game != null && (game.isOnSeveral || !isNameShared) -> gamePlace ?: place
+        hit.program == null && game == null -> program.name
+        else -> place
+      }
+      "$on · $source"
+    }
+  }
+  val info = program?.let { { showInfo(LiveProgramInfo(channel, it, lineup)) } }
+  val spoken = listOfNotNull(name, detail).joinToString()
+  Row(
     modifier
-      .width(width)
+      .fillMaxWidth()
       .cardMenuButton(
         onClick = {
           onOpen()
-          actions.watch(channel, lineup)
+          if (hit.isLater && info != null) {
+            haptics.play(HapticFeedback.selection)
+            info()
+          } else {
+            actions.watch(channel, lineup)
+          }
         },
-        label = channel.name,
-        onClickLabel = stringResource(R.string.live_watch),
+        label = name,
+        onClickLabel = stringResource(
+          when {
+            hit.isLater -> R.string.live_program_info
+            game != null -> R.string.live_watch_game
+            else -> R.string.live_watch
+          },
+        ),
         onLongClickLabel = stringResource(R.string.live_channel_options),
         holdScale = CardMenuDefaults.wideHoldScale,
-        menu = { LiveChannelMenu(channel, actions, { lineup }) },
+        menu = { LiveChannelMenu(channel, actions, { lineup }, info) },
       )
       .semantics { contentDescription = spoken }
-      .testTag("live-card-${channel.id}"),
-    verticalArrangement = Arrangement.spacedBy(Spacing.s),
+      .testTag("live-result-${channel.id}"),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    LiveChannelLogo(channel, DpSize(width, (width.value * 9 / 16).roundToInt().dp))
-    Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-      Text(channel.name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      // a space holds the line, so cards with and without a program line up.
-      Text(
-        channel.current?.name ?: " ",
-        style = TypeRole.cardSubtitle.style,
-        color = palette.mutedForeground,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
+    LiveRowPicture(channel, liveSearchTile)
+    Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+      Text(name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      if (detail != null) {
+        Text(
+          detail,
+          style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"),
+          color = palette.mutedForeground,
+          // a channel's own name is short, so what is on there has room for two lines. and large text must not hide how
+          // many channels have a game.
+          maxLines = if (hit.program == null || game != null) 2 else 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
     }
   }
 }
 
-/** Two and a bit on a phone, so the rail shows that it scrolls. */
-fun liveChannelCardWidth(metrics: LayoutMetrics): Dp = if (metrics.isRoomy) 200.dp else 156.dp
+/** Holds the place of a [LiveSearchRow] that is on its way. */
+@Composable
+internal fun LiveSearchRowSkeleton(modifier: Modifier = Modifier) {
+  val color = NavigatorTheme.palette.skeleton
+  val density = LocalDensity.current
+  // the row's own line heights, so the bars grow with the text size.
+  val title = with(density) { TypeRole.cardTitle.style.lineHeight.toDp() }
+  val line = with(density) { TypeRole.footnote.style.lineHeight.toDp() }
+  Row(
+    modifier.fillMaxWidth().clearAndSetSemantics { },
+    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(Modifier.size(liveSearchTile).background(color, RoundedCornerShape(Radius.large)))
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+      Box(Modifier.height(title), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.size(160.dp, 12.dp).background(color, CircleShape))
+      }
+      Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.size(112.dp, 10.dp).background(color, CircleShape))
+      }
+    }
+  }
+}
+
+private val liveSearchTile = DpSize(112.dp, 63.dp)

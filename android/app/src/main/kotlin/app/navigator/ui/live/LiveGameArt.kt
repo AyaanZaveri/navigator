@@ -1,0 +1,241 @@
+package app.navigator.ui.live
+
+import android.util.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.navigator.R
+import app.navigator.core.LiveChannel
+import app.navigator.core.MatchupGround
+import app.navigator.core.MatchupTile
+import app.navigator.core.feedName
+import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorFace
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
+import app.navigator.ui.theme.SunghyunSans
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+// parity: search.live-games
+/** The picture of a row: a game's own art, or the channel's logo. */
+@Composable
+internal fun LiveRowPicture(
+  channel: LiveChannel,
+  size: DpSize,
+  modifier: Modifier = Modifier,
+  cornerRadius: Dp = Radius.large,
+  hasEdge: Boolean = true,
+) {
+  // two sides without colors, such as two fighters, keep the logo of the channel that shows them.
+  val tile = remember(channel.game) { channel.game?.let { MatchupTile(it) } }
+  if (tile != null) {
+    LiveGameArt(tile, size, modifier, cornerRadius = cornerRadius, hasEdge = hasEdge)
+  } else {
+    LiveChannelLogo(channel, size, modifier, cornerRadius, hasEdge)
+  }
+}
+
+/** Where a game is: "7 channels", or the one channel that has it. Null without a game. */
+@Composable
+internal fun LiveChannel.gamePlace(): String? {
+  val game = game ?: return null
+  return if (game.isOnSeveral) pluralStringResource(R.plurals.live_game_channels, game.channels.size, game.channels.size) else feedName
+}
+
+/** Two teams' crests on their colors, which flow around each other ([LiveGameDrawing]). Decorative: the control around it names the game. */
+@Composable
+internal fun LiveGameArt(
+  tile: MatchupTile,
+  size: DpSize,
+  modifier: Modifier = Modifier,
+  shape: MatchupGround.Shape = MatchupGround.Shape.Tile,
+  cornerRadius: Dp = Radius.large,
+  hasEdge: Boolean = true,
+) {
+  val density = LocalDensity.current
+  val isSheet = shape == MatchupGround.Shape.Sheet
+  // a tile is a picture of its own, as a poster is, so it is the same in light mode. only the sheet's art is a part of the page behind it.
+  val isDark = !isSheet || NavigatorTheme.isDark
+  val key = with(density) {
+    LiveGameArtStore.Key(
+      LiveGameArtStore.Ground(tile, shape, isDark), size.width.roundToPx(), size.height.roundToPx(),
+      grain = if (isSheet) (this.density * 0.67f).roundToInt().coerceAtLeast(1) else 1,
+    )
+  }
+  val state = rememberLiveGameArt(key)
+  // the colors need nothing from the web, so they are there with the row's text.
+  val ground = remember(key.ground) { LiveGameArtStore.ground(key.ground) }
+  val corners = RoundedCornerShape(cornerRadius)
+  // a scoreboard has the first side on the left in every language.
+  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Box(
+      modifier
+        .size(size)
+        .clip(corners)
+        // a sheet's colors are half clear, so the two pictures would add up. each gives way to the other, and the sum stays the same.
+        .then(if (isSheet) Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen) else Modifier)
+        .drawBehind {
+          val art = state.art
+          val alpha = if (art == null) 0f else state.reveal.value
+          val room = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())
+          if (alpha < 1f) drawImage(ground, dstSize = room, alpha = if (isSheet) 1f - alpha else 1f)
+          art?.let { drawImage(it.image, alpha = alpha, blendMode = if (isSheet) BlendMode.Plus else BlendMode.SrcOver) }
+        }
+        .then(if (hasEdge) Modifier.border(1.dp, liveChannelLogoEdge, corners) else Modifier)
+        .clearAndSetSemantics { },
+    ) {
+      state.art?.missing?.forEachIndexed { side, isMissing ->
+        if (isMissing) Code(if (side == 0) tile.leading else tile.trailing, LiveGameDrawing.spot(side, shape, size.width.value, size.height.value), state)
+      }
+    }
+  }
+}
+
+/** The letters of a side without its crest. */
+@Composable
+private fun Code(half: MatchupTile.Half, spot: LiveGameDrawing.Spot, state: LiveGameArtState) {
+  // the size of the letters comes from the tile, as in a logo: the row's text says the names and grows with the viewer's text size.
+  val density = LocalDensity.current
+  val letters = with(density) { (spot.tall * 0.5f).dp.toSp() }
+  // white letters can reach into the yellow between the two sides.
+  val shadow = if (half.ink.red < 128) null else with(density) {
+    Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, (spot.tall * 0.02f).dp.toPx()), (spot.tall * 0.1f).dp.toPx())
+  }
+  val room = (spot.tall * 1.4f).dp
+  Box(Modifier.offset(spot.x.dp - room / 2, spot.y.dp - room / 2).size(room).graphicsLayer { alpha = state.reveal.value }, contentAlignment = Alignment.Center) {
+    Text(
+      half.code,
+      style = TextStyle(fontFamily = SunghyunSans, fontWeight = NavigatorFace.bold.weight, fontSize = letters, shadow = shadow),
+      color = half.ink.toColor(), maxLines = 1, softWrap = false,
+    )
+  }
+}
+
+@Stable
+private class LiveGameArtState(cached: LiveGameArtStore.Art?) {
+  var art by mutableStateOf(cached)
+  val reveal = Animatable(1f)
+}
+
+@Composable
+private fun rememberLiveGameArt(key: LiveGameArtStore.Key): LiveGameArtState {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  // a row that is used again for another game must not show the last one.
+  val state = remember(key) { LiveGameArtState(LiveGameArtStore.cached(key)) }
+  LaunchedEffect(state) {
+    if (state.art != null) return@LaunchedEffect
+    // the codes stand in after the first try, as a channel's name does for its logo.
+    for (wait in longArrayOf(4_000, 15_000, 0)) {
+      val art = LiveGameArtStore.art(key)
+      if (art.isWhole || state.art == null) {
+        if (!reduceMotion) state.reveal.snapTo(0f)
+        state.art = art
+        if (!reduceMotion) state.reveal.animateTo(1f, Motion.revealTile())
+      }
+      if (art.isWhole || wait == 0L) return@LaunchedEffect
+      delay(wait)
+    }
+  }
+  return state
+}
+
+/**
+ * Draws the art of each game once for each size and keeps it in memory. The
+ * crests are in the disk cache with every other picture from the web.
+ */
+internal object LiveGameArtStore {
+  /** The colors without the crests. They are the same at every size. */
+  data class Ground(val tile: MatchupTile, val shape: MatchupGround.Shape, val isDark: Boolean)
+
+  data class Key(val ground: Ground, val width: Int, val height: Int, val grain: Int)
+
+  class Art(
+    val image: ImageBitmap,
+    /** The sides without a crest. */
+    val missing: List<Boolean>,
+  ) {
+    val isWhole: Boolean get() = true !in missing
+  }
+
+  private const val MEMORY = 24 shl 20
+
+  private val cache = object : LruCache<Key, Art>(MEMORY) {
+    override fun sizeOf(key: Key, value: Art): Int = key.width * key.height * 4
+  }
+  private val grounds = LruCache<Ground, ImageBitmap>(60)
+  private val inFlight = HashMap<Key, Deferred<Art>>()
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  fun cached(key: Key): Art? = cache.get(key)
+
+  // it is small and only a formula, so it is made at once, in the row's first frame.
+  fun ground(ground: Ground): ImageBitmap = grounds.get(ground)
+    ?: LiveGameDrawing.ground(MatchupGround(ground.tile, ground.shape, ground.isDark)).asImageBitmap().also { grounds.put(ground, it) }
+
+  /** Rows that ask for the same art share the work, on the main thread's own list. */
+  suspend fun art(key: Key): Art {
+    cached(key)?.let { return it }
+    val task = inFlight.getOrPut(key) { scope.async { make(key) } }
+    val art = task.await()
+    inFlight.remove(key)
+    // without a crest it is not kept, so the next look asks the web again.
+    if (art.isWhole) cache.put(key, art)
+    return art
+  }
+
+  private suspend fun make(key: Key): Art = coroutineScope {
+    val halves = listOf(key.ground.tile.leading, key.ground.tile.trailing)
+    // the decoded files do not stay: only the finished art is on screen.
+    val pictures = halves.map { half -> async { half.icon?.let { LiveLogoTiles.shared?.load(it) } } }.awaitAll()
+    withContext(Dispatchers.Default) {
+      val crests = pictures.map { it?.let(LiveGameDrawing.Crest::of) }
+      val (tile, shape, isDark) = key.ground
+      val image = LiveGameDrawing.image(tile, shape, isDark, crests, key.width.coerceAtLeast(1), key.height.coerceAtLeast(1), key.grain)
+      image.prepareToDraw()
+      Art(image.asImageBitmap(), missing = crests.map { it == null })
+    }
+  }
+}

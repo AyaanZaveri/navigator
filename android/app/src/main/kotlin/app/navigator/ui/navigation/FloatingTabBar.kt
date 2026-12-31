@@ -50,10 +50,15 @@ import androidx.compose.ui.unit.min
 import app.navigator.core.HapticFeedback
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.BlurTarget
+import app.navigator.ui.components.FlatSelectionPill
+import app.navigator.ui.components.GlassPillMotion
+import app.navigator.ui.components.GlassSelectionPill
 import app.navigator.ui.components.LocalGlassBackdrop
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.PILL_GROW_HEIGHT
 import app.navigator.ui.components.liquidGlass
 import app.navigator.ui.components.focusRing
+import app.navigator.ui.components.pillPlacement
 import app.navigator.ui.components.tabBarMaterial
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -166,7 +171,8 @@ fun FloatingTabBar(
   val shown = remember { Animatable(if (selectedIndex >= 0) 1f else 0f) }
   // where the page is recorded (android 13 and later), the pill lifts into a lens that bends the bar's glass
   // and the tabs; elsewhere the flat fill makes the same travel at its rest size.
-  val glass = LocalGlassBackdrop.current != null
+  val page = LocalGlassBackdrop.current
+  val glass = page != null
   val barGlass = rememberLayerBackdrop()
   val tabRow = rememberLayerBackdrop()
 
@@ -287,12 +293,13 @@ fun FloatingTabBar(
         }
       }
     }
-    if (glass && selectedIndex >= 0 && !pill.isFlat) {
+    if (page != null && selectedIndex >= 0 && !pill.isFlat) {
       GlassSelectionPill(
         motion = pill,
         fillColor = palette.tabBarIndicator,
         barGlass = barGlass,
         tabRow = tabRow,
+        page = page,
         modifier = Modifier
           .matchParentSize()
           .pillPlacement(center = { pillCenter(pill.position) + Offset(padPx, padPx) }, size = { pill.liveSize(restSize, liftedSize) }),

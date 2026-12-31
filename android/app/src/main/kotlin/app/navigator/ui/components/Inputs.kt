@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.navigator.ui.theme.ControlMetrics
@@ -105,7 +106,7 @@ fun NavigatorTextField(
   val shape = if (capsule) CircleShape else RoundedCornerShape(Radius.card)
   val red = if (palette.isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
   val textStyle = (if (capsule) TypeRole.body.size(17f) else TypeRole.body).style.copy(color = palette.foreground)
-  val minHeight = if (capsule) 52.dp else ControlMetrics.minHeight
+  val minHeight = if (capsule) ControlMetrics.fieldHeight else ControlMetrics.minHeight
   // a capsule is swift's glass field: no focus ring and no red outline, as an iOS search field. the caret
   // shows focus, a red fill shows an error. with liquid glass on, the glass rim is its only edge; without
   // it, the hairline of swift's surface fallback, which an error's red fill replaces.
@@ -142,7 +143,7 @@ fun NavigatorTextField(
       leading?.invoke()
       Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
         if (state.text.isEmpty() && placeholder != null) {
-          Text(placeholder, style = textStyle, color = palette.mutedForeground, maxLines = 1)
+          Text(placeholder, style = textStyle, color = palette.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         field()
       }

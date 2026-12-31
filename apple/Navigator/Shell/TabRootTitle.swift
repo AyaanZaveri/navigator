@@ -6,16 +6,13 @@ import SwiftUI
 /// The selected tab names the page on iPad. Page actions sit beside the
 /// account pill when there is room on the trailing side of the tabs.
 /// A phone has its tabs at the bottom, so it keeps a visible heading in the
-/// navigation bar. The heading shrinks in place as the page scrolls.
+/// navigation bar, at the same size while the page scrolls.
 struct TabRootTitleModifier: ViewModifier {
     let title: String
-    /// Whether the content has scrolled away from the top.
-    let collapsed: Bool
     /// The page's leading gutter, which the title lines up with.
     let gutter: CGFloat
 
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -50,7 +47,6 @@ struct TabRootTitleModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: collapsed)
     }
 
     private var barTitle: some View {
@@ -60,40 +56,19 @@ struct TabRootTitleModifier: ViewModifier {
             .padding(.leading, min(gutter, max(0, gutter - TabRootBar.compactMargin)))
     }
 
-    /// The title at the leading edge: large at rest, the inline title's size
-    /// once scrolled. The two sizes cross-fade while each scales toward the
-    /// other from the leading edge, so the title reads as one word shrinking
-    /// in place.
+    /// The title at the leading edge. It keeps its size when the page
+    /// scrolls: the buttons beside it hold the row at 44 points, so a smaller
+    /// title would give the page no more room.
     private var label: some View {
-        ZStack(alignment: .leading) {
-            Text(title)
-                .navigatorFont(.largeTitle)
-                .lineLimit(1)
-                // the bar row does not grow, so the title shrinks rather than clips at large text sizes.
-                .minimumScaleFactor(0.7)
-                .opacity(collapsed ? 0 : 1)
-                .scaleEffect(collapsed ? Self.inlineScale : 1, anchor: .leading)
-                // a little blur on the size going away hides the moment both words show.
-                .blur(radius: collapsed ? Self.fadeBlur : 0)
-            Text(title)
-                .navigatorFont(.navigationTitle)
-                .lineLimit(1)
-                .opacity(collapsed ? 1 : 0)
-                .scaleEffect(collapsed ? 1 : 1 / Self.inlineScale, anchor: .leading)
-                .blur(radius: collapsed ? 0 : Self.fadeBlur)
-        }
-        .foregroundStyle(Palette.foreground)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        // one heading, whichever size shows.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isHeader)
+        Text(title)
+            .navigatorFont(.largeTitle)
+            .lineLimit(1)
+            // the bar row does not grow, so the title shrinks rather than clips at large text sizes.
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(Palette.foreground)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityAddTraits(.isHeader)
     }
-
-    /// The inline title's size over the large title's, so each size scales
-    /// to the other's.
-    private static let inlineScale = TypeRole.navigationTitle.size / TypeRole.largeTitle.size
-    private static let fadeBlur: CGFloat = 2
 }
 
 /// Where a tab root's bar puts its buttons. Home hides its bar and draws
@@ -238,30 +213,17 @@ enum TabBarRow {
     }
 }
 
-/// Reports from a tab root's scroll view whether it has left the top, for
-/// `TabRootTitleModifier` higher up.
-struct TabRootCollapsedKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
-    }
-}
-
 extension View {
-    /// Names a tab root. A phone also shows the title on the bar.
-    func tabRootTitle(_ title: String) -> some View {
-        modifier(TabRootTitleHost(title: title))
-    }
-
-    /// Tells the tab root title whether this scroll view has left the top.
-    func tabRootCollapses(_ collapsed: Bool) -> some View {
-        preference(key: TabRootCollapsedKey.self, value: collapsed)
+    /// Names a tab root. A phone also shows the title on the bar. `buttons`
+    /// is how many of its own the page puts beside the account pill on iPad.
+    func tabRootTitle(_ title: String, buttons: Int = 1) -> some View {
+        modifier(TabRootTitleHost(title: title, buttons: buttons))
     }
 }
 
 private struct TabRootTitleHost: ViewModifier {
     let title: String
-    @State private var collapsed = false
+    let buttons: Int
     @State private var width: CGFloat = 0
     // The five tabs measure 432 points at the default text size on iPadOS 27.
     // Reserve the full set even while the app checks for Live TV.
@@ -270,15 +232,14 @@ private struct TabRootTitleHost: ViewModifier {
     func body(content: Content) -> some View {
         // every tab root lays out with the poster grid's gutter.
         let gutter = PosterGridLayout(metrics: LayoutMetrics(size: CGSize(width: width, height: 0)), textScale: 1).gutter
-        // Allow for View options or Channel groups, Ask and Account, with
-        // one gap between the glass shapes and another next to the tabs.
+        // Allow for the page's buttons, Ask and Account, with a gap between
+        // the glass shapes and another next to the tabs.
         let tabWidth = 432 * max(1, tabScale)
         let room = (width - tabWidth) / 2 - gutter
-        let split = room < 3 * TabRootBar.rowHeight + 2 * Spacing.m
+        let split = room < CGFloat(buttons + 2) * TabRootBar.rowHeight + CGFloat(buttons + 1) * Spacing.m
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .onPreferenceChange(TabRootCollapsedKey.self) { collapsed = $0 }
-            .modifier(TabRootTitleModifier(title: title, collapsed: collapsed, gutter: gutter))
+            .modifier(TabRootTitleModifier(title: title, gutter: gutter))
             .modifier(TabBarRowEdge())
             // ipad: the page's buttons on the tab bar's row, on the grid's gutter, so the page has one edge.
             .tabBarRowControlsHost(top: TabBarRow.top, height: TabRootBar.rowHeight, gutter: gutter, split: split)

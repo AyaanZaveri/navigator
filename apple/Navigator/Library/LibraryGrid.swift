@@ -69,7 +69,6 @@ struct LibraryGrid: View {
         } action: { _, top in
             atTop = top
         }
-        .tabRootCollapses(!atTop)
         .background { LibraryTitlePrefetcher(model: model, scroll: scroll) }
         .onScrollPhaseChange { _, phase in
             // the anchor for rotation and resizing is where scrolling came to rest.

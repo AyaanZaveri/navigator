@@ -1,7 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
-// parity: search.titles
+// parity: search.titles, search.live-tv
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
@@ -19,8 +19,9 @@ struct SearchView: View {
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @FocusState private var editing: Bool
     #if os(iOS)
-    @State private var channels: [LiveChannel] = []
-    @State private var scrolled = false
+    @State private var info: LiveProgramInfo?
+    /// A search that came for its later programs.
+    @State private var laterFirst: String?
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
@@ -33,13 +34,7 @@ struct SearchView: View {
             let shown = phase(for: request)
             #if os(iOS)
             page(layout: layout, phase: shown, discoveryReady: finishedDiscovery?.revision == discovery.revision)
-                .onScrollGeometryChange(for: Bool.self) { geometry in
-                    geometry.contentOffset.y > -geometry.contentInsets.top + 1
-                } action: { _, away in
-                    scrolled = away
-                }
-                .tabRootCollapses(scrolled)
-                // the field and the chips stay put, as live tv's groups do, and
+                // the field and the filter stay put, as live tv's groups do, and
                 // the results scroll under them.
                 .modifier(PinnedOnTop { header(layout: layout, phase: shown) })
             #else
@@ -64,9 +59,22 @@ struct SearchView: View {
             if !Task.isCancelled { lastSearch = request }
         }
         #if os(iOS)
-        // its own task: channels must not wait for the catalogs, and a
-        // server without live tv is never asked.
-        .task(id: ChannelRequest(term: term, available: model.liveTV?.isAvailable == true)) { await searchChannels() }
+        // its own task: live tv must not wait for the catalogs, and a
+        // server without it is never asked.
+        .task(id: LiveSearchRequest(term: term, available: hasLiveTV)) {
+            guard hasLiveTV else { return }
+            // before the first letter, so the first letter has an answer.
+            await model.liveTV?.prepareSearch(opened: true)
+            await model.liveTV?.search(term)
+        }
+        .sheet(item: $info) { LiveProgramSheet(info: $0) }
+        .onChange(of: router.liveSearch, initial: true) { _, term in
+            guard let term else { return }
+            store.selectFilter(.live)
+            query = term
+            laterFirst = term
+            router.liveSearch = nil
+        }
         #endif
         .onChange(of: term) { scrollPosition.scrollTo(edge: .top) }
         .onChange(of: router.tab) { _, tab in
@@ -86,7 +94,7 @@ struct SearchView: View {
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The scrolling part of the page: a heading or the channels, then the grid.
+    /// The scrolling part of the page: a heading or live TV, then the grid.
     private func page(layout: SearchLayout, phase: SearchStore.Phase, discoveryReady: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.m) {
@@ -97,18 +105,23 @@ struct SearchView: View {
                         .accessibilityIdentifier("search-discovery-heading")
                 }
                 #if os(iOS)
-                channelResults(layout: layout)
+                if showsLiveOnly { liveResults(layout: layout) } else if livePlace == .first { liveRows(layout: layout) }
                 #endif
-                results(layout: layout, phase: phase, discoveryReady: discoveryReady)
-                    .task(id: cardTitles.map(\.id)) {
-                        // card art for the grid as results arrive, so cards draw composed.
-                        let client = model.metadataSettings.client
-                        await client.prefetchCardArtwork(cardTitles)
-                        guard !Task.isCancelled else { return }
-                        // the grid is one long row, so decode the first two screens.
-                        await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth,
-                                                 scale: displayScale, memory: 24, lookedUp: true)
-                    }
+                if !showsLiveOnly {
+                    results(layout: layout, phase: phase, discoveryReady: discoveryReady)
+                        .task(id: cardTitles.map(\.id)) {
+                            // card art for the grid as results arrive, so cards draw composed.
+                            let client = model.metadataSettings.client
+                            await client.prefetchCardArtwork(cardTitles)
+                            guard !Task.isCancelled else { return }
+                            // the grid is one long row, so decode the first two screens.
+                            await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth,
+                                                     scale: displayScale, memory: 24, lookedUp: true)
+                        }
+                    #if os(iOS)
+                    if livePlace == .last { liveRows(layout: layout).padding(.top, Spacing.xl) }
+                    #endif
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, layout.gutter)
@@ -136,13 +149,17 @@ struct SearchView: View {
 
     #if os(iOS)
     // parity: platform.page-headers
-    /// What stays over the results: the field and the type chips.
+    /// What stays over the results: the field and the type filter.
     private func header(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if layout.horizontalToolbar {
                 HStack(spacing: sizeClass == .regular ? layout.gap : Spacing.xl) {
                     field.frame(width: sizeClass == .regular ? layout.gridFieldWidth : layout.fieldWidth)
-                    typeChips(phase)
+                    if showsFilters(phase) {
+                        // side by side, two capsules of different heights look like a mistake.
+                        typeFilter(height: ControlMetrics.fieldHeight)
+                            .frame(width: sizeClass == .regular ? layout.gridFilterWidth : layout.filterWidth)
+                    }
                 }
                 .padding(.horizontal, layout.gutter)
                 .padding(.top, TabRootBar.contentGap(sizeClass))
@@ -152,11 +169,10 @@ struct SearchView: View {
                     .padding(.horizontal, layout.gutter)
                     .padding(.top, TabRootBar.contentGap(sizeClass))
                 if showsFilters(phase) {
-                    ScrollView(.horizontal) {
-                        typeChips(phase).padding(.horizontal, layout.gutter)
-                    }
-                    .filterChipRow()
-                    .padding(.top, Spacing.m)
+                    typeFilter()
+                        .frame(maxWidth: layout.fieldWidth)
+                        .padding(.horizontal, layout.gutter)
+                        .padding(.top, Spacing.m)
                 }
             }
         }
@@ -164,32 +180,14 @@ struct SearchView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The type filter in the chips every tab uses. While a search runs,
-    /// skeletons hold the row's place, so the grid does not drop when the
-    /// chips arrive.
-    @ViewBuilder private func typeChips(_ phase: SearchStore.Phase) -> some View {
-        if showsFilters(phase) {
-            let ready = hasFilters
-            HStack(spacing: Spacing.s) {
-                ForEach(SearchFilter.allCases, id: \.self) { filter in
-                    let (label, spoken) = filterNames(filter)
-                    if ready {
-                        FilterChip(selected: store.filter == filter, accessibilityLabel: spoken, identifier: "search-filter-\(filter.rawValue)",
-                                   compact: true) {
-                            // the chip animates itself; the grid swaps at once.
-                            withAnimation(nil) { selectFilter(filter) }
-                        } label: { ink in
-                            FilterChipText(title: label, ink: ink)
-                        }
-                    } else {
-                        FilterChipPlaceholder(title: label)
-                    }
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Result type")
-            .accessibilityIdentifier("search-filters")
-        }
+    /// The type filter. One of a few short choices is always on, so it is a
+    /// segmented control and not chips, and it is as wide as the field.
+    // it stays while a search runs, so nothing blinks from one letter to the next.
+    private func typeFilter(height: CGFloat = ControlMetrics.railHeight) -> some View {
+        SegmentedControl(title: "Result type", identifier: "search-filters", segments: filters.map { filter in
+            let (label, spoken) = filterNames(filter)
+            return .init(value: filter, label: label, spoken: spoken, identifier: "search-filter-\(filter.rawValue)")
+        }, selection: store.filter, height: height, select: selectFilter)
     }
     #else
     private func toolbar(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
@@ -197,7 +195,7 @@ struct SearchView: View {
             field.frame(width: layout.fieldWidth)
             if showsFilters(phase) {
                 HStack(spacing: Spacing.s) {
-                    ForEach(SearchFilter.allCases, id: \.self) { filter in
+                    ForEach(filters, id: \.self) { filter in
                         let (label, spoken) = filterNames(filter)
                         Button { selectFilter(filter) } label: { Text(label).navigatorFont(.control) }
                             .navigatorButton(store.filter == filter ? .secondary : .outline)
@@ -215,6 +213,8 @@ struct SearchView: View {
     }
     #endif
 
+    private var filters: [SearchFilter] { SearchFilter.allCases.filter { $0 != .live || hasLiveTV } }
+
     /// Whether the results on screen can be filtered.
     private var hasFilters: Bool {
         !term.isEmpty && store.results.term == term && [.results, .empty, .filteredEmpty].contains(store.phase)
@@ -224,21 +224,34 @@ struct SearchView: View {
 
     private var field: some View {
         SearchField(
-            title: hasLiveTV ? "Search movies, TV shows and channels" : "Search movies and TV shows",
-            prompt: hasLiveTV ? "Search titles and channels" : "Search titles",
+            title: hasLiveTV ? "Search movies, TV shows and live TV" : "Search movies and TV shows",
+            prompt: hasLiveTV ? "Search titles and live TV" : "Search titles",
             text: Binding(get: { query }, set: { query = String($0.prefix(300)) }),
             identifier: "search", focus: $editing
         )
     }
 
     /// A type's label, and what VoiceOver reads with its count.
+    // the counts are the last search's until this one has an answer.
     private func filterNames(_ filter: SearchFilter) -> (label: String, spoken: String) {
+        let (label, counted) = countedNames(filter)
+        return (label, hasFilters || (filter == .live && showsLiveOnly) ? counted : label)
+    }
+
+    private func countedNames(_ filter: SearchFilter) -> (label: String, spoken: String) {
         let label: String
         let count: Int
         switch filter {
         case .all: (label, count) = ("All", store.results.all.count)
         case .movie: (label, count) = ("Movies", store.results.movieCount)
         case .series: (label, count) = ("TV shows", store.results.seriesCount)
+        case .live:
+            #if os(iOS)
+            let count = live?.results.count ?? 0
+            #else
+            let count = 0
+            #endif
+            return ("Live TV", "Live TV, \(count) \(count == 1 ? "result" : "results")")
         }
         return (label, "\(label), \(count) \(count == 1 ? "title" : "titles")")
     }
@@ -246,6 +259,9 @@ struct SearchView: View {
     private func selectFilter(_ filter: SearchFilter) {
         guard filter != store.filter else { return }
         store.selectFilter(filter)
+        #if os(iOS)
+        laterFirst = nil
+        #endif
         scrollPosition.scrollTo(edge: .top)
     }
 
@@ -287,8 +303,8 @@ struct SearchView: View {
         case .loading:
             skeletons(layout: layout, label: "Searching titles", identifier: "search-loading")
         case .failed, .filteredEmpty, .empty:
-            // the channels above are an answer; "No titles found" under them reads as a failure.
-            if phase != .empty || !showsChannels { emptyState(phase) }
+            // live tv above is an answer; "No titles found" under it reads as a failure.
+            if phase != .empty || livePlace == .none { emptyState(phase) }
         }
     }
 
@@ -300,44 +316,137 @@ struct SearchView: View {
         #endif
     }
 
-    private var showsChannels: Bool {
+    /// Only channels and programs: the Live TV filter is on.
+    private var showsLiveOnly: Bool { !term.isEmpty && hasLiveTV && store.filter == .live }
+
+    private enum LivePlace { case none, first, last }
+
+    /// Where live TV's rows are beside the titles.
+    private var livePlace: LivePlace {
         #if os(iOS)
-        !term.isEmpty && !channels.isEmpty && store.filter == .all
+        guard !term.isEmpty, store.filter == .all, let live else { return .none }
+        if live.isWaiting(for: term) { return .first }
+        guard !live.results.isEmpty else { return .none }
+        if store.phase == .empty { return .first }
+        // rows that came late would push the titles down, and a word in a description is a weak answer. both wait in
+        // the filter, unless there are no titles.
+        guard live.results.hasNames, !live.isLate else { return .none }
+        if live.results.isOnNow || store.phase == .failed { return .first }
+        // nothing is on yet, so a film of that name leads. which it is shows when the titles are here, and they come together.
+        guard store.results.term == term, store.phase != .loading else { return .none }
+        return store.results.hasNamesake ? .last : .first
         #else
-        false
+        return .none
         #endif
     }
 
     #if os(iOS)
-    /// Channels in a rail over the titles: one row, however many match, so
-    /// the titles stay on the first screen.
-    @ViewBuilder private func channelResults(layout: SearchLayout) -> some View {
-        if showsChannels {
-            MediaSection(title: "Channels", id: "search-channels", metrics: layout.metrics, items: channels, gutter: layout.gutter) { channel in
-                LiveChannelCard(channel: channel, width: LiveChannelCard.width(layout.metrics), lineup: channels, onOpen: { editing = false })
+    private var live: LiveSearchStore? { hasLiveTV ? model.liveTV?.finder : nil }
+
+    /// The best of live TV beside the titles: a few rows, however many match, so the titles stay on the first screen.
+    @ViewBuilder private func liveRows(layout: SearchLayout) -> some View {
+        if let live {
+            let isWaiting = live.isWaiting(for: term), hits = live.results.best(layout.liveRows), count = live.results.count
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                HStack(spacing: Spacing.m) {
+                    SectionHeader(title: "Live TV", metrics: layout.metrics)
+                    Spacer(minLength: 0)
+                    if !isWaiting, count > hits.count { showAllLive(count) }
+                }
+                if isWaiting {
+                    liveGrid(SkeletonSlot.some(layout.liveRows), layout: layout) { _ in LiveSearchRowSkeleton() }
+                        .allowsHitTesting(false)
+                } else {
+                    let lineup = lineup(hits), names = live.results.sharedNames
+                    liveGrid(hits, layout: layout) { row($0, names: names, lineup: lineup) }
+                }
             }
-            // the rail runs to the screen edges and brings its own gutter.
-            .padding(.horizontal, -layout.gutter)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(isWaiting ? "search-live-loading" : "search-live")
             .padding(.bottom, Spacing.m)
-            if phaseHasTitles {
-                Text("Titles")
-                    .navigatorFont(.sectionTitle)
-                    .accessibilityAddTraits(.isHeader)
+            if phaseHasTitles, livePlace == .first {
+                SectionHeader(title: "Titles", metrics: layout.metrics)
             }
         }
     }
 
+    /// Opens the Live TV filter.
+    private func showAllLive(_ count: Int) -> some View {
+        Button {
+            haptics.play(.selection)
+            editing = false
+            selectFilter(.live)
+        } label: {
+            HStack(spacing: Spacing.xxs) {
+                Text("Show all \(count)").monospacedDigit()
+                LucideIcon(.chevronRight, size: 16, strokeWidth: 2)
+            }
+            .navigatorFont(.control)
+            .foregroundStyle(Palette.mutedForeground)
+            .fixedSize()
+            .frame(minHeight: ControlMetrics.minHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HeaderActionPressStyle())
+        // a full touch target in a header that is only as high as its text.
+        .padding(.vertical, -Spacing.m)
+        .accessibilityLabel("Show all \(count) live TV results")
+        .accessibilityIdentifier("search-live-all")
+    }
+
     private var phaseHasTitles: Bool { store.results.term != term || store.phase == .results || store.phase == .loading }
 
-    private func searchChannels() async {
-        guard !term.isEmpty, hasLiveTV, let live = model.liveTV else { channels = []; return }
-        guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-        let found = (try? await live.search(term)) ?? []
-        guard !Task.isCancelled else { return }
-        channels = found
-        // the names show first; what is on fills in under them.
-        let current = await live.withCurrentPrograms(found)
-        if !Task.isCancelled { channels = current }
+    /// Everything live TV has for the search, in the parts a viewer thinks in.
+    @ViewBuilder private func liveResults(layout: SearchLayout) -> some View {
+        if let live {
+            if live.isWaiting(for: term) {
+                liveGrid(SkeletonSlot.some(12), layout: layout) { _ in LiveSearchRowSkeleton() }
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Searching live TV")
+                    .accessibilityIdentifier("search-loading-live")
+            } else if live.results.isEmpty {
+                emptyState(title: "Nothing on live TV", hint: "Try a channel, a show or a team.", showsAll: true)
+            } else {
+                let names = live.results.sharedNames, startsWithPrograms = live.results.startsWithPrograms
+                VStack(alignment: .leading, spacing: Spacing.xxl) {
+                    if laterFirst == term { liveSection("Later", live.results.timetable, names: names, layout: layout) }
+                    // the part that leads the rows beside the titles leads here too.
+                    if startsWithPrograms { liveSection("On now", live.results.airing, names: names, layout: layout) }
+                    liveSection("Channels", live.results.channels, names: names, layout: layout)
+                    if !startsWithPrograms { liveSection("On now", live.results.airing, names: names, layout: layout) }
+                    if laterFirst != term { liveSection("Later", live.results.timetable, names: names, layout: layout) }
+                }
+                .accessibilityIdentifier("search-live-results")
+            }
+        }
+    }
+
+    @ViewBuilder private func liveSection(_ title: String, _ hits: [LiveSearchHit], names: Set<String>, layout: SearchLayout) -> some View {
+        if !hits.isEmpty {
+            let lineup = lineup(hits)
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                SectionHeader(title: title, metrics: layout.metrics)
+                liveGrid(hits, layout: layout) { row($0, names: names, lineup: lineup) }
+            }
+        }
+    }
+
+    private func liveGrid<Item: Identifiable>(_ items: [Item], layout: SearchLayout, row: @escaping (Item) -> some View) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout.gap, alignment: .leading), count: layout.liveColumns),
+                  alignment: .leading, spacing: Spacing.m) {
+            ForEach(items) { row($0) }
+        }
+    }
+
+    private func row(_ hit: LiveSearchHit, names: Set<String>, lineup: [LiveChannel]) -> some View {
+        LiveSearchRow(hit: hit, isNameShared: names.contains(hit.channel.name), lineup: lineup, showInfo: { info = $0 }, onOpen: { editing = false })
+    }
+
+    /// Each channel once: one can have two programs that fit.
+    private func lineup(_ hits: [LiveSearchHit]) -> [LiveChannel] {
+        var seen: Set<String> = []
+        return hits.map(\.channel).filter { seen.insert($0.id).inserted }
     }
     #endif
 
@@ -380,14 +489,17 @@ struct SearchView: View {
     }
 
     private func emptyState(_ phase: SearchStore.Phase) -> some View {
-        let title: String
-        let hint: String
         switch phase {
-        case .failed: (title, hint) = ("Search is unavailable", "Check your connection and try again.")
-        case .filteredEmpty: (title, hint) = ("No results for this type", "Choose another result type.")
-        default: (title, hint) = ("No titles found", "Try another title or spelling.")
+        case .failed: emptyState(title: "Search is unavailable", hint: "Check your connection and try again.", retries: true)
+        case .filteredEmpty: emptyState(title: "No results for this type", hint: "Choose another result type.", showsAll: true)
+        default:
+            hasLiveTV ? emptyState(title: "No results found", hint: "Try another title, channel or spelling.")
+                : emptyState(title: "No titles found", hint: "Try another title or spelling.")
         }
-        return VStack(spacing: Spacing.m) {
+    }
+
+    private func emptyState(title: String, hint: String, retries: Bool = false, showsAll: Bool = false) -> some View {
+        VStack(spacing: Spacing.m) {
             LucideIcon(.search, size: 24)
                 .foregroundStyle(Palette.mutedForeground)
                 .frame(width: 48, height: 48)
@@ -400,12 +512,12 @@ struct SearchView: View {
                 .foregroundStyle(Palette.mutedForeground)
                 .frame(maxWidth: 320)
             FlowLayout(spacing: Spacing.s) {
-                if phase == .failed {
+                if retries {
                     Button("Try again") { searchAttempt += 1 }
                         .navigatorButton(.outline)
                         .accessibilityIdentifier("search-retry")
                 }
-                if phase == .filteredEmpty {
+                if showsAll {
                     Button("Show all types") {
                         haptics.play(.selection)
                         selectFilter(.all)
@@ -450,7 +562,7 @@ private struct SearchRequest: Equatable {
     let attempt: Int
 }
 
-private struct ChannelRequest: Equatable {
+private struct LiveSearchRequest: Equatable {
     let term: String
     let available: Bool
 }
@@ -458,6 +570,12 @@ private struct ChannelRequest: Equatable {
 private struct DiscoveryRequest: Equatable {
     let revision: Int
     let attempt: Int
+}
+
+/// The place of one row that has not arrived.
+private struct SkeletonSlot: Identifiable {
+    let id: Int
+    static func some(_ count: Int) -> [SkeletonSlot] { (0..<count).map(SkeletonSlot.init) }
 }
 
 private struct SearchLayout {
@@ -477,14 +595,26 @@ private struct SearchLayout {
         return max(3, Int(ceil(metrics.height / row)))
     }
 
+    /// Live TV is one list on a phone, and has two or three columns on a wide screen.
+    var liveColumns: Int { grid.columns(minimum: 300, phoneLimit: 1) }
+    /// The rows of live TV beside the titles.
+    var liveRows: Int { liveColumns == 1 ? 3 : liveColumns * 2 }
+
     var horizontalToolbar: Bool { LayoutMetrics.isTV || (width >= 720 && textScale <= 1.3) }
-    /// Room for the type filter beside the field.
-    var filterWidth: CGFloat { LayoutMetrics.isTV ? 530 : 320 }
+    /// Room for the type filter beside the field: four segments, each with 12 beside "TV shows".
+    var filterWidth: CGFloat { LayoutMetrics.isTV ? 530 : 360 * max(1, textScale) }
     #if os(iOS)
     /// End the field on a poster edge. Keep room for the filters even
     /// before typing, so the field stays still when results arrive.
     var gridFieldWidth: CGFloat {
         let span = min(4, columns / 2)
+        return CGFloat(span) * (cardWidth + gap) - gap
+    }
+
+    /// The type filter ends on a poster edge too, over as few columns as its labels need.
+    var gridFilterWidth: CGFloat {
+        let left = columns - min(4, columns / 2)
+        let span = min(left, Int(((filterWidth + gap) / (cardWidth + gap)).rounded(.up)))
         return CGFloat(span) * (cardWidth + gap) - gap
     }
     #endif

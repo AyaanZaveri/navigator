@@ -44,6 +44,8 @@ enum ControlMetrics {
     static let filterHeight: CGFloat = 36
     /// The hero dot rail keeps a 44-point touch height.
     static let railHeight: CGFloat = 44
+    /// A search field, and what stands beside it.
+    static let fieldHeight: CGFloat = 52
     /// View keeps at least this width.
     static let pillMinWidth: CGFloat = 128
     /// Pill horizontal padding (`px-6`).

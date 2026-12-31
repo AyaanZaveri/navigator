@@ -655,9 +655,12 @@ struct LiveVersionTests {
         await server.list(list)
         let model = model(server)
         for term in ["CP24", "cp 24"] {
-            let found = try await model.search(term)
+            let task = Task { await model.search(term) }
+            await until { model.finder.results.term == term && !model.finder.results.isEmpty }
+            let found = model.finder.results.channels.map(\.channel)
             #expect(found.map(\.identity) == ["ca/cp24"])
             #expect(Set(found[0].versions.map(\.id)) == ["old", "pulse"])
+            task.cancel()
         }
         #expect(LiveTVModel.spellings(of: "CP24") == ["CP24", "CP 24"])
         #expect(LiveTVModel.clues(to: [LiveChannel(id: "1", name: "US: CBS EAST")]) == ["CBS", "CBS East", "CBS (East)"])
@@ -1949,14 +1952,6 @@ struct EPGDirectoryTests {
 }
 
 struct LiveChannelInSearchTests {
-    @Test func aNameThatStartsWithTheSearchComesFirst() {
-        let names = ["SPORTSNET ONE", "CA | TSN 2", "TSN 1", "Spectrum Sportsnet", "TSN+", "CA: Tsn 4K"]
-        let channels = names.map { LiveChannel(id: $0, name: $0) }
-        #expect(channels.bestMatches(for: "tsn ").map(\.name) == ["CA | TSN 2", "TSN 1", "TSN+", "CA: Tsn 4K", "SPORTSNET ONE", "Spectrum Sportsnet"])
-        // punctuation alone has nothing to rank by.
-        #expect(channels.bestMatches(for: "+").map(\.name) == names)
-    }
-
     @Test func aChannelListedAsAMovieIsNotATitle() {
         // aiostreams answers a movie search with live channels too.
         let channel = BaseItemDto(genres: ["SPORTS NETWORKS"], id: "1", name: "SPORTSNET", primaryImageAspectRatio: 1, type: .movie)

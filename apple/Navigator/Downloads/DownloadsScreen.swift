@@ -19,7 +19,6 @@ struct DownloadsScreen: View {
 
     @State private var showsSignIn = false
     @State private var errorMessage: String?
-    @State private var scrolled = false
 
     var body: some View {
         let saved = downloads.records(for: app.downloadAccount)
@@ -114,12 +113,6 @@ struct DownloadsScreen: View {
             .padding(.bottom, Spacing.xxl)
         }
         .scrollIndicators(.hidden)
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y > -geometry.contentInsets.top + 1
-        } action: { _, scrolled in
-            self.scrolled = scrolled
-        }
-        .tabRootCollapses(scrolled)
         .background(Palette.background)
     }
 

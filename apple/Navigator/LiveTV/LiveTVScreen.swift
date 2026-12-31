@@ -2,7 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
-// parity: browse.live-tv
+// parity: browse.live-tv, browse.live-tv-search
 /// The Live TV tab: the server's channels as a guide, one group at a time.
 /// The tab shows only when the server has live TV.
 struct LiveTVScreen: View {
@@ -17,7 +17,7 @@ struct LiveTVScreen: View {
                 Palette.background.ignoresSafeArea()
             }
         }
-        .tabRootTitle("Live TV")
+        .tabRootTitle("Live TV", buttons: 2)
         .accessibilityIdentifier("live-tv")
     }
 }
@@ -25,6 +25,7 @@ struct LiveTVScreen: View {
 private struct LiveTVBrowser: View {
     let live: LiveTVModel
 
+    @Environment(AppRouter.self) private var router
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -38,6 +39,10 @@ private struct LiveTVBrowser: View {
     @State private var info: LiveProgramInfo?
     /// The guide on screen: that of the last group, for the moment the next one needs for its channels.
     @State private var shown: LiveGuideStore?
+    /// The field is in the place of the groups.
+    @State private var isSearching = false
+    @State private var query = ""
+    @FocusState private var editing: Bool
     /// How many times the guide on screen has changed, so that a new one is over the old one.
     @State private var turns = 0
 
@@ -52,13 +57,19 @@ private struct LiveTVBrowser: View {
             // the other tab roots' gutter, so the buttons and the guide share an edge.
             let gutter = PosterGridLayout(metrics: metrics, textScale: 1).gutter
             let layout = LiveGuideLayout(metrics: metrics, gutter: gutter, textLines: titleLine + detailLine + Spacing.xxs)
-            ZStack { content(shown ?? live.guide, layout: layout, bottomInset: proxy.safeAreaInsets.bottom) }
+            // a guide of what was found takes over at once: it answers each letter.
+            ZStack { content((term.isEmpty ? nil : live.found) ?? shown ?? live.guide, layout: layout, bottomInset: proxy.safeAreaInsets.bottom) }
                 // rows run under the floating tab bar, as on every tab.
                 .ignoresSafeArea(.container, edges: .bottom)
                 // the groups and times stay put, so the hours and the
                 // way to another group are there on any of thousands of rows.
                 .modifier(PinnedOnTop {
                     groups(gutter: gutter)
+                        .opacity(isSearching ? 0 : 1)
+                        .disabled(isSearching)
+                        .accessibilityHidden(isSearching)
+                        // over the groups, so the guide stays where it is.
+                        .overlay { if isSearching { searchRow(gutter: gutter).transition(.opacity) } }
                         .padding(.top, TabRootBar.contentGap(sizeClass))
                         .padding(.bottom, Spacing.s)
                 })
@@ -76,25 +87,89 @@ private struct LiveTVBrowser: View {
                 turns += 1
             }
         }
+        .task(id: term) { await live.filterGuide(term) }
+        // a group chosen from the list is a wish for that guide.
+        .onChange(of: live.selected) { if isSearching { endSearch() } }
+        .onChange(of: router.tab) { _, tab in
+            if tab != .liveTV { editing = false }
+        }
         .onChange(of: hasGroupList, initial: true) { before, has in
             withAnimation(before == has ? nil : Motion.revealTile) { showsListButton = has }
         }
         .toolbar {
             if sizeClass != .regular {
-                if showsListButton {
-                    ToolbarItem(placement: .topBarTrailing) { groupListButton }
-                    if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
-                }
+                ToolbarItem(placement: .topBarTrailing) { searchButton }
+                if showsListButton { ToolbarItem(placement: .topBarTrailing) { groupListButton } }
+                if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
                 AccountToolbarItem()
             }
         }
         .tabBarRowControls {
+            searchButton.modifier(OwnGlassCircle(enabled: true))
             if showsListButton { groupListButton.modifier(OwnGlassCircle(enabled: true)) }
             TabBarRowSpacer()
             AccountPill()
         }
+        // a phone's keyboard comes up where the tab bar is.
+        .toolbarVisibility(editing && sizeClass != .regular ? .hidden : .automatic, for: .tabBar)
         .sheet(isPresented: $showsGroups) { LiveGroupSheet(live: live) }
         .sheet(item: $info) { LiveProgramSheet(info: $0) }
+    }
+
+    // MARK: Search
+
+    private var term: String { isSearching ? query.trimmingCharacters(in: .whitespacesAndNewlines) : "" }
+
+    private var searchButton: some View {
+        Button {
+            haptics.play(.selection)
+            // ready before the first letter.
+            Task { await live.prepareSearch(opened: true) }
+            withAnimation(Motion.layerDissolve) { isSearching = true }
+            editing = true
+        } label: {
+            LucideIcon(.search, size: 20)
+                .foregroundStyle(Palette.foreground)
+        }
+        .accessibilityLabel("Search live TV")
+        .accessibilityIdentifier("live-open-search")
+    }
+
+    private func searchRow(gutter: CGFloat) -> some View {
+        HStack(spacing: Spacing.s) {
+            SearchField(title: "Search channels and programs", prompt: "Search channels and programs", text: $query, identifier: "live-search",
+                        focus: $editing, height: AccountButton.size)
+                .frame(maxWidth: 560)
+            Button {
+                haptics.play(.selection)
+                endSearch()
+            } label: {
+                LucideIcon(.x, size: 20)
+                    .foregroundStyle(Palette.foreground)
+                    .modifier(OwnGlassCircle(enabled: true))
+            }
+            .cardButton()
+            .accessibilityLabel("Close search")
+            .accessibilityIdentifier("live-search-close")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, gutter)
+        // the field has to be there before it can take the keyboard. it also
+        // appears when the viewer comes back to this tab, to see what was found.
+        .onAppear { if query.isEmpty { editing = true } }
+    }
+
+    /// Search lists later programs with their times.
+    private func showLater() {
+        haptics.play(.selection)
+        router.liveSearch = term
+        router.tab = .search
+    }
+
+    private func endSearch() {
+        editing = false
+        withAnimation(Motion.layerDissolve) { isSearching = false }
+        query = ""
     }
 
     // MARK: Groups
@@ -171,7 +246,9 @@ private struct LiveTVBrowser: View {
             }
         default:
             if guide.total == 0, guide.phase != .loading {
-                if guide.group == .favorites {
+                if guide.isSearch {
+                    message(title: "Nothing on live TV", hint: "Try a channel, a show or a team.", icon: .search) { EmptyView() }
+                } else if guide.group == .favorites {
                     message(title: "No favorite channels", hint: "Press and hold a channel, then choose Add to Favorites.") {
                         Button("Show all channels") {
                             haptics.play(.selection)
@@ -193,11 +270,12 @@ private struct LiveTVBrowser: View {
                     message(title: "No channels", hint: "Add a tuner or a playlist on your Jellyfin server. Then pull down to refresh.") { EmptyView() }
                 }
             } else {
-                LiveGuide(store: guide, layout: layout, bottomInset: bottomInset + Spacing.xxl, isLeaving: guide !== live.guide,
-                          refresh: { await live.refresh() }, watch: watch, showInfo: { info = $0 })
+                LiveGuide(store: guide, layout: layout, bottomInset: bottomInset + Spacing.xxl, isLeaving: !guide.isSearch && guide !== live.guide,
+                          refresh: { if guide.isSearch { await guide.reload() } else { await live.refresh() } }, watch: watch, showInfo: { info = $0 }, showLater: showLater)
                     .background(Palette.background)
                     // another group starts at its top and at now.
-                    .id(ObjectIdentifier(guide))
+                    .id(guide.id)
+                    .scrollDismissesKeyboard(.immediately)
                     // it comes in over the old one, which stays until then, so the page does not get dark between them.
                     .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.linear(duration: 0.01).delay(0.3))))
                     .zIndex(Double(turns))
@@ -210,9 +288,9 @@ private struct LiveTVBrowser: View {
         playback.watch(channel, lineup: lineup)
     }
 
-    private func message<Actions: View>(title: String, hint: String, @ViewBuilder actions: @escaping () -> Actions) -> some View {
+    private func message<Actions: View>(title: String, hint: String, icon: Lucide = .tv, @ViewBuilder actions: @escaping () -> Actions) -> some View {
         ScrollView {
-            LibraryMessage(title: title, hint: hint, icon: .tv, identifier: "live-message", actions: actions)
+            LibraryMessage(title: title, hint: hint, icon: icon, identifier: "live-message", actions: actions)
         }
         .refreshable { await live.refresh() }
     }

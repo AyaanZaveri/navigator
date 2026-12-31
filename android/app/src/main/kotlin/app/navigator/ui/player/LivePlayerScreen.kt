@@ -93,9 +93,12 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
+import app.navigator.core.MatchupTile
 import app.navigator.core.PlaybackClient
+import app.navigator.core.feedName
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.core.player.PlayerTimelineMath
+import app.navigator.core.rowName
 import app.navigator.platform.LocalHaptics
 import app.navigator.player.AppPlayerEnvironment
 import app.navigator.player.ExoPlayerEngine
@@ -107,7 +110,10 @@ import app.navigator.player.LiveRequest
 import app.navigator.player.PlayerSessionBridge
 import app.navigator.ui.live.LiveChannelLogo
 import app.navigator.ui.live.LiveChannelLogoState
+import app.navigator.ui.live.LiveGameArt
 import app.navigator.ui.live.LiveLogoTiles
+import app.navigator.ui.live.LiveRowPicture
+import app.navigator.ui.live.gamePlace
 import app.navigator.ui.live.rememberLiveChannelLogo
 import app.navigator.ui.live.rememberLiveTime
 import app.navigator.ui.components.RefreshGlyph
@@ -427,7 +433,7 @@ private fun BoxScope.LiveOverlay(
   when (state.drawer) {
     LiveDrawer.tracks -> LiveTracksDrawer(state, model, layout)
     // also over a channel that loads or did not open.
-    LiveDrawer.channels -> LiveChannelsDrawer(state.channel, model, layout)
+    LiveDrawer.channels -> LiveChannelsDrawer(state.place, model, layout)
     // parity: browse.live-versions
     LiveDrawer.versions -> LiveVersionsDrawer(state, model, layout)
     null -> Unit
@@ -452,7 +458,7 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
         now = Instant.now()
-        lineup.refresh(around = model.state.value.channel.id, now = now)
+        lineup.refresh(around = model.state.value.place.id, now = now)
         delay(60_000 - System.currentTimeMillis() % 60_000)
       }
     }
@@ -469,16 +475,18 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
       // no keys: the list never changes, and a server that lists a channel twice would crash it.
       itemsIndexed(lineup.channels, contentType = { _, _ -> "channel" }) { index, row ->
         val program = programs[row.id]?.firstOrNull { it.isAiring(now) }
+        // parity: search.live-games
+        val detail = row.gamePlace() ?: program?.name
         PlayerDrawerRow(
-          label = row.name,
+          label = row.rowName,
           labelLines = 1,
-          detail = program?.name,
+          detail = detail,
           progress = program?.progress(now)?.toFloat(),
-          spokenDetail = program?.let { stringResource(R.string.live_player_channel_program, it.name, time.clock(it.end)) },
+          spokenDetail = program?.let { stringResource(R.string.live_player_channel_program, detail ?: it.name, time.clock(it.end)) },
           selected = row.id == channel.id,
           onClick = { model.selectChannel(row) },
           modifier = Modifier.testTag("live-player-channel-$index"),
-          thumbnail = { LiveChannelLogo(row, channelTile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
+          thumbnail = { LiveRowPicture(row, channelTile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
         )
       }
     }
@@ -486,7 +494,7 @@ private fun LiveChannelsDrawer(channel: LiveChannel, model: LivePlayerModel, lay
 }
 
 // parity: browse.live-versions
-/** Every version of the channel, each with its picture and its provider. */
+/** Every version of the channel, each with its picture and its provider. For a game, every channel that has it. */
 @Composable
 private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, layout: PlayerLayoutMetrics) {
   val live = model.live
@@ -510,14 +518,22 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
     }
   }
   val tile = DpSize(layout.drawerSizes.channelLogoWidth.dp, layout.drawerSizes.channelLogoHeight.dp)
+  // parity: search.live-games
+  val game = state.game
+  val shared = remember(game) { game?.channels.orEmpty().groupBy { it.name }.filterValues { it.size > 1 }.keys }
   PlayerDrawer(
-    title = stringResource(R.string.live_player_versions),
+    title = game?.let { stringResource(R.string.live_player_game_channels, it.channels.size) } ?: stringResource(R.string.live_player_versions),
     layout = layout,
     onDismiss = model::closeDrawer,
     modifier = Modifier.testTag("player-drawer-versions"),
     accessory = {
       PlayerDrawerButton(
-        label = stringResource(if (checking) R.string.live_player_versions_checking else R.string.live_player_versions_check),
+        label = stringResource(
+          when {
+            game != null -> if (checking) R.string.live_player_game_checking else R.string.live_player_game_check
+            else -> if (checking) R.string.live_player_versions_checking else R.string.live_player_versions_check
+          },
+        ),
         enabled = live != null && !checking && !state.loading,
         onClick = model::checkVersions,
         modifier = Modifier.testTag("live-player-versions-check"),
@@ -538,16 +554,21 @@ private fun LiveVersionsDrawer(state: LivePlayerState, model: LivePlayerModel, l
           else -> pictures[version.id]?.label ?: version.quality.label
         }
         val facts = listOfNotNull(status, sources[version.id])
+        val channel = state.channelOf(version)
         PlayerDrawerRow(
           // the provider's own name for it, so two versions from one provider differ.
-          label = version.serverName,
+          label = when {
+            game == null -> version.serverName
+            channel.name in shared -> channel.nameWithCountry
+            else -> channel.feedName
+          },
           labelLines = 1,
           detail = if (facts.isEmpty()) " " else facts.joinToString(" · "),
           detailShimmers = version.id in measuringIDs,
           selected = selected,
           onClick = { model.selectVersion(version) },
           modifier = Modifier.testTag(if (selected) "live-player-version-active" else "live-player-version-$index"),
-          thumbnail = { LiveChannelLogo(state.channel, tile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
+          thumbnail = { LiveChannelLogo(channel, tile, cornerRadius = PlayerDrawerMetrics.frameRadius, hasEdge = false) },
         )
       }
     }
@@ -624,10 +645,19 @@ private fun LiveIdentity(
   val program = state.program
   // the title is a program, so the channel's name has the line over it. nothing changes places
   // later: a channel that no schedule knows has its name as the title.
-  val namesProgram = program != null || state.channel.hasSchedule
+  // parity: search.live-games
+  val game = state.gameTitle
+  val namesProgram = program != null || state.channel.hasSchedule || game != null
+  val art = remember(state.place) { state.place.game?.let { MatchupTile(it) } }
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-    // the guide's tile, so the channel looks the same in both places.
-    LiveChannelLogo(state.channel, text.tile, fade.alignBy { it.measuredHeight / 2 }, hasEdge = false, state = logo)
+    val middle = fade.alignBy { it.measuredHeight / 2 }
+    if (game != null && art != null) {
+      // over a game's title, it is the game's art: the line above the title already names the channel.
+      LiveGameArt(art, text.art, middle, hasEdge = false)
+    } else {
+      // the guide's tile, so the channel looks the same in both places.
+      LiveChannelLogo(state.channel, text.tile, middle, hasEdge = false, state = logo)
+    }
     // centered on the letters, from the top of the name's capitals to the last baseline: the line boxes have uneven air.
     Column(
       Modifier.alignBy { (it[FirstBaseline] - text.capHeight + it[LastBaseline]) / 2 },
@@ -636,7 +666,7 @@ private fun LiveIdentity(
       Row(fade) {
         if (namesProgram) {
           Text(
-            state.channel.name,
+            if (game == null) state.channel.name else state.channel.feedName,
             Modifier.weight(1f, fill = false).alignByBaseline().testTag("live-player-channel"),
             style = PlayerType.channel,
             color = PlayerColors.metadata,
@@ -657,14 +687,14 @@ private fun LiveIdentity(
           modifier = Modifier.alignByBaseline(),
         )
       }
-      val title = program?.name ?: when {
+      val title = game ?: program?.name ?: when {
         !namesProgram -> state.channel.name
         state.knowsProgram -> stringResource(R.string.live_no_schedule)
         else -> null
       }
       // another channel's words change at once, like its name.
-      key(state.channel.id) {
-        LiveTitle(LiveTitleWords(title, faint = program == null && namesProgram), titleStyle, layout.titleMaxLines, fade)
+      key(state.place.id) {
+        LiveTitle(LiveTitleWords(title, faint = program == null && namesProgram && game == null), titleStyle, layout.titleMaxLines, fade)
       }
     }
   }
@@ -754,6 +784,8 @@ private val IDENTITY_GAP = 3.dp
  */
 private class LiveIdentityMetrics(
   val tile: DpSize,
+  /** The same for a game. Two crests need more width than one logo. */
+  val art: DpSize,
   /** The height of the capitals on the first line, in pixels. */
   val capHeight: Int,
 )
@@ -767,7 +799,7 @@ private fun rememberLiveIdentityMetrics(title: TextStyle): LiveIdentityMetrics {
       val lines = measurer.measure("H", title, maxLines = 1).size.height + measurer.measure("H", PlayerType.channel, maxLines = 1).size.height
       // at the largest text sizes the title needs the width more than the logo does.
       val tile = (lines.toDp() + IDENTITY_GAP).coerceAtMost(64.dp)
-      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), (PlayerType.channel.fontSize.toPx() * NavigatorFace.capHeight).roundToInt())
+      LiveIdentityMetrics(DpSize(tile * 1.5f, tile), DpSize(tile * 16 / 9, tile), (PlayerType.channel.fontSize.toPx() * NavigatorFace.capHeight).roundToInt())
     }
   }
 }
@@ -790,10 +822,10 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
       }
     }
     if (model.lineup.channels.size > 1) {
-      val previous = remember(state.channel) { model.neighbor(-1) }
-      val next = remember(state.channel) { model.neighbor(1) }
+      val previous = remember(state.place) { model.neighbor(-1) }
+      val next = remember(state.place) { model.neighbor(1) }
       PlayerChromeButton(
-        contentDescription = previous?.let { stringResource(R.string.live_player_previous, it.name) } ?: stringResource(R.string.live_player_previous_none),
+        contentDescription = previous?.let { stringResource(R.string.live_player_previous, it.rowName) } ?: stringResource(R.string.live_player_previous_none),
         onClick = { previous?.let(model::tune) },
         size = size,
         visible = visible,
@@ -805,7 +837,7 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
         PlayerIconView(PlayerIcon.skipForward, Modifier.graphicsLayer { scaleX = -1f }, size = icon)
       }
       PlayerChromeButton(
-        contentDescription = next?.let { stringResource(R.string.live_player_next, it.name) } ?: stringResource(R.string.live_player_next_none),
+        contentDescription = next?.let { stringResource(R.string.live_player_next, it.rowName) } ?: stringResource(R.string.live_player_next_none),
         onClick = { next?.let(model::tune) },
         size = size,
         visible = visible,
@@ -833,8 +865,10 @@ private fun LiveUtilities(state: LivePlayerState, model: LivePlayerModel, layout
     if (state.versions.size > 1) {
       val expanded = stringResource(if (state.drawer == LiveDrawer.versions) R.string.player_expanded else R.string.player_collapsed)
       PlayerChromeButton(
-        contentDescription = stringResource(R.string.live_player_versions),
-        stateDescription = stringResource(R.string.live_player_versions_state, state.versions.size, expanded),
+        contentDescription = stringResource(if (state.game == null) R.string.live_player_versions else R.string.live_player_game_button),
+        stateDescription = stringResource(
+          if (state.game == null) R.string.live_player_versions_state else R.string.live_player_game_state, state.versions.size, expanded,
+        ),
         onClick = { model.openDrawer(LiveDrawer.versions) },
         on = state.drawer == LiveDrawer.versions,
         size = size,
@@ -1098,7 +1132,7 @@ private fun LiveError(channel: LiveChannel, next: LiveChannel?, layout: PlayerLa
         }
         if (next != null) {
           PlayerChromePill(
-            contentDescription = stringResource(R.string.live_player_next, next.name),
+            contentDescription = stringResource(R.string.live_player_next, next.rowName),
             onClick = { model.tune(next) },
             modifier = Modifier.testTag("live-player-error-next"),
           ) {

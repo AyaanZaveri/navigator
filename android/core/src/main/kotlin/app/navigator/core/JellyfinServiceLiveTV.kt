@@ -174,6 +174,8 @@ public class JellyfinLiveTVSource(public val service: JellyfinService) : LiveTVS
 
   override suspend fun searchLiveChannels(term: String): List<LiveChannel> = service.searchLiveChannels(term)
 
+  override suspend fun searchLivePrograms(term: String): List<LiveProgram> = service.searchLivePrograms(term)
+
   override suspend fun liveOrigin(channelID: String): LiveOrigin? = service.liveOrigin(channelID)
 }
 
@@ -310,6 +312,26 @@ public suspend fun JellyfinService.searchLiveChannels(term: String): List<LiveCh
     "enableTotalRecordCount" to false,
   )
   liveRows("/Items", query).items.orEmpty().mapNotNull { it.channel }
+}
+
+/**
+ * Programs by name. A plain server searches its whole guide; AIOStreams has
+ * no such search and answers with an empty list.
+ */
+public suspend fun JellyfinService.searchLivePrograms(term: String): List<LiveProgram> = withContext(Dispatchers.Default) {
+  val query = mapOf<String, Any?>(
+    "userId" to session.userID,
+    "searchTerm" to term,
+    "includeItemTypes" to "LiveTvProgram",
+    "recursive" to true,
+    "fields" to "Overview",
+    "enableImages" to false,
+    "enableUserData" to false,
+    // it has what is over too, and says nothing about the order.
+    "limit" to 200,
+    "enableTotalRecordCount" to false,
+  )
+  liveRows("/Items", query).items.orEmpty().mapNotNull { it.program }
 }
 
 /**

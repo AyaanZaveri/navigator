@@ -340,7 +340,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
   }
 
   /** The file's own pixels. They go into a tile and are not kept, so they never push a poster out of the image cache. */
-  private suspend fun load(url: String): Bitmap? {
+  internal suspend fun load(url: String): Bitmap? {
     val loader = ImagePipeline.shared?.imageLoader ?: return null
     val request = ImageRequest.Builder(context)
       .data(url)

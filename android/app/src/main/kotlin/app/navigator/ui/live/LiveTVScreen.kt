@@ -6,8 +6,10 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +23,13 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -33,6 +37,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -44,25 +54,40 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
@@ -71,21 +96,28 @@ import app.navigator.core.LiveGroupIcon
 import app.navigator.core.LiveGuideStore
 import app.navigator.core.LiveTVModel
 import app.navigator.core.Lucide
+import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.FilterChip
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.NavigatorFieldStyle
+import app.navigator.ui.components.NavigatorTextField
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.PosterGridMath
 import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.TabRootTitle
+import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.controlGlass
 import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.components.indicationFrom
 import app.navigator.ui.library.LibraryMessage
 import app.navigator.ui.library.centerItem
+import app.navigator.ui.navigation.AppTab
+import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
+import app.navigator.ui.search.SearchQuery
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
@@ -97,7 +129,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// parity: browse.live-tv
+// parity: browse.live-tv, browse.live-tv-search
 /**
  * The Live TV tab: the server's channels as a guide, one group at a time.
  * Port of `LiveTVScreen.swift`. The tab shows only when the server has live
@@ -125,6 +157,48 @@ private fun LiveTVBrowser(live: LiveTVModel) {
   var info by remember { mutableStateOf<LiveProgramInfo?>(null) }
   LaunchedEffect(live) { live.start() }
 
+  val router = LocalAppRouter.current
+  val tab by router.tab.collectAsStateWithLifecycle()
+  val haptics = LocalHaptics.current
+  val scope = rememberCoroutineScope()
+  val focusManager = LocalFocusManager.current
+  val keyboard = LocalSoftwareKeyboardController.current
+  // the field is in the place of the groups.
+  var isSearching by rememberSaveable { mutableStateOf(false) }
+  val query = rememberTextFieldState()
+  val term = if (isSearching) query.text.trim().toString() else ""
+  val found by live.found.collectAsStateWithLifecycle()
+  LaunchedEffect(live, term) { live.filterGuide(term) }
+  val endSearch = {
+    focusManager.clearFocus()
+    isSearching = false
+    query.clearText()
+  }
+  // a group chosen from the list is a wish for that guide.
+  var chosen by remember { mutableStateOf(selected) }
+  LaunchedEffect(selected) {
+    if (selected == chosen) return@LaunchedEffect
+    chosen = selected
+    if (isSearching) endSearch()
+  }
+  LaunchedEffect(tab) {
+    if (tab != AppTab.liveTV) {
+      focusManager.clearFocus()
+      keyboard?.hide()
+    }
+  }
+  val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+  NavigationBackHandler(state = backState, isBackEnabled = isSearching && tab == AppTab.liveTV, onBackCompleted = { endSearch() })
+  // a scroll through what was found closes the keyboard, as in search.
+  val dismissKeyboard = remember(focusManager) {
+    object : NestedScrollConnection {
+      override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput) focusManager.clearFocus()
+        return Offset.Zero
+      }
+    }
+  }
+
   BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
     // the other tab roots' gutter, so the title and the guide share an edge.
     val gutter = remember(maxWidth) { PosterGridMath(maxWidth) }.gutter
@@ -137,7 +211,25 @@ private fun LiveTVBrowser(live: LiveTVModel) {
     var headerHeight by remember {
       mutableStateOf(statusTop + TabRootHeader.top + ControlMetrics.minHeight + Spacing.m + ControlMetrics.filterHeight + Spacing.s)
     }
-    GuideContent(live, guide, hidden.isNotEmpty(), layout, actions, headerHeight, onEditGroups = { showsGroups = true }, onShowInfo = { info = it })
+    GuideContent(
+      live,
+      guide,
+      // a guide of what was found takes over at once: it answers each letter.
+      found.takeIf { term.isNotEmpty() },
+      hidden.isNotEmpty(),
+      layout,
+      actions,
+      headerHeight,
+      onEditGroups = { showsGroups = true },
+      onShowInfo = { info = it },
+      onShowLater = {
+        haptics.play(HapticFeedback.selection)
+        focusManager.clearFocus()
+        // search lists later programs with their times.
+        router.searchLive(term)
+      },
+      modifier = if (isSearching) Modifier.nestedScroll(dismissKeyboard) else Modifier,
+    )
     Column(
       Modifier
         .fillMaxWidth()
@@ -163,6 +255,12 @@ private fun LiveTVBrowser(live: LiveTVModel) {
       ) {
         TabRootTitle(stringResource(R.string.tab_live_tv), Modifier.weight(1f, fill = false))
         Row(verticalAlignment = Alignment.CenterVertically) {
+          HeaderButton(Lucide.search, stringResource(R.string.live_search_open), "live-open-search") {
+            haptics.play(HapticFeedback.selection)
+            // ready before the first letter.
+            scope.launch { runCatchingCancellable { live.prepareSearch(opened = true) } }
+            isSearching = true
+          }
           // a long row of chips is slow to search, so a provider with many groups gets a list too. it stays while
           // a group is hidden, since it is the way to get one back.
           val listed = choices.size > 8 || hidden.isNotEmpty()
@@ -173,7 +271,27 @@ private fun LiveTVBrowser(live: LiveTVModel) {
           AccountPill()
         }
       }
-      GroupChips(choices, selected, gutter, live::select, Modifier.padding(top = Spacing.m))
+      Box(Modifier.padding(top = Spacing.m)) {
+        // the chips stay under the field, so the guide does not move and they keep their place.
+        GroupChips(
+          choices,
+          selected,
+          gutter,
+          live::select,
+          if (isSearching) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { } else Modifier,
+        )
+        androidx.compose.animation.AnimatedVisibility(
+          visible = isSearching,
+          modifier = Modifier.matchParentSize(),
+          enter = fadeIn(Motion.layerDissolve()),
+          exit = fadeOut(Motion.layerDissolve()),
+        ) {
+          SearchRow(query, gutter, onClose = {
+            haptics.play(HapticFeedback.selection)
+            endSearch()
+          })
+        }
+      }
     }
   }
 
@@ -182,25 +300,30 @@ private fun LiveTVBrowser(live: LiveTVModel) {
   LiveChannelActionsHost(actions)
 }
 
-/** The list of every group, in the material of the account button beside it. */
+/** The list of every group. */
 @Composable
 private fun GroupListButton(selected: LiveChannelGroup, onClick: () -> Unit) {
-  val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
+  HeaderButton(Lucide.list, stringResource(R.string.live_groups), "live-open-groups", state = selected.label) {
+    haptics.play(HapticFeedback.selection)
+    onClick()
+  }
+}
+
+/** A round button in the material of the account button beside it. */
+@Composable
+private fun HeaderButton(icon: Lucide, label: String, tag: String, state: String? = null, onClick: () -> Unit) {
+  val palette = NavigatorTheme.palette
   val interaction = remember { MutableInteractionSource() }
-  val label = stringResource(R.string.live_groups)
   Box(
     Modifier
       .size(ControlMetrics.minHeight)
-      .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-        haptics.play(HapticFeedback.selection)
-        onClick()
-      }
+      .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
       .semantics {
         contentDescription = label
-        stateDescription = selected.label
+        if (state != null) stateDescription = state
       }
-      .testTag("live-open-groups"),
+      .testTag(tag),
     contentAlignment = Alignment.Center,
   ) {
     Box(
@@ -210,8 +333,66 @@ private fun GroupListButton(selected: LiveChannelGroup, onClick: () -> Unit) {
         .indicationFrom(interaction, palette.foreground),
       contentAlignment = Alignment.Center,
     ) {
-      LucideIcon(Lucide.list, size = 20.dp, tint = palette.foreground)
+      LucideIcon(icon, size = 20.dp, tint = palette.foreground)
     }
+  }
+}
+
+/** The search field and its close button, over the group chips. */
+@Composable
+private fun SearchRow(query: TextFieldState, gutter: Dp, onClose: () -> Unit) {
+  val palette = NavigatorTheme.palette
+  val focus = remember { FocusRequester() }
+  val focusManager = LocalFocusManager.current
+  val prompt = stringResource(R.string.live_search_field)
+  // the field has to be there before it can take the keyboard. it also appears when the viewer comes back to
+  // this tab, to see what was found.
+  LaunchedEffect(Unit) { if (query.text.isEmpty()) focus.requestFocus() }
+  Row(
+    Modifier
+      .fillMaxSize()
+      // a tap beside the field must not reach the chips under it.
+      .pointerInput(Unit) { detectTapGestures { } }
+      .padding(start = gutter, end = gutter - Spacing.xs),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    NavigatorTextField(
+      state = query,
+      modifier = Modifier
+        .weight(1f, fill = false)
+        .widthIn(max = 560.dp)
+        .fillMaxWidth()
+        .height(ControlMetrics.minHeight)
+        .focusRequester(focus)
+        .testTag("live-search-input"),
+      placeholder = prompt,
+      style = NavigatorFieldStyle.capsule,
+      fill = palette.muted,
+      contentPadding = PaddingValues(start = Spacing.l, end = if (query.text.isEmpty()) Spacing.l else 0.dp),
+      keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+      onKeyboardAction = KeyboardActionHandler { focusManager.clearFocus() },
+      inputTransformation = InputTransformation { if (length > SearchQuery.limit) replace(SearchQuery.limit, length, "") },
+      leading = { LucideIcon(Lucide.search, size = ControlMetrics.iconSize, tint = palette.mutedForeground) },
+      trailing = if (query.text.isEmpty()) {
+        null
+      } else {
+        {
+          val clear = stringResource(R.string.search_clear)
+          Box(
+            Modifier
+              .size(ControlMetrics.minHeight)
+              .cardButton(onClick = { query.clearText() }, haptic = HapticFeedback.selection)
+              .semantics { contentDescription = clear }
+              .testTag("live-search-clear"),
+            contentAlignment = Alignment.Center,
+          ) {
+            LucideIcon(Lucide.x, size = 22.dp, tint = palette.mutedForeground)
+          }
+        }
+      },
+    )
+    HeaderButton(Lucide.x, stringResource(R.string.live_search_close), "live-search-close", onClick = onClose)
   }
 }
 
@@ -272,6 +453,8 @@ private const val HOLD_MILLIS = 1_200L
 private fun GuideContent(
   live: LiveTVModel,
   guide: LiveGuideStore,
+  /** What a search left of the guide, in its place. */
+  found: LiveGuideStore?,
   hidesGroups: Boolean,
   layout: LiveGuideLayout,
   actions: LiveChannelActions,
@@ -279,6 +462,8 @@ private fun GuideContent(
   headerHeight: Dp,
   onEditGroups: () -> Unit,
   onShowInfo: (LiveProgramInfo) -> Unit,
+  onShowLater: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val background = NavigatorTheme.palette.background
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -288,6 +473,15 @@ private fun GuideContent(
     // most servers answer within a second, and loading rows for that long are only a flash.
     withTimeoutOrNull(HOLD_MILLIS) { guide.phase.first { it != LiveGuideStore.Phase.loading } }
     shown = GuideTurn(guide, shown.number + 1)
+  }
+  if (found != null) {
+    // each letter swaps the rows at once: a fade on every key would never end.
+    key(found.id) {
+      Box(modifier.fillMaxSize().background(background)) {
+        GuidePage(live, found, false, hidesGroups, layout, actions, headerHeight, onEditGroups, onShowInfo, onShowLater)
+      }
+    }
+    return
   }
   AnimatedContent(
     targetState = shown,
@@ -299,13 +493,13 @@ private fun GuideContent(
         sizeTransform = null,
       )
     },
-    modifier = Modifier.fillMaxSize(),
+    modifier = modifier.fillMaxSize(),
     // another group starts at its top and at now.
     contentKey = { it.guide },
     label = "guide",
   ) { turn ->
     Box(Modifier.fillMaxSize().background(background)) {
-      GuidePage(live, turn.guide, turn.guide !== guide, hidesGroups, layout, actions, headerHeight, onEditGroups, onShowInfo)
+      GuidePage(live, turn.guide, turn.guide !== guide, hidesGroups, layout, actions, headerHeight, onEditGroups, onShowInfo, onShowLater)
     }
   }
 }
@@ -322,6 +516,7 @@ private fun GuidePage(
   headerHeight: Dp,
   onEditGroups: () -> Unit,
   onShowInfo: (LiveProgramInfo) -> Unit,
+  onShowLater: () -> Unit,
 ) {
   val phase by guide.phase.collectAsStateWithLifecycle()
   val total by guide.total.collectAsStateWithLifecycle()
@@ -341,9 +536,11 @@ private fun GuidePage(
       topPadding = headerHeight,
       bottomPadding = LocalTabBarClearance.current + Spacing.xxl,
       isLeaving = isLeaving,
-      onRefresh = live::refresh,
+      onRefresh = { if (guide.isSearch) guide.reload() else live.refresh() },
       onShowInfo = onShowInfo,
+      onShowLater = onShowLater,
     )
+    guide.isSearch -> GuideMessage(live, layout, headerHeight, R.string.live_search_nothing_title, R.string.live_search_nothing_hint, Lucide.search) { }
     guide.group == LiveChannelGroup.Favorites -> GuideMessage(live, layout, headerHeight, R.string.live_no_favorites_title, R.string.live_no_favorites_hint) {
       MessageButton(R.string.live_show_all, "live-show-all") {
         haptics.play(HapticFeedback.selection)
@@ -367,7 +564,15 @@ private fun MessageButton(label: Int, tag: String, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GuideMessage(live: LiveTVModel, layout: LiveGuideLayout, headerHeight: Dp, title: Int, hint: Int, actions: @Composable () -> Unit) {
+private fun GuideMessage(
+  live: LiveTVModel,
+  layout: LiveGuideLayout,
+  headerHeight: Dp,
+  title: Int,
+  hint: Int,
+  icon: Lucide = Lucide.tv,
+  actions: @Composable () -> Unit,
+) {
   val scope = rememberCoroutineScope()
   var refreshing by remember { mutableStateOf(false) }
   PullToRefreshBox(
@@ -392,7 +597,7 @@ private fun GuideMessage(live: LiveTVModel, layout: LiveGuideLayout, headerHeigh
         .padding(horizontal = layout.gutter)
         .padding(bottom = LocalTabBarClearance.current),
     ) {
-      LibraryMessage(stringResource(title), stringResource(hint), icon = Lucide.tv, tag = "live-message", actions = actions)
+      LibraryMessage(stringResource(title), stringResource(hint), icon = icon, tag = "live-message", actions = actions)
     }
   }
 }

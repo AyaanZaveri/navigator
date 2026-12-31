@@ -1,15 +1,11 @@
 package app.navigator.ui.title
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -73,6 +69,7 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.DissolvingContent
 import app.navigator.ui.components.FloatingSheet
+import app.navigator.ui.components.HeaderAction
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
@@ -80,11 +77,9 @@ import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.StatusGlyph
 import app.navigator.ui.components.StatusPhase
 import app.navigator.ui.components.SubtitleRow
-import app.navigator.ui.components.focusRing
 import app.navigator.ui.components.groupedSection
 import app.navigator.ui.components.rememberFloatingSheetState
 import app.navigator.ui.theme.ControlMetrics
-import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
@@ -316,31 +311,21 @@ internal fun titleSeerrRequest(state: TitleState, missing: Boolean): (@Composabl
 
 /**
  * "Request seasons" at the trailing end of the season header: a plus and
- * muted text, like a section header's "See all", so it stays quieter than
- * the season name. It dims while pressed, as text actions do.
+ * muted text, so it stays quieter than the season name.
  */
 @Composable
 private fun SeerrSeasonsAction(contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
-  val interaction = remember { MutableInteractionSource() }
-  val pressed by interaction.collectIsPressedAsState()
-  Row(
-    modifier
-      .heightIn(min = ControlMetrics.minHeight)
-      .focusRing(interaction, RoundedCornerShape(Radius.medium))
-      .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-        haptics.play(HapticFeedback.impact)
-        onClick()
-      }
-      .clearAndSetSemantics { this.contentDescription = contentDescription }
-      .alpha(if (pressed) Motion.pressedOpacity else 1f)
-      .testTag("title-request"),
-    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    LucideIcon(Lucide.plus, size = 16.dp, strokeWidth = 2.25f, tint = palette.mutedForeground)
-    Text(stringResource(R.string.seerr_request_seasons_action), style = TypeRole.control.style, color = palette.mutedForeground, maxLines = 1)
+  HeaderAction(
+    onClick = {
+      haptics.play(HapticFeedback.impact)
+      onClick()
+    },
+    label = contentDescription,
+    modifier = modifier.testTag("title-request"),
+  ) { ink ->
+    LucideIcon(Lucide.plus, size = 16.dp, strokeWidth = 2.25f, tint = ink)
+    Text(stringResource(R.string.seerr_request_seasons_action), style = TypeRole.control.style, color = ink, maxLines = 1)
   }
 }
 

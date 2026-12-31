@@ -464,14 +464,65 @@ from the chips or search field to the Library grid or Search results.
 On wide iPads, the search field spans half the poster columns, rounded
 down, up to four. Reserve room for the filters before the user types.
 
-A filter at the top of a tab is always `FilterChip`, never a segmented
-control. There it is `compact`: 36 points tall (`filterHeight`) in a 48-point
-touch target, in a row with `filterChipRow()`, so the page starts higher. A
-chip in a pane or a sheet keeps 48.
+A long row of choices that comes from the server (libraries, channel groups)
+is `FilterChip`. At the top of a tab it is `compact`: 36 points tall
+(`filterHeight`) in a 48-point touch target, in a row with `filterChipRow()`,
+so the page starts higher. A chip in a pane or a sheet keeps 48.
+
+A short set of fixed choices is `SegmentedControl`. Search uses it for All,
+Movies, TV shows and Live TV. On a phone it is as wide as the search field. On
+a wide screen it stands beside the field: at least 360 points, and on iPad it
+ends on a poster edge. The track is 44 points of glass, or 52 beside the field,
+so the two capsules have one height. The thumb has 4 points around it on every
+side and the fill of a selected chip.
+Every part has the same width, so labels never move and nothing changes size
+when the choice changes. When a finger holds the thumb, it grows into the lens
+of the tab bar and follows the finger. With Liquid Glass off or before iOS 26
+the thumb slides and stays solid. The control stays on screen while a search
+loads and keeps its choice while the viewer types. An empty field sets it back
+to All.
 
 A chip whose label has a mark of its own needs no check (`checks: false`). Live
 TV's groups have the flag or the icon that the group list gives them
 (`LiveGroupMark`). The fill shows the selected one, and the row never moves.
+
+Search has a Live TV filter and a few Live TV rows over the titles, only on a
+server with live TV. A phone has three rows, so the titles stay on the first
+screen. A wide screen has two lines of two or three columns. From the first
+letter they are there as a skeleton with "Titles" under it. Nothing opens over
+titles that are already on screen: an answer that comes late waits in the Live
+TV filter. When nothing is on now and a title has the name that was typed, the
+titles come first and the rows are under them.
+
+A `LiveSearchRow` is a 112 by 63 logo tile with the name that fits the search.
+That is the program's name, or the channel's when the viewer typed a channel.
+The second line starts with the time: "On until 4:45 PM · beIN SPORTS 1" for
+what is on, and "9:00 PM · beIN SPORTS 1" for what comes later. The rows are the
+channels of that name, what is on now, the next program, then other channels. A
+channel with "No Game Today" comes last. "Show all 25" in the header opens the
+Live TV filter, which has the same rows. Channels with the same name and logo
+add their country to the name, never a badge.
+
+A game is one row, with its two teams as art in the place of the logo
+(`LiveRowPicture`, `LiveGameArt`). The second line says how many channels have
+it, and the live player has the art beside the title at 16:9.
+
+The art is the two teams' colors, which flow into each other like water, with
+each team's second color at its edge, a fine grain, and the two crests on top.
+`MatchupGround` in NavigatorKit is the formula of the colors, so they are there
+at once and a crest that loads later only adds itself. A crest that would be
+lost on its color gets a thin line, white or black. A tile is a picture of its
+own, as a poster is, so it is the same in light and dark mode and over video.
+In the program sheet the art is the top of the sheet itself (`shape: .sheet`):
+it runs under the bar to all three edges and fades into the sheet, and the text
+under it is centered. It is not a card. Only there light mode has a palette of
+its own: the same hues, lighter and with less color, because the full colors
+are too strong on a white sheet.
+`LiveGameDrawing` draws each pair once for each size and mode, off the main
+thread. Android has the same numbers and draws the same picture, so change both.
+
+A held search row lifts on a card plate, as the Library's list rows do. The row
+has no ground of its own, and the shadow of a bare row shows through its text.
 
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in
@@ -523,6 +574,16 @@ logos and colors. The last four groups are kept, so the way back is at once.
 The title, the groups and the times stay, and the rows run under them
 (`PinnedOnTop`). They dissolve there, as results do under Search's field, so
 the guide has no line under the times.
+
+A search in this tab filters the guide itself. The field takes the place of the
+group chips, 44 points tall with a round close button beside it, so the times
+and the rows do not move. Each letter swaps the rows at once, with no dissolve:
+a fade on every key would never end. The rows keep everything they have in the
+guide. A later program that fits has the full color of its row and the semibold
+title, as the one that is on has. If nothing before it fits, the guide opens at
+its time, and the header has its Now button. A row whose program is hours to the
+right looks like a mistake, so it is left out, and "Show later programs" under
+the rows opens them in Search, where each card has its time.
 
 The live player opens from the selected row. The guide fades to the channel's
 color at 40% over black while the phone turns. Once the phone settles, the
