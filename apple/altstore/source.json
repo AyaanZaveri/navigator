@@ -21,6 +21,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.5.1",
+          "buildVersion": "15",
+          "date": "2027-01-01T22:59:29Z",
+          "localizedDescription": "Find live and upcoming games by sport, team or league in Search. See the channels for each game together, with team logos or player portraits when available. Navigator remembers your last filter. Download progress now appears beside the time left in the Live Activity.",
+          "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.1/Navigator-iOS-0.5.1-unsigned.ipa",
+          "size": 42314916,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "0.5.0",
           "buildVersion": "8",
           "date": "2026-12-28T21:17:10Z",
@@ -75,11 +84,11 @@
           "minOSVersion": "18.0"
         }
       ],
-      "version": "0.5.0",
-      "versionDate": "2026-12-28T21:17:10Z",
-      "versionDescription": "Live TV shows one row for each channel, in the color of its logo, and you can choose a version in the player. Title pages open with their artwork, episodes and cast ready. Downloads show their progress on the Lock Screen and in the Dynamic Island.",
-      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.0/Navigator-iOS-0.5.0-unsigned.ipa",
-      "size": 39782581,
+      "version": "0.5.1",
+      "versionDate": "2027-01-01T22:59:29Z",
+      "versionDescription": "Find live and upcoming games by sport, team or league in Search. See the channels for each game together, with team logos or player portraits when available. Navigator remembers your last filter. Download progress now appears beside the time left in the Live Activity.",
+      "downloadURL": "https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.1/Navigator-iOS-0.5.1-unsigned.ipa",
+      "size": 42314916,
       "appPermissions": {
         "entitlements": [],
         "privacy": {
@@ -89,6 +98,17 @@
     }
   ],
   "news": [
+    {
+      "title": "Navigator 0.5.1",
+      "identifier": "navigator-0.5.1",
+      "caption": "Browse live sports by league, see the channels for each game and pick up where you left off in Search.",
+      "date": "2027-01-01T22:59:29Z",
+      "tintColor": "#0E8F84",
+      "imageURL": "https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/header.png",
+      "notify": false,
+      "url": "https://github.com/AyaanZaveri/navigator/releases/tag/mobile-v0.5.1",
+      "appID": "app.navigator.apple.prototype"
+    },
     {
       "title": "Navigator 0.5.0",
       "identifier": "navigator-0.5.0",

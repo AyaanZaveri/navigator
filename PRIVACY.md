@@ -1,6 +1,6 @@
 # Privacy policy
 
-**Last updated: December 24, 2026**
+**Last updated: January 1, 2027**
 
 This policy is for the Navigator apps for iPhone, iPad and Android. "We" means Ayaan Zaveri, who makes Navigator.
 
