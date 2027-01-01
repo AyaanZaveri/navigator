@@ -575,7 +575,7 @@ export async function tmdbMediaItem(id: string, type: TMDBMediaType, signal?: Ab
         id: title.id, imdbId: title.imdbId, type, name: title.name, description: title.overview, year: title.year,
         releaseInfo: title.releaseInfo, poster: title.poster, background: title.background,
         // seerr has no logos, so the title's IMDb ID finds one
-        logo: await getTMDBArtwork(id, type, "logo")
+        logo: await getTMDBArtwork(title.id, type, "logo")
             ?? (title.imdbId && !await getTMDBToken() ? cinemetaTitleArtwork(title.imdbId, "logo") : undefined),
         genres: title.genres, cast: title.cast, director: title.director, writer: title.writer,
         communityRating: title.communityRating, ratingSource: title.ratingSource, voteCount: title.voteCount,

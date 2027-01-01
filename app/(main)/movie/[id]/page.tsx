@@ -1,4 +1,5 @@
 import { MetadataPage as PlaybackPageProvider } from "@/components/metadata-hydration";
+import { TextlessBackdrop } from "@/components/media-page/textless-backdrop";
 import { CastSection } from "@/components/media-page/cast-section";
 import { fetchMediaDetails, fetchSimilarItems } from "@/app/actions";
 import { MovieDetailsView, MovieDetailsMessage, SimilarMoviesSection, SimilarMoviesSkeleton } from "@/components/media-page/movie-details-view";
@@ -41,6 +42,7 @@ export default async function Movie({ params }: { params: Promise<{ id: string }
     return (
       <PlaybackPageProvider media={movie}>
         <MovieDetailsView movie={movie}
+          textlessBackdrop={<Suspense fallback={null}><TextlessBackdrop title={movie} type="movie" /></Suspense>}
           cast={<Suspense fallback={null}><CastSection id={movie.id} type="movie" names={movie.cast} /></Suspense>}
           companies={<Suspense fallback={null}><ProductionCompanies id={movie.tmdbId ? `tmdb:${movie.tmdbId}` : movie.id} type="movie" /></Suspense>}
           collection={<Suspense fallback={null}><MovieCollection movieId={movie.tmdbId ? `tmdb:${movie.tmdbId}` : movie.id} /></Suspense>}

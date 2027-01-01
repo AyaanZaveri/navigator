@@ -55,7 +55,7 @@ export function MovieDetailsMessage({ kind }: { kind: "not-found" | "error" }) {
   return <div className={`${titleStyles.message} p-4`}>{kind === "not-found" ? "Movie not found" : "Couldn’t load this movie. Reload to try again."}</div>;
 }
 
-export function MovieDetailsView({ movie, cast, companies, collection, recommendations, previewProgress, previewStreams }: { movie: MediaItem; cast?: ReactNode; companies?: ReactNode; collection?: ReactNode; recommendations?: ReactNode; previewProgress?: ResumeProgress | null; previewStreams?: PlaybackStreamSnapshot }) {
+export function MovieDetailsView({ movie, textlessBackdrop, cast, companies, collection, recommendations, previewProgress, previewStreams }: { movie: MediaItem; textlessBackdrop?: ReactNode; cast?: ReactNode; companies?: ReactNode; collection?: ReactNode; recommendations?: ReactNode; previewProgress?: ResumeProgress | null; previewStreams?: PlaybackStreamSnapshot }) {
   return (
       <div className={`${backdropStyles.page} ${titleStyles.page} relative min-h-screen overflow-hidden pb-8`}>
         <VibrantAuroraBackground
@@ -66,15 +66,15 @@ export function MovieDetailsView({ movie, cast, companies, collection, recommend
 
         {/* Backdrop section */}
         <div className="relative">
-          <div className={`${backdropStyles.hero} ${titleStyles.hero} relative overflow-hidden`} data-artwork={movie.background ? "backdrop" : movie.poster ? "poster" : "none"}>
-            <BackdropImage
-              movie={movie}
-              backdropImage={movie.background || ""}
-              className={`${backdropStyles.artwork} w-full h-full object-cover`}
-              width={1920}
-              height={1080}
-            />
-            {!movie.background && movie.poster && (
+          <div className={`${backdropStyles.hero} ${titleStyles.hero} relative overflow-hidden`} data-artwork={movie.logo || movie.background ? "backdrop" : movie.poster ? "poster" : "none"}>
+            {movie.logo ? textlessBackdrop : (
+              <BackdropImage
+                name={movie.name}
+                backdropImage={movie.background || ""}
+                className={`${backdropStyles.artwork} w-full h-full object-cover`}
+              />
+            )}
+            {!movie.logo && !movie.background && movie.poster && (
               <div className={titleStyles.posterFallback}>
                 <PosterImage movie={movie} posterImage={movie.poster} className="w-full h-full object-cover" />
               </div>

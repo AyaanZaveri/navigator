@@ -1,5 +1,6 @@
 import { SeriesDetailsFrame } from "@/components/media-page/series-details-frame";
 import { MetadataPage as PlaybackPageProvider } from "@/components/metadata-hydration";
+import { TextlessBackdrop } from "@/components/media-page/textless-backdrop";
 import { CastSection } from "@/components/media-page/cast-section";
 import { ProductionCompanies } from "@/components/media-page/production-companies";
 import { SimilarMoviesSection } from "@/components/media-page/movie-details-view";
@@ -60,6 +61,7 @@ export default async function SeriesLayout({
     return (
       <PlaybackPageProvider media={show}>
       <SeriesDetailsFrame show={show} routeId={parsed.seriesId}
+        textlessBackdrop={<Suspense fallback={null}><TextlessBackdrop title={show} type="series" /></Suspense>}
         cast={<Suspense fallback={null}><CastSection id={show.id} type="series" names={show.cast} /></Suspense>}
         companies={<Suspense fallback={null}><ProductionCompanies id={show.tmdbId ? `tmdb:${show.tmdbId}` : show.id} type="series" /></Suspense>}
         recommendations={<Suspense fallback={null}><SimilarShows showId={show.id} /></Suspense>}>

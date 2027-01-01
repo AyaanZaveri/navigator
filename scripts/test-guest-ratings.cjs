@@ -44,9 +44,15 @@ function assertCertification(node, value) {
 }
 async function main() {
     const companyCalls = [];
+    const backdropCalls = [];
+    let cleanImage = 'https://image.tmdb.org/t/p/original/clean.jpg';
     const companies = [{ id: 11073, name: 'Sony Pictures Television', logo: 'https://image.tmdb.org/t/p/w300/sony.png' }];
     const movieDeps = { ...dependencies,
         '@/app/actions': { fetchMediaDetails: async () => title },
+        '@/lib/tmdb-artwork': { getTMDBTextlessBackdrop: async (id, type) => {
+            backdropCalls.push([id, type]);
+            return cleanImage;
+        } },
         '@/lib/tmdb-discovery': {
             getTMDBMovieCollection: async () => null,
             getTMDBProductionCompanies: async (id, type) => { companyCalls.push({ id, type }); return companies; },
@@ -101,6 +107,31 @@ async function main() {
     const sections = frameTree.props.children;
     assert.ok(sections.indexOf(frame.props.cast) < sections.indexOf(frame.props.companies));
     assert.ok(sections.indexOf(frame.props.companies) < sections.indexOf(frame.props.recommendations));
+
+    for (const [props, key, render, id] of [
+        [movieProps, 'movie', movieView.MovieDetailsView, 'tmdb:123'],
+        [frame.props, 'show', frame.type, 'tmdb:20'],
+    ]) {
+        const media = { ...props[key], logo: '/logo.png', background: '/branded.jpg', poster: '/poster.jpg' };
+        const header = item => render({ ...props, [key]: item }).props.children[1].props.children;
+        const branded = header(media);
+        const slot = find(branded, 'suspense');
+        assert.equal(slot.props.fallback, null, 'Keep Aurora visible until the clean image arrives');
+        assert.ok(find(branded, 'HeroWordmark'));
+        assert.equal(find(branded, 'BackdropImage'), undefined, 'Never flash the generic backdrop behind a logo');
+        assert.equal(find(header({ ...media, background: undefined }), 'PosterImage'), undefined, 'No poster behind a logo');
+        const lookup = slot.props.children;
+        const image = await lookup.type(lookup.props);
+        assert.deepEqual(backdropCalls.at(-1), [id, media.type]);
+        assert.equal(image.props.backdropImage, cleanImage);
+        const original = cleanImage;
+        cleanImage = undefined;
+        assert.equal(await lookup.type(lookup.props), null, 'No clean image leaves the ambient background');
+        cleanImage = original;
+        const noLogo = { ...media, logo: undefined };
+        assert.equal(find(header(noLogo), 'BackdropImage').props.backdropImage, media.background);
+        assert.equal(find(header({ ...noLogo, background: undefined }), 'PosterImage').props.posterImage, media.poster);
+    }
 
     const episode = load('components/media-page/episode-details-view.tsx', {
         ...dependencies, './detail-artwork.module.css': {}, './media-rating-badge': { MediaRatingBadge }, './content-rating-badge': { ContentRatingBadge },

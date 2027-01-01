@@ -56,6 +56,16 @@ const pendingArtwork = new Map<string, Promise<string | undefined>>();
 const ARTWORK_CACHE_LIMIT = 256;
 const ARTWORK_CACHE_MS = 86_400_000;
 
+function artworkKey(token: string, id: string, type: "movie" | "series", kind: ArtworkLookupKind, season?: number, episode?: number) {
+  return JSON.stringify([token, id, type, kind, season, episode]);
+}
+
+function rememberArtwork(key: string, url: string) {
+  resolvedArtwork.delete(key);
+  resolvedArtwork.set(key, { url, expires: Date.now() + ARTWORK_CACHE_MS });
+  if (resolvedArtwork.size > ARTWORK_CACHE_LIMIT) resolvedArtwork.delete(resolvedArtwork.keys().next().value!);
+}
+
 export async function getTMDBArtwork(
   id: string, type: "movie" | "series", kind: ArtworkKind,
   season?: number, episode?: number,
@@ -86,7 +96,7 @@ export async function getTMDBArtworkWithToken(
   const canonical = /^(tt\d+)(?::|$)/.exec(id)?.[1] ?? /^(tmdb:\d+)(?::\d+:\d+)?$/.exec(id)?.[1];
   if (!canonical) return undefined;
   id = canonical;
-  const key = JSON.stringify([token, id, type, kind, season, episode]);
+  const key = artworkKey(token, id, type, kind, season, episode);
   const cached = resolvedArtwork.get(key);
   if (cached && cached.expires > Date.now()) {
     resolvedArtwork.delete(key);
@@ -103,11 +113,7 @@ export async function getTMDBArtworkWithToken(
   }, ["resolved-artwork-v1", opaqueMetadataIdentity([token, id, type, kind, season, episode])], { revalidate: 86400 });
   const task = read().catch(() => undefined).then(url => {
     // Transient failures and missing artwork must remain retryable.
-    if (url) {
-      resolvedArtwork.delete(key);
-      resolvedArtwork.set(key, { url, expires: Date.now() + ARTWORK_CACHE_MS });
-      if (resolvedArtwork.size > ARTWORK_CACHE_LIMIT) resolvedArtwork.delete(resolvedArtwork.keys().next().value!);
-    }
+    if (url) rememberArtwork(key, url);
     return url;
   }).finally(() => { if (pendingArtwork.get(key) === task) pendingArtwork.delete(key); });
   // Bound retained in-flight state too, without cancelling another caller's work.
@@ -149,6 +155,12 @@ async function resolveArtwork(
   const data = await artworkData<{ posters?: TMDBImage[]; backdrops?: TMDBImage[]; logos?: TMDBImage[] }>(
     `${mediaType}/${tmdbId}/images?include_image_language=en,null`, token,
   );
+  // The detail page asks for the backdrop after receiving its logo. Save
+  // the clean URL from this same image list without retaining the response.
+  if (kind === "logo" && data?.backdrops) {
+    const backdrop = selectArtwork(data.backdrops, "textless-backdrop");
+    if (backdrop) rememberArtwork(artworkKey(token, id, type, "textless-backdrop"), backdrop);
+  }
   const images = kind === "poster" || kind === "textless-poster" ? data?.posters : kind === "backdrop" || kind === "textless-backdrop" ? data?.backdrops : data?.logos;
   const selected = selectArtwork(images, kind);
   if (selected || kind !== "poster" || !data) return selected;

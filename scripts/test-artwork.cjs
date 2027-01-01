@@ -54,6 +54,7 @@ async function run() {
   const credentials = load('lib/tmdb-credentials.ts', globals);
   const artwork = load('lib/tmdb-artwork.ts', globals);
   const candidates = [
+    { file_path: '/unknown.png', vote_average: 10 },
     { file_path: '/french.png', iso_639_1: 'fr', vote_average: 10 },
     { file_path: '/neutral.png', iso_639_1: null, vote_average: 9 },
     { file_path: '/english.png', iso_639_1: 'en', vote_average: 7 },
@@ -69,7 +70,7 @@ async function run() {
     { file_path: '/second.jpg', iso_639_1: null, vote_average: 10 },
   ], 'textless-backdrop'), 'https://image.tmdb.org/t/p/original/second.jpg', 'Keep normal artwork ranking among textless backdrops');
 
-  assert.equal(candidates[0].file_path, '/french.png', 'Selection must not reorder the cached response');
+  assert.equal(candidates[0].file_path, '/unknown.png', 'Selection must not reorder the cached response');
   assert.equal(artwork.selectArtwork([], 'logo'), undefined);
   const rehearsalLogos = [
     { file_path: '/qCypzBQss8KetGBD7Vqqnjhh2Sm.png', iso_639_1: 'en', vote_average: 2.542, vote_count: 4, width: 4220 },
@@ -105,6 +106,9 @@ async function run() {
   assert.equal(calls.at(-1).options.headers.Authorization, 'Bearer test-secret');
   await artwork.getTMDBArtwork('tt123', 'series', 'logo');
   assert.ok(calls.at(-1).url.includes('/tv/20/images'));
+  const beforeBackdrop = calls.length;
+  assert.equal(await artwork.getTMDBTextlessBackdrop('tt123', 'series'), 'https://image.tmdb.org/t/p/original/backdrop.jpg');
+  assert.equal(calls.length, beforeBackdrop, 'The logo lookup already had the title backdrop');
   assert.equal(await artwork.getTMDBArtwork('tmdb:20', 'series', 'still', 2, 3), 'https://image.tmdb.org/t/p/w500/episode.jpg');
   assert.ok(calls.at(-1).url.includes('/tv/20/season/2?language=en-US'));
   assert.equal(await artwork.getTMDBArtwork('tmdb:20', 'series', 'still', 2, 4), undefined);

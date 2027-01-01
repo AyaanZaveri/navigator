@@ -10,8 +10,9 @@ import { buildSeriesPath } from "@/lib/series-route";
 import type { MediaItem } from "@/types/stremio";
 import type { ReactNode } from "react";
 
-export function SeriesDetailsFrame({ show, routeId = show.id, children, cast, companies, recommendations }: {
+export function SeriesDetailsFrame({ show, textlessBackdrop, routeId = show.id, children, cast, companies, recommendations }: {
   show: MediaItem;
+  textlessBackdrop?: ReactNode;
   routeId?: string;
   children: ReactNode;
   cast?: ReactNode;
@@ -27,15 +28,15 @@ export function SeriesDetailsFrame({ show, routeId = show.id, children, cast, co
         />
 
         <div className="relative">
-          <div className={`${backdropStyles.hero} ${titleStyles.hero} relative overflow-hidden`} data-artwork={show.background ? "backdrop" : show.poster ? "poster" : "none"}>
-            <BackdropImage
-              movie={show}
-              backdropImage={show.background || ""}
-              className={`${backdropStyles.artwork} w-full h-full object-cover`}
-              width={1920}
-              height={1080}
-            />
-            {!show.background && show.poster && (
+          <div className={`${backdropStyles.hero} ${titleStyles.hero} relative overflow-hidden`} data-artwork={show.logo || show.background ? "backdrop" : show.poster ? "poster" : "none"}>
+            {show.logo ? textlessBackdrop : (
+              <BackdropImage
+                name={show.name}
+                backdropImage={show.background || ""}
+                className={`${backdropStyles.artwork} w-full h-full object-cover`}
+              />
+            )}
+            {!show.logo && !show.background && show.poster && (
               <div className={titleStyles.posterFallback}>
                 <PosterImage movie={show} posterImage={show.poster} className="w-full h-full object-cover" />
               </div>
