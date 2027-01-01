@@ -124,6 +124,7 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
 
   /** Flag artwork by country code, separate from club and college abbreviations. */
   private val countries = HashMap<String, SportsTeam>()
+  private val tennisCountries = HashMap<String, SportsTeam>()
 
   /** A nickname like "Magic" belongs to the affiliate only when the guide says G League. */
   private val gLeague = HashMap<String, SportsTeam>()
@@ -151,6 +152,8 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
       )
       if (league == "INT") {
         countries[code] = team
+        // Include United Cup countries without adding names or codes to general guide matching.
+        tennisCountries.putIfAbsent(key(name), team)
         // Artwork-only rows must not change guide matching (PHI also means Philadelphia).
         if (fields[5] == "-") continue
       }
@@ -240,7 +243,11 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
 
   private fun teams(name: String, sport: LiveSport?, isWomen: Boolean, hasCodes: Boolean = true): List<SportsTeam> {
     val key = key(name)
-    if (sport == LiveSport.tennis && key in listOf("greatbritain", "grandebretagne", "gbr")) return listOfNotNull(countries["GBR"])
+    if (sport == LiveSport.tennis) {
+      tennisCountries[key]?.let { return listOf(it) }
+      if (key == "grandebretagne" || key == "gbr") countries["GBR"]?.let { return listOf(it) }
+      if (key == "czechrepublic") countries["CZE"]?.let { return listOf(it) }
+    }
     fun fits(team: SportsTeam): Boolean {
       if (team.league == "BBL" && sport == null && key != key(team.name)) return false
       return (sport == null || team.sport == null || team.sport == sport) && !(isWomen && team.league in mens)

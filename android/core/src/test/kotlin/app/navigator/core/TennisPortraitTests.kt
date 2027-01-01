@@ -23,6 +23,11 @@ class TennisPortraitTests {
     }
     val cup = assertNotNull(tile("United Cup: France vs Great Britain"))
     assertEquals(listOf("FRA", "GBR"), listOf(cup.leading.code, cup.trailing.code))
+    for (country in listOf("Czechia", "Czech Republic")) {
+      val tie = assertNotNull(tile("United Cup: $country vs Greece"))
+      assertEquals(listOf("CZE", "GRE"), listOf(tie.leading.code, tie.trailing.code))
+    }
+    assertNull(SportsTeams.shared.pair("Czechia", "Greece", sport = null))
     assertEquals("Q5162259", roster.pair("Conor McGregor", "Khabib Nurmagomedov", "MMA")?.first?.id)
     val sample = "# navigator-athletes-v1\nQ1\tMMA\tIRL\tEvan Norwood\nQ2\tMMA\tRUS\tCam Truro\nQ3\tBOXING\t---\tEvan Dale\nQ4\tBOXING\tGBR\tAlex Green\n"
     roster = roster.withPortraits(emptyMap(), assertNotNull(TennisRoster.parse(sample, individual = true)))
