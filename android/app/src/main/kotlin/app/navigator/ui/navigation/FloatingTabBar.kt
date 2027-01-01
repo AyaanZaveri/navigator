@@ -78,6 +78,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Geometry for the floating tab bar, calibrated to iOS 26/27 (62pt bar, 4pt concentric inset). */
+// parity: platform.tab-shell
 object FloatingTabBarMetrics {
   val height: Dp = 62.dp
   val padding: Dp = 4.dp
