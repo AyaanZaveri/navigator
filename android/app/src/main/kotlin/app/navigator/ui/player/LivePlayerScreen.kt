@@ -93,6 +93,7 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
+import app.navigator.core.MatchupTile
 import app.navigator.core.PlaybackClient
 import app.navigator.core.feedName
 import app.navigator.core.player.PlayerLayoutMetrics
@@ -364,8 +365,13 @@ private fun BoxScope.LiveOverlay(
   )
   PlayerScrim { scrim }
   // over the video and under the controls, until the picture is up.
+  // parity: search.live-games
+  // Use the same artwork for the loading glow and the tile. The guide can
+  // move on to a different program while the game is still in the lineup.
+  val art = rememberMatchupTile(if (state.gameTitle != null) state.place.game else null)
   LiveLight(
     tint = logo.logo?.dark,
+    art = art,
     shown = state.loading,
     flat = !state.isSettled,
     alone = rememberWhile(!state.live, !state.holdsPicture || state.slow),
@@ -398,7 +404,7 @@ private fun BoxScope.LiveOverlay(
     modifier = Modifier.align(Alignment.Center).then(if (live) Modifier else Modifier.clearAndSetSemantics {}),
   )
 
-  // flat color only until the phone has turned.
+  // dim backdrop only until the phone has turned.
   if (state.failed && state.isSettled) LiveError(state.channel, model.neighbor(1), layout, model)
 
   // a stable reader, so a swipe redraws only the status pill.
@@ -429,7 +435,7 @@ private fun BoxScope.LiveOverlay(
     },
   )
   // stays through a channel change, so a viewer can keep moving through the list.
-  if (!state.failed) LiveBottomBar(state, model, layout, logo, Modifier.align(Alignment.BottomCenter))
+  if (!state.failed) LiveBottomBar(state, model, layout, logo, art, Modifier.align(Alignment.BottomCenter))
   when (state.drawer) {
     LiveDrawer.tracks -> LiveTracksDrawer(state, model, layout)
     // also over a channel that loads or did not open.
@@ -603,6 +609,7 @@ private fun LiveBottomBar(
   model: LivePlayerModel,
   layout: PlayerLayoutMetrics,
   logo: LiveChannelLogoState,
+  art: MatchupTile?,
   modifier: Modifier = Modifier,
 ) {
   val visible = state.controlsVisible
@@ -614,11 +621,11 @@ private fun LiveBottomBar(
   )
   Column(modifier.fillMaxWidth().padding(horizontal = layout.horizontalInset.dp).padding(bottom = layout.chromeBottomPadding.dp)) {
     if (layout.stackTitleAndTools) {
-      LiveIdentity(state, layout, logo, { shown }, Modifier.fillMaxWidth())
+      LiveIdentity(state, layout, logo, art, { shown }, Modifier.fillMaxWidth())
       Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { LiveUtilities(state, model, layout, visible) }
     } else {
       Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LiveIdentity(state, layout, logo, { shown }, Modifier.weight(1f).padding(bottom = 6.dp))
+        LiveIdentity(state, layout, logo, art, { shown }, Modifier.weight(1f).padding(bottom = 6.dp))
         LiveUtilities(state, model, layout, visible)
       }
     }
@@ -636,6 +643,7 @@ private fun LiveIdentity(
   state: LivePlayerState,
   layout: PlayerLayoutMetrics,
   logo: LiveChannelLogoState,
+  art: MatchupTile?,
   alpha: () -> Float,
   modifier: Modifier = Modifier,
 ) {
@@ -648,7 +656,6 @@ private fun LiveIdentity(
   // parity: search.live-games
   val game = state.gameTitle
   val namesProgram = program != null || state.channel.hasSchedule || game != null
-  val art = rememberMatchupTile(state.place.game)
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
     val middle = fade.alignBy { it.measuredHeight / 2 }
     if (game != null && art != null) {
@@ -1033,7 +1040,7 @@ private val SWEEP_BACK = CubicBezierEasing(0.62f, 0f, 0.62f, 0.9f)
 /**
  * What the video surface shows until the next picture: the last one, dimmed,
  * so a channel change does not flash black. It melts from the middle down
- * toward the new channel's color. Black when there is none, or when the wait
+ * toward the new tile's colors. Black when there is none, or when the wait
  * gets long enough for an old picture to mislead.
  */
 @Composable

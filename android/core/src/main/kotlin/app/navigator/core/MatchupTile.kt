@@ -31,6 +31,13 @@ public data class MatchupTile(val leading: Half, val trailing: Half) {
     val portrait: TennisPortrait? = null,
   )
 
+  /** Dark player colors in the same diagonal order as the tile, before any images load. */
+  public val playerTints: List<LogoTile.RGB>
+    get() = listOf(leading.ground, leading.trim, trailing.trim, trailing.ground).map { source ->
+      val color = LogoColor.of(source.packed)
+      rgb(color.copy(lightness = minOf(color.lightness, 0.285), chroma = minOf(color.chroma, 0.075)).rgb)
+    }
+
   public companion object {
     public operator fun invoke(game: LiveGame): MatchupTile? = from(game) { TennisUpdates.bundled }
 

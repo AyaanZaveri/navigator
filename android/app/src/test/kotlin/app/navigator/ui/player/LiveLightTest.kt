@@ -4,7 +4,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import app.navigator.core.LogoTile
+import app.navigator.core.MatchupTile
 import app.navigator.core.WordmarkBounds
+import app.navigator.ui.live.LiveLogoTile
 import app.navigator.ui.live.toColor
 import app.navigator.ui.player.components.PlayerColors
 import kotlin.test.assertEquals
@@ -22,10 +24,16 @@ class LiveLightTest {
   @Test
   fun `the channel and loading time stay readable from the dim top to the bottom glow`() {
     val brands = listOf(LogoTile.RGB(200, 0, 0), LogoTile.RGB(0, 160, 208), LogoTile.RGB(255, 210, 0), LogoTile.RGB(0, 160, 60))
+    val side = MatchupTile.Half("A", brands[1], brands[2], LogoTile.RGB(255, 255, 255), null, false)
+    val game = MatchupTile(side, side.copy(code = "B", ground = brands[3], trim = brands[0]))
+    val channel = LiveLogoTile.Tint(Color.Red, Color.Black)
+    val gameColors = liveLightColors(channel, game)
+    assertEquals(game.playerTints.map { it.toColor() }, gameColors)
+    assertEquals(List(4) { Color.Red }, liveLightColors(channel, null))
     val tints = brands.map { brand ->
       val tile = LogoTile(LogoTile.Route.redrawn, brand, width = 60, height = 30, ink = WordmarkBounds.full)
       requireNotNull(tile.guideTint(dark = true)).toColor()
-    } + Color(0.15f, 0.15f, 0.15f)
+    } + gameColors + liveLightColors(null, null)
     for (tint in tints) {
       for (step in 0..10) {
         val background = tint.copy(alpha = step / 10f).compositeOver(liveLoadingBackdrop(tint))

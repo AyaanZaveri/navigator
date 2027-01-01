@@ -1,9 +1,6 @@
 package app.navigator.ui.search
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -35,7 +33,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -55,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -146,6 +148,7 @@ import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
+import app.navigator.ui.library.centerItem
 import app.navigator.ui.live.LiveChannelActionsHost
 import app.navigator.ui.live.LiveProgramInfo
 import app.navigator.ui.live.LiveProgramSheet
@@ -164,6 +167,7 @@ import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // parity: search.titles, search.live-tv, search.leagues
@@ -497,7 +501,10 @@ internal fun SearchContent(
         }
         val browsing = term.isEmpty()
         if (!browsing || schedule.sports.isNotEmpty()) fullRow("sports-filters-$browsing") {
-          SportsFilters(schedule.sports, browsing, selectedSport, day, onSport = { sportID = it?.id }, onDay = { day = it })
+          SportsFilters(
+            schedule.sports, browsing, selectedSport, day, layout.gutter,
+            onSport = { sportID = it?.id }, onDay = { day = it },
+          )
         }
         if (sections.isEmpty()) fullRow("empty-state") {
           SearchEmptyStateView(
@@ -1045,22 +1052,44 @@ private fun SportsFilters(
   browsing: Boolean,
   selected: SportsLeague?,
   day: LiveSports.Day,
+  gutter: Dp,
   onSport: (SportsLeague?) -> Unit,
   onDay: (LiveSports.Day) -> Unit,
 ) {
   val title = stringResource(if (browsing) R.string.search_sports_sport else R.string.search_sports_time)
-  Row(
-    Modifier.padding(bottom = Spacing.l).filterChipRow().horizontalScroll(rememberScrollState())
-      .selectableGroup().semantics { contentDescription = title },
+  val state = rememberLazyListState()
+  val reduceMotion = NavigatorTheme.reduceMotion
+  var shown by remember { mutableStateOf(false) }
+  // All occupies the first slot before the guide's sports.
+  val index = if (browsing) sports.indexOfFirst { it == selected } + 1 else day.ordinal
+  LaunchedEffect(index, sports) {
+    snapshotFlow { state.layoutInfo.totalItemsCount }.first { it > index }
+    state.centerItem(index, animate = shown && !reduceMotion)
+    shown = true
+  }
+  LazyRow(
+    state = state,
+    modifier = Modifier.padding(bottom = Spacing.l)
+      // As in Library, the rail spans the grid gutters and only its content is inset.
+      .layout { measurable, constraints ->
+        val inset = gutter.roundToPx()
+        val width = constraints.maxWidth + 2 * inset
+        val rail = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(constraints.maxWidth, rail.height) { rail.placeRelative(-inset, 0) }
+      }
+      .filterChipRow().selectableGroup().semantics { contentDescription = title },
+    contentPadding = PaddingValues(horizontal = gutter),
     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
   ) {
     if (browsing) {
-      SportsChip(stringResource(R.string.search_filter_all), "sport-all", selected == null) { onSport(null) }
-      sports.forEach { sport ->
+      item(key = "sport-all") {
+        SportsChip(stringResource(R.string.search_filter_all), "sport-all", selected == null) { onSport(null) }
+      }
+      items(sports, key = { it.id }) { sport ->
         SportsChip(sport.name, "sport-${sport.id}", sport == selected, sport.sportIcon) { onSport(sport) }
       }
     } else {
-      LiveSports.Day.entries.forEach { choice ->
+      items(LiveSports.Day.entries, key = { it.name }) { choice ->
         val label = when (choice) {
           LiveSports.Day.all -> R.string.search_filter_all
           LiveSports.Day.live -> R.string.search_sports_live

@@ -125,3 +125,4 @@ android/core/src/test/kotlin/app/navigator/core/player/PlayerLayoutMetricsTests.
 android/core/src/test/kotlin/app/navigator/core/player/PlayerMetadataTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/PlayerTimelineMathTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/SubtitleBitmapLayoutTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::player tints follow the tile  # todo

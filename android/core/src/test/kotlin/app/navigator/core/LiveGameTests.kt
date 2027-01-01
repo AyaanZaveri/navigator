@@ -604,6 +604,18 @@ class MatchupTileTests {
   }
 
   @Test
+  fun `player tints follow the tile`() {
+    val game = tile("Everton", "Leeds", LiveSport.soccer)
+    val colors = game.playerTints
+    assertEquals(4, colors.size)
+    val original = listOf(game.leading.ground, game.leading.trim, game.trailing.trim, game.trailing.ground)
+    for ((source, tint) in original.zip(colors)) {
+      assertTrue(LogoColor.turn(LogoColor.of(source.packed).hue, LogoColor.of(tint.packed).hue) < 6)
+      assertTrue(LogoColor.whiteContrast(tint.packed) > 12)
+    }
+  }
+
+  @Test
   fun `the colors flow around each other`() {
     val game = tile("Rockets", "Lakers", LiveSport.basketball)
     val (dark, light) = listOf(true, false).map { MatchupGround(game, MatchupGround.Shape.Tile, isDark = it) }
