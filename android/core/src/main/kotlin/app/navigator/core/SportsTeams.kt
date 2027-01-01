@@ -122,6 +122,9 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
   private val colleges = HashMap<String, MutableList<SportsTeam>>()
   private val collegeCodes = HashMap<String, SportsTeam>()
 
+  /** Flag artwork by country code, separate from club and college abbreviations. */
+  private val countries = HashMap<String, SportsTeam>()
+
   /** A nickname like "Magic" belongs to the affiliate only when the guide says G League. */
   private val gLeague = HashMap<String, SportsTeam>()
 
@@ -141,13 +144,18 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     }
     for (fields in lines) {
       val (league, code, name, short, colors) = fields
-      val names = listOf(code, name, short) + fields[5].split('|')
-      for (known in names) starts.getOrPut(league) { WordStarts() }.add(known)
       val team = SportsTeam(
         id = "$league $code", league = league, code = code, name = name, short = short,
         colors = colors.split(' ').mapNotNull { it.toIntOrNull(16) }, sport = if (league == "INT" || league == "NCAA") null else sports[league] ?: LiveSport.soccer,
         icon = fields[6],
       )
+      if (league == "INT") {
+        countries[code] = team
+        // Artwork-only rows must not change guide matching (PHI also means Philadelphia).
+        if (fields[5] == "-") continue
+      }
+      val names = listOf(code, name, short) + fields[5].split('|')
+      for (known in names) starts.getOrPut(league) { WordStarts() }.add(known)
       if (league == "GLEAGUE") {
         for (known in names) if (known.isNotEmpty()) gLeague[key(known)] = team
         owners.put(key(name), team)
@@ -172,6 +180,14 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
       }
       codes.put(key(code), team, once = false)
     }
+  }
+
+  /** IOC codes that differ from the guide's abbreviations. */
+  fun country(code: String): SportsTeam? = when (code) {
+    "IRL" -> countries["IRE"]
+    "NGR" -> countries["NGA"]
+    "SRI" -> countries["SL"]
+    else -> countries[code]
   }
 
   /** The two teams that play each other. "New York" is a team in four leagues, so both have to be in one sport, and null means that more than one pair is. */

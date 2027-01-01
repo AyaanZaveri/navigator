@@ -48,7 +48,8 @@ If your server's address starts with `http://`, the connection is not encrypted.
 | [SkipDB](https://skipdb.tv), [TheIntroDB](https://theintrodb.org), [IntroDB](https://introdb.app) | Title IDs, season and episode numbers and, for some, the runtime | When you play a title. On by default | Settings, online skip timings |
 | Public channel logos (jsDelivr, Imgur, Wikimedia) | The address of the logo file | When you use live TV and your server's logo is small or missing | Choose your server as the source for channel logos |
 | [IPTV-EPG](https://iptv-epg.org) | The country of the guide | When you use live TV | Choose your server as the source for channel names, logos and guide |
-| Team and league logos (mostly ESPN) | The address of the logo file | When a live TV search shows a game or a league | You cannot turn it off |
+| [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) | The same public checksum address for everyone, plus the roster address if it changed. The app matches player names on your device. It sends no guide text, searches or viewing history to GitHub. | At most once a day on an unmetered connection when live TV is available | You cannot turn it off |
+| Team and league logos and country flags (mostly ESPN) | The address of the logo file | When a live TV search shows a game or a league | You cannot turn it off |
 
 We do not send these services your name, your server's address or your Jellyfin account. Each service handles requests under its own policy.
 

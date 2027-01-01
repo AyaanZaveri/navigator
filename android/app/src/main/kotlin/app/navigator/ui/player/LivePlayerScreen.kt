@@ -93,7 +93,6 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
-import app.navigator.core.MatchupTile
 import app.navigator.core.PlaybackClient
 import app.navigator.core.feedName
 import app.navigator.core.player.PlayerLayoutMetrics
@@ -116,6 +115,7 @@ import app.navigator.ui.live.LiveRowPicture
 import app.navigator.ui.live.gamePlace
 import app.navigator.ui.live.rememberLiveChannelLogo
 import app.navigator.ui.live.rememberLiveTime
+import app.navigator.ui.live.rememberMatchupTile
 import app.navigator.ui.components.RefreshGlyph
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.player.components.LocalPlayerBackdrop
@@ -648,7 +648,7 @@ private fun LiveIdentity(
   // parity: search.live-games
   val game = state.gameTitle
   val namesProgram = program != null || state.channel.hasSchedule || game != null
-  val art = remember(state.place) { state.place.game?.let { MatchupTile(it) } }
+  val art = rememberMatchupTile(state.place.game)
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
     val middle = fade.alignBy { it.measuredHeight / 2 }
     if (game != null && art != null) {

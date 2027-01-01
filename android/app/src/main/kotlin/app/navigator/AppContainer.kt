@@ -79,6 +79,7 @@ class AppContainer(
   val askEngines: AskEngines,
   /** Where Live TV search keeps its file, and when it may fill it. */
   private val cacheDirectory: File? = null,
+  tennisDirectory: File? = null,
   private val liveSearchNetwork: () -> LiveSearchIndex.Network = { LiveSearchIndex.Network.free },
 ) {
   /** Person-facing preferences: appearance, haptics, subtitles. */
@@ -98,6 +99,7 @@ class AppContainer(
     metadataSettings = metadataSettings,
     http = http,
     cacheDirectory = cacheDirectory,
+    tennisDirectory = tennisDirectory,
     // names are read again with each new build.
     appBuild = BuildConfig.VERSION_CODE.toString(),
     liveSearchNetwork = liveSearchNetwork,
@@ -182,10 +184,11 @@ class AppContainer(
         // app lifetime: availability checks and the model download outlive any screen.
         askEngines = AskEngines(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)),
         cacheDirectory = app.cacheDir,
+        tennisDirectory = File(app.noBackupFilesDir, "Tennis"),
         // the data saver is the person asking for less, so it stops the fill even when search opens.
         liveSearchNetwork = {
           when {
-            prefetchNetwork.isConstrained -> LiveSearchIndex.Network.nothing
+            !prefetchNetwork.isOnline || prefetchNetwork.isConstrained -> LiveSearchIndex.Network.nothing
             prefetchNetwork.isExpensive -> LiveSearchIndex.Network.metered
             else -> LiveSearchIndex.Network.free
           }

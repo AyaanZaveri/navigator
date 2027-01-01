@@ -41,12 +41,15 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.R
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveGame
 import app.navigator.core.LogoTile
 import app.navigator.core.Lucide
 import app.navigator.core.MatchupGround
 import app.navigator.core.MatchupTile
+import app.navigator.core.TennisArtwork
 import app.navigator.core.feedName
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ArtworkScrim
@@ -71,6 +74,15 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+/** A roster change only invalidates rows that can show player flags. */
+@Composable
+internal fun rememberMatchupTile(game: LiveGame?): MatchupTile? {
+  if (game == null) return null
+  if (!TennisArtwork.needsPlayers(game)) return remember(game) { MatchupTile(game) }
+  val artwork by TennisArtwork.current.collectAsStateWithLifecycle()
+  return remember(game, artwork) { artwork.tile(game) }
+}
+
 // parity: search.live-games
 /** The picture of a row: a game's own art, or the channel's logo. */
 @Composable
@@ -85,7 +97,7 @@ internal fun LiveRowPicture(
   /** Search names the channel beside the tile and can identify individual sports. */
   searchIcon: Lucide? = null,
 ) {
-  val tile = remember(channel.game) { channel.game?.let { MatchupTile(it) } }
+  val tile = rememberMatchupTile(channel.game)
   if (tile != null) {
     LiveGameArt(tile, size, modifier, cornerRadius = cornerRadius, hasEdge = hasEdge, progress = progress)
   } else if (searchIcon != null && searchIcon != Lucide.tv) {

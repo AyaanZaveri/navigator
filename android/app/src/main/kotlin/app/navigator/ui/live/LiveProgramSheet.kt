@@ -30,7 +30,6 @@ import app.navigator.R
 import app.navigator.core.LiveChannel
 import app.navigator.core.LiveProgram
 import app.navigator.core.MatchupGround
-import app.navigator.core.MatchupTile
 import app.navigator.core.feedName
 import app.navigator.core.station
 import app.navigator.ui.components.FloatingSheet
@@ -56,7 +55,7 @@ fun LiveProgramSheet(info: LiveProgramInfo, actions: LiveChannelActions, onDismi
   val program = info.program
   // parity: search.live-games
   val game = info.channel.game
-  val art = remember(game) { game?.let { MatchupTile(it) } }
+  val art = rememberMatchupTile(game)
   val scroll = rememberScrollState()
   // the crests are in the middle, so their game's text is under them.
   val side = if (art == null) Alignment.Start else Alignment.CenterHorizontally

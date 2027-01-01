@@ -35,6 +35,11 @@ import app.navigator.ui.theme.isDark
  * container, router and haptics provided.
  */
 class MainActivity : ComponentActivity() {
+  override fun onStart() {
+    super.onStart()
+    appContainer.appModel.liveTV.value?.prepareTennisArtwork()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // phones stay in portrait, as netflix does; tablets (smallest width 600dp) keep every
     // orientation. the manifest locks portrait so phones never start sideways.

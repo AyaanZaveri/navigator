@@ -46,7 +46,10 @@ public class AppModel(
   private val appBuild: String = clientInfo.version,
   /** What the network is good for, for the channel index of Search. The app knows. */
   private val liveSearchNetwork: () -> LiveSearchIndex.Network = { LiveSearchIndex.Network.free },
+  tennisDirectory: File? = null,
 ) {
+  private val tennis = tennisDirectory?.let { TennisUpdates(it) }
+
   public enum class Phase {
     launching,
     signedOut,
@@ -262,6 +265,13 @@ public class AppModel(
     val file = cacheDirectory?.let { File(it, "Navigator/LiveSearch/${account.encodeToByteArray().sha256Hex().take(24)}") }
     val index = LiveSearchIndex(source = listings, file = file, build = appBuild, network = liveSearchNetwork)
     val model = LiveTVModel(source = listings, accountKey = account, defaults = defaults, scope = scope, index = index)
+    tennis?.let { updates ->
+      model.prepareTennis = {
+        scope.launch {
+          updates.prepare(online = liveSearchNetwork() == LiveSearchIndex.Network.free) { TennisArtwork.show(it) }
+        }
+      }
+    }
     _liveTV.value = model
     listingsJob?.cancel()
     listingsJob = scope.launch { listings.changes().collect { model.relist() } }

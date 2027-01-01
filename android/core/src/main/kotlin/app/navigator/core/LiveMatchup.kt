@@ -20,6 +20,9 @@ public data class LiveMatchup(
   val isWomen: Boolean,
   /** The time in the text, as it is written: "10pm". */
   val clock: String?,
+  // Keep singles evidence separate from team IDs and the names used to group games.
+  internal val tennisTour: String? = null,
+  internal val tennisSingles: Boolean = false,
 ) {
   public data class Side(
     /** As the text has it, or what the team is known as. */
@@ -118,6 +121,7 @@ public data class LiveMatchup(
           return LiveMatchup(
             found.first, found.second, isAt = found.isAt, sport = found.sport,
             isWomen = reader.isWomen || found.first.team?.isWomen == true, clock = reader.clock,
+            tennisTour = reader.tennisTour, tennisSingles = reader.tennisSingles,
           )
         }
       }
@@ -235,6 +239,10 @@ private class Token(val text: String) {
 }
 
 private class MatchupReader(text: String) {
+  var tennisTour: String? = null
+    private set
+  var tennisSingles = false
+    private set
   /** The parts between "|", ":", "," and ";". */
   val segments: List<List<Token>>
   var isWomen = false
@@ -367,6 +375,13 @@ private class MatchupReader(text: String) {
     if (sport == LiveSport.tennis && "table tennis" in pairs) {
       isOther = true
       sport = null
+    }
+    if (sport == LiveSport.tennis) {
+      val atp = tokens.any { it.plain == "atp" }
+      val wta = tokens.any { it.plain == "wta" }
+      if (atp != wta) tennisTour = if (atp) "ATP" else "WTA"
+      // A spaced slash can leave just the two inner names of a doubles match.
+      tennisSingles = !(atp && wta) && tokens.none { it.plain in doubles } && text.none { it in "/&+" }
     }
     // the "Harvest Bowl", and not the Super Bowl.
     if (tokens.any { it.plain == "bowl" } && pairs.none { it == "super bowl" || it == "pro bowl" }) {
@@ -556,6 +571,7 @@ private class MatchupReader(text: String) {
       "ads" to "Strikers", "brh" to "Heat", "hbh" to "Hurricanes", "mlr" to "Renegades",
       "mls" to "Stars", "prs" to "Scorchers", "sys" to "Sixers", "syt" to "Thunder",
     )
+    val doubles = words("doubles mixed double doppel")
     val tennisCups = setOf("davis cup", "united cup", "roland garros", "australian open", "french open")
     val tennisSchedule = words("day court courts wimbledon singles doubles round session tour qualifying")
     val counted = words("no event game match round week day matchday matchweek part")

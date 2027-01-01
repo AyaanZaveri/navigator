@@ -130,6 +130,8 @@ class CacheByteWarmer(context: Context, private val http: OkHttpClient) : Playba
 class AndroidPrefetchNetwork(context: Context) : PlaybackPrefetch.NetworkConditions {
   private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
 
+  val isOnline: Boolean get() = connectivity?.activeNetwork != null
+
   override val isConstrained: Boolean get() = snapshot().constrained
 
   override val isExpensive: Boolean get() = snapshot().let { it.metered || it.cellular }

@@ -397,6 +397,56 @@ INT	URU	Uruguay	Uruguay	5CBFEB 0038A8		https://a.espncdn.com/i/teamlogos/countri
 INT	WAL	Wales	Wales	C8102E 00B140	Pays de Galles	https://a.espncdn.com/i/teamlogos/countries/500/wal.png
 INT	WI	West Indies	West Indies	7B0041 FDB927		https://a.espncdn.com/i/teamlogos/countries/500/wi.png
 INT	ZIM	Zimbabwe	Zimbabwe	D40000 FFD200		https://a.espncdn.com/i/teamlogos/countries/500/zim.png
+# Additional player flags. A dash in the aliases field excludes the row from guide name matching.
+INT	AND	Andorra	Andorra	E10920 102E77	-	https://a.espncdn.com/i/teamlogos/countries/500/and.png
+INT	ANT	Antigua and Barbuda	Antigua and Barbuda	CE1126 0072C6	-	https://a.espncdn.com/i/teamlogos/countries/500/atg.png
+INT	ARM	Armenia	Armenia	FF0000 0000D6	-	https://a.espncdn.com/i/teamlogos/countries/500/arm.png
+INT	AZE	Azerbaijan	Azerbaijan	0094C2 ED174C	-	https://a.espncdn.com/i/teamlogos/countries/500/aze.png
+INT	BEN	Benin	Benin	048550 FACE14	-	https://a.espncdn.com/i/teamlogos/countries/500/ben.png
+INT	BIH	Bosnia and Herzegovina	Bosnia and Herzegovina	000099 FFCC00	-	https://a.espncdn.com/i/teamlogos/countries/500/bih.png
+INT	BLR	Belarus	Belarus	DD1209 107B00	-	https://a.espncdn.com/i/teamlogos/countries/500/blr.png
+INT	BOL	Bolivia	Bolivia	DE1818 007B31	-	https://a.espncdn.com/i/teamlogos/countries/500/bol.png
+INT	BRN	Bahrain	Bahrain	FE0806 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/brn.png
+INT	BUL	Bulgaria	Bulgaria	D62612 00966E	-	https://a.espncdn.com/i/teamlogos/countries/500/bul.png
+INT	CHN	China	China	DD342C FFE533	-	https://a.espncdn.com/i/teamlogos/countries/500/chn.png
+INT	CYP	Cyprus	Cyprus	F7991D 00634D	-	https://a.espncdn.com/i/teamlogos/countries/500/cyp.png
+INT	CZE	Czechia	Czechia	D7141A 11457E	-	https://a.espncdn.com/i/teamlogos/countries/500/cze.png
+INT	ESA	El Salvador	El Salvador	0D18AE 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/esa.png
+INT	EST	Estonia	Estonia	2274B9 1C1C1E	-	https://a.espncdn.com/i/teamlogos/countries/500/est.png
+INT	FIN	Finland	Finland	003580 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/fin.png
+INT	GAB	Gabon	Gabon	009E60 FCD116	-	https://a.espncdn.com/i/teamlogos/countries/500/gab.png
+INT	GBR	Great Britain	Great Britain	17216E FF2600	-	https://a.espncdn.com/i/teamlogos/countries/500/gbr.png
+INT	GEO	Georgia	Georgia	E72E3F 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/geo.png
+INT	GRE	Greece	Greece	295DA8 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/gre.png
+INT	HKG	Hong Kong	Hong Kong	FC0204 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/hkg.png
+INT	HUN	Hungary	Hungary	CE1126 008751	-	https://a.espncdn.com/i/teamlogos/countries/500/hun.png
+INT	INA	Indonesia	Indonesia	FE0000 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/ina.png
+INT	ISL	Iceland	Iceland	003897 D72828	-	https://a.espncdn.com/i/teamlogos/countries/500/isl.png
+INT	ISR	Israel	Israel	2F4FA2 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/isr.png
+INT	KEN	Kenya	Kenya	006600 BA0001	-	https://a.espncdn.com/i/teamlogos/countries/500/ken.png
+INT	KGZ	Kyrgyzstan	Kyrgyzstan	DC0000 FFF008	-	https://a.espncdn.com/i/teamlogos/countries/500/kgz.png
+INT	KUW	Kuwait	Kuwait	00AA00 F20000	-	https://a.espncdn.com/i/teamlogos/countries/500/kuw.png
+INT	LAT	Latvia	Latvia	770000 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/lat.png
+INT	LTU	Lithuania	Lithuania	03720B FEE000	-	https://a.espncdn.com/i/teamlogos/countries/500/ltu.png
+INT	LUX	Luxembourg	Luxembourg	0099FF FB1E04	-	https://a.espncdn.com/i/teamlogos/countries/500/lux.png
+INT	MAD	Madagascar	Madagascar	ED1C2E 00AB67	-	https://a.espncdn.com/i/teamlogos/countries/500/mad.png
+INT	MDA	Moldova	Moldova	0046AE FFD200	-	https://a.espncdn.com/i/teamlogos/countries/500/mda.png
+INT	MKD	North Macedonia	North Macedonia	FF0000 FFFF00	-	https://a.espncdn.com/i/teamlogos/countries/500/mkd.png
+INT	MNE	Montenegro	Montenegro	C50009 D4AF3C	-	https://a.espncdn.com/i/teamlogos/countries/500/mne.png
+INT	MON	Monaco	Monaco	FF0000 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/mon.png
+INT	PHI	Philippines	Philippines	1F449B CE2931	-	https://a.espncdn.com/i/teamlogos/countries/500/phi.png
+INT	PNG	Papua New Guinea	Papua New Guinea	DC1E00 FFD800	-	https://a.espncdn.com/i/teamlogos/countries/500/png.png
+INT	PUR	Puerto Rico	Puerto Rico	D10525 0542C7	-	https://a.espncdn.com/i/teamlogos/countries/500/pur.png
+INT	ROU	Romania	Romania	16277E F7D21F	-	https://a.espncdn.com/i/teamlogos/countries/500/rou.png
+INT	RUS	Russia	Russia	2030A6 DD0013	-	https://a.espncdn.com/i/teamlogos/countries/500/rus.png
+INT	SLO	Slovenia	Slovenia	0200AE CB0100	-	https://a.espncdn.com/i/teamlogos/countries/500/slo.png
+INT	SMR	San Marino	San Marino	0082D1 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/smr.png
+INT	SVK	Slovakia	Slovakia	0038A8 CE1126	-	https://a.espncdn.com/i/teamlogos/countries/500/svk.png
+INT	SYR	Syria	Syria	007C39 F00021	-	https://a.espncdn.com/i/teamlogos/countries/500/syr.png
+INT	THA	Thailand	Thailand	273476 DD2C33	-	https://a.espncdn.com/i/teamlogos/countries/500/tha.png
+INT	TPE	Chinese Taipei	Chinese Taipei	29166F DA251D	-	https://a.espncdn.com/i/teamlogos/countries/500/tpe.png
+INT	UZB	Uzbekistan	Uzbekistan	087BCE 4A9400	-	https://a.espncdn.com/i/teamlogos/countries/500/uzb.png
+INT	VEN	Venezuela	Venezuela	CF142B 00247D	-	https://a.espncdn.com/i/teamlogos/countries/500/ven.png
 NCAA	ACU	Abilene Christian Wildcats	Abilene Christian	592D82 B1B3B3	Abilene Chrstn	https://a.espncdn.com/i/teamlogos/ncaa/500/2000.png
 NCAA	AF	Air Force Falcons	Air Force	003594 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2005.png
 NCAA	AKR	Akron Zips	Akron	041E42 C5B783		https://a.espncdn.com/i/teamlogos/ncaa/500/2006.png

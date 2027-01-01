@@ -175,12 +175,23 @@ public class LiveTVModel(
     openGuide(LiveChannelGroup.All)
   }
 
+  internal var prepareTennis: (() -> Unit)? = null
+
+  // parity: search.tennis-flags
+  /** Recheck the daily roster deadline when a running app comes back into view. */
+  public fun prepareTennisArtwork() {
+    if (isAvailable.value) prepareTennis?.invoke()
+  }
+
   /** Asks whether the server has live TV. A failure keeps the last answer. */
   public suspend fun checkAvailability() {
     val available = runCatchingCancellable { source.hasLiveTV() }.getOrNull() ?: return
     _isAvailable.value = available
     defaults.setBoolean("livetv.available.$accountKey", available)
-    if (available) refreshFavorites()
+    if (available) {
+      prepareTennis?.invoke()
+      refreshFavorites()
+    }
   }
 
   /** Loads the groups once, and the first channels. */
@@ -323,6 +334,7 @@ public class LiveTVModel(
    * only what is old when nobody waits.
    */
   public suspend fun prepareSearch(opened: Boolean) {
+    if (opened) prepareTennis?.invoke()
     finder.index.prepare(forSearch = opened)
   }
 

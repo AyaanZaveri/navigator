@@ -376,6 +376,19 @@ class LiveTVStoreTests {
   }
 
   @Test
+  fun `foreground checks tennis only when live TV is available`() = runTest {
+    val model = LiveTVModel(FakeLiveTV(), "a", defaults(), backgroundScope)
+    var checks = 0
+    model.prepareTennis = { checks++ }
+    model.prepareTennisArtwork()
+    assertEquals(0, checks)
+    model.checkAvailability()
+    assertEquals(1, checks)
+    model.prepareTennisArtwork()
+    assertEquals(2, checks)
+  }
+
+  @Test
   fun `the last group and the tab come back on the next launch`() = runTest {
     val defaults = defaults()
     val first = LiveTVModel(FakeLiveTV(), "a", defaults, backgroundScope)

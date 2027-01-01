@@ -15,6 +15,8 @@ apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
 android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
 android/core/src/main/kotlin/app/navigator/core/HomeTitleCaches.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/SportsLeague.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/TennisRoster.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/TennisUpdates.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
@@ -60,6 +62,7 @@ android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::the United Cup
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift::aProvidersWholeList  # skip: a speed check that runs by hand on a saved channel list
 android/core/src/test/kotlin/app/navigator/core/LiveSearchTests.kt::browsing all pages the index without changing the guide  # todo
 android/core/src/test/kotlin/app/navigator/core/LiveSearchTests.kt::browsing without an index can retry the all list  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveTVTests.kt::foreground checks tennis only when live TV is available  # todo
 android/core/src/test/kotlin/app/navigator/core/LiveTVTests.kt::only what the list lacks takes a logo from elsewhere  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
@@ -85,6 +88,8 @@ android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # 
 android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
 android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
 android/core/src/test/kotlin/app/navigator/core/SportsLeagueTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/TennisRosterTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/TennisUpdatesTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/AutoChaptersTests.kt::ranks whole and rare phrases above small talk  # skip: ranking helps Gemini Nano; the Apple model scored no better with it
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsLowAboveTheChrome  # todo

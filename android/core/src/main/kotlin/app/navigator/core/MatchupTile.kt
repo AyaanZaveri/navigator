@@ -31,10 +31,16 @@ public data class MatchupTile(val leading: Half, val trailing: Half) {
   )
 
   public companion object {
-    /** Null unless both sides are teams that the app knows. */
-    public operator fun invoke(game: LiveGame): MatchupTile? {
+    public operator fun invoke(game: LiveGame): MatchupTile? = from(game) { TennisUpdates.bundled }
+
+    // parity: search.tennis-flags
+    /** Only the drawing uses the countries. Player names and game identity stay intact. */
+    internal fun from(game: LiveGame, players: () -> TennisRoster?): MatchupTile? {
       val (one, other) = game.sides.takeIf { it.size == 2 } ?: return null
-      return MatchupTile(one.team ?: return null, other.team ?: return null)
+      if (one.team != null && other.team != null) return MatchupTile(one.team, other.team)
+      if (one.team != null || other.team != null || game.matchup?.tennisSingles != true) return null
+      val (first, second) = players()?.countries(one.name, other.name, game.matchup.tennisTour) ?: return null
+      return MatchupTile(SportsTeams.shared.country(first) ?: return null, SportsTeams.shared.country(second) ?: return null)
     }
 
     internal operator fun invoke(one: SportsTeam, other: SportsTeam): MatchupTile? {
