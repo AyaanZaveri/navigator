@@ -151,6 +151,27 @@ public enum ArtworkURL {
     /// 1000 pixels wide.
     static let logoWidth = 1280
 
+    /// Keep ordinary artwork out of this list. A cached image can appear
+    /// before the first candidate loads, even when it is last in the list.
+    public static func textlessHeader(_ title: CatalogTitle?, card: CardArtwork? = nil) -> [URL] {
+        if let scene = title?.textlessBackdrop ?? card?.textlessBackdrop {
+            return candidates([scene], usage: .full)
+        }
+        return candidates([title?.textlessPoster ?? card?.textlessPoster], usage: .poster, pixelWidth: 900)
+    }
+
+    /// Only the title page checks untagged backdrops for text before display.
+    public static func titleCandidates(_ title: CatalogTitle) -> [URL] {
+        let clean = textlessHeader(title)
+        return clean.isEmpty ? candidates([title.backdrop], usage: .full) : clean
+    }
+
+    /// A short studio credit can be the only readable part of a stylized
+    /// title. Ignore tiny details and single characters in the scene.
+    public static func hasProminentText(width: Double, height: Double, text: String) -> Bool {
+        (height >= 0.025 || width >= 0.15) && text.filter { $0.isLetter || $0.isNumber }.count >= 2
+    }
+
     /// The Home hero's backdrop order on iOS: the title's backdrop, the public
     /// Metahub backdrop, then a large poster rather than an empty hero.
     public static func hero(_ title: CatalogTitle) -> [URL] {

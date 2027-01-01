@@ -304,7 +304,7 @@ extension JellyfinService {
             let posterURL = ArtworkURL.candidates([providerTitle.textlessPoster, providerTitle.poster],
                                                   usage: .poster,
                                                   pixelWidth: Double(DownloadArtwork.poster.maxWidth)).first
-            let backdropURL = ArtworkURL.hero(providerTitle).first
+            let backdropURL = ArtworkURL.titleCandidates(providerTitle).first
             let logoURL = providerTitle.logo
             let stillURL = snapshot.kind == .episode
                 ? ArtworkURL.candidates([providerEpisode?.thumbnail], usage: .episode).first

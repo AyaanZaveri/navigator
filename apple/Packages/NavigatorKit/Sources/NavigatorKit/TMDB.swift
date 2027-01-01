@@ -123,7 +123,7 @@ public struct TMDBClient: Sendable {
 
     /// The best voted image with no language, at `size`.
     static func textless(_ rows: [ProviderJSON], size: String) -> URL? {
-        let candidates = rows.filter { ($0["iso_639_1"] == nil || $0["iso_639_1"]?.isNull == true) && image($0["file_path"], size) != nil }
+        let candidates = rows.filter { $0["iso_639_1"]?.isNull == true && image($0["file_path"], size) != nil }
         let ranked = candidates.enumerated().sorted { lhs, rhs in
             let keys = ["vote_average", "vote_count"]
             let left = keys.map { lhs.element[$0]?.number ?? 0 }, right = keys.map { rhs.element[$0]?.number ?? 0 }
@@ -353,8 +353,7 @@ public struct TMDBClient: Sendable {
         title.logo = title.logo ?? Self.logo(images?["logos"]?.rows ?? [])
         title.textlessPoster = Self.textlessPoster(images?["posters"]?.rows ?? [])
         if title.textlessBackdrop == nil {
-            title.textlessBackdrop = images?["backdrops"]?.rows
-                .filter { $0["iso_639_1"]?.isNull == true }.compactMap { Self.image($0["file_path"], "w1280") }.first
+            title.textlessBackdrop = Self.textless(images?["backdrops"]?.rows ?? [], size: "w1280")
         }
         return title
     }
@@ -375,8 +374,7 @@ public struct TMDBClient: Sendable {
         title.backdrop = image(row["backdrop_path"], "w1280")
         title.logo = logo(row["images"]?["logos"]?.rows ?? [])
         title.textlessPoster = textlessPoster(row["images"]?["posters"]?.rows ?? [])
-        title.textlessBackdrop = row["images"]?["backdrops"]?.rows
-            .filter { $0["iso_639_1"]?.isNull == true }.compactMap { image($0["file_path"], "w1280") }.first
+        title.textlessBackdrop = textless(row["images"]?["backdrops"]?.rows ?? [], size: "w1280")
         title.overview = row["overview"]?.text
         let date = row[movie ? "release_date" : "first_air_date"]
         title.releaseDate = date?.text

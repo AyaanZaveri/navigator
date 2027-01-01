@@ -405,6 +405,10 @@ class TitleStateTest {
     assertEquals("hero-backdrop", TitleArtworkRules.backdropSources(handed, withMetadata, movie, null, 1200.0).first())
     assertEquals("meta-backdrop", TitleArtworkRules.backdropSources(null, withMetadata, movie, null, 1200.0).first())
     assertEquals(emptyList<String>(), TitleArtworkRules.logoSources(null, null, movie, service = null))
+    val clean = details(movie, metadata = metadata.copy(textlessBackdrop = "scene", poster = "poster"))
+    assertEquals(listOf("scene"), TitleArtworkRules.backdropSources(handed, clean, movie, null, 1200.0))
+    val posterOnly = details(movie, metadata = metadata.copy(backdrop = null, poster = "poster"))
+    assertEquals(emptyList(), TitleArtworkRules.backdropSources(null, posterOnly, movie, null, 1200.0))
   }
 
   @Test

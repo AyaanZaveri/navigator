@@ -337,12 +337,7 @@ public class TMDBClient private constructor(
       textlessPoster = textlessPoster(images?.get("posters")?.rows ?: emptyList()),
     )
     if (title.textlessBackdrop == null) {
-      title = title.copy(
-        textlessBackdrop = images?.get("backdrops")?.rows
-          ?.filter { it["iso_639_1"]?.isNull == true }
-          ?.mapNotNull { image(it["file_path"], "w1280") }
-          ?.firstOrNull(),
-      )
+      title = title.copy(textlessBackdrop = textless(images?.get("backdrops")?.rows.orEmpty(), size = "w1280"))
     }
     return title
   }
@@ -361,7 +356,7 @@ public class TMDBClient private constructor(
     /** The best voted image with no language, at `size`. */
     internal fun textless(rows: List<ProviderJSON>, size: String): String? {
       val candidates = rows.filter {
-        (it["iso_639_1"] == null || it["iso_639_1"]?.isNull == true) && image(it["file_path"], size) != null
+        it["iso_639_1"]?.isNull == true && image(it["file_path"], size) != null
       }
       val ranked = candidates.sortedWith(
         compareByDescending<ProviderJSON> { it["vote_average"]?.number ?: 0.0 }.thenByDescending { it["vote_count"]?.number ?: 0.0 },
@@ -481,10 +476,7 @@ public class TMDBClient private constructor(
         backdrop = image(row["backdrop_path"], "w1280"),
         logo = logo(row["images"]?.get("logos")?.rows ?: emptyList()),
         textlessPoster = textlessPoster(row["images"]?.get("posters")?.rows ?: emptyList()),
-        textlessBackdrop = row["images"]?.get("backdrops")?.rows
-          ?.filter { it["iso_639_1"]?.isNull == true }
-          ?.mapNotNull { image(it["file_path"], "w1280") }
-          ?.firstOrNull(),
+        textlessBackdrop = textless(row["images"]?.get("backdrops")?.rows.orEmpty(), size = "w1280"),
         overview = row["overview"]?.text,
         releaseDate = date?.text,
         releaseInfo = date?.text,

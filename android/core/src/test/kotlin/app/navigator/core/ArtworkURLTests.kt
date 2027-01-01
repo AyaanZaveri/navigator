@@ -61,6 +61,33 @@ class ArtworkURLTests {
   }
 
   @Test
+  fun `title headers keep only language free artwork`() {
+    var title = CatalogTitle(
+      id = "tt22084616", kind = CatalogKind.movie, name = "Movie",
+      backdrop = "https://images.metahub.space/background/medium/tt22084616/img",
+      poster = "https://images.metahub.space/poster/small/tt22084616/img",
+    )
+    assertEquals(emptyList(), ArtworkURL.textlessHeader(title))
+    assertEquals(true, ArtworkURL.titleCandidates(title).all { "/background/" in it })
+    title = title.copy(backdrop = null)
+    assertEquals(emptyList(), ArtworkURL.titleCandidates(title))
+    title = title.copy(textlessPoster = "https://image.tmdb.org/t/p/w500/clean.jpg")
+    assertEquals("clean.jpg", ArtworkURL.textlessHeader(title).first().substringAfterLast('/'))
+    val card = CardArtwork(textlessBackdrop = "https://image.tmdb.org/t/p/w1280/scene.jpg")
+    assertEquals(listOf("scene.jpg", "scene.jpg"), ArtworkURL.textlessHeader(title, card).map { it.substringAfterLast('/') })
+    title = title.copy(textlessBackdrop = "https://image.tmdb.org/t/p/w1280/other.jpg")
+    assertEquals("other.jpg", ArtworkURL.textlessHeader(title, card).first().substringAfterLast('/'))
+  }
+
+  @Test
+  fun `backdrop text includes studio credits but ignores noise`() {
+    assertEquals(true, ArtworkURL.hasProminentText(0.089, 0.027, "Studios"))
+    assertEquals(true, ArtworkURL.hasProminentText(0.18, 0.021, "A new day"))
+    assertEquals(false, ArtworkURL.hasProminentText(0.08, 0.01, "Street"))
+    assertEquals(false, ArtworkURL.hasProminentText(0.3, 0.1, "*r"))
+  }
+
+  @Test
   fun `a preview is the smaller copy of a full size backdrop`() {
     assertEquals("https://image.tmdb.org/t/p/w1280/a.jpg", ArtworkURL.preview("https://image.tmdb.org/t/p/original/a.jpg"))
     // already small, so there is nothing quicker to draw first.

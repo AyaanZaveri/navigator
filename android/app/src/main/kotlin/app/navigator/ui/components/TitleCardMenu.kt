@@ -118,7 +118,7 @@ fun rememberTitleCardMenu(target: TitleCardTarget, onOpen: (() -> Unit)? = null)
         // the player reads the current resume position as it opens the default version.
         // the backdrop already in memory, so the loading screen shows the art the card showed.
         val artwork = (catalog?.title ?: currentTarget.artworkTitle)?.let {
-          PlayerArtwork(backdrop = catalogTitleArtwork(it).backdrop, logo = it.logo)
+          PlayerArtwork(backdrop = catalogTitleArtwork(it, forPlayback = true).backdrop, logo = it.logo)
         }
         currentOnOpen?.invoke()
         router?.open(Route.Player(playTarget, artwork = artwork))

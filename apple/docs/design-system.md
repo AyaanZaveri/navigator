@@ -310,6 +310,11 @@ On iOS:
   with the primary logo, and a colored logo stays hidden until it answers
   (at most 4 s), so neither the colored logo nor the text title shows
   first. It needs a TMDB token or a connected Seerr.
+- Title headers use `ArtworkURL.textlessHeader` for [TMDB images with no language](https://developer.themoviedb.org/docs/image-languages).
+  Keep ordinary posters and backdrops out of the same list. An image in
+  memory can appear before the preferred image loads. For an untagged
+  backdrop or an offline copy, `CheckedBackdrop` checks for lettering
+  on the device before display. It keeps only the colors if no image passes.
 - The hero and cards hand their title's IMDb ID to the title page in
   `TitleArtwork`, so the page finds the saved plain logo on its first
   frame. A page opened without it passes `waitsForPlainTitle` while its

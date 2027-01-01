@@ -397,11 +397,10 @@ internal fun DownloadedTitleContent(
   }
   val backdropSources = remember(provider, title, artwork) {
     (
-      provider?.let { ArtworkURL.hero(it) }.orEmpty() +
+      ArtworkURL.textlessHeader(provider).ifEmpty { listOfNotNull(provider?.backdrop) } +
         listOfNotNull(
           title.artwork(DownloadArtwork.backdrop, artwork),
           title.artwork(DownloadArtwork.still, artwork),
-          title.artwork(DownloadArtwork.poster, artwork),
         )
       ).distinct()
   }
@@ -490,6 +489,7 @@ private fun DownloadedHero(
     val background = palette.background
     ProgressiveArtwork(
       sources = backdropSources,
+      checkForText = true, // Older sidecars can contain lettering.
       quality = ArtworkQuality.full,
       identity = title.id,
       parallax = parallax,

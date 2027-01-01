@@ -146,6 +146,7 @@ public struct CinemetaClient: Sendable {
         guard row["type"]?.string == kind.rawValue,
               let id = row["id"]?.text, id.isIMDbID, let name = row["name"]?.text else { return nil }
         var title = CatalogTitle(id: id, kind: kind, name: name)
+        title.tmdbID = row["moviedb_id"]?.positiveInteger
         title.poster = artwork(row["poster"]?.string)
         title.backdrop = artwork(row["background"]?.string)
         title.logo = artwork(row["logo"]?.string)

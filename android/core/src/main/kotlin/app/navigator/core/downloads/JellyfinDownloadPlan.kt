@@ -313,7 +313,7 @@ internal suspend fun JellyfinService.downloadPlan(
         ArtworkURL.Usage.poster,
         pixelWidth = DownloadArtwork.poster.maxWidth.toDouble(),
       ).firstOrNull(),
-      DownloadArtwork.backdrop to ArtworkURL.hero(providerTitle).firstOrNull(),
+      DownloadArtwork.backdrop to ArtworkURL.titleCandidates(providerTitle).firstOrNull(),
       DownloadArtwork.logo to providerTitle.logo,
       DownloadArtwork.still to if (snapshot.kind == MediaKind.episode) {
         ArtworkURL.candidates(listOf(providerEpisode?.thumbnail), ArtworkURL.Usage.episode).firstOrNull()

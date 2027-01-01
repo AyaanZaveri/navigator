@@ -330,7 +330,7 @@ struct HeroCarousel: View {
         // the backdrop on screen, not the first candidate: when that one
         // failed the hero fell back to a later one, and the player would
         // load the failed one and draw black.
-        let artwork = PlayerArtwork.catalog(shown)
+        let artwork = PlayerArtwork.catalog(shown, forPlayback: true)
         haptics.play(.impact)
         resolving = true
         defer { resolving = false }

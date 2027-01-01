@@ -51,6 +51,10 @@ If your server's address starts with `http://`, the connection is not encrypted.
 
 We do not send these services your name, your server's address or your Jellyfin account. Each service handles requests under its own policy.
 
+## Checks for text in artwork
+
+If a provider does not identify text-free artwork, Navigator checks the backdrop on your device before it shows the title logo. Apple devices use Vision. Android uses Google’s ML Kit, which also reports usage and diagnostic data as described below. Navigator does not save the words it finds.
+
 ## Ask Navigator and chapter names
 
 Ask Navigator and generated chapter names use the AI model on your device: Apple Intelligence on iPhone and iPad, or Gemini Nano on Android. Your questions and your subtitles are not sent to us, to Apple or to Google for this. When an answer needs title details, Navigator looks them up with the services above.

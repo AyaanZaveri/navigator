@@ -268,7 +268,7 @@ internal fun HeroCarousel(
     if (item.id.startsWith("tt")) return openCurrent()
     // the catalog summary has no library images, so the hero's art stands in on the player's loading screen.
     // the backdrop on screen may be a later fallback; the first candidate could be missing and draw black.
-    val artwork = PlayerArtwork(backdrop = catalogTitleArtwork(entry.title).backdrop, logo = entry.title.logo)
+    val artwork = PlayerArtwork(backdrop = catalogTitleArtwork(entry.title, forPlayback = true).backdrop, logo = entry.title.logo)
     haptics.play(HapticFeedback.impact)
     resolving = true
     scope.launch {

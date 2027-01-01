@@ -119,7 +119,7 @@ struct TitleCardMenu<Preview: View>: ViewModifier {
             guard model.service?.session == service.session else { return }
             // the player reads the current resume position as it opens the default version.
             // the cached candidate first, so the loading screen never loads one that failed.
-            let artwork = (target.catalog?.title ?? target.artworkTitle).map { PlayerArtwork.catalog($0) }
+            let artwork = (target.catalog?.title ?? target.artworkTitle).map { PlayerArtwork.catalog($0, forPlayback: true) }
             onOpen?()
             router.open(.player(playTarget, artwork: artwork))
         } catch {

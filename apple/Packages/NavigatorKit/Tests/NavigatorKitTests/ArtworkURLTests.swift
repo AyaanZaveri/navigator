@@ -42,6 +42,29 @@ struct ArtworkURLTests {
         ])
     }
 
+    @Test func titleHeadersKeepOnlyLanguageFreeArtwork() {
+        var title = CatalogTitle(id: "tt22084616", kind: .movie, name: "Movie")
+        title.backdrop = url("https://images.metahub.space/background/medium/tt22084616/img")
+        title.poster = url("https://images.metahub.space/poster/small/tt22084616/img")
+        #expect(ArtworkURL.textlessHeader(title).isEmpty)
+        #expect(ArtworkURL.titleCandidates(title).allSatisfy { $0.path().contains("/background/") })
+        title.backdrop = nil
+        #expect(ArtworkURL.titleCandidates(title).isEmpty)
+        title.textlessPoster = url("https://image.tmdb.org/t/p/w500/clean.jpg")
+        #expect(ArtworkURL.textlessHeader(title).first?.lastPathComponent == "clean.jpg")
+        let card = CardArtwork(textlessBackdrop: url("https://image.tmdb.org/t/p/w1280/scene.jpg"))
+        #expect(ArtworkURL.textlessHeader(title, card: card).map(\.lastPathComponent) == ["scene.jpg", "scene.jpg"])
+        title.textlessBackdrop = url("https://image.tmdb.org/t/p/w1280/other.jpg")
+        #expect(ArtworkURL.textlessHeader(title, card: card).first?.lastPathComponent == "other.jpg")
+    }
+
+    @Test func backdropTextIncludesStudioCreditsButIgnoresNoise() {
+        #expect(ArtworkURL.hasProminentText(width: 0.089, height: 0.027, text: "Studios"))
+        #expect(ArtworkURL.hasProminentText(width: 0.18, height: 0.021, text: "A new day"))
+        #expect(!ArtworkURL.hasProminentText(width: 0.08, height: 0.01, text: "Street"))
+        #expect(!ArtworkURL.hasProminentText(width: 0.3, height: 0.1, text: "*r"))
+    }
+
     @Test func aPreviewIsTheSmallerCopyOfAFullSizeBackdrop() {
         #expect(ArtworkURL.preview(url("https://image.tmdb.org/t/p/original/a.jpg"))?.absoluteString == "https://image.tmdb.org/t/p/w1280/a.jpg")
         // already small, so there is nothing quicker to draw first.

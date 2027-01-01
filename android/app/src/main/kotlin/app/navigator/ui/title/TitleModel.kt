@@ -460,7 +460,7 @@ class TitleModel(
     var summary = entry.title
     val opened = catalogRevision
     if (opened != null && opened != metadata.titleRevision) {
-      summary = summary.copy(poster = null, backdrop = null, textlessBackdrop = null, logo = null)
+      summary = summary.copy(poster = null, textlessPoster = null, backdrop = null, textlessBackdrop = null, logo = null)
     }
     catalogRevision = opened ?: metadata.titleRevision
     _state.update { it.copy(loadingCatalog = it.details?.overview.isNullOrEmpty(), awaitsCatalog = true) }

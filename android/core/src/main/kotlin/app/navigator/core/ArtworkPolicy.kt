@@ -184,6 +184,21 @@ public object ArtworkURL {
    */
   internal const val LOGO_WIDTH: Int = 1280
 
+  /** Keep cached ordinary artwork from appearing before the first candidate loads. */
+  public fun textlessHeader(title: CatalogTitle?, card: CardArtwork? = null): List<String> {
+    val scene = title?.textlessBackdrop ?: card?.textlessBackdrop
+    if (scene != null) return candidates(listOf(scene), Usage.full)
+    return candidates(listOf(title?.textlessPoster ?: card?.textlessPoster), Usage.poster, pixelWidth = 900.0)
+  }
+
+  /** The title page checks untagged backdrops for text before display. */
+  public fun titleCandidates(title: CatalogTitle): List<String> =
+    textlessHeader(title).ifEmpty { candidates(listOf(title.backdrop), Usage.full) }
+
+  /** A short studio credit can be the only readable part of a stylized title. */
+  public fun hasProminentText(width: Double, height: Double, text: String): Boolean =
+    (height >= 0.025 || width >= 0.15) && text.count { it.isLetterOrDigit() } >= 2
+
   /**
    * The Home hero's backdrop order on iOS: the title's backdrop, the public
    * Metahub backdrop, then a large poster rather than an empty hero.

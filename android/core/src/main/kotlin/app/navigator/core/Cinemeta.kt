@@ -210,6 +210,7 @@ public class CinemetaClient(session: OkHttpClient = NavigatorHttp.default) {
         id = id,
         kind = kind,
         name = name,
+        tmdbID = row["moviedb_id"]?.positiveInteger,
         poster = artwork(row["poster"]?.string),
         backdrop = artwork(row["background"]?.string),
         logo = artwork(row["logo"]?.string),

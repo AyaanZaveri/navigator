@@ -136,19 +136,13 @@ struct DownloadedTitleScreen: View {
     }
 
     private func backdropSources(_ title: DownloadTitle) -> [URL] {
-        var sources: [URL] = []
-        if let provider = providerMetadata {
-            sources.append(contentsOf: ArtworkURL.hero(provider))
-        }
-        let local = [
+        // A local sidecar can predate the textless artwork policy. Check
+        // it just like a provider backdrop that has no language tag.
+        let clean = ArtworkURL.textlessHeader(providerMetadata)
+        return (clean.isEmpty ? [providerMetadata?.backdrop].compactMap { $0 } : clean) + [
             title.artwork(.backdrop, in: downloads),
             title.artwork(.still, in: downloads),
-            title.artwork(.poster, in: downloads),
         ].compactMap { $0 }
-        for url in local where !sources.contains(url) {
-            sources.append(url)
-        }
-        return sources
     }
 
     private func page(_ title: DownloadTitle) -> some View {

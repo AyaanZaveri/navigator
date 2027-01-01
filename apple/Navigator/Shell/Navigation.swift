@@ -62,19 +62,14 @@ struct RoutePush: Hashable {
     var artwork: TitleArtwork?
 }
 
-/// The backdrop and logo a hero or card already shows for a title. The
-/// title page draws them from its first frame, from the image cache, and
-/// keeps them. It does not wait for its details, fetch the art again, or
-/// swap to another source's art once the details arrive.
+/// A card hands off the logo and a candidate for the title backdrop.
+/// Keep the player's Home artwork independent of the title page policy.
 typealias TitleArtwork = PlayerArtwork
 
 extension PlayerArtwork {
-    /// A catalog title's art as the Home hero draws it: the first hero
-    /// candidate already in the image cache (the one on screen), else the
-    /// first candidate, and the title's logo.
     @MainActor
-    static func catalog(_ title: CatalogTitle) -> TitleArtwork {
-        let sources = ArtworkURL.hero(title)
+    static func catalog(_ title: CatalogTitle, forPlayback: Bool = false) -> TitleArtwork {
+        let sources = forPlayback ? ArtworkURL.hero(title) : ArtworkURL.titleCandidates(title)
         return TitleArtwork(backdrop: sources.first { ImagePipeline.shared.cached($0) != nil } ?? sources.first,
                             logo: title.logo, imdbID: title.id, tmdbID: title.tmdbID)
     }

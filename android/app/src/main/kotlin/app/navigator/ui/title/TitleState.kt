@@ -1,6 +1,7 @@
 package app.navigator.ui.title
 
 import app.navigator.core.ArtworkSize
+import app.navigator.core.ArtworkURL
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogEpisode
 import app.navigator.core.CatalogKind
@@ -563,20 +564,16 @@ object TitleArtworkRules {
       item.logo?.let { service?.imageURL(it, maxWidth = 1280) },
     )
 
-  /**
-   * The page's backdrops for a header [pixels] wide, best first: the
-   * handed-over one, then the metadata source's, then the server's backdrop
-   * or poster, then the catalog poster. A handed-over Metahub backdrop asks
-   * for the original size, which Metahub does not have for many new titles
-   * (a 404), so the page moves on to the next one.
-   */
-  fun backdropSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?, pixels: Double): List<String> =
-    available(
+  /** Never seed a textless header with a cached poster or ordinary backdrop. */
+  fun backdropSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?, pixels: Double): List<String> {
+    val clean = ArtworkURL.textlessHeader(details?.metadata)
+    if (clean.isNotEmpty()) return available(*clean.toTypedArray())
+    return available(
       artwork?.backdrop,
       details?.metadata?.backdrop,
-      (item.backdrop ?: item.poster)?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) },
-      details?.metadata?.poster,
+      item.backdrop?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) },
     )
+  }
 
   /** Each address one time, without the ones that are not there. */
   private fun available(vararg sources: String?): List<String> =

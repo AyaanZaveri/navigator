@@ -5,6 +5,7 @@ import SwiftUI
 // parity: title.page
 /// A movie or show page (`mobile/components/details/media-detail-screen.tsx`).
 ///
+/// The header prefers textless art and checks untagged images on device.
 /// The backdrop runs under the status bar with progressive blur and the
 /// theme scrim; the wordmark sits at its foot. Below come the facts, Play
 /// with Shuffle and Like, the synopsis and credits, then for shows the
@@ -25,8 +26,7 @@ struct TitleScreen: View {
     var access: CatalogAccess?
     /// Checks the library again after a failed check.
     var retry: () -> Void = {}
-    /// The art the tapped hero or card already shows. It wins over the
-    /// details' art, so the page never redraws it.
+    /// Keep the card's logo. A textless scene takes priority over its backdrop.
     var artwork: TitleArtwork?
     /// Reports the logo and backdrop the page shows, so a page that replaces
     /// it can keep them.
@@ -43,6 +43,7 @@ struct TitleScreen: View {
 
     @State private var model: TitleModel
     @State private var header = TitleHeaderState()
+    @State private var headerCard: (key: String, art: CardArtwork)?
     /// Whether the header's scroll edge effect shows. Kept apart from
     /// `header` so the page body updates only when it changes.
     @State private var scrollEdgeShown = false
@@ -260,6 +261,11 @@ struct TitleScreen: View {
         .onAppear {
             if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }
         }
+        .task(id: headerLookupKey) {
+            guard let key = headerLookupKey, let title = model.details?.metadata,
+                  let art = await metadata.sharedCardArtwork(for: title), !Task.isCancelled else { return }
+            headerCard = (key, art)
+        }
         .onChange(of: [logoURL, shownBackdrop], initial: true) { onArtwork?(logoURL, shownBackdrop) }
         .task(id: logoSources) { await measureLogo() }
         // play starts sooner: look up what play would open and warm its
@@ -325,8 +331,23 @@ struct TitleScreen: View {
             .filter { !missingLogos.contains($0) }
     }
 
-    /// The first backdrop the page tries, without the server's own.
-    private var shownBackdrop: URL? { handedArtwork?.backdrop ?? model.details?.metadata?.backdrop }
+    /// Cinemeta and Seerr have no language tags. Share the card's TMDB
+    /// lookup without delaying the synopsis, Play or the logo.
+    private var headerLookupKey: String? {
+        guard metadataSettings?.preferences.provider != .tmdb, metadata.findsCardArtwork,
+              let title = model.details?.metadata, title.textlessBackdrop == nil else { return nil }
+        return metadata.cardArtworkKey(for: title)
+    }
+
+    private var cleanHeader: [URL] {
+        let title = model.details?.metadata
+        let card = headerLookupKey.flatMap { key in
+            headerCard?.key == key ? headerCard?.art : title.flatMap { metadata.cachedCardArtwork(for: $0) }
+        }
+        return ArtworkURL.textlessHeader(title, card: card)
+    }
+
+    private var shownBackdrop: URL? { cleanHeader.first ?? handedArtwork?.backdrop ?? model.details?.metadata?.backdrop }
 
     // MARK: Loading states
 
@@ -385,19 +406,16 @@ struct TitleScreen: View {
             ?? model.plainLogoTitle
     }
 
-    /// The page's backdrops for a header `pixels` wide, best first: the
-    /// handed-over one, then the metadata source's, then the server's
-    /// backdrop or poster, then the catalog poster. A handed-over Metahub
-    /// backdrop asks for the original size, which Metahub does not have for
-    /// many new titles (a 404), so the page moves on to the next one.
-    /// `TitlePrefetch` finds the first that loads ahead of time.
+    /// The page and its prefetcher must agree. Never seed a textless
+    /// header with a cached poster or an ordinary backdrop.
     static func backdropSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem,
                                 service: JellyfinService?, pixels: CGFloat) -> [URL] {
-        available([
+        let clean = ArtworkURL.textlessHeader(details?.metadata)
+        if !clean.isEmpty { return available(clean) }
+        return available([
             artwork?.backdrop,
             details?.metadata?.backdrop,
-            (item.backdrop ?? item.poster).flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) },
-            details?.metadata?.poster,
+            item.backdrop.flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) },
         ])
     }
 
@@ -424,9 +442,11 @@ struct TitleScreen: View {
         .padding(.bottom, page.identityGap)
         .frame(maxWidth: .infinity, minHeight: page.artworkHeight, alignment: .bottom)
         .background(alignment: .top) {
+            let clean = cleanHeader
             TitleBackdrop(
                 header: header,
-                sources: backdropSources(page),
+                sources: clean.isEmpty ? backdropSources(page) : Self.available(clean),
+                checkForText: clean.isEmpty,
                 identity: model.item.id,
                 height: page.artworkHeight + page.overlap - 4
             )
@@ -890,6 +910,7 @@ final class TitleHeaderState {
 struct TitleBackdrop: View {
     let header: TitleHeaderState
     let sources: [URL]
+    let checkForText: Bool
     let identity: String
     let height: CGFloat
 
@@ -900,7 +921,8 @@ struct TitleBackdrop: View {
         self.init(header: header, sources: url.map { [$0] } ?? [], identity: identity, height: height)
     }
 
-    init(header: TitleHeaderState, sources: [URL], identity: String, height: CGFloat) {
+    init(header: TitleHeaderState, sources: [URL], checkForText: Bool = true, identity: String, height: CGFloat) {
+        self.checkForText = checkForText
         self.header = header
         self.sources = sources
         self.identity = identity
@@ -909,25 +931,32 @@ struct TitleBackdrop: View {
 
     var body: some View {
         let pull = max(0, -header.offset)
-        ProgressiveArtwork(sources: sources, quality: .full, identity: identity,
-                           parallax: reduceMotion ? nil : .fixed(Motion.backdropParallaxOffset(scrolled: header.offset)))
-            .frame(height: height)
-            .frame(maxWidth: .infinity)
-            .overlay {
-                if colorScheme == .dark {
-                    LinearGradient(stops: [
-                        .init(color: .black.opacity(0.44), location: 0),
-                        .init(color: .clear, location: 0.32),
-                        .init(color: .clear, location: 0.62),
-                        .init(color: Palette.background, location: 0.96),
-                        .init(color: Palette.background, location: 1),
-                    ], startPoint: .top, endPoint: .bottom)
-                }
+        let parallax: ArtworkParallax? = reduceMotion ? nil : .fixed(Motion.backdropParallaxOffset(scrolled: header.offset))
+        Group {
+            if checkForText {
+                CheckedBackdrop(sources: sources, identity: identity, parallax: parallax)
+                    .id(sources)
+            } else {
+                ProgressiveArtwork(sources: sources, quality: .full, identity: identity, parallax: parallax)
             }
-            .clipped()
-            .scaleEffect(reduceMotion ? 1 : 1 + pull / max(1, height), anchor: .bottom)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        }
+        .frame(height: height)
+        .frame(maxWidth: .infinity)
+        .overlay {
+            if colorScheme == .dark {
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(0.44), location: 0),
+                    .init(color: .clear, location: 0.32),
+                    .init(color: .clear, location: 0.62),
+                    .init(color: Palette.background, location: 0.96),
+                    .init(color: Palette.background, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipped()
+        .scaleEffect(reduceMotion ? 1 : 1 + pull / max(1, height), anchor: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

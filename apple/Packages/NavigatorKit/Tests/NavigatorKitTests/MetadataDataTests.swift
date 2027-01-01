@@ -34,9 +34,10 @@ struct MetadataDataTests {
 
     @Test func cinemetaSeriesGroupsSpecialsAndDeduplicatesEpisodesAndNetworks() throws {
         let data = try provider("""
-        {"id":"tt200","type":"series","name":"Show","networks":[{"id":10,"name":"HBO","logo":"https://image.tmdb.org/t/p/w300/logo.png"},"hbo"," BBC One "],"videos":[{"season":2,"episode":3,"name":"Third"},{"season":0,"episode":1,"runtime":55,"rating":"7.5","thumbnail":"https://episodes.metahub.space/tt200/0/1/w500.jpg"},{"season":2,"episode":3,"name":"Duplicate"},{"season":2,"episode":0}]}
+        {"id":"tt200","type":"series","name":"Show","moviedb_id":123,"networks":[{"id":10,"name":"HBO","logo":"https://image.tmdb.org/t/p/w300/logo.png"},"hbo"," BBC One "],"videos":[{"season":2,"episode":3,"name":"Third"},{"season":0,"episode":1,"runtime":55,"rating":"7.5","thumbnail":"https://episodes.metahub.space/tt200/0/1/w500.jpg"},{"season":2,"episode":3,"name":"Duplicate"},{"season":2,"episode":0}]}
         """)
         let title = try #require(CinemetaClient.parseTitle(data, kind: .series))
+        #expect(title.tmdbID == 123)
         #expect(title.seasons?.map(\.name) == ["Specials", "Season 2"])
         #expect(title.seasons?.map(\.episodeCount) == [1, 1])
         #expect(title.episodes?.map(\.name) == ["Episode 1", "Third"])
@@ -55,7 +56,7 @@ struct MetadataDataTests {
         {"id":"tt123","type":"movie","name":"Cinemeta title","description":"Public synopsis","imdbRating":"8.1","poster":"https://images.metahub.space/poster/small/tt123/img"}
         """)
         let details = try provider("""
-        {"id":7,"title":"TMDB title","runtime":98,"release_date":"2024-01-01","images":{"logos":[{"iso_639_1":null,"file_path":"/neutral.png"},{"iso_639_1":"en","file_path":"/english.svg"}],"backdrops":[{"iso_639_1":null,"file_path":"/textless.jpg"}]},"release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"type":4,"certification":"PG"},{"type":3,"certification":"PG-13"}]}]},"credits":{"cast":[{"id":3,"name":"Actor","character":"Lead","profile_path":"/face.jpg"},{"id":3,"name":"Duplicate"}],"crew":[{"id":5,"name":"Director","job":"Director"}]},"vote_average":9.7}
+        {"id":7,"title":"TMDB title","runtime":98,"release_date":"2024-01-01","images":{"logos":[{"iso_639_1":null,"file_path":"/neutral.png"},{"iso_639_1":"en","file_path":"/english.svg"}],"backdrops":[{"file_path":"/unknown.jpg","vote_average":10},{"iso_639_1":"en","file_path":"/title.jpg","vote_average":9},{"iso_639_1":null,"file_path":"/lower.jpg","vote_average":5},{"iso_639_1":null,"file_path":"/textless.jpg","vote_average":8}]},"release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"type":4,"certification":"PG"},{"type":3,"certification":"PG-13"}]}]},"credits":{"cast":[{"id":3,"name":"Actor","character":"Lead","profile_path":"/face.jpg"},{"id":3,"name":"Duplicate"}],"crew":[{"id":5,"name":"Director","job":"Director"}]},"vote_average":9.7}
         """)
         let merged = try #require(CatalogTitle.merge(CinemetaClient.parseTitle(cinemeta, kind: .movie),
                                                       TMDBClient.parseTitle(details, kind: .movie, imdbID: "tt123")))

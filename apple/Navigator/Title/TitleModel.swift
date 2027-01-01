@@ -474,6 +474,7 @@ final class TitleModel {
         var summary = entry.title
         if let catalogRevision, catalogRevision != metadata.titleRevision {
             summary.poster = nil
+            summary.textlessPoster = nil
             summary.backdrop = nil
             summary.textlessBackdrop = nil
             summary.logo = nil

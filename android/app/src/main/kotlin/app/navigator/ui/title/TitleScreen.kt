@@ -73,6 +73,8 @@ import app.navigator.R
 import app.navigator.appContainer
 import app.navigator.ask.AskContext
 import app.navigator.core.ArtworkToolbar
+import app.navigator.core.ArtworkURL
+import app.navigator.core.CardArtworkCache
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogTitle
 import app.navigator.core.EpisodeCoordinates
@@ -81,6 +83,8 @@ import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.LibraryUserData
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
+import app.navigator.core.MetadataProvider
+import app.navigator.core.runCatchingCancellable
 import app.navigator.core.Route
 import app.navigator.core.SeriesEpisode
 import app.navigator.core.SeriesSeason
@@ -150,6 +154,7 @@ import kotlinx.coroutines.launch
  * `Route.Episode` (the show with that episode's season shown and the
  * episode set for Play) and `Route.CatalogTitle`.
  *
+ * The header prefers textless art and checks untagged images on device.
  * The backdrop runs under the status bar with progressive blur and the
  * theme scrim; the wordmark sits at its foot. Below come the facts, Play
  * with Shuffle, Watched and Like, the synopsis and credits, then for shows
@@ -244,7 +249,20 @@ internal fun TitlePage(
     if (logoURL == null || logoSources.size < 2 || pipeline == null) return@LaunchedEffect
     if (pipeline.wordmark(logoURL, urgent = true) == null) missingLogos = missingLogos + logoURL
   }
-  if (onArtwork != null) SideEffect { onArtwork(logoURL, handed?.backdrop ?: state.details?.metadata?.backdrop) }
+  // Cinemeta and Seerr do not tag image languages. Share the card's
+  // TMDB lookup without delaying the synopsis, Play or the logo.
+  val provider = state.details?.metadata
+  val tmdbRevision by container.metadataSettings.tmdbRevision.collectAsStateWithLifecycle()
+  val lookup = provider?.takeIf { preferences.provider != MetadataProvider.tmdb && metadata.findsCardArtwork && it.textlessBackdrop == null }
+  val key = lookup?.let { CardArtworkCache.key(it.kind, it.id, tmdbRevision) }
+  var card by remember(key) { mutableStateOf(key?.let(CardArtworkCache.shared::cached)) }
+  LaunchedEffect(key) {
+    if (key != null) {
+      card = CardArtworkCache.shared.artwork(key) { runCatchingCancellable { metadata.cardArtwork(lookup) }.getOrNull() }
+    }
+  }
+  val clean = remember(provider, card) { ArtworkURL.textlessHeader(provider, card) }
+  if (onArtwork != null) SideEffect { onArtwork(logoURL, clean.firstOrNull() ?: handed?.backdrop ?: provider?.backdrop) }
 
   // the stream page this title shows over itself, and whether a version lookup is under way.
   var streams by remember { mutableStateOf<StreamRequest?>(null) }
@@ -392,7 +410,8 @@ internal fun TitlePage(
       logoURL = logoURL,
       // no text title while a logo may still come.
       waitsForLogo = hold.text || state.mayFindLogo || logoSources.size > 1,
-      backdropSources = { pixels -> TitleArtworkRules.backdropSources(handed, state.details, state.item, service, pixels) },
+      backdropSources = { pixels -> clean.ifEmpty { TitleArtworkRules.backdropSources(handed, state.details, state.item, service, pixels) } },
+      checkForText = clean.isEmpty(),
       plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
       fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
       stillURL = { episode, points -> appModel.artworkURL(episode.image, points = points, scale = density) },
@@ -463,6 +482,7 @@ internal fun TitlePageContent(
   logoURL: String?,
   waitsForLogo: Boolean,
   backdropSources: (Double) -> List<String>,
+  checkForText: Boolean = true,
   plainTitle: PlainLogoTitle?,
   fallbackStill: String?,
   stillURL: (SeriesEpisode, Float) -> String?,
@@ -527,6 +547,7 @@ internal fun TitlePageContent(
         page = page,
         header = header,
         logoURL = logoURL,
+        checkForText = checkForText,
         backdropSources = backdropSources(maxOf(page.metrics.width.value, page.artworkHeight.value * 16 / 9).toDouble() * density.density),
         plainTitle = plainTitle,
         waitsForPlainTitle = waitsForPlainTitle,
@@ -656,6 +677,7 @@ private fun TitleHero(
   header: TitleHeaderState,
   logoURL: String?,
   backdropSources: List<String>,
+  checkForText: Boolean,
   plainTitle: PlainLogoTitle?,
   waitsForPlainTitle: Boolean,
   waitsForLogo: Boolean,
@@ -671,6 +693,7 @@ private fun TitleHero(
     TitleBackdrop(
       header = header,
       sources = backdropSources,
+      checkForText = checkForText,
       identity = state.item.id,
       // on tall roomy windows the fade runs past the wordmark without moving it.
       modifier = Modifier
@@ -737,7 +760,7 @@ private fun Modifier.overhang(height: Dp): Modifier = layout { measurable, const
  * scales the artwork from its top edge through [ElasticOverscrollEffect].
  */
 @Composable
-private fun TitleBackdrop(header: TitleHeaderState, sources: List<String>, identity: String, modifier: Modifier = Modifier) {
+private fun TitleBackdrop(header: TitleHeaderState, sources: List<String>, checkForText: Boolean, identity: String, modifier: Modifier = Modifier) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val palette = NavigatorTheme.palette
   // the offset is read while drawing, so scrolling never recomposes the artwork.
@@ -748,6 +771,7 @@ private fun TitleBackdrop(header: TitleHeaderState, sources: List<String>, ident
   val background = palette.background
   ProgressiveArtwork(
     sources = sources,
+    checkForText = checkForText,
     quality = ArtworkQuality.full,
     identity = identity,
     parallax = parallax,

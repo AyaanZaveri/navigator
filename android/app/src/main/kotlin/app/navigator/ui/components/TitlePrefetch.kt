@@ -84,7 +84,7 @@ interface TitlePageWarmer {
   ): List<String> =
     listOfNotNull(
       artwork?.backdrop,
-      details?.metadata?.let { ArtworkURL.hero(it).firstOrNull() },
+      details?.metadata?.let { ArtworkURL.titleCandidates(it).firstOrNull() },
       item.backdrop?.let { service?.imageURL(it, maxWidth = ArtworkSize.tier(pixels)) },
     ).distinct()
 
@@ -597,13 +597,9 @@ fun rememberTitlePrefetch(catalog: CatalogTitle?, item: MediaItem? = null, artwo
   return remember(request) { { prefetch.pressBegan(request) } }
 }
 
-/**
- * The backdrop and logo a catalog card hands its title page, as Swift's
- * `TitleArtwork.catalog`: the hero backdrop already in memory if any, else
- * the first one, with the title's IDs for the light-mode plain logo.
- */
-fun catalogTitleArtwork(title: CatalogTitle): TitleArtwork {
-  val sources = ArtworkURL.hero(title)
+/** The player keeps the Home hero. Title pages never inherit ordinary posters. */
+fun catalogTitleArtwork(title: CatalogTitle, forPlayback: Boolean = false): TitleArtwork {
+  val sources = if (forPlayback) ArtworkURL.hero(title) else ArtworkURL.titleCandidates(title)
   val pipeline = ImagePipeline.shared
   return TitleArtwork(
     backdrop = sources.firstOrNull { pipeline?.isCached(it) == true } ?: sources.firstOrNull(),

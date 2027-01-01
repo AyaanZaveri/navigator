@@ -231,7 +231,7 @@ struct JellyfinDownloadPlanTests {
         #expect(!poster.httpShouldHandleCookies)
 
         let backdrop = try #require(plan.artworkRequests[.backdrop])
-        #expect(backdrop.url?.absoluteString == "https://image.tmdb.org/t/p/original/movie-backdrop.jpg")
+        #expect(backdrop.url?.absoluteString == "https://image.tmdb.org/t/p/original/clean-scene.jpg")
         #expect(backdrop.value(forHTTPHeaderField: "Authorization") == nil)
         #expect(!backdrop.httpShouldHandleCookies)
 
@@ -517,6 +517,7 @@ struct JellyfinDownloadPlanTests {
                   "poster_path":"/movie-poster.jpg",
                   "backdrop_path":"/movie-backdrop.jpg",
                   "images":{
+                    "backdrops":[{"iso_639_1":null,"file_path":"/clean-scene.jpg"}],
                     "posters":[{"iso_639_1":null,"file_path":"/textless-poster.jpg","vote_average":8.0,"vote_count":10}],
                     "logos":[{"iso_639_1":"en","file_path":"/movie-logo.png","vote_average":9.0,"vote_count":5}]
                   },
