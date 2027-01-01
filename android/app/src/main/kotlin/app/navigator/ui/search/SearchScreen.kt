@@ -462,6 +462,8 @@ internal fun SearchContent(
   var headerHeight by remember {
     mutableStateOf(statusTop + TabRootHeader.top + ControlMetrics.minHeight + Spacing.m + SEARCH_FIELD_HEIGHT + Spacing.s)
   }
+  // The pinned header supplies 8dp of the gap between controls.
+  val headerGap = if (sports != null) Spacing.m - Spacing.s else Spacing.l
   val scrolled = remember(gridState) {
     { if (gridState.firstVisibleItemIndex > 0) 1f else (gridState.firstVisibleItemScrollOffset / with(density) { Spacing.l.toPx() }).coerceIn(0f, 1f) }
   }
@@ -489,7 +491,7 @@ internal fun SearchContent(
         start = layout.gutter,
         end = layout.gutter,
         // The 48dp Browse sports action already centers the Channels label with space above it.
-        top = if (channels != null) headerHeight else headerHeight + Spacing.l,
+        top = if (channels != null) headerHeight else headerHeight + headerGap,
         bottom = max(clearance, keyboardInset),
       ),
       horizontalArrangement = Arrangement.spacedBy(layout.gap),
@@ -639,9 +641,9 @@ internal fun SearchContent(
     }
     // Keep the transition inside the space between the controls and the first result.
     HeaderSurface(
-      modifier = Modifier.fillMaxWidth().height(headerHeight + Spacing.l),
+      modifier = Modifier.fillMaxWidth().height(headerHeight + headerGap),
       progress = scrolled,
-      fade = Spacing.l,
+      fade = headerGap,
       target = headerBlur,
       edge = HeaderEdge.pinned,
     )
