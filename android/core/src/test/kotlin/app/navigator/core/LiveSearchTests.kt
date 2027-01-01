@@ -583,7 +583,7 @@ class LiveSearchStoreTests {
       assertEquals(filter, titles.filter.value)
       task.cancelAndJoin()
       titles.search("")
-      assertEquals(SearchFilter.all, titles.filter.value)
+      assertEquals(if (filter == SearchFilter.live) SearchFilter.live else SearchFilter.all, titles.filter.value)
     }
   }
 
@@ -634,6 +634,61 @@ class LiveGuideFilterTests {
   }
 
   private fun names(guide: LiveGuideStore?): List<String> = (0 until (guide?.total?.value ?: 0)).mapNotNull { guide?.channel(at = it)?.name }
+
+  @Test
+  fun `browsing all pages the index without changing the guide`(): Unit = runBlocking {
+    val defaults = InMemorySettingsStore()
+    defaults.setString("livetv.group.test", "favorites")
+    val channels = listOf(
+      LiveChannel(id = "1", name = "US: VORN", group = "SPORTS"), LiveChannel(id = "2", name = "US: ZUM").copy(airs = true),
+      LiveChannel(id = "3", name = "US: OKO"), LiveChannel(id = "4", name = "US: ZUM HD"),
+    )
+    val clock = Instant.now()
+    val server = Server(channels, listOf(LiveProgram(id = "game", channelID = "2", name = "Tennis", start = clock.minusSeconds(60), end = clock.plusSeconds(60))))
+    val model = LiveTVModel(server, "test", defaults, this)
+    try {
+      model.setHidden(true, listOf(LiveChannelGroup.Named("SPORTS")))
+      val selected = model.guide.value
+      model.prepareSearch(opened = true)
+      model.finder.index.waitForFill()
+      server.isDown = true
+      val pages = assertNotNull(model.finder.index.channelPages())
+      assertEquals(listOf("3", "4"), pages(2, 2).channels.map { it.id })
+      val browser = model.channelsForSearch()
+      browser.start()
+      assertEquals(listOf("US: ZUM", "US: OKO"), names(browser))
+      val hit = assertNotNull(browser.searchHit(0))
+      assertEquals(listOf("2", "4"), hit.channel.versions.map { it.id })
+      assertTrue(hit.channel.current?.name == "Tennis" && !hit.isLater && hit.program == null)
+      assertTrue(model.selected.value == LiveChannelGroup.Favorites && model.guide.value === selected && model.found.value == null)
+      model.setHidden(false, listOf(LiveChannelGroup.Named("SPORTS")))
+      val visible = model.channelsForSearch()
+      visible.start()
+      assertEquals("1", visible.searchHit(0)?.channel?.id)
+    } finally {
+      model.retire()
+      model.close()
+    }
+  }
+
+  @Test
+  fun `browsing without an index can retry the all list`(): Unit = runBlocking {
+    val server = Server(listOf(LiveChannel(id = "1", name = "US: VORN")))
+    val model = LiveTVModel(server, "test", InMemorySettingsStore(), this, index = LiveSearchIndex(server, network = { LiveSearchIndex.Network.nothing }))
+    try {
+      model.prepareSearch(opened = true)
+      val browser = model.channelsForSearch()
+      server.isDown = true
+      browser.start()
+      assertEquals(LiveGuideStore.Phase.failed, browser.phase.value)
+      server.isDown = false
+      browser.start()
+      assertTrue(browser.phase.value == LiveGuideStore.Phase.loaded && browser.searchHit(0)?.channel?.id == "1")
+    } finally {
+      model.retire()
+      model.close()
+    }
+  }
 
   @Test
   fun `a search leaves what fits in the guide`() = withModel(

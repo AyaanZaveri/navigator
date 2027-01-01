@@ -301,8 +301,8 @@ public class SearchStore {
     _error.value = null
     partial = emptyMap()
     val term = query.nonBlank ?: ""
-    // the filter stays on screen while the viewer types, so it keeps its choice until the field is empty.
-    if (term.isEmpty()) _filter.value = SearchFilter.all
+    // Clearing Live TV returns to the channel list. Title filters return to discovery.
+    if (term.isEmpty() && _filter.value != SearchFilter.live) _filter.value = SearchFilter.all
     _results.value = SearchResults(term = term)
     _isSearching.value = term.isNotEmpty()
     _phase.value = if (term.isEmpty()) Phase.idle else Phase.loading

@@ -54,7 +54,12 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::th
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::a court is not a player  # todo
 android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::a tournament can name the sport  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::college hockey uses the school crests  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::the G League keeps its own teams  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::the United Cup uses country flags  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift::aProvidersWholeList  # skip: a speed check that runs by hand on a saved channel list
+android/core/src/test/kotlin/app/navigator/core/LiveSearchTests.kt::browsing all pages the index without changing the guide  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveSearchTests.kt::browsing without an index can retry the all list  # todo
 android/core/src/test/kotlin/app/navigator/core/LiveTVTests.kt::only what the list lacks takes a logo from elsewhere  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo

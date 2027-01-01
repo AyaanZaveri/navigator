@@ -61,6 +61,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -103,6 +105,7 @@ import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveGuideStore
 import app.navigator.core.LiveLeagueGames
 import app.navigator.core.LiveSearchHit
 import app.navigator.core.LiveSports
@@ -147,6 +150,7 @@ import app.navigator.ui.live.LiveProgramSheet
 import app.navigator.ui.live.LiveSearchRow
 import app.navigator.ui.live.LiveSearchRowSkeleton
 import app.navigator.ui.live.rememberLiveChannelActions
+import app.navigator.ui.live.rememberMinute
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
@@ -322,13 +326,18 @@ fun SearchScreen() {
     },
     onOpen = { focusManager.clearFocus() },
     live = liveShown,
+    channels = if (live != null && !showsSports && filter == SearchFilter.live && term.isEmpty()) {
+      remember(live, hiddenGroups) { live.channelsForSearch() }
+    } else null,
+    hasHidden = hiddenGroups.isNotEmpty(),
     laterFirst = laterFirst == term,
     leagueFirst = leagueFirst,
     onShowLeague = { selectFilter(SearchFilter.live, it) },
-    liveRow = { hit, names, lineup ->
+    liveRow = { hit, names, lineup, section ->
       LiveSearchRow(
         hit,
         isNameShared = hit.channel.name in names,
+        sectionIcon = section?.fallbackIcon,
         lineup = lineup,
         actions = channelActions,
         showInfo = { programInfo = it },
@@ -338,8 +347,8 @@ fun SearchScreen() {
   )
 }
 
-/** A live TV result: the hit, the names that several channels have, and the channels beside it. */
-internal typealias LiveRowContent = @Composable (LiveSearchHit, Set<String>, List<LiveChannel>) -> Unit
+/** A live TV result: the hit, the names that several channels have, and the channels beside it and the optional section. */
+internal typealias LiveRowContent = @Composable (LiveSearchHit, Set<String>, List<LiveChannel>, SportsLeague?) -> Unit
 
 /**
  * Search's layout, apart from where its state comes from, so previews can
@@ -366,16 +375,22 @@ internal fun SearchContent(
   onBrowse: () -> Unit,
   onOpen: () -> Unit,
   live: LiveShown? = null,
+  channels: LiveGuideStore? = null,
+  hasHidden: Boolean = false,
   onSports: () -> Unit = {},
   onGuide: () -> Unit = {},
   laterFirst: Boolean = false,
   leagueFirst: String? = null,
   onShowLeague: (String) -> Unit = { onFilter(SearchFilter.live) },
-  liveRow: LiveRowContent = { _, _, _ -> },
+  liveRow: LiveRowContent = { _, _, _, _ -> },
 ) {
   val palette = NavigatorTheme.palette
   val sports = live?.sports
-  val livePrompt = live != null && filter == SearchFilter.live && term.isEmpty()
+  val channelScope = rememberCoroutineScope()
+  if (channels != null) {
+    LaunchedEffect(channels) { channels.start() }
+    DisposableEffect(channels) { onDispose { channels.browse(null) } }
+  }
   val showsLiveOnly = live?.isAlone(term, filter) == true
   val livePlace = live?.place(term, filter, results, storePhase) ?: LivePlace.none
   val games = live?.gamesBesideTitles(term, filter)
@@ -398,12 +413,16 @@ internal fun SearchContent(
   val density = LocalDensity.current
   val focusManager = LocalFocusManager.current
   val layout = SearchLayout(metrics.width, metrics.height, density.fontScale)
+  val channelPhase = channels?.phase?.collectAsStateWithLifecycle()?.value
+  val channelCount = channels?.total?.collectAsStateWithLifecycle()?.value ?: 0
+  val channelRevision = channels?.revision?.collectAsStateWithLifecycle()?.value
+  val channelClock = if (channels != null) rememberMinute() else null
   // the shown grid looks up its composed posters as they arrive and warms
   // their images, so cards further down draw poster and logo on their first frame.
   val cardTitles = remember(term.isEmpty(), results, discovery) {
     (if (term.isEmpty()) discovery?.items.orEmpty() else results.all).map { it.title }
   }
-  if (sports == null && !livePrompt) PrefetchCardArtwork(cardTitles, cardWidth = layout.cardWidth, memory = SEARCH_WARM_MEMORY)
+  if (sports == null && channels == null) PrefetchCardArtwork(cardTitles, cardWidth = layout.cardWidth, memory = SEARCH_WARM_MEMORY)
   val clearance = LocalTabBarClearance.current
   val keyboardInset = with(density) { WindowInsets.ime.getBottom(this).toDp() }
   var fieldFocused by remember { mutableStateOf(false) }
@@ -487,9 +506,42 @@ internal fun SearchContent(
         }
         return@LazyVerticalGrid
       }
-      if (livePrompt) {
-        fullRow("live-prompt") {
-          SearchEmptyStateView(SearchEmptyState.livePrompt, onBrowse = onSports, action = R.string.search_browse_sports, tag = "search-browse-sports")
+      if (channels != null && channelClock != null) {
+        fullRow("channel-heading") { ChannelHeading(metrics, onSports) }
+        when {
+          channelPhase == LiveGuideStore.Phase.loading -> liveSkeletons(layout, R.string.live_loading, "search-loading-channels")
+          channelPhase == LiveGuideStore.Phase.failed || channelCount == 0 -> fullRow("channels-empty") {
+            SearchEmptyStateView(
+              SearchEmptyState.channels(channelPhase == LiveGuideStore.Phase.failed, hasHidden),
+              onRetry = { channelScope.launch { channels.start() } },
+              onBrowse = onGuide,
+              action = R.string.search_sports_guide,
+              tag = "search-channels-guide",
+            )
+          }
+          else -> {
+            val columns = layout.liveColumns
+            items(
+              count = (channelCount + columns - 1) / columns,
+              key = { "channels-${channels.id}-$it" },
+              span = { GridItemSpan(maxLineSpan) },
+              contentType = { "channel-line" },
+            ) { line ->
+              val start = line * columns
+              val indexes = start until minOf(start + columns, channelCount)
+              LaunchedEffect(channels, start, channelClock) { channels.browse(start, channelClock) }
+              val lineup = remember(channels, start, channelRevision, channelClock) { channels.lineup(start, reach = 20, now = channelClock) }
+              LiveLine(indexes.toList(), layout, Modifier.padding(bottom = Spacing.m)) { index ->
+                val hit = remember(channels, index, channelRevision, channelClock) { channels.searchHit(index, channelClock) }
+                if (hit == null) {
+                  LiveSearchRowSkeleton()
+                } else key(hit.id) {
+                  val shared = lineup.any { it.name == hit.channel.name && it.identity != hit.channel.identity }
+                  liveRow(hit, if (shared) setOf(hit.channel.name) else emptySet(), lineup, null)
+                }
+              }
+            }
+          }
         }
         return@LazyVerticalGrid
       }
@@ -934,6 +986,30 @@ private fun SearchEmptyStateView(
 
 // MARK: Live TV
 
+// parity: search.live-tv
+@Composable
+private fun ChannelHeading(metrics: LayoutMetrics, onSports: () -> Unit) {
+  val haptics = LocalHaptics.current
+  val label = stringResource(R.string.search_browse_sports)
+  Row(
+    Modifier.fillMaxWidth().padding(bottom = Spacing.m),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    SectionHeader(stringResource(R.string.search_live_channels), metrics, Modifier.weight(1f).testTag("search-channel-heading"))
+    HeaderAction(
+      onClick = {
+        haptics.play(HapticFeedback.selection)
+        onSports()
+      },
+      label = label,
+      modifier = Modifier.testTag("search-browse-sports"),
+    ) { ink ->
+      Text(label, style = TypeRole.control.style, color = ink)
+    }
+  }
+}
+
 /** The place of each row of the full list that has not arrived. */
 private const val LIVE_SKELETONS = 12
 
@@ -1022,7 +1098,7 @@ private fun LazyGridScope.leagueGames(
     hits.chunked(layout.liveColumns).forEachIndexed { at, line ->
       fullRow("league-games-${section.id}-$at") {
         val bottom = if ((at + 1) * layout.liveColumns >= hits.size) Spacing.xxl else Spacing.m
-        LiveLine(line, layout, Modifier.padding(bottom = bottom)) { row(it, emptySet(), lineup) }
+        LiveLine(line, layout, Modifier.padding(bottom = bottom)) { row(it, emptySet(), lineup, section.league) }
       }
     }
   }
@@ -1033,25 +1109,28 @@ private fun LazyGridScope.leagueGames(
 @Composable
 private fun LeagueHeader(league: SportsLeague, metrics: LayoutMetrics, modifier: Modifier = Modifier) {
   val titleSize = with(LocalDensity.current) { metrics.sectionTitleRole.style.fontSize.toDp() }
-  val sportIcon = league.sportIcon
   val icon = if (NavigatorTheme.palette.isDark) league.darkIcon else league.icon
   var isMissing by remember(icon) { mutableStateOf(false) }
   Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-    if (sportIcon != null) {
-      LucideIcon(sportIcon, size = titleSize * 1.15f, tint = NavigatorTheme.palette.foreground)
-    } else if (icon != null && !isMissing) {
-      // Reserve the logo's width while it loads so the name stays in place.
-      val size = icon.size(tallest = titleSize.value * 1.2)
-      ArtworkImage(
-        sources = remember(icon) { listOf(icon.url) },
-        // the clear margin of the picture hangs outside, so the logo starts where the rows do.
-        modifier = Modifier.size(size.width.dp, size.height.dp).requiredSize(size.side.dp).clearAndSetSemantics { },
-        contentScale = ContentScale.Fit,
-        placeholder = Color.Transparent,
-        symbol = false,
-        outline = false,
-        onDisplay = { isMissing = it == null },
-      )
+    Box(Modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+      if (icon != null) {
+        val size = icon.size(tallest = titleSize.value * 1.2)
+        // Keep the image mounted for retries. Only its visible mark takes up space.
+        val tint = if (icon.monochrome) ColorFilter.tint(NavigatorTheme.palette.foreground) else null
+        ArtworkImage(
+          sources = remember(icon) { listOf(icon.url) },
+          modifier = Modifier.size(size.width.dp, size.height.dp).requiredSize(size.side.dp)
+            .then(if (tint == null) Modifier else Modifier.graphicsLayer { colorFilter = tint }),
+          contentScale = ContentScale.Fit,
+          placeholder = Color.Transparent,
+          symbol = false,
+          outline = false,
+          onDisplay = { isMissing = it == null },
+        )
+      }
+      if (icon == null || isMissing) {
+        LucideIcon(league.fallbackIcon, size = titleSize * 1.15f, tint = NavigatorTheme.palette.foreground)
+      }
     }
     SectionHeader(league.name, metrics)
   }
@@ -1094,7 +1173,7 @@ private fun LazyGridScope.liveRows(live: LiveShown, metrics: LayoutMetrics, layo
       if (live.isWaiting) {
         (0 until layout.liveRows).chunked(layout.liveColumns).forEach { line -> LiveLine(line, layout) { LiveSearchRowSkeleton() } }
       } else {
-        hits.chunked(layout.liveColumns).forEach { line -> LiveLine(line, layout) { row(it, names, lineup) } }
+        hits.chunked(layout.liveColumns).forEach { line -> LiveLine(line, layout) { row(it, names, lineup, null) } }
       }
     }
   }
@@ -1156,7 +1235,7 @@ private fun LazyGridScope.liveResults(
         val lineup = liveLineup(section.hits)
         section.hits.chunked(layout.liveColumns).forEach { line ->
           fullRow("live-league-${section.id}-${line.first().id}") {
-            LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { row(it, emptySet(), lineup) }
+            LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { row(it, emptySet(), lineup, section.league) }
           }
         }
       }
@@ -1167,7 +1246,7 @@ private fun LazyGridScope.liveResults(
         val lineup = liveLineup(hits)
         hits.chunked(layout.liveColumns).forEach { line ->
           fullRow("live-$title-${line.first().id}") {
-            LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { row(it, names, lineup) }
+            LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { row(it, names, lineup, null) }
           }
         }
       }

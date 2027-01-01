@@ -84,6 +84,20 @@ public class LiveTVModel(
   private val guideFinder = LiveSearchStore(source, finder.index)
   private var foundTerm = ""
 
+  /** Search gets its own visible rows and clock, even when the guide also shows All. */
+  private var browsing: LiveGuideStore? = null
+
+  public fun channelsForSearch(): LiveGuideStore {
+    browsing?.let {
+      if (it.hidden == _hiddenGroups.value && !it.isOld(guideLife)) return it
+      it.retire()
+    }
+    return makeGuide(LiveChannelGroup.All, after = _guide.value).also {
+      it.browseIndex = finder.index
+      browsing = it
+    }
+  }
+
   private val _found = MutableStateFlow<LiveGuideStore?>(null)
 
   /** The guide with only what the viewer looks for in this tab. Null without a search. */
@@ -511,6 +525,7 @@ public class LiveTVModel(
     val favorites = async { refreshFavorites() }
     _guide.value.relist()
     _found.value?.relist()
+    browsing?.relist()
     favorites.await()
   }
 
@@ -541,7 +556,7 @@ public class LiveTVModel(
   }
 
   private fun mark(favorite: Boolean, ids: List<String>) {
-    for (guide in kept + listOfNotNull(_guide.value, _found.value)) for (id in ids) guide.setFavorite(favorite, channelID = id)
+    for (guide in kept + listOfNotNull(_guide.value, _found.value, browsing)) for (id in ids) guide.setFavorite(favorite, channelID = id)
   }
 
   private fun apply(favorite: Boolean, channel: LiveChannel, ids: List<String>) {

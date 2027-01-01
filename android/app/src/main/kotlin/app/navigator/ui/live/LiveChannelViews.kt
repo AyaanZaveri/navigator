@@ -68,9 +68,11 @@ import app.navigator.core.runCatchingCancellable
 import app.navigator.core.station
 import app.navigator.core.tileKey
 import app.navigator.platform.LocalHaptics
+import app.navigator.core.sportIcon
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ArtworkScrim
 import app.navigator.ui.components.CardMenuDefaults
+import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.navigation.LocalAppRouter
@@ -146,6 +148,7 @@ internal fun LiveChannelLogo(
   ink: Modifier = Modifier,
   /** How much of what is on has aired, as a bar on the tile. */
   progress: Float? = null,
+  fallbackIcon: Lucide? = null,
 ) {
   val logo = state.logo
   val isPicture = logo?.tile?.isPicture == true
@@ -166,6 +169,8 @@ internal fun LiveChannelLogo(
   ) {
     if (logo != null) {
       LogoArtwork(logo, ink, lift, alpha = { reveal.value })
+    } else if (state.missed && fallbackIcon != null) {
+      LucideIcon(fallbackIcon, ink.graphicsLayer { alpha = reveal.value }, size = size.height * 0.5f, tint = Color.White)
     } else if (state.missed) {
       Text(
         channel.name,
@@ -345,6 +350,7 @@ internal fun LiveSearchRow(
   actions: LiveChannelActions,
   showInfo: (LiveProgramInfo) -> Unit,
   modifier: Modifier = Modifier,
+  sectionIcon: Lucide? = null,
   onOpen: () -> Unit = {},
 ) {
   val palette = NavigatorTheme.palette
@@ -422,7 +428,7 @@ internal fun LiveSearchRow(
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    LiveRowPicture(channel, liveSearchTile, progress = airing?.progress(now)?.toFloat())
+    LiveRowPicture(channel, liveSearchTile, progress = airing?.progress(now)?.toFloat(), searchIcon = sectionIcon ?: remember(hit) { hit.sportIcon ?: Lucide.tv })
     Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
       Text(name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
       if (detail != null) {

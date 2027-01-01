@@ -14,6 +14,9 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 enum class Lucide(val rawValue: String) {
+  /** Lucide `amphora`. */
+  @SerialName("amphora")
+  amphora("amphora"),
   /** Lucide `arrow-down` (`ArrowDown` in the Apple app only). */
   @SerialName("arrow-down")
   arrowDown("arrow-down"),
@@ -134,6 +137,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `earth` (`Globe2` in mobile). */
   @SerialName("globe-2")
   globe2("globe-2"),
+  /** Lucide `hand-fist`. */
+  @SerialName("hand-fist")
+  handFist("hand-fist"),
   /** Lucide `heart` (`Heart` in mobile). */
   @SerialName("heart")
   heart("heart"),
@@ -340,6 +346,15 @@ enum class Lucide(val rawValue: String) {
   val elements: List<IconElement>
     get() =
       when (this) {
+        amphora ->
+          listOf(
+            IconElement.Path("M10 2v5.632c0 .424-.272.795-.653.982A6 6 0 0 0 6 14c.006 4 3 7 5 8"),
+            IconElement.Path("M10 5H8a2 2 0 0 0 0 4h.68"),
+            IconElement.Path("M14 2v5.632c0 .424.272.795.652.982A6 6 0 0 1 18 14c0 4-3 7-5 8"),
+            IconElement.Path("M14 5h2a2 2 0 0 1 0 4h-.68"),
+            IconElement.Path("M18 22H6"),
+            IconElement.Path("M9 2h6"),
+          )
         arrowDown ->
           listOf(
             IconElement.Path("M12 5v14"),
@@ -581,6 +596,13 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17"),
             IconElement.Path("M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05"),
             IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+          )
+        handFist ->
+          listOf(
+            IconElement.Path("M12.035 17.012a3 3 0 0 0-3-3l-.311-.002a.72.72 0 0 1-.505-1.229l1.195-1.195A2 2 0 0 1 10.828 11H12a2 2 0 0 0 0-4H9.243a3 3 0 0 0-2.122.879l-2.707 2.707A4.83 4.83 0 0 0 3 14a8 8 0 0 0 8 8h2a8 8 0 0 0 8-8V7a2 2 0 1 0-4 0v2a2 2 0 1 0 4 0"),
+            IconElement.Path("M13.888 9.662A2 2 0 0 0 17 8V5A2 2 0 1 0 13 5"),
+            IconElement.Path("M9 5A2 2 0 1 0 5 5V10"),
+            IconElement.Path("M9 7V4A2 2 0 1 1 13 4V7.268"),
           )
         heart ->
           listOf(

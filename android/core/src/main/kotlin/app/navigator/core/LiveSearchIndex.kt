@@ -323,6 +323,22 @@ public class LiveSearchIndex internal constructor(
   /** It knows what is on. */
   internal suspend fun hasPrograms(): Boolean = lock.withLock { bookDate != null }
 
+  /** A complete All list is replaced on refresh, so page offsets stay valid for this visit. */
+  internal suspend fun channelPages(): (suspend (Int, Int) -> LiveChannelPage)? {
+    val channels = lock.withLock { if (list.isWhole) list.channels else return null }
+    return { start, limit ->
+      withContext(Dispatchers.Default) {
+        val now = Instant.now()
+        val page = channels.subList(minOf(start, channels.size), minOf(start + limit, channels.size))
+        lock.withLock {
+          LiveChannelPage(page.map { channel ->
+            book.airing(channel.identity, now)?.let { channel.copy(current = it.on(channel.id)) } ?: channel
+          }, total = channels.size)
+        }
+      }
+    }
+  }
+
   // MARK: Life
 
   /**

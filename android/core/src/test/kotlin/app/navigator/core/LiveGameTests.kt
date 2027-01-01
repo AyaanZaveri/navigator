@@ -171,6 +171,43 @@ class LiveMatchupTests {
   }
 
   @Test
+  fun `college hockey uses the school crests`() {
+    val game = assertNotNull(matchup("College Hockey: Bemidji St. vs Boston College"))
+    val schools = assertNotNull(matchup("Bemidji St vs Boston College"))
+    assertEquals(game.key, schools.key)
+    assertNull(schools.sport)
+    assertEquals(LiveSport.hockey, game.sport)
+    assertEquals("Bemidji State vs Boston College", game.title)
+    assertEquals("132.png", game.first.team?.icon?.substringAfterLast('/'))
+    assertEquals("103.png", game.second.team?.icon?.substringAfterLast('/'))
+    assertEquals(game.key, matchup("NCAAH: BC v BST")?.key)
+    assertTrue(matchup("NCAA Women's Ice Hockey: St. Cloud St vs Minnesota Duluth")?.hasTeams == true)
+  }
+
+  @Test
+  fun `the G League keeps its own teams`() {
+    val game = assertNotNull(matchup("Osceola Magic at Westchester Knicks"))
+    assertEquals(LiveSport.basketball, game.sport)
+    assertEquals("Osceola Magic at Westchester Knicks", game.title)
+    assertEquals("osc.png", game.first.team?.icon?.substringAfterLast('/'))
+    assertEquals("wes.png", game.second.team?.icon?.substringAfterLast('/'))
+    for (text in listOf("NBA G League: Magic at Knicks", "G-League: OSC vs WES", "G League: Osceola at Westchester")) {
+      assertEquals(game.key, matchup(text)?.key, text)
+    }
+    assertEquals("NBA NYK-NBA ORL", matchup("NBA: Magic at Knicks")?.key)
+    assertEquals("GLEAGUE CPS-GLEAGUE MNE", matchup("College Park Skyhawks vs Maine Celtics")?.key)
+  }
+
+  @Test
+  fun `the United Cup uses country flags`() {
+    val game = assertNotNull(matchup("United Cup: Kroatien gegen Kasachstan"))
+    assertEquals(LiveSport.tennis, game.sport)
+    assertEquals("INT CRO", game.first.team?.id)
+    assertEquals("kaz.png", game.second.team?.icon?.substringAfterLast('/'))
+    assertEquals(game.key, matchup("United Cup: Croatia vs Kazakhstan")?.key)
+  }
+
+  @Test
   fun `two texts about one game are the same`() {
     fun game(text: String): LiveMatchup = assertNotNull(matchup(text, isFeed = true), text)
     val guide = game("NBA Basketball: Detroit Pistons at Los Angeles Lakers")

@@ -122,11 +122,14 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
   private val colleges = HashMap<String, MutableList<SportsTeam>>()
   private val collegeCodes = HashMap<String, SportsTeam>()
 
+  /** A nickname like "Magic" belongs to the affiliate only when the guide says G League. */
+  private val gLeague = HashMap<String, SportsTeam>()
+
   /** How the words in the names of each league's teams start. */
   val starts = HashMap<String, WordStarts>()
 
   /** Whose names a text can have in it. */
-  enum class Kind { pros, colleges, any }
+  enum class Kind { pros, colleges, gLeague, any }
 
   init {
     val lines = rows.lineSequence().filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }.filter { it.size == 7 }.toList()
@@ -138,18 +141,24 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     }
     for (fields in lines) {
       val (league, code, name, short, colors) = fields
-      for (known in listOf(code, name, short) + fields[5].split('|')) starts.getOrPut(league) { WordStarts() }.add(known)
+      val names = listOf(code, name, short) + fields[5].split('|')
+      for (known in names) starts.getOrPut(league) { WordStarts() }.add(known)
       val team = SportsTeam(
         id = "$league $code", league = league, code = code, name = name, short = short,
         colors = colors.split(' ').mapNotNull { it.toIntOrNull(16) }, sport = if (league == "INT" || league == "NCAA") null else sports[league] ?: LiveSport.soccer,
         icon = fields[6],
       )
+      if (league == "GLEAGUE") {
+        for (known in names) if (known.isNotEmpty()) gLeague[key(known)] = team
+        owners.put(key(name), team)
+        continue
+      }
       if (team.isCollege) {
-        for (known in (listOf(name, short) + fields[5].split('|')).map(::key).toSet()) if (known.isNotEmpty()) colleges.put(known, team)
+        for (known in names.drop(1).map(::key).toSet()) if (known.isNotEmpty()) colleges.put(known, team)
         collegeCodes[key(code)] = team
         continue
       }
-      for (known in listOf(name, short) + fields[5].split('|')) {
+      for (known in names.drop(1)) {
         val key = key(known)
         if (key.isEmpty()) continue
         // a name in capitals is one more code.
@@ -167,6 +176,11 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
 
   /** The two teams that play each other. "New York" is a team in four leagues, so both have to be in one sport, and null means that more than one pair is. */
   fun pair(one: String, other: String, sport: LiveSport?, isWomen: Boolean = false, kind: Kind = Kind.any): Pair<SportsTeam, SportsTeam>? {
+    if (kind == Kind.gLeague) {
+      val first = gLeague[key(one)] ?: return null
+      val second = gLeague[key(other)] ?: return null
+      return if (first == second) null else first to second
+    }
     val pros = if (kind == Kind.colleges) null else pros(one, other, sport, isWomen)
     if (kind == Kind.pros) return pros
     val first = college(one, hasCodes = kind == Kind.colleges) ?: return pros
@@ -199,7 +213,11 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
 
   /** The team of that name, when only one has it. */
   fun team(name: String, sport: LiveSport?, isWomen: Boolean = false, hasCodes: Boolean = true, kind: Kind = Kind.pros): SportsTeam? =
-    if (kind == Kind.colleges) college(name, hasCodes) else teams(name, sport, isWomen, hasCodes).singleOrNull()
+    when (kind) {
+      Kind.gLeague -> gLeague[key(name)]
+      Kind.colleges -> college(name, hasCodes)
+      else -> teams(name, sport, isWomen, hasCodes).singleOrNull()
+    }
 
   private fun teams(name: String, sport: LiveSport?, isWomen: Boolean, hasCodes: Boolean = true): List<SportsTeam> {
     val key = key(name)
@@ -217,10 +235,10 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     private val american = setOf("NBA", "WNBA", "NFL", "NHL", "MLB", "MLS")
 
     /** The leagues that only men play in. */
-    private val mens = setOf("NBA", "NFL", "NHL", "MLB", "IPL")
+    private val mens = setOf("NBA", "GLEAGUE", "NFL", "NHL", "MLB", "IPL")
 
     private val sports = mapOf(
-      "NBA" to LiveSport.basketball, "WNBA" to LiveSport.basketball, "NFL" to LiveSport.gridiron, "NHL" to LiveSport.hockey,
+      "NBA" to LiveSport.basketball, "GLEAGUE" to LiveSport.basketball, "WNBA" to LiveSport.basketball, "NFL" to LiveSport.gridiron, "NHL" to LiveSport.hockey,
       "MLB" to LiveSport.baseball, "IPL" to LiveSport.cricket,
     )
     private val french = Regex("(.+?) (?:de la |de l['’]|de |du |d['’])(.+)")

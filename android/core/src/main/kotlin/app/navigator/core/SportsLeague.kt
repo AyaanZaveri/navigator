@@ -15,7 +15,7 @@ public class SportsLeague internal constructor(
   /** Its logo, for light and for dark mode. Null when it has none. */
   public val icon: Logo?,
   public val darkIcon: Logo?,
-  /** A local outline icon for searches across a whole sport. Leagues use their own marks. */
+  /** A local outline icon for a sport or competition without a logo. */
   public val sportIcon: Lucide?,
   internal val sport: LiveSport,
   /** A whole sport includes all competitions, including women's events. */
@@ -25,6 +25,9 @@ public class SportsLeague internal constructor(
   /** Every name of it, as a guide can write it. */
   internal val names: List<LiveQuery>,
 ) {
+  /** Also used when a competition's logo is unavailable in the current theme. */
+  public val fallbackIcon: Lucide get() = sportIcon ?: icons[sport] ?: Lucide.trophy
+
   override fun equals(other: Any?): Boolean = other is SportsLeague && other.id == id
 
   override fun hashCode(): Int = id.hashCode()
@@ -32,7 +35,7 @@ public class SportsLeague internal constructor(
   override fun toString(): String = id
 
   /** A square picture on the web, with a logo of any shape in its middle. [width] and [height] are the part of the picture that the logo fills. */
-  public data class Logo internal constructor(val url: String, internal val width: Double, internal val height: Double) {
+  public data class Logo internal constructor(val url: String, internal val width: Double, internal val height: Double, val monochrome: Boolean) {
     /** The size of the logo itself beside a name, and the side of its whole picture. */
     public data class Size(val width: Double, val height: Double, val side: Double)
 
@@ -45,8 +48,8 @@ public class SportsLeague internal constructor(
 
     internal companion object {
       fun of(address: String, fills: String): Logo? {
-        val parts = fills.split('x').mapNotNull { it.toDoubleOrNull() }
-        return if (address.isEmpty() || parts.size != 2) null else Logo(address, parts[0] / 100, parts[1] / 100)
+        val parts = fills.removeSuffix(" mono").split('x').mapNotNull { it.toDoubleOrNull() }
+        return if (address.isEmpty() || parts.size != 2) null else Logo(address, parts[0] / 100, parts[1] / 100, fills.endsWith(" mono"))
       }
     }
   }
@@ -137,7 +140,7 @@ public class SportsLeague internal constructor(
 
   private val home: Home by lazy {
     when (id) {
-      "NBA", "WNBA", "NFL", "NHL", "MLB", "MLS", "NCAAF", "NCAAB" -> Home(ZoneId.of("America/New_York"), 9.0..<23.0, setOf("us", "ca"))
+      "NBA", "WNBA", "NFL", "NHL", "MLB", "MLS", "NCAAF", "NCAAB", "NCAAH", "GLEAGUE" -> Home(ZoneId.of("America/New_York"), 9.0..<23.0, setOf("us", "ca"))
       "IPL" -> Home(ZoneId.of("Asia/Kolkata"), 13.0..<22.0, null)
       else -> Home(ZoneId.of("Europe/Paris"), 11.5..<22.5, null)
     }
@@ -177,12 +180,16 @@ public class SportsLeague internal constructor(
   }
 
   public companion object {
+    internal val icons: Map<LiveSport, Lucide> by lazy {
+      all.filter { it.first.wholeSport }.mapNotNull { (league, _) -> league.sportIcon?.let { league.sport to it } }.toMap()
+    }
+
     private val womensBigBash = Regex("""(?i)\bwbbl\b|\bwomen['’]?s?\s+big bash\b""")
     private val womensNRL = Regex("""(?i)\bnrl\s+women['’]?s?\b""")
 
     internal val all: List<Pair<SportsLeague, Set<String>>> by lazy {
       NavigatorResources.text("SportsLeagues.tsv").lineSequence().filter { !it.startsWith("#") }.map { it.split('\t') }.filter {
-        it.size == 6 && it[3] == "*" || (it.size == 5 || it.size == 9) && it[3] != "*"
+        it.size == 6 || (it.size == 9 && it[3] != "*")
       }.map { fields ->
         val names = fields[4].split('|')
         val wholeSport = fields[3] == "*"
@@ -190,7 +197,7 @@ public class SportsLeague internal constructor(
           id = fields[0], name = fields[1], sport = LiveSport.valueOf(fields[2]), wholeSport = wholeSport,
           icon = if (fields.size == 9) Logo.of(fields[5], fills = fields[7]) else null,
           darkIcon = if (fields.size == 9) Logo.of(fields[6], fills = fields[8]) else null,
-          sportIcon = if (wholeSport) Lucide.fromRawValue(fields[5]) else null,
+          sportIcon = if (fields.size == 6) Lucide.fromRawValue(fields[5]) else null,
           teams = fields[3].takeUnless { it == "-" || it == "*" }, names = names.mapNotNull { LiveQuery(it) },
         ) to names.map(SportsTeams::key).toSet()
       }.toList()
@@ -218,6 +225,16 @@ public class SportsLeague internal constructor(
     internal fun isCup(text: String): Boolean = words(text).any { it in cups }
   }
 }
+
+// parity: search.live-games
+/** For individual matches and sessions, where there are no team crests. */
+public val LiveSearchHit.sportIcon: Lucide?
+  get() {
+    val game = channel.game
+    if (game != null) return game.matchup?.sport?.let { SportsLeague.icons[it] } ?: Lucide.trophy
+    val session = program?.takeIf { it.isMarkedLive } ?: return null
+    return session.sessionSport(session.start.atZone(ZoneId.systemDefault()).year)?.let { SportsLeague.icons[it] }
+  }
 
 /** The games of a sport or league, with live games first. */
 public data class LiveLeagueGames(

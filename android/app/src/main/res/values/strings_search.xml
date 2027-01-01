@@ -6,8 +6,8 @@
     <string name="search_field_placeholder_sports">Search teams, leagues and sports</string>
     <string name="search_filter_sports">Sports</string>
     <string name="search_live_scope">Choose Live TV or Sports</string>
-    <string name="search_live_prompt">Search live TV</string>
-    <string name="search_live_prompt_hint">Enter a channel, show or team.</string>
+    <string name="search_channels_hidden">Show a group in the guide to see its channels.</string>
+    <string name="search_channels_empty">Add a tuner or a playlist on your Jellyfin server.</string>
     <string name="search_browse_sports">Browse sports</string>
     <string name="search_sports_sport">Sport</string>
     <string name="search_sports_time">Game time</string>

@@ -65,6 +65,9 @@ public class LiveGuideStore(
   private val job = SupervisorJob(scope.coroutineContext[Job])
   private val scope = CoroutineScope(scope.coroutineContext + job)
 
+  /** Search pages only as far as the viewer scrolls. Use the server if its index is cold or disabled. */
+  internal var browseIndex: LiveSearchIndex? = null
+  private var indexedPage: (suspend (Int, Int) -> LiveChannelPage)? = null
   private val opening: Int = minOf(opening, pageSize)
   internal var waits = Waits()
 
@@ -240,6 +243,20 @@ public class LiveGuideStore(
 
   public fun channel(at: Int): LiveChannel? = if (at < 0) null else rows.rows.getOrNull(at)
 
+  /** A playable channel in Search, with the current program from its merged guide row. */
+  public fun searchHit(at: Int, now: Instant = Instant.now()): LiveSearchHit? {
+    val channel = channel(at) ?: return null
+    return LiveSearchHit(channel.copy(current = program(channel.id, now)))
+  }
+
+  /** Nearby search rows share one request. Stop asking for schedules when the list leaves. */
+  public fun browse(at: Int?, now: Instant = Instant.now()) {
+    if (at == null) return setAside()
+    val start = at / scheduleBatch * scheduleBatch
+    shown?.let { if (it.rows.first == start && LiveGuideTimeline.chunk(it.from) == LiveGuideTimeline.chunk(now)) return }
+    show(start until start + scheduleBatch, now)
+  }
+
   /** The row that stands for the same channel. */
   internal fun row(like: String): LiveChannel? = rows.row(like)
 
@@ -317,6 +334,7 @@ public class LiveGuideStore(
     // the rows of a search are nobody's list.
     if (isSearch) return relist()
     generation += 1
+    indexedPage = null
     val mine = generation
     readAt = Instant.now()
     pageRetry?.cancel()
@@ -455,7 +473,8 @@ public class LiveGuideStore(
 
   private fun loadPages(total: Int) {
     val isNearEnd = (shown?.let { it.rows.last + 1 } ?: 0) + hurry > total
-    val limit = if (step == null) 1 else if (isReloading || isNearEnd) requestLimit else 1
+    if (browseIndex != null && !isReloading && !isNearEnd) return
+    val limit = if (step == null || browseIndex != null) 1 else if (isReloading || isNearEnd) requestLimit else 1
     while (pageRequests < limit && next < listed) {
       val start = next
       val size = step ?: pageSize
@@ -501,7 +520,7 @@ public class LiveGuideStore(
     val back = if (movesUp) below else above
     val wanted = wanted()
     // a request is worth sending for a row less than half way to the end of what is loaded.
-    val near = screen + front.take(ahead / 2) + back.take(behind / 2)
+    val near = if (browseIndex == null) screen + front.take(ahead / 2) + back.take(behind / 2) else screen.toList()
     val lead = near.firstNotNullOfOrNull(wanted) ?: return emptyList()
     // channels that failed go on their own, in smaller requests each time,
     // so one bad channel cannot keep the others empty.
@@ -532,7 +551,8 @@ public class LiveGuideStore(
   /** The chunks of the guide that a channel lacks. */
   private fun missing(channelID: String): List<Int> {
     val from = shown?.from ?: return emptyList()
-    val chunks = LiveGuideTimeline.chunks(from = from, to = from.plusSeconds(LiveGuideTimeline.length.toLong()))
+    val end = if (browseIndex == null) from.plusSeconds(LiveGuideTimeline.length.toLong()) else from
+    val chunks = LiveGuideTimeline.chunks(from = from, to = end)
     if (channelID in isStale) return chunks.toList()
     return chunks.filter { loadedChunks[channelID]?.contains(it) != true }
   }
@@ -598,10 +618,11 @@ public class LiveGuideStore(
   private suspend fun loadPage(start: Int, limit: Int) {
     val mine = reading
     try {
-      val first = source.liveChannels(group, startIndex = start, limit = limit)
+      if (start == 0) indexedPage = browseIndex?.channelPages()
+      val first = indexedPage?.invoke(start, limit) ?: source.liveChannels(group, startIndex = start, limit = limit)
       val answer = named(first)
       if (mine != reading) return
-      if (start == 0) remember(first)
+      if (start == 0 && indexedPage == null) remember(first)
       pageRequests -= 1
       pageFailures = 0
       early[start] = answer to limit

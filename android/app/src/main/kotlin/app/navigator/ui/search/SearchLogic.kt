@@ -123,7 +123,11 @@ data class SearchEmptyState(
   val showAll: Boolean,
 ) {
   companion object {
-    val livePrompt = SearchEmptyState(R.string.search_live_prompt, R.string.search_live_prompt_hint, retry = false, showAll = false)
+    fun channels(failed: Boolean, hasHidden: Boolean) = if (failed) {
+      SearchEmptyState(R.string.live_failed_title, R.string.live_failed_hint, retry = true, showAll = false)
+    } else {
+      SearchEmptyState(R.string.live_no_channels_title, if (hasHidden) R.string.search_channels_hidden else R.string.search_channels_empty, retry = false, showAll = false)
+    }
 
     fun sports(browsing: Boolean) = SearchEmptyState(
       R.string.search_sports_empty,

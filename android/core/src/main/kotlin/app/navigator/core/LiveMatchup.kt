@@ -105,7 +105,7 @@ public data class LiveMatchup(
     /** `isFeed` is for a channel that carries one event, so any two sides in its name play each other. */
     internal operator fun invoke(text: String, isFeed: Boolean = false, year: Int, teams: SportsTeams = SportsTeams.shared): LiveMatchup? {
       // most of a guide has none of these, and this runs for each result at each key.
-      if (text.none { it == 'v' || it == 'V' || it == '@' || it == '-' || it.code >= 0x80 } && " at " !in text && " x " !in text && " c. " !in text) return null
+      if (text.none { it == 'v' || it == 'V' || it == '@' || it == '-' || it.code >= 0x80 } && " at " !in text && " x " !in text && " c. " !in text && " gegen " !in text) return null
       return read(MatchupReader(text), MatchupReader.Mark.entries, isFeed, year, teams)
     }
 
@@ -147,7 +147,7 @@ public data class LiveMatchup(
           // a word that starts small is a word, and not the Heat or the Wild. and "Dale Flyers" are not the Flyers.
           if (at + length > words.size || words[at][0].isLowerCase() || (length == 1 && at > 0 && words[at - 1][0].isUpperCase())) return@firstNotNullOfOrNull null
           val name = words.subList(at, at + length).joinToString(" ").replace(possessive, "")
-          teams.team(name, reader.sport, reader.isWomen, hasCodes = false, kind = if (reader.isCollege) SportsTeams.Kind.colleges else SportsTeams.Kind.pros)
+          teams.team(name, reader.sport, reader.isWomen, hasCodes = false, kind = reader.kind ?: SportsTeams.Kind.pros)
             // "in Little Rock, Arkansas" is a place, and the Arkansas Razorbacks are the team.
             ?.takeIf { !it.isCollege || SportsTeams.key(name) == SportsTeams.key(it.name) }?.let { it to length }
         }
@@ -254,6 +254,7 @@ private class MatchupReader(text: String) {
 
   /** The text names a league of the pros. */
   private var hasLeague = false
+  private val isGLeague: Boolean
 
   /** The sport is only in the name of a provider's channel for any event: "Pistons vs. Warriors | ES: SOCCER PPV 4". */
   val isGuess: Boolean
@@ -328,6 +329,13 @@ private class MatchupReader(text: String) {
       hasSport = true
       sport = LiveSport.gridiron
     }
+    // The College Park Skyhawks play in the G League.
+    isGLeague = "g league" in pairs || tokens.any { it.plain == "gleague" } || ("college park" in pairs && "park skyhawks" in pairs)
+    if (isGLeague) {
+      hasSport = true
+      sport = LiveSport.basketball
+      isCollege = false
+    }
     // A tournament can be the only clue. Wimbledon can also be a soccer club.
     if ("indian premier" in pairs && "premier league" in pairs) sport = LiveSport.cricket
     val isBigBash = tokens.any { it.plain == "bbl" || it.plain == "wbbl" } || ("big bash" in pairs && "bash league" in pairs)
@@ -369,9 +377,10 @@ private class MatchupReader(text: String) {
   }
 
   /** Whose teams the text can have. Null when the names in it are not of the ones that the app knows. */
-  private val kind: SportsTeams.Kind?
+  val kind: SportsTeams.Kind?
     get() = when {
       isOther -> null
+      isGLeague -> SportsTeams.Kind.gLeague
       isCollege -> SportsTeams.Kind.colleges
       hasLeague || sport in prosOnly -> SportsTeams.Kind.pros
       else -> SportsTeams.Kind.any
@@ -396,7 +405,7 @@ private class MatchupReader(text: String) {
   /** The text has only the sport and its league in it: "Live NHL Ice Hockey", "UEFA Nations League 2027". */
   val isGeneric: Boolean
     get() = hasSport && segments.all { part ->
-      part.all { it.plain in sports || it.plain.startsWith("ncaa") || it.plain in leading || it.plain in women || it.plain in generic || it.isNumber || it.isSeason || it.isDash || it.plain.isEmpty() }
+      part.all { it.plain in sports || it.plain.startsWith("ncaa") || it.plain in leading || it.plain in women || it.plain in generic || (isGLeague && it.plain == "g") || it.isNumber || it.isSeason || it.isDash || it.plain.isEmpty() }
     }
 
   /** "10pm", and "7:30 pm" of two words. A clock without them could be a part of a date for a machine. */
@@ -475,7 +484,7 @@ private class MatchupReader(text: String) {
       val team = if (kind == null || (sport == null && !isCollege)) {
         null
       } else {
-        teams.team(name(tokens), sport, isWomen, hasCodes = false, kind = if (isCollege) SportsTeams.Kind.colleges else SportsTeams.Kind.pros)
+        teams.team(name(tokens), sport, isWomen, hasCodes = false, kind = kind)
       }
       team?.let { LiveMatchup.Side(it) } ?: side(tokens, isLoud)
     }
@@ -583,14 +592,14 @@ private class MatchupReader(text: String) {
     /** The words that say that a text is about a game, with the sport if they tell it. */
     val sports: Map<String, LiveSport?> = buildMap {
       fun add(sport: LiveSport?, names: String) = names.split(' ').forEach { put(it, sport) }
-      add(LiveSport.basketball, "basketball basket basquet baloncesto kosarka nba wnba fiba euroleague euroliga")
+      add(LiveSport.basketball, "basketball basket basquet baloncesto kosarka nba wnba gleague fiba euroleague euroliga")
       add(LiveSport.gridiron, "nfl cfb cfp ufl xfl gridiron")
       add(
         LiveSport.soccer,
         "soccer futbol futebol fusball nogomet voetbal calcio mls laliga bundesliga ligue ligue1 uefa fifa ucl uel conmebol concacaf afcon nwsl wsl efl epl pl " +
           "fodbold fotboll premier",
       )
-      add(LiveSport.hockey, "hockey nhl iihf ahl pwhl khl eishockey hokej")
+      add(LiveSport.hockey, "hockey ncaah nhl iihf ahl pwhl khl eishockey hokej")
       add(LiveSport.baseball, "baseball mlb beisbol npb kbo")
       add(LiveSport.cricket, "cricket ipl wbbl t20 t20i odi psl icc")
       add(LiveSport.rugby, "rugby nrl nrlw npc")

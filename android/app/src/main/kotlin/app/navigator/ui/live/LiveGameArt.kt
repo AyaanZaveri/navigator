@@ -2,6 +2,7 @@ package app.navigator.ui.live
 
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
@@ -43,12 +44,14 @@ import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.core.LiveChannel
 import app.navigator.core.LogoTile
+import app.navigator.core.Lucide
 import app.navigator.core.MatchupGround
 import app.navigator.core.MatchupTile
 import app.navigator.core.feedName
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ArtworkScrim
 import app.navigator.ui.components.ImagePipeline
+import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.ProgressCapsule
 import app.navigator.ui.components.ProgressCapsuleHeight
 import app.navigator.ui.theme.FixedPalette
@@ -79,13 +82,26 @@ internal fun LiveRowPicture(
   hasEdge: Boolean = true,
   /** How much of what is on has aired, as a bar on the picture. */
   progress: Float? = null,
+  /** Search names the channel beside the tile and can identify individual sports. */
+  searchIcon: Lucide? = null,
 ) {
-  // two sides without colors, such as two fighters, keep the logo of the channel that shows them.
   val tile = remember(channel.game) { channel.game?.let { MatchupTile(it) } }
   if (tile != null) {
     LiveGameArt(tile, size, modifier, cornerRadius = cornerRadius, hasEdge = hasEdge, progress = progress)
+  } else if (searchIcon != null && searchIcon != Lucide.tv) {
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+      modifier.size(size).background(LiveChannelLogoEmpty, shape)
+        .then(if (hasEdge) Modifier.border(1.dp, liveChannelLogoEdge, shape) else Modifier)
+        .clearAndSetSemantics { },
+      contentAlignment = Alignment.Center,
+    ) {
+      val lift = if (progress == null) 0.dp else LiveTileBarLift
+      LucideIcon(searchIcon, Modifier.offset(y = -lift), size = size.height * 0.5f, tint = Color.White)
+      if (progress != null) LiveTileBar(progress, size.width, Modifier.align(Alignment.BottomCenter))
+    }
   } else {
-    LiveChannelLogo(channel, size, modifier, cornerRadius, hasEdge, progress = progress)
+    LiveChannelLogo(channel, size, modifier, cornerRadius, hasEdge, progress = progress, fallbackIcon = searchIcon)
   }
 }
 

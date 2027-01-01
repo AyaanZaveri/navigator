@@ -89,10 +89,12 @@ class Names:
                     self.real.setdefault(file, []).extend(name.strip() for name in line.split(","))
             elif not files:
                 self.words |= {word.lower() for word in WORD.findall(line)}
-        for row in (ROOT / KIT / "Resources/SportsTeams.tsv").read_text().splitlines():
-            if not row.startswith("#"):
-                league, code, name, short, _, others = row.split("\t")[:6]
-                self.words |= {word.lower() for text in (league, code, name, short, others) for word in WORD.findall(text)}
+        # An Android build branch can have newer team names than the Apple app.
+        for roster in (ROOT / KIT / "Resources/SportsTeams.tsv", ROOT / "android/core/src/main/resources/SportsTeams.tsv"):
+            for row in roster.read_text().splitlines():
+                if not row.startswith("#"):
+                    league, code, name, short, _, others = row.split("\t")[:6]
+                    self.words |= {word.lower() for text in (league, code, name, short, others) for word in WORD.findall(text)}
         self.logos = {row.split("\t")[0] for row in (ROOT / KIT / "Resources/ChannelLogos.tsv").read_text().splitlines()}
 
     def unknown(self, text, path):

@@ -67,14 +67,20 @@ class SportsLeagueTests {
 
   @Test
   fun `league teams and logos are consistent`() {
-    assertEquals(48, SportsLeague.all.count { !it.first.wholeSport })
+    assertEquals(50, SportsLeague.all.count { !it.first.wholeSport })
+    val local = mapOf("ASHES" to Lucide.amphora, "BOXING" to Lucide.boxingGlove, "MMA" to Lucide.handFist)
     for ((league, _) in SportsLeague.all) {
       if (league.teams != null) assertNotNull(SportsTeams.shared.starts[league.teams], league.id)
-      if (!league.wholeSport) assertNull(league.sportIcon, league.id)
-      // Use a text heading when there is no suitable competition logo.
-      val hasLogo = league.teams != null && league.teams != "NCAA" || league.id == "UCL" || league.id == "UEL"
-      assertEquals(hasLogo, league.icon != null, league.id)
-      assertEquals(hasLogo && league.id != "IPL", league.darkIcon != null, league.id)
+      val sport = SportsLeague.all.first { it.first.wholeSport && it.first.sport == league.sport }.first
+      assertEquals(local[league.id] ?: sport.sportIcon, league.fallbackIcon, league.id)
+      if (!league.wholeSport) assertEquals(local[league.id], league.sportIcon, league.id)
+      assertEquals(league.sportIcon == null, league.icon != null, league.id)
+      assertEquals(league.sportIcon == null, league.darkIcon != null, league.id)
+      for (logo in listOfNotNull(league.icon, league.darkIcon)) {
+        assertTrue(logo.url.startsWith("https://"))
+        val size = logo.size(tallest = 24.0)
+        assertTrue(size.width > 0 && size.height > 0 && size.side.isFinite())
+      }
     }
   }
 
@@ -166,6 +172,7 @@ class LiveLeagueGamesTests {
     assertEquals(listOf("NBA", "WIMBLEDON", "BASKETBALL"), sections.map { it.id })
     assertEquals(listOf("Pistons at Lakers", "Live Wimbledon: Centre Court", "Norwood vs Truro"), sections.flatMap { it.hits }.map { it.title })
     assertEquals(2, sections.first().hits.first().channels.size)
+    assertEquals(listOf<Lucide?>(Lucide.basketball, Lucide.tennisRacket, Lucide.basketball), sections.flatMap { it.hits }.map { it.sportIcon })
 
     val generic = program("NBA Basketball", 16.0, 18.5, "1").copy(overview = "Detroit Pistons at Los Angeles Lakers. From the Harbour Arena.")
     val games = sports(listOf(generic))
@@ -216,6 +223,7 @@ class LiveLeagueGamesTests {
   fun `every competition is under its sport and searchable directly`() {
     val examples = mapOf(
       "NBA" to "Pistons at Lakers", "WNBA" to "Indiana Fever at New York Liberty", "NCAAB" to "College Basketball: Arkansas vs Florida",
+      "GLEAGUE" to "Osceola Magic at Westchester Knicks", "NCAAH" to "College Hockey: Bemidji St vs Boston College",
       "NFL" to "Bills at Jets", "NCAAF" to "College Football: Arkansas vs Florida", "NHL" to "Flyers at Penguins",
       "MLB" to "Yankees at Red Sox", "MLS" to "Inter Miami vs LA Galaxy", "EPL" to "Everton v Brentford",
       "LALIGA" to "Barcelona v Real Madrid", "SERIEA" to "Juventus v Napoli", "BUNDESLIGA" to "Bayern Munich v Borussia Dortmund",
@@ -249,7 +257,9 @@ class LiveLeagueGamesTests {
       program("Live Boxing: Dale v Bell", 4.0, 6.0, "4"),
     )
     assertEquals(listOf("UFC", "MMA"), games("mma", rows)?.sections?.map { it.id })
-    assertEquals(listOf("BKFC", "BOXING"), games("boxing", rows)?.sections?.map { it.id })
+    val boxing = assertNotNull(games("boxing", rows))
+    assertEquals(listOf("BKFC", "BOXING"), boxing.sections.map { it.id })
+    assertEquals(listOf<Lucide?>(Lucide.boxingGlove, Lucide.boxingGlove), boxing.hits.map { it.sportIcon })
     assertEquals(listOf("1"), games("ufc", rows)?.hits?.map { it.channel.id })
   }
 

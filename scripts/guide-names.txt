@@ -29,7 +29,7 @@ TV Channel Channels Network Networks News Sport Sports Movie Movies Film Cinema 
 One Two Four Seven Eleven Nine Color Field Classics Cable Media Station Numbers Number ᴸᶦᵛᵉ ᴿᴬᵂ
 # events
 Cricket Bash WBBL T20I ICC Wimbledon Davis Table Centre Court WTA
-AA NCAAB NCAAF NRL BBL UFC CFF CFP SPFL Euroleague Partizan
+AA NCAAB NCAAF NCAAH NRL BBL UFC CFF CFP SPFL Euroleague Partizan
 Basketball Football Soccer Hockey Ice Boxing Tennis Golf Rugby Darts Fútbol Futbol Futebol Nogomet Košarka Deportes Estelar
 Bowl Cup Copa Prem Premier Premiere Primera División Serie Prix League Liga Champions Final Finale Semifinal Quarterfinal Playoff Undercard
 Event Events Eventos Game Games Gameday Match Feed Pregame Postgame Next End Upcoming No Pay View Rule Sec Solo Week Day Year
@@ -47,7 +47,7 @@ a again aired all an and are around as at bein by business cases category ch cho
 crowd dark data dawn debuts die done doors down earth en everyday face far fell feathers for from geo go going gone group host id ii in is it item items
 key large lat later lawyer less life lines locals look main mix my na naked name night notes of on only open or other over party play player
 program programme programs provider range re reason roll sand select show stand start step sub sunrise test tests the this tint title titles to try type unit until up va
-versions visit vo vs we with you your um aus und der del de den van la le les et im il i e y o u v x w n s t c d p r h b
+versions visit vo vs we with you your um aus und gegen der del de den van la le les et im il i e y o u v x w n s t c d p r h b
 
 # Real channels, only in the files that follow. Each name is here because the
 # app itself knows it (its logo list, or its rules for names, groups and colors)
