@@ -110,7 +110,7 @@ Save your [TinyFish API key](https://agent.tinyfish.ai/api-keys) in **Settings â
 
 ## Mobile
 
-Navigator is available in beta for iPhone, iPad and Android. This short film shows the app on iPhone and iPad.
+The native Jellyfin app for iPhone and iPad is in beta. The Android app is in development. This short film shows the app on iPhone and iPad.
 
 <p align="center">
   <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">
@@ -124,16 +124,6 @@ Navigator is available in beta for iPhone, iPad and Android. This short film sho
 <p align="center">
   <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Download the film</a> (53&nbsp;seconds, 60&nbsp;MB) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
   <a href="docs/media/reddit/dark/overview.png">Screenshots</a>
-</p>
-
-### Live sports
-
-If your Jellyfin server has live TV, open **Search**, select **Live TV**, then tap it again and choose **Sports**. Pick a sport or search for a team or league. Live games appear first, with all the channels for each matchup in one place.
-
-<p align="center">
-  <a href="docs/media/sports/iphone-premier-league.png"><img src="docs/media/sports/iphone-premier-league.png" width="32%" alt="Premier League on iPhone, with Leeds vs Everton live above upcoming fixtures"></a>
-  <a href="docs/media/sports/iphone-nba.png"><img src="docs/media/sports/iphone-nba.png" width="32%" alt="NBA on iPhone, with team logos, tipoff times and channel counts for each game"></a>
-  <a href="docs/media/sports/iphone-nhl.png"><img src="docs/media/sports/iphone-nhl.png" width="32%" alt="NHL on iPhone, with progress bars and time remaining for live games"></a>
 </p>
 
 ### iPhone and iPad
