@@ -14,6 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Home's rows for the signed-in library, or public discovery while signed
  * out. It draws the disk snapshot first, then refreshes from the network.
+ * With no snapshot, each part of Home shows as it arrives.
  *
  * Swift runs it on the main actor; callers keep it on one thread (the main
  * dispatcher) the same way.
@@ -101,37 +102,32 @@ public class HomeStore(
     val request = generation
     _isRefreshing.value = true
     _error.value = null
+    // with whole rows on screen, a refresh replaces them once, when it has everything.
+    val isFirstLoad = _content.value?.pending?.isEmpty() != true
     try {
-      var result = if (library != null) {
+      val loaded = if (library != null) {
         library.loadLibraryHome(
           metadata = metadata,
           cached = _content.value,
           includeNextUp = includeNextUp,
           libraryOnly = libraryOnly,
+          onPart = { part -> if (isFirstLoad && isActive && generation == request) showPart(part) },
         )
       } else {
         metadata.loadPublicHome()
       }
       currentCoroutineContext().ensureActive()
       if (!isActive || generation != request) return
-      val resumed = result.continueWatching
-        .filter { it.state == ContinueWatchingEntry.State.resume }
-        .map { it.playableItem.id }
-        .toSet()
-      hiddenEpisodeIDs = hiddenEpisodeIDs.filterNot { it in resumed }
-      result = result.copy(
-        continueWatching = result.continueWatching.filterNot {
-          it.state == ContinueWatchingEntry.State.nextUp && it.playableItem.id in hiddenEpisodeIDs
-        },
-      )
-      // the first cards of every row look up their composed poster before the
-      // rows publish, so they draw it on the first frame. the rest keep
-      // filling in the background and land before they scroll into view.
-      val firstCards = prefetchCardArtwork(result)
-      withTimeoutOrNull(firstArtworkDeadlineMillis) { firstCards.join() }
-      currentCoroutineContext().ensureActive()
-      if (!isActive || generation != request) return
-      _content.value = result
+      if (!isFirstLoad) {
+        // the first cards of every row look up their composed poster before
+        // the rows publish, so they draw it on the first frame. the rest keep
+        // filling in the background and land before they scroll into view.
+        val firstCards = prefetchCardArtwork(loaded)
+        withTimeoutOrNull(firstArtworkDeadlineMillis) { firstCards.join() }
+        currentCoroutineContext().ensureActive()
+        if (!isActive || generation != request) return
+      }
+      show(loaded)
       updatedAt = Instant.now()
       persist()
     } catch (cancel: CancellationException) {
@@ -142,6 +138,29 @@ public class HomeStore(
     } finally {
       if (generation == request) _isRefreshing.value = false
     }
+  }
+
+  /** Publishes an unfinished Home, unless a load that ended early already showed more of it. */
+  private fun showPart(part: LibraryHomeContent) {
+    val missing = _content.value?.pending
+    if (missing == null || missing.containsAll(part.pending)) show(part)
+  }
+
+  /** Publishes rows from the server, without the episodes the person took out of Continue Watching. */
+  private fun show(loaded: LibraryHomeContent) {
+    val resumed = loaded.continueWatching
+      .filter { it.state == ContinueWatchingEntry.State.resume }
+      .map { it.playableItem.id }
+      .toSet()
+    hiddenEpisodeIDs = hiddenEpisodeIDs.filterNot { it in resumed }
+    val shown = loaded.copy(
+      continueWatching = loaded.continueWatching.filterNot {
+        it.state == ContinueWatchingEntry.State.nextUp && it.playableItem.id in hiddenEpisodeIDs
+      },
+    )
+    _content.value = shown
+    // titles already found, on their way or waiting are skipped. a card keeps its plain surface until its own lands.
+    prefetchCardArtwork(shown)
   }
 
   public suspend fun removeFromContinueWatching(entry: ContinueWatchingEntry) {
@@ -165,6 +184,26 @@ public class HomeStore(
     remove(entry, since = request)
   }
 
+  /** Moves the title that just stopped to the front of Continue Watching, or takes it out once watched. */
+  // the refresh after the player's last report brings the server's list.
+  public fun apply(progress: WatchProgress) {
+    if (!isActive) return
+    val current = _content.value ?: return
+    val entry = current.continueWatching.firstOrNull { it.playableItem.id == progress.itemID } ?: return
+    if (_isRefreshing.value) {
+      // it may have read the list from before this.
+      generation += 1
+      _isRefreshing.value = false
+    }
+    val others = current.continueWatching.filterNot { it.id == entry.id }
+    val stopped = entry.copy(
+      state = ContinueWatchingEntry.State.resume,
+      positionSeconds = progress.positionSeconds,
+      durationSeconds = progress.durationSeconds,
+    )
+    _content.value = current.copy(continueWatching = if (progress.played) others else listOf(stopped) + others)
+  }
+
   private suspend fun remove(entry: ContinueWatchingEntry, since: Int) {
     // An in-flight refresh may have fetched the old resume list.
     if (_isRefreshing.value || generation != since) {
@@ -174,7 +213,8 @@ public class HomeStore(
     _content.value = _content.value?.let { current ->
       current.copy(continueWatching = current.continueWatching.filterNot { it.id == entry.id })
     }
-    persist()
+    // the first load ended above with parts still missing, so it starts over.
+    if (_content.value?.pending?.isEmpty() == false) refresh() else persist()
   }
 
   /**
@@ -184,7 +224,7 @@ public class HomeStore(
    */
   public suspend fun saveDetails() {
     if (!isActive) return
-    val content = _content.value ?: return
+    val content = _content.value?.takeIf { it.pending.isEmpty() } ?: return
     val (titles, artwork) = snapshot(content)
     if (titles == savedDetails && artwork == savedArtwork) return
     persist()
@@ -275,7 +315,8 @@ public class HomeStore(
   }
 
   private suspend fun persist() {
-    val content = _content.value ?: return
+    // half a home on disk would be the next launch's whole home.
+    val content = _content.value?.takeIf { it.pending.isEmpty() } ?: return
     val (titles, artwork) = snapshot(content)
     runCatchingCancellable {
       cache.saveHomeRecord(

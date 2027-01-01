@@ -310,6 +310,10 @@ fun rememberFloatingSheetState(): FloatingSheetState = remember { FloatingSheetS
  * [blurTarget] is the content behind the sheet, the tab screens by default.
  * A pushed page that wants its own blur provides one with
  * [rememberBlurTarget] and [blurTarget].
+ *
+ * [backdrop] is art for the top of the sheet, from edge to edge under the
+ * drag handle and the content. It takes no room, and the sheet's corners
+ * clip it.
  */
 @Composable
 fun FloatingSheet(
@@ -320,6 +324,7 @@ fun FloatingSheet(
   maxWidth: Dp = FloatingSheetDefaults.MaxWidth,
   keyboardGap: Dp = FloatingSheetDefaults.KeyboardGap,
   blurTarget: BlurTarget? = LocalBlurTarget.current,
+  backdrop: (@Composable () -> Unit)? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val palette = NavigatorTheme.palette
@@ -340,7 +345,7 @@ fun FloatingSheet(
 
   SheetWindow(lightBars = !palette.isDark) {
     // the window composes as a child of this one, so the theme and text color carry over.
-    SheetScaffold(state, modifier, paneTitle, maxWidth, keyboardGap, blurTarget, content)
+    SheetScaffold(state, modifier, paneTitle, maxWidth, keyboardGap, blurTarget, backdrop, content)
   }
 }
 
@@ -352,6 +357,7 @@ private fun SheetScaffold(
   maxWidth: Dp,
   keyboardGap: Dp,
   blurTarget: BlurTarget?,
+  backdrop: (@Composable () -> Unit)?,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val palette = NavigatorTheme.palette
@@ -451,19 +457,23 @@ private fun SheetScaffold(
         },
     ) {
       // the content keeps its proportions while a pull stretches the surface. the back shrink scales both as one.
-      Column(
+      Box(
         Modifier.graphicsLayer {
           transformOrigin = TransformOrigin(0.5f, 0f)
           scaleY = 1f / FloatingSheetMath.stretchScale(state.height, state.stretch)
         },
       ) {
-        DragHandle(
-          label = handleLabel,
-          closeLabel = closeLabel,
-          onClose = { state.dismiss() },
-        )
-        // a done button inside slides the sheet away like a drag does, instead of cutting it.
-        CompositionLocalProvider(LocalSheetDismiss provides { state.dismiss() }) { content() }
+        // the size of the content, so that tall art never makes the sheet taller.
+        backdrop?.let { Box(Modifier.matchParentSize()) { it() } }
+        Column {
+          DragHandle(
+            label = handleLabel,
+            closeLabel = closeLabel,
+            onClose = { state.dismiss() },
+          )
+          // a done button inside slides the sheet away like a drag does, instead of cutting it.
+          CompositionLocalProvider(LocalSheetDismiss provides { state.dismiss() }) { content() }
+        }
       }
     }
   }

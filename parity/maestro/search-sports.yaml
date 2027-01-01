@@ -1,0 +1,78 @@
+# Run on a signed-in account with a visible channel. It can have no schedule.
+# Pass -e NAV_APP_ID=app.navigator.apple.prototype or -e NAV_APP_ID=app.navigator.android.debug.
+appId: ${NAV_APP_ID}
+---
+- launchApp
+- tapOn:
+    id: tab-search
+- extendedWaitUntil:
+    visible:
+      id: search-filter-live
+    timeout: 30000
+- tapOn:
+    id: search-filter-live
+- assertVisible:
+    id: search-channel-heading
+- assertVisible:
+    id: search-browse-sports
+- extendedWaitUntil:
+    visible:
+      id: 'live-result-.*'
+    timeout: 45000
+- tapOn:
+    id: search-input
+- inputText: "nba"
+- assertNotVisible:
+    id: search-channel-heading
+- tapOn:
+    id: search-clear
+- extendedWaitUntil:
+    visible:
+      id: 'live-result-.*'
+    timeout: 45000
+- assertVisible:
+    id: search-channel-heading
+- assertNotVisible:
+    id: search-discovery-heading
+- assertNotVisible:
+    id: search-scope-sports
+- tapOn:
+    id: search-filter-live
+- tapOn:
+    id: search-scope-sports
+- assertNotVisible:
+    id: search-discovery-heading
+- tapOn:
+    id: search-input
+- inputText: "nba"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: search-sports-day-live
+    timeout: 45000
+- tapOn:
+    id: search-sports-day-live
+- tapOn:
+    id: search-filter-live
+- tapOn:
+    id: search-scope-live
+- assertVisible: "nba"
+- assertNotVisible:
+    id: search-sports-day-live
+- tapOn:
+    id: search-filter-live
+- tapOn:
+    id: search-scope-sports
+- assertVisible: "nba"
+- tapOn:
+    id: search-clear
+- extendedWaitUntil:
+    visible:
+      id: 'search-sports-(sport-all|guide)'
+    timeout: 45000
+- assertNotVisible:
+    id: search-discovery-heading
+- tapOn:
+    id: search-filter-all
+- assertVisible:
+    id: search-discovery-heading

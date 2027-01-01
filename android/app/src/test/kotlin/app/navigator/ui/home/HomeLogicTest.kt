@@ -7,6 +7,7 @@ import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.ContinueWatchingEntry
+import app.navigator.core.HomePart
 import app.navigator.core.HomeStore
 import app.navigator.core.LibraryHomeContent
 import app.navigator.core.MediaItem
@@ -15,6 +16,7 @@ import app.navigator.core.StartupCache
 import app.navigator.ui.theme.LayoutMetrics
 import java.nio.file.Files
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
@@ -209,6 +211,20 @@ class HomeSectionsTest {
     assertEquals(HomeHeroState.error, HomeHeroState.of(null, error = "offline"))
     assertEquals(HomeHeroState.loading, HomeHeroState.of(null, error = null))
     assertEquals(HomeHeroState.empty, HomeHeroState.of(LibraryHomeContent(), error = null))
+    // other rows can land before the hero's titles.
+    val early = LibraryHomeContent(pending = setOf(HomePart.recent, HomePart.catalogs))
+    assertEquals(HomeHeroState.loading, HomeHeroState.of(early, error = null))
+    assertEquals(HomeHeroState.error, HomeHeroState.of(early, error = "offline"))
+  }
+
+  @Test
+  fun `a part still on its way draws its loading shape until something fails`() {
+    val early = LibraryHomeContent(pending = setOf(HomePart.catalogs))
+    assertTrue(HomeSections.loads(HomePart.catalogs, early, error = null))
+    assertFalse(HomeSections.loads(HomePart.continueWatching, early, error = null))
+    assertFalse(HomeSections.loads(HomePart.catalogs, early, error = "offline"))
+    // before the first part the whole skeleton covers home.
+    assertFalse(HomeSections.loads(HomePart.catalogs, null, error = null))
   }
 
   @Test

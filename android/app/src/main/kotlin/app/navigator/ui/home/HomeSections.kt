@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.core.CatalogSection
 import app.navigator.core.ContinueWatchingEntry
+import app.navigator.core.HomePart
 import app.navigator.core.HomeStore
 import app.navigator.core.LibraryHomeContent
 import app.navigator.ui.theme.LayoutMetrics
@@ -27,6 +28,10 @@ internal object HomeSections {
       ?.filter { it.state == ContinueWatchingEntry.State.resume && it.id !in leaving }
       ?.distinctBy { it.id }
       .orEmpty()
+
+  /** True while a first load still waits for this part and nothing has failed: Home draws its loading shape. */
+  fun loads(part: HomePart, content: LibraryHomeContent?, error: String?): Boolean =
+    error == null && content != null && part in content.pending
 
   /** The UI test tag of a rail: the two library rows keep the short mobile ids. */
   fun railID(section: CatalogSection): String =
@@ -79,7 +84,7 @@ internal enum class HomeHeroState {
       when {
         content != null && content.featured.isNotEmpty() -> HomeHeroState.carousel
         error != null -> HomeHeroState.error
-        content == null -> HomeHeroState.loading
+        content == null || HomePart.recent in content.pending -> HomeHeroState.loading
         else -> HomeHeroState.empty
       }
   }

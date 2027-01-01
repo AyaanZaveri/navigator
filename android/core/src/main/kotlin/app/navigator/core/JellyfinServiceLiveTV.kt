@@ -160,11 +160,21 @@ public class JellyfinLiveTVSource(public val service: JellyfinService) : LiveTVS
   override suspend fun livePrograms(channelIDs: List<String>, from: Instant, to: Instant): List<LiveProgram> =
     service.livePrograms(channelIDs, from = from, to = to)
 
+  override suspend fun savedLiveChannels(group: LiveChannelGroup): List<LiveChannel> =
+    StartupCache.shared.liveChannels(group, StartupCache.Scope(service.session))
+
+  override suspend fun saveLiveChannels(channels: List<LiveChannel>, group: LiveChannelGroup) {
+    // a failed save only means the next launch waits for the server again.
+    runCatchingCancellable { StartupCache.shared.saveLiveChannels(channels, group, StartupCache.Scope(service.session)) }
+  }
+
   override suspend fun setLiveFavorite(favorite: Boolean, channelID: String) {
     service.setLiveFavorite(favorite, channelID = channelID)
   }
 
   override suspend fun searchLiveChannels(term: String): List<LiveChannel> = service.searchLiveChannels(term)
+
+  override suspend fun searchLivePrograms(term: String): List<LiveProgram> = service.searchLivePrograms(term)
 
   override suspend fun liveOrigin(channelID: String): LiveOrigin? = service.liveOrigin(channelID)
 }
@@ -224,7 +234,7 @@ private suspend fun JellyfinService.liveGenres(): List<LiveRows.Row> {
 
 /** The channel list's filter for a group. */
 // a server splits the names it gets at each "|", so a group called
-// "24/7 | A-D" is only found by its ID. The last group opens at launch,
+// "24/7 | E-H" is only found by its ID. The last group opens at launch,
 // before the list of groups has come, so the ID may need its own request.
 private suspend fun JellyfinService.filter(group: LiveChannelGroup): List<Pair<String, String?>> {
   if (group !is LiveChannelGroup.Named || !group.name.contains("|")) return group.query
@@ -302,6 +312,26 @@ public suspend fun JellyfinService.searchLiveChannels(term: String): List<LiveCh
     "enableTotalRecordCount" to false,
   )
   liveRows("/Items", query).items.orEmpty().mapNotNull { it.channel }
+}
+
+/**
+ * Programs by name. A plain server searches its whole guide; AIOStreams has
+ * no such search and answers with an empty list.
+ */
+public suspend fun JellyfinService.searchLivePrograms(term: String): List<LiveProgram> = withContext(Dispatchers.Default) {
+  val query = mapOf<String, Any?>(
+    "userId" to session.userID,
+    "searchTerm" to term,
+    "includeItemTypes" to "LiveTvProgram",
+    "recursive" to true,
+    "fields" to "Overview",
+    "enableImages" to false,
+    "enableUserData" to false,
+    // it has what is over too, and says nothing about the order.
+    "limit" to 200,
+    "enableTotalRecordCount" to false,
+  )
+  liveRows("/Items", query).items.orEmpty().mapNotNull { it.program }
 }
 
 /**

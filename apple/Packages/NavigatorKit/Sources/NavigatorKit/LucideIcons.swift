@@ -7,6 +7,8 @@ import Foundation
 /// uses, Lucide Lab icons, and Navigator glyphs drawn on the Lucide grid.
 /// Draw them with the app's `LucideIcon` view.
 public enum Lucide: String, CaseIterable, Sendable {
+    /// Lucide `amphora` (`Amphora` in the Apple app only).
+    case amphora = "amphora"
     /// Lucide `arrow-down` (`ArrowDown` in the Apple app only).
     case arrowDown = "arrow-down"
     /// Lucide `arrow-right` (`ArrowRight` in mobile).
@@ -83,10 +85,14 @@ public enum Lucide: String, CaseIterable, Sendable {
     case globe = "globe"
     /// Lucide `earth` (`Globe2` in mobile).
     case globe2 = "globe-2"
+    /// Lucide `hand-fist` (`HandFist` in the Apple app only).
+    case handFist = "hand-fist"
     /// Lucide `heart` (`Heart` in mobile).
     case heart = "heart"
     /// Lucide `heart-crack` (`HeartCrack` in the Apple app only).
     case heartCrack = "heart-crack"
+    /// Lucide `hockey-stick`.
+    case hockeyStick = "hockey-stick"
     /// Lucide `house` (`House` in mobile).
     case house = "house"
     /// Lucide `info` (`Info` in mobile).
@@ -133,6 +139,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case rose = "rose"
     /// Lucide `rotate-ccw` (`RotateCcw` in mobile).
     case rotateCcw = "rotate-ccw"
+    /// Lucide `rugby-ball`.
+    case rugbyBall = "rugby-ball"
     /// Lucide `scan` (`Scan` in mobile).
     case scan = "scan"
     /// Lucide `scroll-text` (`ScrollText` in the Apple app only).
@@ -175,14 +183,32 @@ public enum Lucide: String, CaseIterable, Sendable {
     case usersRound = "users-round"
     /// Lucide `venetian-mask` (`VenetianMask` in the Apple app only).
     case venetianMask = "venetian-mask"
+    /// Lucide `volleyball`.
+    case volleyball = "volleyball"
     /// Lucide `wand-sparkles` (`WandSparkles` in the Apple app only).
     case wandSparkles = "wand-sparkles"
     /// Lucide `x` (`X` in mobile).
     case x = "x"
     /// Lucide `zap` (`Zap` in mobile).
     case zap = "zap"
+    /// Lucide 1.98.0 `baseball`.
+    case baseball = "baseball"
+    /// Lucide 1.98.0 `basketball`.
+    case basketball = "basketball"
+    /// Lucide 1.98.0 `boxing-glove`.
+    case boxingGlove = "boxing-glove"
+    /// Lucide 1.98.0 `football`.
+    case football = "football"
+    /// Lucide 1.98.0 `football-helmet`.
+    case footballHelmet = "football-helmet"
     /// Lucide Lab `cactus`.
     case cactus = "lab-cactus"
+    /// Lucide Lab `cricket-wicket`.
+    case cricketWicket = "lab-cricket-wicket"
+    /// Lucide Lab `tennis-racket`.
+    case tennisRacket = "lab-tennis-racket"
+    /// Lucide Lab `goal-net`.
+    case goalNet = "lab-goal-net"
     /// Navigator glyph from `apple/scripts/generate-lucide-icons.mjs`.
     case ultraHd = "navigator-ultra-hd"
     /// Navigator glyph from `mobile/components/playback/player-icons.tsx`.
@@ -196,6 +222,15 @@ public enum Lucide: String, CaseIterable, Sendable {
     /// The SVG elements on the 24 x 24 grid.
     public var elements: [IconElement] {
         switch self {
+        case .amphora:
+            [
+                .path("M10 2v5.632c0 .424-.272.795-.653.982A6 6 0 0 0 6 14c.006 4 3 7 5 8"),
+                .path("M10 5H8a2 2 0 0 0 0 4h.68"),
+                .path("M14 2v5.632c0 .424.272.795.652.982A6 6 0 0 1 18 14c0 4-3 7-5 8"),
+                .path("M14 5h2a2 2 0 0 1 0 4h-.68"),
+                .path("M18 22H6"),
+                .path("M9 2h6"),
+            ]
         case .arrowDown:
             [
                 .path("M12 5v14"),
@@ -426,6 +461,13 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05"),
                 .circle(cx: 12, cy: 12, r: 10),
             ]
+        case .handFist:
+            [
+                .path("M12.035 17.012a3 3 0 0 0-3-3l-.311-.002a.72.72 0 0 1-.505-1.229l1.195-1.195A2 2 0 0 1 10.828 11H12a2 2 0 0 0 0-4H9.243a3 3 0 0 0-2.122.879l-2.707 2.707A4.83 4.83 0 0 0 3 14a8 8 0 0 0 8 8h2a8 8 0 0 0 8-8V7a2 2 0 1 0-4 0v2a2 2 0 1 0 4 0"),
+                .path("M13.888 9.662A2 2 0 0 0 17 8V5A2 2 0 1 0 13 5"),
+                .path("M9 5A2 2 0 1 0 5 5V10"),
+                .path("M9 7V4A2 2 0 1 1 13 4V7.268"),
+            ]
         case .heart:
             [
                 .path("M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"),
@@ -434,6 +476,15 @@ public enum Lucide: String, CaseIterable, Sendable {
             [
                 .path("M12.409 5.824c-.702.792-1.15 1.496-1.415 2.166l2.153 2.156a.5.5 0 0 1 0 .707l-2.293 2.293a.5.5 0 0 0 0 .707L12 15"),
                 .path("M13.508 20.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5a5.5 5.5 0 0 1 9.591-3.677.6.6 0 0 0 .818.001A5.5 5.5 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5z"),
+            ]
+        case .hockeyStick:
+            [
+                .path("M11 4v4c0 1.1-2.025 2-4.5 2S2 9.1 2 8V4"),
+                .path("M18.21 3.106a2 2 0 013.579 1.789l-6.895 13.789A6 6 0 019.529 22H4.5a1 1 0 010-5h5.528a2 2 0 001.788-1.105z"),
+                .path("m18.59 11.295-3.578-1.789"),
+                .path("m20.79 6.895-3.578-1.789"),
+                .path("M7 17v5"),
+                .ellipse(cx: 6.5, cy: 4, rx: 4.5, ry: 2),
             ]
         case .house:
             [
@@ -585,6 +636,14 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"),
                 .path("M3 3v5h5"),
             ]
+        case .rugbyBall:
+            [
+                .path("m10 10 4 4"),
+                .path("m13 7 4 4"),
+                .path("M15.34 2.138A15 15 0 002.138 15.34c-.357 2.94.004 4.919.805 5.717.798.8 2.778 1.162 5.718.805A15 15 0 0021.862 8.661c.357-2.94-.004-4.92-.805-5.718-.798-.8-2.778-1.162-5.717-.805"),
+                .path("M17 7 7 17"),
+                .path("m7 13 4 4"),
+            ]
         case .scan:
             [
                 .path("M3 7V5a2 2 0 0 1 2-2h2"),
@@ -735,6 +794,15 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M4 6a2 2 0 0 0-2 2v4a5 5 0 0 0 5 5 8 8 0 0 1 5 2 8 8 0 0 1 5-2 5 5 0 0 0 5-5V8a2 2 0 0 0-2-2h-3a8 8 0 0 0-5 2 8 8 0 0 0-5-2z"),
                 .path("M6 11c1.5 0 2.5.5 3 2"),
             ]
+        case .volleyball:
+            [
+                .path("M11 7a16 16 20 0 1 10.98 4.362"),
+                .path("M12 12a13 13 0 0 1-8.66 5"),
+                .path("M16.83 13.634a16 16 0 0 1-9.267 7.328"),
+                .path("M20.66 17A13 13 0 0 0 12 12a13 13 0 0 1 0-10"),
+                .path("M8.17 15.366a16 16 0 0 1-1.713-11.69"),
+                .circle(cx: 12, cy: 12, r: 10),
+            ]
         case .wandSparkles:
             [
                 .path("m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"),
@@ -755,12 +823,84 @@ public enum Lucide: String, CaseIterable, Sendable {
             [
                 .path("M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"),
             ]
+        case .baseball:
+            [
+                .circle(cx: 12, cy: 12, r: 10),
+                .path("M2 12A10 10 0 0 0 12 2"),
+                .path("M22 12a10 10 0 0 0-10 10"),
+                .path("m11.5 8.5-2-2"),
+                .path("m14.5 17.5-2-2"),
+                .path("m17.5 14.5-2-2"),
+                .path("m8.5 11.5-2-2"),
+            ]
+        case .basketball:
+            [
+                .path("M19 4.9 5 19.1"),
+                .path("M2 12A10 10 0 0 0 12 2"),
+                .path("M22 12a10 10 0 0 0-10 10"),
+                .path("m5 4.9 14 14.2"),
+                .circle(cx: 12, cy: 12, r: 10),
+            ]
+        case .boxingGlove:
+            [
+                .path("M12 17h3"),
+                .path("M5 7a2 2 0 0 0-2 2v2.5a5.5 5.5 0 0 0 4.1 5.32c.501.132.9.554.9 1.072V20a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2a1 1 0 0 1 .293-.707C20.293 16.293 21 14 21 12V7a5 5 0 0 0-5-5h-4a5 5 0 0 0-5 5z"),
+                .path("M7 7v4"),
+            ]
+        case .football:
+            [
+                .path("m12 7.055-4.703 3.417-2.905-.944"),
+                .path("m15.651 21.312 1.051-2.84-1.795-2.471 1.797-5.53L12 7.056V4"),
+                .path("m16.702 18.472 3.026-.122"),
+                .path("m16.704 10.472 2.905-.944.819-2.915"),
+                .path("m19.609 9.528 2.376 1.877"),
+                .path("m3.573 6.612.819 2.916-2.376 1.877"),
+                .path("M7.297 10.472 9.094 16h5.813"),
+                .path("m8.35 21.312-1.052-2.84-3.026-.122"),
+                .path("m9.094 16-1.796 2.472"),
+                .path("M9.48 2.32 12 4l2.52-1.68"),
+                .circle(cx: 12, cy: 12, r: 10),
+            ]
+        case .footballHelmet:
+            [
+                .path("M11 13a3 3 0 0 1 3-3h6.577c.632 0 1.107-.582.906-1.181A10 10 0 1 0 4.797 18.936 3.63 3.63 0 0 0 11 16.368z"),
+                .path("M11 14h9a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2 5 5 0 0 1-5-5v-3"),
+                .path("M22 18H10.7"),
+                .path("M7 14h.01"),
+            ]
         case .cactus:
             [
                 .path("M5 8v6a2 2 0 0 0 2 2h2"),
                 .path("M15 14h2a2 2 0 0 0 2-2V6"),
                 .path("M9 22V5a3 3 0 1 1 6 0v17"),
                 .path("M7 22h10"),
+            ]
+        case .cricketWicket:
+            [
+                .path("m6 2 4 2"),
+                .path("m14 3 4-1"),
+                .circle(cx: 12, cy: 13, r: 2),
+                .path("M6 7v15"),
+                .path("m13 7-.3 4.1"),
+                .path("M12.5 14.9 12 22"),
+                .path("M18 7v15"),
+            ]
+        case .tennisRacket:
+            [
+                .path("M10.7 4.7c3-3 7.4-3.6 9.8-1.2s1.8 6.8-1.2 9.8a9.5 9.5 0 0 1-4.3 2.5c-2.1.5-4.1.1-5.5-1.3S7.7 11.1 8.2 9a9.5 9.5 0 0 1 2.5-4.3"),
+                .path("M8.2 9 6 18l9-2.2"),
+                .path("m2 22 4-4"),
+                .circle(cx: 20, cy: 20, r: 2),
+            ]
+        case .goalNet:
+            [
+                .path("M2 20V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14"),
+                .path("M8 8v12"),
+                .path("M12 8v12"),
+                .path("M16 8v12"),
+                .path("M6 10h12"),
+                .path("M6 14h12"),
+                .path("M6 18h12"),
             ]
         case .ultraHd:
             [

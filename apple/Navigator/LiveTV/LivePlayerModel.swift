@@ -17,9 +17,13 @@ import SwiftUI
 @MainActor
 @Observable
 final class LivePlayerModel {
+    /// The channel on screen.
     private(set) var channel: LiveChannel
+    // parity: search.live-games
+    /// What the viewer opened, as it is in the list: a channel, or a game with every channel that has it.
+    private(set) var place: LiveChannel
     // parity: browse.live-versions
-    /// The server's channels that show this one, best first, and the one that plays.
+    /// The server's channels that show this one, best first, and the one that plays. For a game on several channels, one of each.
     private(set) var versions: [LiveChannel] = []
     private(set) var versionID: String
     /// What is on.
@@ -92,9 +96,12 @@ final class LivePlayerModel {
     private static let steady: TimeInterval = 120
     /// Versions of one channel to try before the viewer hears that it does not open.
     private static let versionTries = 3
+    /// Versions to look at without being asked.
+    private static let mostChecks = 12
 
     init(request: LiveRequest, service: JellyfinService?, live: LiveTVModel?, settings: AppSettings) {
-        channel = request.channel
+        place = request.channel
+        channel = request.channel.station
         versionID = request.channel.id
         lineup = LiveLineup(channels: request.lineup, source: live?.source)
         self.service = service
@@ -127,15 +134,30 @@ final class LivePlayerModel {
         return LiveRewind(range: engine.liveRange, position: engine.position, secondsBehindLive: engine.secondsBehindLive, isBehind: isBehind, now: now)
     }
 
-    var previousChannel: LiveChannel? { lineup.neighbor(of: channel.id, step: -1) }
-    var nextChannel: LiveChannel? { lineup.neighbor(of: channel.id, step: 1) }
+    var previousChannel: LiveChannel? { lineup.neighbor(of: place.id, step: -1) }
+    var nextChannel: LiveChannel? { lineup.neighbor(of: place.id, step: 1) }
+
+    /// The game, when there is more than one channel to watch it on.
+    var game: LiveGame? { place.game.flatMap { $0.isOnSeveral ? $0 : nil } }
+
+    /// "Pistons at Lakers", while the game is on.
+    // each channel has another name for it, and the title must not change with the channel.
+    var gameTitle: String? {
+        guard let game = place.game, program.map(game.isShown) ?? true else { return nil }
+        return game.title
+    }
+
+    /// The channel of the game that a version is of.
+    func channel(of version: LiveChannel) -> LiveChannel {
+        game?.channels.first { $0.versions.contains { $0.id == version.id } } ?? channel
+    }
 
     // MARK: Opening
 
     func start() {
         guard !closed, loop == nil else { return }
         UIApplication.shared.isIdleTimerDisabled = true
-        tune(to: channel)
+        tune(to: place)
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 self?.tick()
@@ -146,11 +168,8 @@ final class LivePlayerModel {
 
     /// Changes the channel in place.
     func tune(to next: LiveChannel) {
-        channel = next
-        // the list can be hours old by now, and an old program must not name the new channel.
-        program = Self.known(on: next, in: lineup)
-        knowsProgram = false
-        schedule = []
+        place = next
+        show(next.station)
         firstFrame = false
         setDrawer(nil)
         audioChoice = nil
@@ -159,11 +178,25 @@ final class LivePlayerModel {
         broken = []
         unchecked = []
         choice = nil
-        versions = next.bestFirst
-        versionID = live?.chosenVersion(of: next) ?? versions[0].id
-        findVersions()
-        loadSchedule()
+        if game != nil {
+            versionsTask?.cancel()
+            versions = next.gameVersions { [live] in live?.chosenVersion(of: $0) }
+            versionID = versions[0].id
+        } else {
+            versions = channel.bestFirst
+            versionID = live?.chosenVersion(of: channel) ?? versions[0].id
+            findVersions()
+        }
         open()
+    }
+
+    private func show(_ next: LiveChannel) {
+        channel = next
+        // the list can be hours old by now, and an old program must not name the new channel.
+        program = Self.known(on: next, in: lineup)
+        knowsProgram = false
+        schedule = []
+        loadSchedule()
     }
 
     /// Looks for the copies that the list this channel came from does not have.
@@ -184,13 +217,18 @@ final class LivePlayerModel {
             if failed { retry() }
             return
         }
-        choice = version.id
+        // a channel for one game says nothing about the channel's versions.
+        choice = game == nil ? version.id : nil
         broken = []
         change(to: version.id)
     }
 
     private func change(to id: String) {
         versionID = id
+        if let version = versions.first(where: { $0.id == id }) {
+            let next = channel(of: version)
+            if next.id != channel.id { show(next) }
+        }
         audioChoice = nil
         recovery = LiveRecovery()
         streamIndex = 0
@@ -335,7 +373,8 @@ final class LivePlayerModel {
         // a new load starts at live.
         edge = LiveEdge()
         isBehind = false
-        let nowPlaying = PlayerNowPlaying(title: program?.name ?? channel.name, subtitle: program == nil ? nil : channel.name,
+        let title = gameTitle ?? program?.name
+        let nowPlaying = PlayerNowPlaying(title: title ?? channel.name, subtitle: title == nil ? nil : gameTitle == nil ? channel.name : channel.feedName,
                                           artwork: LiveLogoTiles.shared.artworkURL(channel, service: service))
         let started = ProcessInfo.processInfo.systemUptime
         let outcome = LoadOutcome()
@@ -601,13 +640,14 @@ final class LivePlayerModel {
     /// Learns what the versions look like while their list is open.
     private func measureVersions() {
         guard drawer == .versions, firstFrame, settings.checksLiveVersions, live?.isChecking == false else { return }
-        look(at: versions, playing: true)
+        // a final can be on forty channels, and each look opens a stream.
+        look(at: Array(versions.prefix(Self.mostChecks)), playing: true)
     }
 
     /// Then the versions of the provider that played. The ones the viewer asked for get their look on any network.
     private func measureAfterClose() {
         let network = NetworkConditions.shared
-        let all = settings.checksLiveVersions && !network.isExpensive && !network.isConstrained
+        let all = game == nil && settings.checksLiveVersions && !network.isExpensive && !network.isConstrained
         guard all || !unchecked.isEmpty else { return }
         look(at: all ? versions : versions.filter { unchecked.contains($0.id) }, playing: false, again: unchecked)
     }
@@ -649,7 +689,7 @@ final class LivePlayerModel {
 
     /// Changes to a channel from the list, and closes the list, as a chapter does.
     func selectChannel(_ next: LiveChannel) {
-        guard next.id == channel.id else { return tune(to: next) }
+        guard next.id == place.id else { return tune(to: next) }
         closeDrawer()
         // the channel on screen needs no new start, unless it broke.
         if failed { retry() }

@@ -305,6 +305,18 @@ struct LiveTVStoreTests {
         #expect(model.guide.channel(at: 3)?.isFavorite == true)
     }
 
+    @Test func foregroundChecksTennisOnlyWhenLiveTVIsAvailable() async {
+        let model = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults())
+        var checks = 0
+        model.prepareTennis = { checks += 1 }
+        model.prepareTennisArtwork()
+        #expect(checks == 0)
+        await model.checkAvailability()
+        #expect(checks == 1)
+        model.prepareTennisArtwork()
+        #expect(checks == 2)
+    }
+
     @Test func theLastGroupAndTheTabComeBackOnTheNextLaunch() async {
         let defaults = defaults()
         let first = LiveTVModel(source: FakeLiveTV(), accountKey: "a", defaults: defaults)
@@ -424,7 +436,8 @@ struct LiveTVStoreTests {
         let model = LiveTVModel(source: server, accountKey: "a", defaults: defaults())
         await model.start()
         model.guide.show(rows: 0..<10, from: at(0))
-        await until { model.guide.program(on: "c5", at: at(0.5)) != nil }
+        // all of them, because the rows past the screen load in requests of their own
+        await until { (0..<150).allSatisfy { model.guide.program(on: "c\($0)", at: at(0.5)) != nil } }
         let asked = await server.scheduleRequests.count
         model.select(.named("NEWS"))
         await until { model.guide.total != nil }
@@ -442,7 +455,7 @@ struct LiveTVStoreTests {
         let every = model.guide
         model.select(.named("NEWS"))
         await until { model.guide.total == 150 }
-        await server.list([LiveChannel(id: "new", name: "CNN")])
+        await server.list([LiveChannel(id: "new", name: "DNW")])
         model.select(.all)
         // the old rows are there at once, and then the new list takes their place.
         #expect(model.guide === every)
@@ -521,24 +534,24 @@ struct ChannelIdentityTests {
     private func key(_ name: String, group: String? = nil) -> String? { ChannelIdentity(name, group: group, region: "US").key }
 
     @Test(arguments: [
-        ["CA | Cable Pulse 24 (CP24)", "CA: CP 24", "CA: CP24 HD"],
-        ["ABC (EAST)", "ABC (EAST SD)", "US | ABC (East)", "US: ABC EAST"],
-        ["TSN 1", "CA | TSN 1", "CA: TSN1 FHD"],
+        ["CA | Maple Pulse 31 (MP31)", "CA: MP 31", "CA: MP31 HD"],
+        ["ZUM (EAST)", "ZUM (EAST SD)", "US | ZUM (East)", "US: ZUM EAST"],
+        ["TSN 1 [HD]", "CA | TSN 1 [FHD]", "CA: TSN1 FHD"],
         ["US | FS1", "FOX SPORTS 1 (HD)"],
-        ["CA: (GLB) ABC SPARK", "CA | ABC Spark"],
-        ["CA | City TV Toronto", "CA: CITY TORONTO"],
-        ["UK: DAVE | VIP", "UK| U&DAVE FHD"],
-        ["AK | FAIRBANKS | ABC - KATN", "ABC (KATN) Fairbanks AK"],
+        ["CA: (GLB) PINE SPARK", "CA | Pine Spark"],
+        ["CA | City TV Maple Bay", "CA: CITY MAPLE BAY"],
+        ["UK: DAVE | FHD VIP", "UK| U&DAVE FHD"],
+        ["AK | NORTHPORT | ABC - KQZN", "ABC (KQZN) Northport AK"],
         // a note, a country at the end, and an old name.
-        ["CA | Sportsnet East", "Sportsnet (East)"],
-        ["CA | NBA TV Canada", "CA: NBA TV HD"],
-        ["US | Chicago Sports Network (CHSN)", "US: CHSN"],
-        ["US | NBC Sports Boston", "US: NBCSN BOSTON"],
-        ["CA | CityNews 24/7 Toronto", "CA: CITY NEWS TORONTO"],
-        ["US: MSNBC - MS NOW", "US | MS NOW", "US: MSNBC"],
-        ["UK | Sky Sports Main Event", "UK| SKY SPORTS MAIN EVENTS FHD"],
+        ["CA | Sportsnet East [FHD]", "Sportsnet (East)"],
+        ["CA | PINE TV Canada", "CA: PINE TV HD"],
+        ["US | Chicago Sports Network [CHSN]", "US: CHSN"],
+        ["US | NBC Sports Harbor City", "US: NBCSN HARBOR CITY"],
+        ["CA | CityNews 24/7 Maple Bay", "CA: CITY NEWS MAPLE BAY"],
+        ["US: MSNBC - MS NOW FHD", "US | MS NOW", "US: MSNBC"],
+        ["UK | Sky Sports Main Event [UHD]", "UK| SKY SPORTS MAIN EVENTS FHD"],
         // most lists put ireland's channels with the ones of the uk.
-        ["UK | RTE 1 [UHD]", "UK: RTE ONE", "IE: RTÉ One"], ["UK | Virgin 1", "IRE: Virgin One", "IE | Virgin Media One HD"],
+        ["UK | RTE 1 [FHD]", "UK: RTE ONE VIP", "IE: RTÉ One"], ["UK | Virgin 1 [UHD]", "IRE: Virgin One FHD", "IE | Virgin Media One HD"],
     ])
     func copiesAreOneChannel(names: [String]) {
         #expect(Set(names.map { key($0) }).count == 1)
@@ -546,10 +559,10 @@ struct ChannelIdentityTests {
     }
 
     @Test(arguments: [
-        ("ABC (EAST)", "ABC (WEST)"), ("CA | Sportsnet East", "CA | Sportsnet West"), ("CA | TSN 1", "CA | TSN 2"),
-        ("US | CNN", "UK | CNN"), ("OH | COLUMBUS | ABC - WSYX", "OH | COLUMBUS | FOX - WSYX"), ("UK | ITV 2", "UK | ITV 2 +1"),
+        ("ZUM (EAST)", "ZUM (WEST)"), ("CA | Sportsreel East", "CA | Sportsreel West"), ("CA | KSN 1", "CA | KSN 2"),
+        ("US | DNW", "UK | DNW"), ("OH | LAKEVIEW | ABC - WQZX", "OH | LAKEVIEW | FOX - WQZX"), ("UK | QUV 2", "UK | QUV 2 +1"),
         // the one of Wales.
-        ("UK: BBC One", "UK: BBC One (W)"),
+        ("UK: QUV One", "UK: QUV One (W)"),
     ])
     func otherChannelsStayApart(one: String, other: String) {
         #expect(key(one) != key(other))
@@ -561,34 +574,34 @@ struct ChannelIdentityTests {
         #expect(names("us/foxsports1+backup") == ["foxsports1", "fs1"])
         // the station's own logo, and then its network's.
         #expect(names("us/=wabc-abc") == ["wabc", "abcwabc", "abc"])
-        #expect(names("us/hbo-west") == ["hbo"])
-        #expect(try #require(names("uk/itv2plus1")).contains("itv2"))
+        #expect(names("us/zum-west") == ["zum"])
+        #expect(try #require(names("uk/quv2plus1")).contains("quv2"))
         #expect(names("id:42") == nil)
     }
 
     @Test func aStationIsNotACountryAndIrelandIsNotIran() {
-        #expect(key("CW (KBCW) San Francisco") == "us/=kbcw-cw")
-        #expect(key("IR| RTE ONE HD", group: "IR| IRELAND") == "ie/rteone")
-        #expect(key("IR| IRIB 1", group: "IR| IRAN")?.hasPrefix("ir/") == true)
+        #expect(key("CW (KQZW) Harbor City") == "us/=kqzw-cw")
+        #expect(key("IR| QUV ONE HD", group: "IR| IRELAND UHD") == "ie/quvone")
+        #expect(key("IR| VORN 1", group: "IR| IRAN")?.hasPrefix("ir/") == true)
     }
 
     @Test func theGroupsCountryWinsOverTheOneInALongerTag() {
         // not from Curacao, and not from Poland.
-        #expect(key("NL-CW| NPO 1", group: "NL| NEDERLAND") == key("NL: NPO 1"))
-        #expect(key("SKY PL: SKY SPORTS F1", group: "UK| SPORTS")?.hasPrefix("uk/skysportsf1") == true)
+        #expect(key("NL-CW| QUV 1", group: "NL| NEDERLAND") == key("NL: QUV 1"))
+        #expect(key("OVAL PL: OVAL SPORTS 4", group: "UK| SPORTS UHD")?.hasPrefix("uk/ovalsports4") == true)
     }
 
     @Test func anEventFeedIsNeverACopy() {
-        #expect(key("Tennis 03: NO EVENT") == nil)
+        #expect(key("Tennis 08: NO EVENT") == nil)
         #expect(LiveChannel(id: "1", name: "PPV 01").identity != LiveChannel(id: "2", name: "PPV 01").identity)
     }
 
     @Test func theNameHasNoMarksAndTheMarksSayThePicture() {
-        let channel = LiveChannel(id: "1", name: "US-SD | ESPNews")
-        #expect(channel.plainName == "ESPNews")
+        let channel = LiveChannel(id: "1", name: "US-SD | VORNews")
+        #expect(channel.plainName == "VORNews")
         #expect(channel.quality.label == "SD")
-        #expect(LiveChannel(id: "1", name: "UK| SKY SPORTS F1 UHD").quality.label == "4K")
-        #expect(LiveChannel(id: "1", name: "TSN 1").quality.label == nil)
+        #expect(LiveChannel(id: "1", name: "UK| OVAL SPORTS 4 UHD").quality.label == "4K")
+        #expect(LiveChannel(id: "1", name: "KSN 1").quality.label == nil)
     }
 }
 
@@ -596,9 +609,9 @@ struct ChannelIdentityTests {
 @MainActor
 struct LiveVersionTests {
     private let list = [
-        LiveChannel(id: "sd", name: "ABC (EAST SD)", group: "NEWS"), LiveChannel(id: "hd", name: "ABC (EAST)"), LiveChannel(id: "cnn", name: "CNN"),
-        LiveChannel(id: "pony", name: "US | ABC (East)"), LiveChannel(id: "old", name: "CA: CP 24"),
-        LiveChannel(id: "pulse", name: "CA | Cable Pulse 24 (CP24)"), LiveChannel(id: "4k", name: "US: ABC EAST 4K"),
+        LiveChannel(id: "sd", name: "ZUM (EAST SD)", group: "NEWS"), LiveChannel(id: "hd", name: "ZUM (EAST)"), LiveChannel(id: "cnn", name: "DNW"),
+        LiveChannel(id: "pony", name: "US | ZUM (East)"), LiveChannel(id: "old", name: "CA: MP 31"),
+        LiveChannel(id: "pulse", name: "CA | Maple Pulse 31 (MP31)"), LiveChannel(id: "4k", name: "US: ZUM EAST 4K"),
     ]
     private func model(_ server: FakeLiveTV) -> LiveTVModel {
         LiveTVModel(source: server, accountKey: "a", defaults: UserDefaults(suiteName: "livetv-\(UUID().uuidString)")!)
@@ -625,7 +638,7 @@ struct LiveVersionTests {
 
     @Test func theScheduleComesFromTheCopyThatHasOne() async {
         let server = FakeLiveTV()
-        await server.list([list[0], LiveChannel(id: "hd", name: "ABC (EAST)", current: program("now", 0, 1, channel: "hd"))])
+        await server.list([list[0], LiveChannel(id: "hd", name: "ZUM (EAST)", current: program("now", 0, 1, channel: "hd"))])
         let store = LiveGuideStore(group: .all, source: server)
         await store.start()
         #expect(!list[0].hasSchedule)
@@ -654,14 +667,17 @@ struct LiveVersionTests {
         let server = FakeLiveTV()
         await server.list(list)
         let model = model(server)
-        for term in ["CP24", "cp 24"] {
-            let found = try await model.search(term)
-            #expect(found.map(\.identity) == ["ca/cp24"])
+        for term in ["MP31", "mp 31"] {
+            let task = Task { await model.search(term) }
+            await until { model.finder.results.term == term && !model.finder.results.isEmpty }
+            let found = model.finder.results.channels.map(\.channel)
+            #expect(found.map(\.identity) == ["ca/mp31"])
             #expect(Set(found[0].versions.map(\.id)) == ["old", "pulse"])
+            task.cancel()
         }
-        #expect(LiveTVModel.spellings(of: "CP24") == ["CP24", "CP 24"])
-        #expect(LiveTVModel.clues(to: [LiveChannel(id: "1", name: "US: CBS EAST")]) == ["CBS", "CBS East", "CBS (East)"])
-        #expect(LiveTVModel.clues(to: [LiveChannel(id: "1", name: "FL | Miami | CBS WFOR")]) == ["wfor"])
+        #expect(LiveTVModel.spellings(of: "MP31") == ["MP31", "MP 31"])
+        #expect(LiveTVModel.clues(to: [LiveChannel(id: "1", name: "US: ZUM EAST")]) == ["ZUM", "ZUM East", "ZUM (East)"])
+        #expect(LiveTVModel.clues(to: [LiveChannel(id: "1", name: "FL | Harbor City | CBS WQZP")]) == ["wqzp"])
     }
 
     @Test func aChannelFromARailFindsItsOtherVersions() async {
@@ -805,7 +821,7 @@ struct LiveVersionTests {
         let names = ["1": "A", "2": "A", "3": "B", "4": "B", "5": "C", "6": "D"]
         await server.provide(names)
         let model = model(server), lanes = Lanes()
-        let versions = (1...8).map { LiveChannel(id: "\($0)", name: "CP24") }
+        let versions = (1...8).map { LiveChannel(id: "\($0)", name: "MP31") }
         model.measurePictures(of: versions, besides: nil, playing: true) { version in
             let provider = names[version.id] ?? ""
             if provider.isEmpty { #expect(await lanes.total == 0) }
@@ -825,7 +841,7 @@ struct LiveVersionTests {
         await server.provide(["1": "A", "2": "A", "3": "A", "4": "A"])
         let model = LiveTVModel(source: server, accountKey: "a", defaults: UserDefaults(suiteName: "livetv-\(UUID().uuidString)")!, closingTime: .zero)
         let asked = Asked()
-        model.measurePictures(of: (1...4).map { LiveChannel(id: "\($0)", name: "CP24") }, besides: nil, playing: true) { version in
+        model.measurePictures(of: (1...4).map { LiveChannel(id: "\($0)", name: "MP31") }, besides: nil, playing: true) { version in
             let before = await asked.ids.count { $0 == version.id }
             await asked.add(version.id)
             // the provider still counts the first stream, and the other two are broken.
@@ -890,29 +906,36 @@ struct LiveListingsTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "listings-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let from = Int(start.timeIntervalSince1970)
-        let text = "\(from)\t\(from + 3600)\tCP24 Breakfast\t\tNews.\n"
-        try Data("ca/cp24\tCP24.ca\tCP 24\thttps://e.org/a\nca/ytv\tytvcanada.ca\tCANADA YTV\t\n".utf8).write(to: folder.appending(path: "ca.tsv"))
+        let text = "\(from)\t\(from + 3600)\tMP31 Breakfast\t\tNews.\n"
+        try Data("ca/mp31\tMP31.ca\tMP 31\thttps://e.org/a\nca/qltv\tqltvcanada.ca\tCANADA QLTV\t\n".utf8).write(to: folder.appending(path: "ca.tsv"))
         let books = folder.appending(path: "books")
         try FileManager.default.createDirectory(at: books, withIntermediateDirectories: true)
         try Data(text.utf8).write(to: books.appending(path: "ca.txt"))
-        try Data("CP24.ca\t0\t\(text.utf8.count)\n".utf8).write(to: books.appending(path: "ca.tsv"))
+        try Data("MP31.ca\t0\t\(text.utf8.count)\n".utf8).write(to: books.appending(path: "ca.tsv"))
         let directory = EPGDirectory(folder: folder)
         return LiveListings(server: server, choice: choice, directory: directory, schedules: EPGSchedules(folder: books, directory: directory))
     }
 
-    private let channels = [LiveChannel(id: "1", name: "CA | Cable Pulse 24 (CP24)"), LiveChannel(id: "2", name: "CA: YTV HD")]
+    private let channels = [LiveChannel(id: "1", name: "CA | Maple Pulse 31 (MP31)"), LiveChannel(id: "2", name: "CA: QLTV HD")]
 
     @Test func theChosenSourceNamesTheChannels() async throws {
         let server = FakeLiveTV()
-        #expect(await (try listings(.iptvEPG, server: server)).named(channels).map(\.name) == ["CP 24", "YTV"])
-        #expect(await (try listings(.automatic, server: server)).named(channels).map(\.name) == ["CP24", "YTV"])
-        #expect(await (try listings(.server, server: server)).named(channels).map(\.name) == ["CA | Cable Pulse 24 (CP24)", "CA: YTV HD"])
+        #expect(await (try listings(.automatic, server: server)).named(channels).map(\.name) == ["MP 31", "QLTV"])
+        #expect(await (try listings(.server, server: server)).named(channels).map(\.name) == ["CA | Maple Pulse 31 (MP31)", "CA: QLTV HD"])
+    }
+
+    @Test func onlyWhatTheListLacksTakesALogoFromElsewhere() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "listings-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("ca/mp31\tMP31.ca\tMP 31\thttps://e.org/a\nca/qltv\tqltvcanada.ca\tCANADA QLTV\thttps://e.org/b\nca/bare\tBare.ca\tBare\t\n".utf8).write(to: folder.appending(path: "ca.tsv"))
+        // a machine picked the second logo, and the third has none. a feed is in no list.
+        #expect(await EPGDirectory(folder: folder).withoutLogo(["ca/mp31", "ca/qltv", "ca/bare", "ca/new", "id:7"]) == ["ca/qltv", "ca/bare", "ca/new", "id:7"])
     }
 
     @Test func aListingIsASchedule() async throws {
         let server = FakeLiveTV()
-        #expect(await (try listings(.iptvEPG, server: server)).named(channels).map(\.hasSchedule) == [true, true])
-        #expect(await (try listings(.automatic, server: server)).named(channels).map(\.hasSchedule) == [false, false])
+        #expect(await (try listings(.automatic, server: server)).named(channels).map(\.hasSchedule) == [true, true])
+        #expect(await (try listings(.server, server: server)).named(channels).map(\.hasSchedule) == [false, false])
     }
 
     @Test func aChannelComesWithTheProgramOfItsListing() async throws {
@@ -923,34 +946,34 @@ struct LiveListingsTests {
             return await (try listings(choice, server: FakeLiveTV(), start: start)).named(known).map(\.current?.name)
         }
         // the second channel is in the list, but the guide has no programs for it.
-        #expect(try await named(.iptvEPG) == ["CP24 Breakfast", "Server"])
-        #expect(try await named(.automatic) == ["Server", "Server"])
+        #expect(try await named(.automatic) == ["MP31 Breakfast", "Server"])
+        #expect(try await named(.server) == ["Server", "Server"])
     }
 
     @Test func theServerHasTheGuideForWhatTheListingLacks() async throws {
         let server = FakeLiveTV()
-        let listings = try listings(.iptvEPG, server: server)
+        let listings = try listings(.automatic, server: server)
         let programs = try await listings.livePrograms(for: listings.named(channels), from: at(0), to: at(1))
-        #expect(programs.map(\.name) == ["CP24 Breakfast", "Show"])
+        #expect(programs.map(\.name) == ["MP31 Breakfast", "Show"])
         #expect(programs.map(\.channelID) == ["1", "2"])
         #expect(await server.scheduleRequests == [["2"]])
         // another choice brings the server's guide back.
-        listings.follow(.automatic)
+        listings.follow(.server)
         #expect(try await listings.livePrograms(for: listings.named(channels), from: at(0), to: at(1)).map(\.name) == ["Show", "Show"])
     }
 
     @Test(arguments: [1, 7, 4096])
     func keepsTheProgramsOfTheNextDays(pieceSize: Int) {
         let xml = """
-            <tv><channel id="CP24.ca"/>
-            <programme start="20270115080000 +0000" stop="20270115090000 +0000" channel="CP24.ca"><title lang="en">Rock &amp; Roll &#39;n&#39; More</title>\
+            <tv><channel id="MP31.ca"/>
+            <programme start="20270115080000 +0000" stop="20270115090000 +0000" channel="MP31.ca"><title lang="en">Rock &amp; Roll &#39;n&#39; More</title>\
             <sub-title>One</sub-title><desc>Two\n lines</desc></programme>
-            <programme start="20270115040000 -0500" stop="20270115050000 -0500" channel="CP24.ca"><title>Later</title><desc/></programme>
+            <programme start="20270115040000 -0500" stop="20270115050000 -0500" channel="MP31.ca"><title>Later</title><desc/></programme>
             <programme start="20270115080000 +0000" stop="20270115090000 +0000" channel="Other.ca"><title>Other</title></programme>
-            <programme start="20270125080000 +0000" stop="20270125090000 +0000" channel="CP24.ca"><title>Far</title></programme></tv>
+            <programme start="20270125080000 +0000" stop="20270125090000 +0000" channel="MP31.ca"><title>Far</title></programme></tv>
             """
         // 2027-01-15 08:00 in utc.
-        let scanner = ProgramScanner(ids: ["CP24.ca"], window: at(-3)...at(75))
+        let scanner = ProgramScanner(ids: ["MP31.ca"], window: at(-3)...at(75))
         let bytes = Data(xml.utf8)
         for start in stride(from: 0, to: bytes.count, by: pieceSize) { scanner.add(bytes[start..<min(bytes.count, start + pieceSize)]) }
         #expect(String(decoding: scanner.kept, as: UTF8.self) == """
@@ -958,7 +981,7 @@ struct LiveListingsTests {
             1800003600\t1800007200\tLater\t\t
 
             """)
-        #expect(scanner.places == ["CP24.ca": 0..<scanner.kept.count])
+        #expect(scanner.places == ["MP31.ca": 0..<scanner.kept.count])
     }
 
     @Test func countsTheSitesOwnChannelsSinceTheLastOneThatPeopleMade() {
@@ -966,17 +989,17 @@ struct LiveListingsTests {
             #"<programme start="20270115080000 +0000" stop="20270115090000 +0000" channel="\#(id)"><title>A</title></programme>"#
         }
         let scanner = ProgramScanner(ids: [], window: at(-3)...at(75))
-        scanner.add(Data("<tv>\(program("cnn(hd).us"))\(program("cnn(hd).us"))\(program("tnt.us"))".utf8))
+        scanner.add(Data("<tv>\(program("dnw(hd).us"))\(program("dnw(hd).us"))\(program("zum.us"))".utf8))
         #expect(scanner.strangers == 2)
-        scanner.add(Data(program("CNN.us").utf8))
+        scanner.add(Data(program("DNW.us").utf8))
         #expect(scanner.strangers == 0)
     }
 
     @Test func aNameInCapitalsTakesTheOnesOfItsID() {
-        #expect(EPGDirectory.cased("GOLF CHANNEL", like: "GolfChannel.ca") == "Golf Channel")
-        #expect(EPGDirectory.cased("CTV DRAMA", like: "CTVDramaChannel.ca") == "CTV DRAMA")
-        #expect(EPGDirectory.cased("TSN 1", like: "TSN1.ca") == "TSN 1")
-        let found = EPGDirectory.listings([("ABCEast_WABC.us", "US - ABC East WABC", nil), ("X.us", "DKO - ESPN+ 058", nil)], country: "us")
+        #expect(EPGDirectory.cased("KITE CHANNEL", like: "KiteChannel.ca") == "Kite Channel")
+        #expect(EPGDirectory.cased("QUV DRAMA", like: "QUVDramaChannel.ca") == "QUV DRAMA")
+        #expect(EPGDirectory.cased("KSN 1", like: "KSN1.ca") == "KSN 1")
+        let found = EPGDirectory.listings([("ABCEast_WABC.us", "US - ABC East WABC", nil), ("X.us", "DKO - VORN+ 058", nil)], country: "us")
         #expect(found["us/abc"]?.name == "ABC East")
         #expect(found["us/=wabc-abc"]?.id == "ABCEast_WABC.us")
         #expect(found.count == 2)
@@ -1053,16 +1076,16 @@ struct LiveTVServiceTests {
 
     @Test func aGroupWithABarInItsNameHasItsChannels() async throws {
         // straight away, as at launch with this group saved.
-        let page = try await service("playlist.test").liveChannels(in: .named("24/7 | A-D"), startIndex: 0, limit: 60)
-        #expect(page.channels.map(\.name) == ["Batman"])
+        let page = try await service("playlist.test").liveChannels(in: .named("24/7 | E-H"), startIndex: 0, limit: 60)
+        #expect(page.channels.map(\.name) == ["Lanterns"])
     }
 
     @Test func aProvidersGroupsCountOnlyWhenTheServerFiltersByThem() async throws {
-        #expect(try await service("playlist.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | A-D")])
+        #expect(try await service("playlist.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | E-H")])
         // this one ignores the group filter, and knows which channels show news and sports.
         #expect(try await service("tuner.test").liveGroups() == [.category(.news), .category(.sports)])
         // this one has not counted its channels yet, and gives every list the same total.
-        #expect(try await service("cold.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | A-D")])
+        #expect(try await service("cold.test").liveGroups() == [.named("NEWS"), .named("KIDS"), .named("24/7 | E-H")])
         // no answer is not the same as no groups.
         await #expect(throws: (any Error).self) { try await service("broken.test").liveGroups() }
     }
@@ -1086,13 +1109,13 @@ private final class LiveTVStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return
         case "/Genres":
-            body = #"{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | A-D"}]}"#
+            body = #"{"Items":[{"Id":"a","Name":"NEWS"},{"Id":"b","Name":"KIDS"},{"Id":"c","Name":"NEWS"},{"Id":"d","Name":"24/7 | E-H"}]}"#
         // names are split at each "|", as a server does, so only the ID finds this one.
         // a group it does not have is empty, unless it ignores the filter.
         case "/LiveTv/Channels" where !tuner && value("genres").map { !["NEWS", "KIDS"].contains($0) } == true:
             body = #"{"TotalRecordCount":0,"Items":[]}"#
         case "/LiveTv/Channels" where value("genreIds") == "d":
-            body = #"{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Batman"}]}"#
+            body = #"{"TotalRecordCount":1,"Items":[{"Id":"9","Name":"Lanterns"}]}"#
         case "/LiveTv/Channels":
             let filtered = tuner ? value("isNews") != nil || value("isSports") != nil : value("genres") != nil
             body = #"{"TotalRecordCount":\#(components.host == "cold.test" ? 101 : filtered ? 12 : 200),"Items":[{"Id":"1","Name":"ABC","ChannelNumber":"7","ImageTags":{"Primary":"t"},"UserData":{"IsFavorite":true}},{"Id":"2","Name":" "}]}"#
@@ -1218,12 +1241,12 @@ private func logo(of name: String, group: String? = nil, region: String? = "US")
 
 struct ChannelInitialsTests {
     @Test func aNoteWithTheNamesInitialsIsAName() {
-        #expect(ChannelName("CA | Cable Pulse 24 (CP24)").keys.last == "cp24")
-        #expect(ChannelName("CA | Cable Pulse 24 (CP24) [HD]").keys.last == "cp24")
-        #expect(logo(of: "CA | Cable Pulse 24 (CP24)")?.url.lastPathComponent == "cp24-ca.png")
+        #expect(ChannelName("CA | Maple Pulse 31 (MP31)").keys.last == "mp31")
+        #expect(ChannelName("CA | Maple Pulse 31 (MP31) [HD]").keys.last == "mp31")
+        #expect(logo(of: "CA | Cable Pulse 24 (CP24) [UHD]")?.url.lastPathComponent == "cp24-ca.png")
     }
 
-    @Test(arguments: ["US | Bravo (EAST)", "Telemundo (KOREAN)", "ESPN (2)", "Fox News (FOX)", "BBC One (BO)"])
+    @Test(arguments: ["US | Pavo (EAST)", "Pavomundo (KOREAN)", "VORN (2)", "Oval News (OVAL)", "Vorn One (VO)"])
     func anyOtherNoteIsNot(_ name: String) {
         #expect(ChannelName(name).keys == ChannelName(String(name.prefix { $0 != "(" })).keys)
     }
@@ -1316,26 +1339,34 @@ struct LogoTileTests {
     }
 
     @Test func whiteCP24ArtworkKeepsItsColorAcrossGuideGroups() throws {
-        let canada = LiveChannel(id: "canada", name: "CA: CP 24")
-        let favorite = LiveChannel(id: "favorite", name: "CA | Cable Pulse 24 (CP24)")
+        let canada = LiveChannel(id: "canada", name: "CA: CP 24 FHD")
+        let favorite = LiveChannel(id: "favorite", name: "CA | Cable Pulse 24 (CP24) [UHD]")
         let url = try #require(ChannelLogoCatalog.shared.match(canada)?.url)
         #expect(url == ChannelLogoCatalog.shared.match(favorite)?.url)
         var colors = LogoTile.SharedColors()
         let white = try #require(logo { x, y in inside(x, y, 8) ? (255, 255, 255, 255) : (0, 0, 0, 0) })
         var red = white
         red.color = .init(200, 1, 2)
-        #expect(colors.resolve(white, channel: canada, source: .automatic, url: url) == white)
-        #expect(colors.resolve(red, channel: favorite, source: .automatic, url: url) == red)
-        let reused = colors.resolve(white, channel: canada, source: .automatic, url: url)
+        #expect(colors.resolve(white, channel: canada, source: .automatic) == white)
+        #expect(colors.resolve(red, channel: favorite, source: .automatic) == red)
+        let reused = colors.resolve(white, channel: canada, source: .automatic)
         #expect(reused == red)
         #expect(reused.guideTint(dark: true) == red.guideTint(dark: true))
         var blue = white
         blue.color = .init(0, 90, 170)
-        #expect(colors.resolve(blue, channel: canada, source: .automatic, url: url) == red)
-        #expect(colors.resolve(white, channel: canada, source: .iptvEPG, url: url) == white)
-        #expect(colors.resolve(white, channel: canada, source: .automatic, url: url.appending(path: "other")) == white)
-        let cnn = LiveChannel(id: "cnn", name: "US: CNN")
-        #expect(colors.resolve(white, channel: cnn, source: .automatic, url: url) == white)
+        #expect(colors.resolve(blue, channel: canada, source: .automatic) == red)
+        #expect(colors.resolve(white, channel: canada, source: .server) == white)
+        let cnn = LiveChannel(id: "cnn", name: "US: DNW")
+        #expect(colors.resolve(white, channel: cnn, source: .automatic) == white)
+        // the next launch starts with search, before the guide has shown the channel.
+        var next = LogoTile.SharedColors()
+        next.add(try JSONDecoder().decode(LogoTile.SharedColors.self, from: JSONEncoder().encode(colors)))
+        #expect(next.resolve(white, channel: canada, source: .automatic) == red)
+        // colors from when each address of a logo had its own.
+        let old = Data(#"{"colors":{"automatic\nca/cp24\nhttps://example.com/a.png":{"red":200,"green":1,"blue":2}}}"#.utf8)
+        var updated = LogoTile.SharedColors()
+        updated.add(try JSONDecoder().decode(LogoTile.SharedColors.self, from: old))
+        #expect(updated.resolve(white, channel: canada, source: .automatic) == red)
     }
 
     private func pixel(_ tile: LogoTile, _ x: Int, _ y: Int) -> [UInt8]? {
@@ -1529,6 +1560,25 @@ struct LogoTileTests {
         #expect(LogoColor.turn(LogoColor(tint).hue, LogoColor(.init(90, 45, 130)).hue) < 5)
     }
 
+    @Test func aProgressBarHasTheLogosColorWhereItCanBeSeen() {
+        func tile(_ route: LogoTile.Route, _ color: LogoTile.RGB?, accent: LogoTile.RGB?) -> LogoTile {
+            var tile = LogoTile(route: route, color: color, pixels: nil, width: 40, height: 20, ink: .full)
+            tile.accent = accent
+            return tile
+        }
+        let red = LogoTile.RGB(204, 20, 23), lime = LogoTile.RGB(200, 224, 58), navy = LogoTile.RGB(10, 20, 60)
+        let paper = tile(.paper, LogoTile.paper, accent: red)
+        #expect(paper.barColor == red && paper.isLight)
+        let neutral = tile(.plain, nil, accent: lime)
+        #expect(neutral.barColor == lime && !neutral.isLight)
+        // red on red, and navy on the dark tile, are lost.
+        #expect(tile(.redrawn, red, accent: nil).barColor == nil)
+        #expect(tile(.plain, nil, accent: navy).barColor == nil)
+        // a picture can have any color under the bar.
+        let picture = tile(.picture, nil, accent: lime)
+        #expect(picture.isPicture && picture.barColor == nil)
+    }
+
     @Test func neutralTilesLeaveTheGuideUnchanged() throws {
         let mark = try #require(logo { x, y in inside(x, y, 8) ? (0, 0, 0, 255) : (0, 0, 0, 0) })
         let picture = try #require(logo { x, _ in x < 30 ? (30, 30, 30, 255) : (140, 140, 140, 255) })
@@ -1706,19 +1756,19 @@ struct ChannelLogoCatalogTests {
     private func path(_ name: String, region: String? = "US") -> String? { logo(of: name, region: region)?.url.lastPathComponent }
 
     @Test(arguments: [
-        ("CNN", "cnn-us.png"), ("CNN (SD)", "cnn-us.png"), ("HBO (WEST)", "hbo-us.png"), ("US | A&E (West)", "a-and-e-us.png"),
-        ("UK | SyFy [UHD]", "syfy-uk.png"), ("PT | SPORT TV 2 HD", "sport-tv-2-pt.png"), ("FR | CANAL+ FOOT", "canal-plus-foot-fr.png"),
-        ("NBA: ESPN (GAMES ONLY)", "espn-us.png"), ("NAT GEO", "national-geographic-us.png"),
+        ("CNN", "cnn-us.png"), ("CNN (FHD)", "cnn-us.png"), ("HBO HD (WEST)", "hbo-us.png"), ("US | A&E HD (West)", "a-and-e-us.png"),
+        ("UK | SyFy [FHD]", "syfy-uk.png"), ("PT | SPORT TV 2 FHD", "sport-tv-2-pt.png"), ("FR | CANAL+ FOOT HD", "canal-plus-foot-fr.png"),
+        ("NBA: ESPN (MATCH FEED)", "espn-us.png"), ("NAT GEO", "national-geographic-us.png"),
     ])
     func findsAChannelBehindItsProviderTags(name: String, file: String) {
         #expect(path(name) == file)
     }
 
     @Test func aLocalStationUsesItsOwnLogoOrItsNetworks() {
-        #expect(path("ABC (KABC) Los Angeles CA") == "abc-7-kabc-us.png")
+        #expect(path("ABC (KABC) Los Angeles CA HD") == "abc-7-kabc-us.png")
         // CA is California here.
-        #expect(path("CA | SAN DIEGO | FOX - KSWB") == "fox-5-kswb-us.png")
-        #expect(path("TX | EL PASO | NBC - KTSM") == "nbc-us.png")
+        #expect(path("CA | HARBOR CITY | FOX - KSWB") == "fox-5-kswb-us.png")
+        #expect(path("TX | HARBOR CITY | NBC - KQZM") == "nbc-us.png")
     }
 
     @Test func theCountryDecidesBetweenChannelsWithOneName() {
@@ -1730,12 +1780,12 @@ struct ChannelLogoCatalogTests {
         for number in 1...9 {
             #expect(path("SKY SPORT \(number) (NZ)", region: "DE") == "sky-sport-\(number)-nz.png")
         }
-        #expect(path("SKY SPORT SELECT (NZ)") == "sky-sport-select-nz.png")
+        #expect(path("SKY SPORT SELECT HD (NZ)") == "sky-sport-select-nz.png")
         #expect(path("Sky Sport 1 [nz] HD") == "sky-sport-1-nz.png")
         #expect(path("DE | Sky Sport 1 (NZ)") == "sky-sport-1-de.png")
         #expect(path("Sky Sport 1") == nil)
         #expect(ChannelName("Sky Sport 1 (SD)").country == nil)
-        let select = ChannelName("SKY SPORT SELECT (NZ)")
+        let select = ChannelName("SKY SPORT SELECT HD (NZ)")
         #expect(select.country == "nz" && !select.isCountryGuessed)
     }
 
@@ -1746,39 +1796,39 @@ struct ChannelLogoCatalogTests {
             #expect(path("Bee N Sport \(number) HD") == expected)
         }
         #expect(path("Bee N Sports 10") == path("beIN SPORTS 10"))
-        #expect(path("beIN Sport 1") == path("beIN SPORTS 1"))
+        #expect(path("beIN Sport 1") == path("beIN SPORTS 1 HD"))
         #expect(path("Bee n Sport 1 Extra") == nil)
         #expect(path("Bee n Sport 99") == nil)
     }
 
     @Test func aNetworkWithAnOrdinaryWordForANameNeedsItsCountry() {
-        #expect(path("CA | City TV Vancouver") == "city-tv-ca.png")
-        #expect(path("CA | Global News BC") == "global-news-ca.png")
+        #expect(path("CA | City TV Maple Bay") == "city-tv-ca.png")
+        #expect(path("CA | Global News Maple Bay") == "global-news-ca.png")
         #expect(path("US: City Life") == nil)
         #expect(path("US: Global Music") == nil)
     }
 
     @Test func aNumberedFeedIsOnlyAMatchForItsSeries() throws {
-        let match = try #require(logo(of: "ESPN+ 12: Lakers at Nets Dec 21 8:00PM ET"))
+        let match = try #require(logo(of: "ESPN+ 12: Kings at Jazz Jan 9 9:00PM ET"))
         #expect(match.isSeries)
         #expect(match.url.lastPathComponent == "espn-plus-us.png")
     }
 
     @Test func aNameOfOneFarCountryMustBeRare() {
-        #expect(path("TSN 1") == "tsn-1-ca.png")
+        #expect(path("TSN 1 HD") == "tsn-1-ca.png")
         #expect(path("Sportsnet (East)") == "sportsnet-east-ca.png")
         // a series, a number and a short name. each is a channel in one other country.
         #expect(path("Alice") == nil)
-        #expect(path("Triller TV | 24/7") == nil)
+        #expect(path("Quiver TV | 24/7") == nil)
         #expect(path("MX | Fe") == nil)
         #expect(path("IT | Eurosport 1") == "eurosport-1-uk.png")
     }
 
     @Test(arguments: [
-        ("UHD: Sky Sports 1 4K", "sky-sports-hz-uk.png"), ("UHD: Now HK Sports 4K", "now-sports-4k-hk.png"),
-        ("UHD: Inultra 4K", "inultra-cz.png"), ("UHD: Stingray Now 4K", "stingray-now-4k-ca.png"),
+        ("4K: Sky Sports 1 UHD", "sky-sports-hz-uk.png"), ("4K: Now HK Sports UHD", "now-sports-4k-hk.png"),
+        ("4K: Inultra UHD", "inultra-cz.png"), ("4K: Stingray Now UHD", "stingray-now-4k-ca.png"),
         // its own name still comes first.
-        ("UHD: ESPN2 4K", "espn-2-us.png"), ("UHD: Sky Sports F1 4K", "sky-sports-f1-uk.png"),
+        ("4K: ESPN2 UHD", "espn-2-us.png"), ("4K: Sky Sports F1 UHD", "sky-sports-f1-uk.png"),
     ])
     func aFourKFeedMayUseALooserName(name: String, file: String) {
         #expect(path(name) == file)
@@ -1786,8 +1836,8 @@ struct ChannelLogoCatalogTests {
 
     // each of these had another channel's logo, or none.
     @Test(arguments: [
-        ("CA: CP 24", "cp24-ca.png"), ("US | FS1", "fox-sports-1-us.png"), ("DE | RTL II", "rtl-zwei-de.png"),
-        ("US | Disney (WEST)", "disney-channel-us.png"), ("UK| ITV 2 +1", "itv-2-uk.png"), ("US | The Weather Channel", "weather-channel-us.png"),
+        ("CA: CP 24 FHD", "cp24-ca.png"), ("US | FS1", "fox-sports-1-us.png"), ("DE | RTL II", "rtl-zwei-de.png"),
+        ("US | Disney (WEST)", "disney-channel-us.png"), ("UK| ITV 2 +1", "itv-2-uk.png"), ("US | The Weather Channel HD", "weather-channel-us.png"),
         ("CA: NBA TV CANADA", "nba-tv-ca.png"), ("AT | Sky Cinema Family", "sky-cinema-family-de.png"),
     ])
     func findsAChannelByEveryNameItHas(name: String, file: String) {
@@ -1795,7 +1845,7 @@ struct ChannelLogoCatalogTests {
     }
 
     @Test func aRegionalFeedTakesTheLogoOfItsChannel() throws {
-        let match = try #require(logo(of: "UK | BBC One Yorkshire"))
+        let match = try #require(logo(of: "UK | BBC One Harbourside"))
         #expect(match.isSeries && match.url.lastPathComponent == "bbc-one-uk.png")
         // the game is not from the channel of its first team.
         #expect(logo(of: "US | Fox vs. Hound") == nil)
@@ -1807,33 +1857,33 @@ struct ChannelLogoCatalogTests {
     }
 
     @Test func onlyAFourKFeedUsesALooserName() {
-        #expect(path("Sky Sports 1") == nil)
+        #expect(path("Sky Sports 1 HD") == nil)
         #expect(path("Inultra") == nil)
         #expect(path("Now HK Sports") == nil)
-        #expect(path("UHD: 4K Live") == nil)
-        #expect(path("UHD: 4K Live 2") == nil)
+        #expect(path("4K: 4K Live UHD") == nil)
+        #expect(path("4K: 4K Live 2 UHD") == nil)
         #expect(path("SG | Live 2") == "live-2-sg.png")
         // a known country is never swapped for another.
         #expect(ChannelName("ES | Canal 5 UHD").fallbacks.isEmpty)
     }
 
     @Test func aLongerTagHasItsCountryInside() {
-        #expect(path("MX-VIX | Canal 5") == "canal-5-mx.png")
-        #expect(path("SP-PT | Eleven Sports 2") == "eleven-sports-2-pt.png")
+        #expect(path("MX-QIX | Canal 5") == "canal-5-mx.png")
+        #expect(path("SP-PT | Eleven Sports 2 HD") == "eleven-sports-2-pt.png")
         #expect(path("LAT | Las Estrellas HD") == "las-estrellas-mx.png")
-        #expect(ChannelName("DAZN CA | Event 1").country == "ca")
+        #expect(ChannelName("OVAL CA | Event 1").country == "ca")
         // small letters are a word.
-        #expect(ChannelName("Live in HD | CNN").country == nil)
-        #expect(ChannelName("TN-VA | TRI-CITIES | CBS - WJHL").country == "us")
+        #expect(ChannelName("Live in HD | DNW").country == nil)
+        #expect(ChannelName("TN-VA | TRI-HARBORS | CBS - WQZL").country == "us")
     }
 
     @Test func aFeedNumberInTheTagNamesItsService() throws {
-        let match = try #require(logo(of: "US (ESPN+ 012) | Alabama vs. Marquette"))
+        let match = try #require(logo(of: "US (ESPN+ 012) | Temple vs. Drake"))
         #expect(match.isSeries)
         #expect(match.url.lastPathComponent == "espn-plus-us.png")
     }
 
-    @Test(arguments: ["", "|", "MX | Canal 5000", "24/7 ALADDIN", "Tennis 03: NO EVENT", "العربية"])
+    @Test(arguments: ["", "|", "MX | Canal 5000", "24/7 LANTERNS", "Tennis 08: NO EVENT", "العربية"])
     func anUnknownNameFindsNothing(name: String) {
         #expect(logo(of: name).map { !$0.isSeries } != true)
     }
@@ -1877,27 +1927,27 @@ struct EPGDirectoryTests {
     }
 
     @Test func whatPeopleMadeWinsOverAMachinesEntry() {
-        let pulse = URL(string: "https://e.org/pulse"), cp24 = URL(string: "https://e.org/cp24")
+        let pulse = URL(string: "https://e.org/pulse"), mp31 = URL(string: "https://e.org/mp31")
         let found = EPGDirectory.listings([
-            ("cablepulse24(cp24).ca", "CA - Cable Pulse 24 (CP24)", pulse), ("CP24.ca", "CA - CP 24 HD", cp24), ("lonely.ca", "CA - Lonely", nil),
+            ("maplepulse31(mp31).ca", "CA - Maple Pulse 31 (MP31)", pulse), ("MP31.ca", "CA - MP 31 HD", mp31), ("lonely.ca", "CA - Lonely", nil),
         ], country: "ca")
-        #expect(found["ca/cp24"]?.logo == cp24 && found["ca/cp24"]?.isCurated == true)
+        #expect(found["ca/mp31"]?.logo == mp31 && found["ca/mp31"]?.isCurated == true)
         #expect(found["ca/lonely"]?.isCurated == false)
     }
 
     @Test func theLogoOfTheChannelItselfComesFirst() {
         func url(_ name: String) -> URL { URL(string: "https://e.org/\(name)")! }
-        func listing(_ id: String) -> EPGListing { EPGListing(country: "ca", id: id, name: "CP24", logo: url("guide")) }
+        func listing(_ id: String) -> EPGListing { EPGListing(country: "ca", id: id, name: "MP31", logo: url("guide")) }
         func order(_ source: ChannelLogoSource, isSeries: Bool = false, _ listing: EPGListing? = nil) -> [String] {
-            source.logos(server: [url("one"), url("two")], match: .init(url: url("public"), isSeries: isSeries), listing: listing, identity: "ca/cp24").map(\.lastPathComponent)
+            source.logos(server: [url("one"), url("two")], match: .init(url: url("public"), isSeries: isSeries), listing: listing, identity: "ca/mp31").map(\.lastPathComponent)
         }
         #expect(order(.automatic) == ["public", "one", "two"])
         #expect(order(.automatic, isSeries: true) == ["one", "two", "public"])
-        #expect(order(.server) == ["one", "two"])
-        #expect(order(.iptvEPG, listing("CP24.ca")) == ["guide", "public", "one", "two"])
+        #expect(order(.server, listing("MP31.ca")) == ["one", "two"])
+        #expect(order(.automatic, listing("MP31.ca")) == ["guide", "public", "one", "two"])
         // a machine gave this one the logo of a channel called pulse.
-        #expect(order(.iptvEPG, listing("cablepulse24(cp24).ca")) == ["public", "one", "two", "guide"])
-        #expect(ChannelLogoSource.iptvEPG.logos(server: [], match: nil, listing: nil, identity: "ca/cp24").isEmpty)
+        #expect(order(.automatic, listing("maplepulse31(mp31).ca")) == ["public", "one", "two", "guide"])
+        #expect(ChannelLogoSource.automatic.logos(server: [], match: nil, listing: nil, identity: "ca/mp31").isEmpty)
     }
 
     @Test func aNetworkKeepsTheStationsScheduleWithoutItsLogo() throws {
@@ -1910,22 +1960,22 @@ struct EPGDirectoryTests {
                 let listing = try #require(guide[channel.identity])
                 #expect(listing.id == id)
                 let match = try #require(ChannelLogoCatalog.shared.match(channel))
-                let source = ChannelLogoSource.iptvEPG
+                let source = ChannelLogoSource.automatic
                 #expect(source.logos(server: [server], match: match, listing: listing, identity: channel.identity) == [match.url, server])
                 #expect(source.logos(server: [server], match: nil, listing: listing, identity: channel.identity) == [server])
                 let local = ChannelIdentity.stationKey(sign, network: network)
                 #expect(source.logos(server: [server], match: nil, listing: guide[local], identity: local) == [station, server])
                 #expect(source.tileKey(channel) != "iptv-epg 1 ")
-                #expect(ChannelLogoSource.automatic.tileKey(channel) == "automatic 1 ")
+                #expect(ChannelLogoSource.server.tileKey(channel) == "server 1 ")
             }
         }
         let network = EPGListing(country: "us", id: "ABCEast.us", name: "ABC East", logo: station)
-        #expect(ChannelLogoSource.iptvEPG.logos(server: [], match: nil, listing: network, identity: "us/abc") == [station])
+        #expect(ChannelLogoSource.automatic.logos(server: [], match: nil, listing: network, identity: "us/abc") == [station])
     }
 
     @Test func aCopyCanHaveTheLogo() {
         func channel(_ id: String, _ tag: String?) -> LiveChannel {
-            LiveChannel(id: id, name: "CA: CP24", logo: tag.map { ImageRef(itemID: id, kind: .primary, tag: $0) })
+            LiveChannel(id: id, name: "CA: MP31", logo: tag.map { ImageRef(itemID: id, kind: .primary, tag: $0) })
         }
         var merger = LiveChannelMerger()
         var keys: [String] = []
@@ -1933,7 +1983,7 @@ struct EPGDirectoryTests {
             merger.add(channel(id, tag))
             keys.append(ChannelLogoSource.automatic.tileKey(merger.rows[0]))
         }
-        #expect(keys[1] == "automatic 1 a")
+        #expect(keys[1] == "iptv-epg 1 a")
         #expect(keys[1] == keys[2])
         #expect(keys[2] != keys[3])
         #expect(keys[3] != keys[4])
@@ -1949,17 +1999,9 @@ struct EPGDirectoryTests {
 }
 
 struct LiveChannelInSearchTests {
-    @Test func aNameThatStartsWithTheSearchComesFirst() {
-        let names = ["SPORTSNET ONE", "CA | TSN 2", "TSN 1", "Spectrum Sportsnet", "TSN+", "CA: Tsn 4K"]
-        let channels = names.map { LiveChannel(id: $0, name: $0) }
-        #expect(channels.bestMatches(for: "tsn ").map(\.name) == ["CA | TSN 2", "TSN 1", "TSN+", "CA: Tsn 4K", "SPORTSNET ONE", "Spectrum Sportsnet"])
-        // punctuation alone has nothing to rank by.
-        #expect(channels.bestMatches(for: "+").map(\.name) == names)
-    }
-
     @Test func aChannelListedAsAMovieIsNotATitle() {
         // aiostreams answers a movie search with live channels too.
-        let channel = BaseItemDto(genres: ["SPORTS NETWORKS"], id: "1", name: "SPORTSNET", primaryImageAspectRatio: 1, type: .movie)
+        let channel = BaseItemDto(genres: ["SPORTS NETWORKS"], id: "1", name: "SPARKSNET", primaryImageAspectRatio: 1, type: .movie)
         let movie = BaseItemDto(id: "2", name: "Dune", primaryImageAspectRatio: 0.67, productionYear: 2021, type: .movie)
         // a home video has a wide picture, but also a length.
         let video = BaseItemDto(id: "3", name: "Beach", primaryImageAspectRatio: 1.78, runTimeTicks: 600_000_000, type: .movie)

@@ -33,10 +33,31 @@ enum DownloadDemo {
             episode("tt11280740", "Severance", genres: ["Thriller", "Drama"], season: 2, number: 3, name: "Who Is Alive?",
                     overview: "An off-site exercise tests the team in ways nobody expected.", minutes: 52, bytes: 2_300_000_000, state: .transferring, received: 0.35,
                     watched: 0.3),
+            // one bad episode beside a saved one, a show that waits for wi-fi, and two versions of one movie
+            episode("tt3581920", "The Last of Us", genres: ["Drama"], season: 1, number: 1, name: "When You're Lost in the Darkness",
+                    overview: "Twenty years after an outbreak, a smuggler takes on a new job.", minutes: 81, bytes: 3_100_000_000),
+            episode("tt3581920", "The Last of Us", genres: ["Drama"], season: 1, number: 2, name: "Infected",
+                    overview: "Joel, Tess and Ellie cross a ruined Boston.", minutes: 53, bytes: 2_200_000_000, state: .failed, received: 0.2),
+            episode("tt5753856", "Dark", genres: ["Mystery"], season: 1, number: 1, name: "Secrets",
+                    overview: "A boy goes missing in a small town.", minutes: 52, bytes: 1_900_000_000, state: .waiting, received: 0.4),
+            episode("tt5753856", "Dark", genres: ["Mystery"], season: 1, number: 2, name: "Lies",
+                    overview: "The police search near the power plant.", minutes: 45, bytes: 1_700_000_000, state: .waiting, received: 0),
+            movie("tt0816692", "Interstellar", year: 2014, genres: ["Science Fiction"], minutes: 169,
+                  bytes: 24 * gigabyte, version: "2160p HEVC HDR10 DTS-HD MA", overview: "Explorers look for a new home beyond the stars."),
+            movie("tt0816692", "Interstellar", year: 2014, genres: ["Science Fiction"], minutes: 169,
+                  bytes: 6 * gigabyte, version: "1080p H.264 AAC", overview: "Explorers look for a new home beyond the stars."),
             movie("tt15239678", "Dune: Part Two", year: 2024, genres: ["Science Fiction", "Adventure"], minutes: 166,
                   bytes: 18 * gigabyte, state: .transferring, received: 0.62, version: "2160p HEVC Dolby Vision Atmos",
                   overview: "Paul Atreides joins the Fremen and moves against the house that destroyed his family."),
         ]
+    }
+
+    /// A sample's entry in the public catalog, which its page reads its facts
+    /// from: "demo-tt0816692" is tt0816692.
+    static func catalogEntry(_ title: DownloadTitle) -> CatalogEntry? {
+        guard title.id.hasPrefix("demo-tt") else { return nil }
+        return CatalogEntry(title: CatalogTitle(id: String(title.id.dropFirst(5)), kind: title.isSeries ? .series : .movie,
+                                                name: title.name))
     }
 
     private static func artwork(_ imdb: String) -> [DownloadArtwork: URL] {

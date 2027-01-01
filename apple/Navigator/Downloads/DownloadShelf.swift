@@ -41,24 +41,25 @@ struct DownloadTitle: Identifiable {
     /// The newest file, so a title you just downloaded moves to the front.
     var added: Date { records.map(\.createdAt).max() ?? .distantPast }
 
-    /// One phase for the whole title. Transfers show their combined
-    /// progress by bytes. Otherwise a paused or failed file shows, and the
-    /// title is ready only when every file is.
+    /// One phase for the whole title, by the rules in `DownloadSummary`.
     var phase: DownloadPhase {
-        let pending = pending
-        guard !pending.isEmpty else { return .ready }
-        let active = pending.filter { $0.state == .transferring || $0.state == .queued || $0.state == .waiting }
-        if !active.isEmpty {
-            if active.allSatisfy({ $0.state != .transferring }) {
-                return active.contains { $0.state == .waiting } ? .waiting : .queued
-            }
-            let expected = pending.compactMap(\.expectedBytes).reduce(0, +)
-            guard expected > 0 else { return .transferring(nil) }
-            let received = pending.reduce(Int64(0)) { $0 + min($1.receivedBytes, $1.expectedBytes ?? $1.receivedBytes) }
-            return .transferring(min(1, Double(received) / Double(expected)))
+        let summary = DownloadSummary(records)
+        return switch summary.state {
+        case .queued: .queued
+        case .waiting(let wait): .waiting(wait)
+        case .transferring: .transferring(summary.fraction)
+        case .paused: .paused(summary.fraction)
+        case .failed: .failed
+        case .ready: .ready
         }
-        if pending.contains(where: { $0.state == .failed }) { return .failed }
-        return .paused(DownloadDisplay.fraction(pending[0]))
+    }
+
+    /// The phase in words. "2 failed" for a title with several files, so one
+    /// bad episode does not read as if the whole show failed.
+    var status: String {
+        let phase = phase
+        guard phase == .failed, records.count > 1 else { return phase.label }
+        return "\(records.count { $0.state == .failed }) failed"
     }
 
     /// What Play starts: the movie, or the first ready episode you have not
@@ -120,9 +121,10 @@ struct DownloadTitle: Identifiable {
 /// A downloaded title as a Home poster card: the textless poster or a
 /// backdrop cropped to 2:3 under the progressive blur, the logo and the
 /// first genre. While files download, a small ring and the percent take the
-/// genre's place. Online, the art comes from the metadata provider exactly
-/// as on Home's `MediaCard`; offline, the saved files stand in. Without
-/// either, the plain poster shows with the same status at its foot.
+/// genre's place. The art, name and genre come from the chosen metadata
+/// source, as on Home's `MediaCard`, so a card is the same card on both
+/// pages: with Jellyfin as the source that is the server's plain poster,
+/// with the status at its foot. Offline, the saved files stand in.
 struct DownloadShelfCard: View {
     let title: DownloadTitle
     let width: CGFloat
@@ -133,6 +135,7 @@ struct DownloadShelfCard: View {
     /// Deletes the title's files, after the card's own confirmation.
     let remove: () -> Void
 
+    @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -148,6 +151,10 @@ struct DownloadShelfCard: View {
     /// The art on screen. It changes only once the next art has loaded, so
     /// the card never blanks or shows a half-built poster.
     @State private var shownArt: PosterArt?
+    /// The facts saved with the files, which follow the metadata source.
+    @State private var facts: DownloadDetails?
+    /// The lookup for `foundArtwork` has answered.
+    @State private var lookupSettled = false
 
     private var phase: DownloadPhase { title.phase }
     private var showsStatus: Bool { phase != .ready || holdsRing }
@@ -219,13 +226,45 @@ struct DownloadShelfCard: View {
         .frame(width: width, height: (width * 1.5).rounded())
         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .task(id: artworkLookupID) { await findArtwork() }
-        .task(id: artCandidates) { await settle(artCandidates) }
+        .task(id: artCandidates) {
+            if facts == nil { await readFacts() }
+            await settle(artCandidates)
+        }
+        .task(id: savedArt) { await standIn() }
+        .onChange(of: DownloadDetailsLoader.shared.saves) { Task { await readFacts() } }
     }
 
-    /// The provider title, unless the library's own metadata is chosen.
+    private func readFacts() async {
+        guard !downloads.isPreviewing else { return }
+        facts = await DownloadDetailsStore.shared.details(id: title.id, account: title.lead.account)
+    }
+
+    /// The facts of the chosen source. The record's own are from the day of
+    /// the download, and stand in until these are saved.
+    private var current: TitleDetails? {
+        facts.flatMap { $0.titleRevision == metadataSettings?.titleRevision ? $0.details : nil }
+    }
+
+    private var name: String {
+        let name = current.map { $0.metadata?.name ?? $0.item.name } ?? ""
+        return name.isEmpty ? title.name : name
+    }
+
+    private var genre: String? { current?.genres.first { !$0.isEmpty } ?? title.genre }
+
+    private var year: Int? { title.isSeries ? nil : current?.metadata?.year ?? current?.item.year ?? title.year }
+
+    private var usesLibrary: Bool { metadataSettings?.preferences.usesLibraryMetadata == true }
+
+    /// The provider's title, unless the library's own metadata is chosen. A
+    /// file saved from another source knows only the title's IMDb ID, which
+    /// is enough to find its card art.
     private var catalogTitle: CatalogTitle? {
-        guard metadataSettings?.preferences.usesLibraryMetadata != true else { return nil }
-        return title.artworkTitle
+        guard !usesLibrary else { return nil }
+        if let provided = current?.metadata { return provided.cardArt }
+        if let saved = title.artworkTitle { return saved }
+        guard let id = facts?.details.imdbID, id.hasPrefix("tt") else { return nil }
+        return CatalogTitle(id: id, kind: title.isSeries ? .series : .movie, name: title.name)
     }
 
     private var cachedArtwork: CardArtwork? {
@@ -233,25 +272,56 @@ struct DownloadShelfCard: View {
         return metadataSettings?.client.cachedCardArtwork(for: catalogTitle)
     }
 
-    /// The art in order of preference: the provider's composed poster, the
-    /// saved backdrop under the saved logo, then the plain poster. A crop
-    /// needs a logo, as on Home: a scene with the title as text reads worse
-    /// than the studio poster.
+    /// The server's own poster, as Home and Library draw it when Jellyfin is
+    /// the source. Not needed when the files already have it.
+    private var serverArt: PosterArt? {
+        // files with no provider title were saved with the server's pictures
+        guard usesLibrary, title.artworkTitle != nil || title.artwork(.poster, in: downloads) == nil,
+              let poster = facts?.details.item.poster.flatMap({ app.service?.imageURL($0, maxWidth: DownloadArtwork.poster.maxWidth) })
+        else { return nil }
+        return PosterArt(sources: [poster], logo: nil, composed: false)
+    }
+
+    /// Whether the cards of the chosen source put a logo over a textless
+    /// picture, as `MediaCard` does. The others show the poster as it is.
+    private var composesPosters: Bool {
+        guard let catalogTitle else { return false }
+        return !MetadataClient.needsCardArtwork(catalogTitle) || looksUpArtwork
+    }
+
+    private var looksUpArtwork: Bool {
+        guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle) else { return false }
+        return metadataSettings?.client.findsCardArtwork == true
+    }
+
+    /// The art saved with the files.
+    private var savedArt: [PosterArt] {
+        let posters = [title.artwork(.poster, in: downloads), title.artwork(.still, in: downloads)].compactMap { $0 }
+        let plain = PosterArt(sources: posters, logo: nil, composed: false)
+        // a crop needs a logo, as on home: a scene with the title as text reads worse than the
+        // studio poster
+        guard let logo = title.artwork(.logo, in: downloads),
+              let crop = title.artwork(.backdrop, in: downloads).flatMap(PosterCrop.url(backdrop:)) else { return [plain] }
+        let composed = PosterArt(sources: [crop], logo: logo, composed: true)
+        // a saved textless poster has no title on it, so it cannot stand alone
+        let needsLogo = composesPosters || title.artworkTitle?.textlessPoster != nil || posters.isEmpty
+        return needsLogo ? [composed, plain] : [plain, composed]
+    }
+
+    /// The art in order of preference: what the title's card shows on Home
+    /// with the chosen source, then the art saved with the files.
     private var artCandidates: [PosterArt] {
         var candidates: [PosterArt] = []
-        if let catalogTitle, let composed = MediaCard.composed(title: catalogTitle, found: foundArtwork ?? cachedArtwork) {
-            candidates.append(PosterArt(sources: [composed.poster], logo: composed.logo.map(ArtworkURL.cardLogo), composed: true))
+        if let serverArt { candidates.append(serverArt) }
+        if let catalogTitle {
+            let provider = ArtworkURL.candidates([catalogTitle.poster], usage: .poster, pixelWidth: width * displayScale)
+            if let composed = MediaCard.composed(title: catalogTitle, found: foundArtwork ?? cachedArtwork) {
+                candidates.append(PosterArt(sources: [composed.poster], logo: composed.logo.map(ArtworkURL.cardLogo), composed: true))
+            } else if !provider.isEmpty, lookupSettled || !looksUpArtwork {
+                candidates.append(PosterArt(sources: provider, logo: nil, composed: false))
+            }
         }
-        if let logo = title.artwork(.logo, in: downloads),
-           let crop = title.artwork(.backdrop, in: downloads).flatMap(PosterCrop.url(backdrop:)) {
-            candidates.append(PosterArt(sources: [crop], logo: logo, composed: true))
-        }
-        let provider = catalogTitle?.poster.map {
-            ArtworkURL.candidates([$0], usage: .poster, pixelWidth: width * displayScale)
-        } ?? []
-        let saved = [title.artwork(.poster, in: downloads), title.artwork(.still, in: downloads)].compactMap { $0 }
-        candidates.append(PosterArt(sources: provider + saved, logo: nil, composed: false))
-        return candidates
+        return candidates + savedArt
     }
 
     /// The art on screen: what settled, else composed art already in
@@ -274,9 +344,9 @@ struct DownloadShelfCard: View {
                 if ImagePipeline.shared.cached(poster) == nil, await ImagePipeline.shared.load(poster) == nil { continue }
                 if let logo = art.logo, ImagePipeline.shared.cached(logo) == nil { _ = await ImagePipeline.shared.load(logo) }
             } else if let poster = art.sources.first, ImagePipeline.shared.cached(poster) == nil {
-                // the plain poster is the last resort: it shows even when this
+                // the last plain poster is the last resort: it shows even when this
                 // load fails, and the image view tries its other sources.
-                _ = await ImagePipeline.shared.load(poster)
+                if await ImagePipeline.shared.load(poster) == nil, art != candidates.last { continue }
             }
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.reveal) { shownArt = art }
@@ -287,6 +357,17 @@ struct DownloadShelfCard: View {
         if shownArt == nil, let displayedArt { shownArt = displayedArt }
     }
 
+    /// Shows the saved art when the online art takes long. A server that does
+    /// not answer holds its picture for a minute, with an empty card.
+    private func standIn() async {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, shownArt == nil, let art = savedArt.first, let poster = art.sources.first else { return }
+        _ = await ImagePipeline.shared.load(poster)
+        if let logo = art.logo { _ = await ImagePipeline.shared.load(logo) }
+        guard !Task.isCancelled, shownArt == nil else { return }
+        withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.reveal) { shownArt = art }
+    }
+
     private var artworkLookupID: String? {
         guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle), let metadataSettings else { return nil }
         return "\(catalogTitle.kind.rawValue):\(catalogTitle.id)-\(metadataSettings.titleRevision)-\(metadataSettings.tmdbRevision)"
@@ -295,15 +376,19 @@ struct DownloadShelfCard: View {
     /// A Cinemeta title looks up its textless poster and logo, sharing
     /// Home's cache, so the card matches the title's card on Home.
     private func findArtwork() async {
+        // another source starts over, so its card never keeps this one's picture
+        foundArtwork = nil
+        lookupSettled = false
         guard let catalogTitle, MetadataClient.needsCardArtwork(catalogTitle),
               let client = metadataSettings?.client, client.findsCardArtwork else { return }
         if let cached = client.cachedCardArtwork(for: catalogTitle) {
             foundArtwork = cached
-            return
+        } else {
+            let found = await client.sharedCardArtwork(for: catalogTitle)
+            guard !Task.isCancelled else { return }
+            foundArtwork = found
         }
-        let found = await client.sharedCardArtwork(for: catalogTitle)
-        guard !Task.isCancelled else { return }
-        foundArtwork = found
+        lookupSettled = true
     }
 
     /// The logo with the genre, or the download status, under it.
@@ -311,7 +396,7 @@ struct DownloadShelfCard: View {
         VStack(spacing: (width * 0.055).rounded()) {
             TitleWordmark(
                 url: logo,
-                title: title.name,
+                title: name,
                 slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
                 alignment: .bottom,
                 fallbackRole: .resumeWordmarkFallback,
@@ -375,7 +460,7 @@ struct DownloadShelfCard: View {
     private var bandLabel: BandLabel? {
         if phase != .ready { return .progress }
         if holdsRing { return .finished }
-        return title.genre.map(BandLabel.genre)
+        return genre.map(BandLabel.genre)
     }
 
     /// A soft spring with a little overshoot, so a new label lands and
@@ -424,7 +509,7 @@ struct DownloadShelfCard: View {
         // The ring's stop square already names the state, and the card's
         // spoken label still says it.
         case .paused: phase.percent.map { "\($0)%" } ?? "Paused"
-        case .failed: "Failed"
+        case .failed: title.records.count > 1 ? title.status : "Failed"
         case .queued: "Queued"
         case .waiting: "Waiting"
         case .ready, .none: "Downloaded"
@@ -435,7 +520,7 @@ struct DownloadShelfCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(title.name)
+            Text(name)
                 .navigatorFont(.cardTitle)
                 .foregroundStyle(Palette.foreground)
                 .lineLimit(1)
@@ -454,18 +539,18 @@ struct DownloadShelfCard: View {
     /// sizes live on the title's page and in Settings.
     private var subtitle: Text {
         if title.isSeries { return Text(DownloadDisplay.episodes(title.records.count)) }
-        return Text(title.year.map(String.init) ?? "")
+        return Text(year.map(String.init) ?? "")
     }
 
     private var spokenLabel: String {
-        var parts = [title.name]
-        if let genre = title.genre { parts.append(genre) }
+        var parts = [name]
+        if let genre { parts.append(genre) }
         if title.isSeries {
             parts.append(DownloadDisplay.episodes(title.records.count))
-        } else if let year = title.year {
+        } else if let year {
             parts.append(String(year))
         }
-        if phase != .ready { parts.append(phase.spokenValue) }
+        if phase != .ready { parts.append(phase == .failed ? title.status : phase.spokenValue) }
         return parts.joined(separator: ", ")
     }
 
@@ -478,15 +563,10 @@ struct DownloadShelfCard: View {
             }
         }
         // a transfer can be paused or picked up again from here, as on the title page
-        switch transferAction {
-        case .pause?:
-            Button(title.pending.count == 1 ? "Pause download" : "Pause downloads", systemImage: "pause.fill", action: pause)
-        case .resume?:
-            Button(title.pending.contains { $0.state == .failed } ? "Retry download" : "Resume download",
-                   systemImage: title.pending.contains { $0.state == .failed } ? "arrow.clockwise" : "arrow.down.circle",
-                   action: resume)
-        default:
-            EmptyView()
+        if let reason = DownloadDisplay.reason(title) {
+            Section(reason) { DownloadTransferButtons(title: title, pause: pause, resume: resume) }
+        } else {
+            DownloadTransferButtons(title: title, pause: pause, resume: resume)
         }
         Button(title.isSeries ? "Show episodes" : "Show download", systemImage: "info.circle", action: open)
         // "remove" for a file still on its way read as if it were saved; it cancels it
@@ -496,13 +576,6 @@ struct DownloadShelfCard: View {
             DestructiveMenuLabel(DownloadRemoval.action(title),
                                  systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
         }
-    }
-
-    /// Pause while any file is moving, else resume or retry a stopped one.
-    private var transferAction: DownloadRingAction? {
-        let actions = title.pending.map { DownloadRingAction($0, canResume: downloads.canResume($0.id)) }
-        if actions.contains(.pause) { return .pause }
-        return actions.contains(.resume) ? .resume : nil
     }
 }
 

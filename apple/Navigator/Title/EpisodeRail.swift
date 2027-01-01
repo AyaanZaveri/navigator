@@ -226,7 +226,6 @@ struct SeasonMenu: View {
     let choose: (Int) -> Void
 
     @Environment(HapticsService.self) private var haptics
-    @Environment(\.colorScheme) private var colorScheme
 
     private var name: String {
         seasons.first { $0.number == selected }?.name ?? "Season \(selected)"
@@ -262,12 +261,11 @@ struct SeasonMenu: View {
     @ViewBuilder
     private var menu: some View {
         #if os(iOS)
-        SeasonMenuButton(
-            values: seasons.map(\.number),
-            labels: seasons.map(\.name),
+        AnchoredChoiceMenu(
+            choices: seasons.map { .init(value: $0.number, label: $0.name, identifier: "season-option-\($0.number)") },
             selected: selected,
+            identifier: "season-picker",
             accessibilityLabel: "Choose season, \(name)",
-            style: colorScheme == .dark ? .dark : .light,
             select: select
         )
         #else
@@ -289,108 +287,6 @@ struct SeasonMenu: View {
         if value != selected { choose(value) }
     }
 }
-
-#if os(iOS)
-/// A transparent UIKit button over the season label that owns the touch,
-/// the accessibility element and the menu. SwiftUI's `Menu` has no
-/// placement, so on iOS 26 it grows out of the label and covers it.
-private struct SeasonMenuButton: UIViewRepresentable {
-    let values: [Int]
-    let labels: [String]
-    let selected: Int
-    let accessibilityLabel: String
-    let style: UIUserInterfaceStyle
-    let select: (Int) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> AnchoredMenuButton {
-        let button = AnchoredMenuButton(type: .custom)
-        button.showsMenuAsPrimaryAction = true
-        button.preferredMenuElementOrder = .fixed
-        button.isAccessibilityElement = true
-        button.accessibilityTraits = .button
-        button.accessibilityIdentifier = "season-picker"
-        return button
-    }
-
-    func updateUIView(_ button: AnchoredMenuButton, context: Context) {
-        context.coordinator.select = select
-        button.accessibilityLabel = accessibilityLabel
-        button.overrideUserInterfaceStyle = style
-        // Rebuild only on a real change: replacing the menu of an open
-        // presentation restarts its content.
-        let state = Coordinator.MenuState(values: values, labels: labels, selected: selected)
-        guard state != context.coordinator.applied else { return }
-        context.coordinator.applied = state
-        let coordinator = context.coordinator
-        let actions = zip(values, labels).map { value, label in
-            UIAction(title: label, identifier: UIAction.Identifier("season-option-\(value)"), state: value == selected ? .on : .off) { _ in
-                coordinator.select?(value)
-            }
-        }
-        button.menu = UIMenu(options: .singleSelection, children: actions)
-    }
-
-    @MainActor
-    final class Coordinator {
-        struct MenuState: Equatable {
-            let values: [Int]
-            let labels: [String]
-            let selected: Int
-        }
-
-        var applied: MenuState?
-        var select: ((Int) -> Void)?
-    }
-}
-
-/// A button whose menu attaches to, and grows from, its bottom center. A
-/// 1-point anchor under the label is the morph source, so the label stays
-/// visible instead of turning into the menu platter.
-final class AnchoredMenuButton: UIButton {
-    private let anchor = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        anchor.isUserInteractionEnabled = false
-        anchor.backgroundColor = .clear
-        addSubview(anchor)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        anchor.center = CGPoint(x: bounds.midX, y: bounds.maxY - 0.5)
-    }
-
-    override func menuAttachmentPoint(for configuration: UIContextMenuConfiguration) -> CGPoint {
-        CGPoint(x: bounds.midX, y: bounds.maxY)
-    }
-
-    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
-                                         previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        anchorPreview()
-    }
-
-    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
-                                         previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        anchorPreview()
-    }
-
-    private func anchorPreview() -> UITargetedPreview? {
-        guard window != nil else { return nil }
-        let parameters = UIPreviewParameters()
-        parameters.backgroundColor = .clear
-        parameters.visiblePath = UIBezierPath(rect: anchor.bounds)
-        return UITargetedPreview(view: anchor, parameters: parameters)
-    }
-}
-#endif
 
 // MARK: Episode card
 

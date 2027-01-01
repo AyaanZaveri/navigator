@@ -57,6 +57,19 @@ public struct LibraryUserData: Hashable, Codable, Sendable {
         progress = user?.playedPercentage.map { min(1, max(0, $0 / 100)) }
         lastPlayed = user?.lastPlayedDate
     }
+
+    private init(_ data: Self, _ stop: WatchProgress) {
+        isPlayed = data.isPlayed || stop.played
+        isFavorite = data.isFavorite
+        likes = data.likes
+        playCount = data.playCount
+        unplayedCount = data.unplayedCount
+        positionSeconds = stop.positionSeconds
+        progress = stop.played ? nil : stop.positionSeconds / stop.durationSeconds
+        lastPlayed = .now
+    }
+
+    public func applying(_ progress: WatchProgress) -> Self { Self(self, progress) }
 }
 
 public struct SeriesSeason: Identifiable, Hashable, Codable, Sendable {
@@ -85,13 +98,19 @@ public struct SeriesEpisode: Identifiable, Hashable, Codable, Sendable {
     public let lastEpisodeNumber: Int
     public let image: ImageRef?
     public let releaseDate: Date?
-    public let userData: LibraryUserData
+    public internal(set) var userData: LibraryUserData
     public let durationSeconds: Double
     public let isPlayable: Bool
 
     public var timeLeft: TimeLeftLabel? {
         guard durationSeconds > 0, userData.positionSeconds > 0 else { return nil }
         return TimeLeftLabel(seconds: durationSeconds - userData.positionSeconds)
+    }
+
+    func applying(_ progress: WatchProgress) -> Self {
+        var episode = self
+        episode.userData = userData.applying(progress)
+        return episode
     }
 
     init?(_ dto: BaseItemDto) {

@@ -6,17 +6,20 @@ import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.get
 import org.jellyfin.sdk.api.client.extensions.libraryApi
@@ -165,12 +168,25 @@ public data class ContinueWatchingEntry(
     }
 }
 
+/** The parts of Home that load on their own. */
+public enum class HomePart {
+  /** The hero and the recently added rows. */
+  recent,
+  continueWatching,
+  catalogs,
+}
+
 @Serializable
 public data class LibraryHomeContent(
   val featured: List<CatalogEntry> = emptyList(),
   val sections: List<CatalogSection> = emptyList(),
   val continueWatching: List<ContinueWatchingEntry> = emptyList(),
   val index: JellyfinLibraryIndex? = null,
+  /**
+   * What is still on its way in a first load, which shows each part as it
+   * arrives. Home draws a loading shape in its place. Never saved.
+   */
+  @Transient val pending: Set<HomePart> = emptySet(),
 )
 
 public suspend fun JellyfinService.loadLibraryIndex(force: Boolean = false): JellyfinLibraryIndex {
@@ -313,87 +329,131 @@ public suspend fun JellyfinService.loadContinueWatching(
   includeNextUp: Boolean = true,
   libraryArtwork: Boolean = false,
 ): List<ContinueWatchingEntry> {
-  val items = coroutineScope {
+  val (resume, next) = loadWatchingItems(includeNextUp)
+  val items = JellyfinService.continueWatching(
+    resume = resume,
+    nextUp = next,
+    index = index,
+    libraryArtwork = libraryArtwork,
+  ) { this.libraryArtwork(it) }
+  currentCoroutineContext().ensureActive()
+  return items
+}
+
+/** The titles in progress and the next episodes, as the server lists them. */
+private suspend fun JellyfinService.loadWatchingItems(includeNextUp: Boolean): Pair<List<BaseItemDto>, List<BaseItemDto>> =
+  coroutineScope {
     val resume = async { loadResumeItems() }
     val next = async {
       if (includeNextUp) runCatchingCancellable { loadNextUpItems() }.getOrNull() ?: emptyList() else emptyList()
     }
-    JellyfinService.continueWatching(
-      resume = resume.await(),
-      nextUp = next.await(),
-      index = index,
-      libraryArtwork = libraryArtwork,
-    ) { this@loadContinueWatching.libraryArtwork(it) }
+    resume.await() to next.await()
   }
-  currentCoroutineContext().ensureActive()
-  return items
-}
 
 /**
  * `libraryOnly` keeps a discovery row only where it has at least three
  * library titles, as the mobile store build does. Without it, every
  * discovery row shows in full, as Home does when signed out.
+ *
+ * [onPart] gets Home each time another part of it lands, until the last
+ * one, which is in the returned content.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 public suspend fun JellyfinService.loadLibraryHome(
   metadata: MetadataClient = MetadataClient(),
   cached: LibraryHomeContent? = null,
   includeNextUp: Boolean = true,
   libraryOnly: Boolean = true,
+  onPart: ((LibraryHomeContent) -> Unit)? = null,
 ): LibraryHomeContent {
+  // With Jellyfin as the source, library cards show the server's
+  // artwork, as the title pages they open do.
+  val libraryArtwork = metadata.usesLibraryMetadata
   val content = coroutineScope {
-    // With Jellyfin as the source, library cards show the server's
-    // artwork, as the title pages they open do.
-    val libraryArtwork = metadata.usesLibraryMetadata
     val recentMovies = async { loadRecentlyAdded(kind = CatalogKind.movie, libraryArtwork = libraryArtwork) }
     val recentSeries = async { loadRecentlyAdded(kind = CatalogKind.series, libraryArtwork = libraryArtwork) }
     val discovery = async { runCatchingCancellable { metadata.discoverySections() }.getOrNull() }
-    val index = runCatchingCancellable { loadLibraryIndex() }.getOrNull() ?: cached?.index
-    val resume = async<List<ContinueWatchingEntry>?> {
-      if (index == null) {
-        null
-      } else {
-        runCatchingCancellable {
-          loadContinueWatching(index = index, includeNextUp = includeNextUp, libraryArtwork = libraryArtwork)
-        }.getOrNull()
+    val library = async { runCatchingCancellable { loadLibraryIndex() }.getOrNull() ?: cached?.index }
+    // asked for with the rest. it needs the library list only to name its shows, and that list is the slowest answer.
+    val watching = async { runCatchingCancellable { loadWatchingItems(includeNextUp) }.getOrNull() }
+
+    val recent = async {
+      val movies = recentMovies.await()
+      val shows = recentSeries.await()
+      val sections = listOf(
+        CatalogSection(id = "jellyfin:recent-movies", name = "Recently added movies", items = movies),
+        CatalogSection(id = "jellyfin:recent-shows", name = "Recently added shows", items = shows),
+      ).filter { it.items.isNotEmpty() }
+      JellyfinService.featuredEntries(movies = movies, shows = shows) to sections
+    }
+    val resume = async {
+      val rows = watching.await()
+      fun entries(index: JellyfinLibraryIndex): List<ContinueWatchingEntry> =
+        JellyfinService.continueWatching(rows?.first.orEmpty(), rows?.second.orEmpty(), index, libraryArtwork) { libraryArtwork(it) }
+      when {
+        // nobody is watching anything: the library list would not change that.
+        rows != null && entries(JellyfinLibraryIndex()).isEmpty() -> emptyList()
+        else -> library.await()?.takeIf { rows != null }?.let(::entries) ?: cached?.continueWatching ?: emptyList()
       }
     }
-    val movies = recentMovies.await()
-    val shows = recentSeries.await()
-    val librarySections = listOf(
-      CatalogSection(id = "jellyfin:recent-movies", name = "Recently added movies", items = movies),
-      CatalogSection(id = "jellyfin:recent-shows", name = "Recently added shows", items = shows),
-    ).filter { it.items.isNotEmpty() }
-    val featured = JellyfinService.featuredEntries(movies = movies, shows = shows)
-    val discoverySections: List<CatalogSection>
-    val discovered = discovery.await()
-    if (!libraryOnly) {
-      // Library titles open their library page; the rest open the
-      // provider's title page. A failed fetch keeps the cached rows.
-      val rows = discovered ?: (cached?.sections ?: emptyList()).mapNotNull { section ->
-        if (section.id.startsWith("catalog:")) {
-          CatalogSection(id = section.id.removePrefix("catalog:"), name = section.name, items = section.items)
-        } else {
-          null
+    val catalogs = async {
+      val discovered = discovery.await()
+      val index = library.await()
+      if (!libraryOnly) {
+        // Library titles open their library page; the rest open the
+        // provider's title page. A failed fetch keeps the cached rows.
+        val rows = discovered ?: (cached?.sections ?: emptyList()).mapNotNull { section ->
+          if (section.id.startsWith("catalog:")) {
+            CatalogSection(id = section.id.removePrefix("catalog:"), name = section.name, items = section.items)
+          } else {
+            null
+          }
         }
+        rows.map { CatalogSection(id = "catalog:${it.id}", name = it.name, items = mapToLibrary(it.items, index)) }
+      } else if (discovered != null && index != null) {
+        JellyfinService.libraryDiscoverySections(discovered, index = index, shown = recent.await().second)
+      } else {
+        // Recheck cached matches against the refreshed index and recent rail.
+        val previous = (cached?.sections ?: emptyList()).filter { it.id.startsWith("library:") }
+        val original = previous.map { CatalogSection(id = it.id.removePrefix("library:"), name = it.name, items = it.items) }
+        val shown = recent.await().second
+        index?.let { JellyfinService.libraryDiscoverySections(original, index = it, shown = shown) } ?: emptyList()
       }
-      discoverySections = rows.map {
-        CatalogSection(id = "catalog:${it.id}", name = it.name, items = mapToLibrary(it.items, index))
-      }
-    } else if (discovered != null && index != null) {
-      discoverySections = JellyfinService.libraryDiscoverySections(discovered, index = index, shown = librarySections)
-    } else {
-      // Recheck cached matches against the refreshed index and recent rail.
-      val previous = (cached?.sections ?: emptyList()).filter { it.id.startsWith("library:") }
-      val original = previous.map { CatalogSection(id = it.id.removePrefix("library:"), name = it.name, items = it.items) }
-      discoverySections = index?.let { JellyfinService.libraryDiscoverySections(original, index = it, shown = librarySections) }
-        ?: emptyList()
     }
-    val resumeItems = resume.await() ?: cached?.continueWatching ?: emptyList()
+
+    if (onPart != null) {
+      fun <T> Deferred<T>.arrived(): T? = if (isCompleted) getCompleted() else null
+      fun showParts() {
+        val rows = recent.arrived()
+        val watched = resume.arrived()
+        // under the recent rows, so they wait for those and never push them down.
+        val below = if (rows == null) null else catalogs.arrived()
+        val pending = buildSet {
+          if (rows == null) add(HomePart.recent)
+          if (watched == null) add(HomePart.continueWatching)
+          if (below == null) add(HomePart.catalogs)
+        }
+        if (pending.isEmpty()) return
+        onPart(
+          LibraryHomeContent(
+            featured = rows?.first.orEmpty(),
+            sections = rows?.second.orEmpty() + below.orEmpty(),
+            continueWatching = watched.orEmpty(),
+            index = library.arrived(),
+            pending = pending,
+          ),
+        )
+      }
+      // the caller's thread runs these one after another. a failed part ends the whole load below.
+      for (part in listOf(recent, resume, catalogs)) launch { part.await(); showParts() }
+    }
+
+    val (featured, librarySections) = recent.await()
     LibraryHomeContent(
       featured = featured,
-      sections = librarySections + discoverySections,
-      continueWatching = resumeItems,
-      index = index,
+      sections = librarySections + catalogs.await(),
+      continueWatching = resume.await(),
+      index = library.await(),
     )
   }
   currentCoroutineContext().ensureActive()

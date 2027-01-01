@@ -111,6 +111,12 @@ struct LogoColor: Equatable {
         return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
     }
 
+    /// The contrast of two colors, as WCAG counts it.
+    static func contrast(_ one: LogoTile.RGB, _ two: LogoTile.RGB) -> Double {
+        let one = whiteContrast(one), two = whiteContrast(two)
+        return max(one, two) / min(one, two)
+    }
+
     /// The contrast of white on a color, as WCAG counts it.
     static func whiteContrast(_ color: LogoTile.RGB) -> Double {
         1.05 / (0.2126 * linear[Int(color.red)] + 0.7152 * linear[Int(color.green)] + 0.0722 * linear[Int(color.blue)] + 0.05)

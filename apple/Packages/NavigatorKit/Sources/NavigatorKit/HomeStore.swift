@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 
+/// Home's rows for the signed-in library, or public discovery while signed
+/// out. It draws the disk snapshot first, then refreshes from the network.
+/// With no snapshot, each part of Home shows as it arrives.
 @MainActor
 @Observable
 public final class HomeStore {
@@ -104,30 +107,50 @@ public final class HomeStore {
         isRefreshing = true
         error = nil
         defer { if generation == request { isRefreshing = false } }
+        // with whole rows on screen, a refresh replaces them once, when it has everything.
+        let isFirstLoad = content?.pending.isEmpty != true
         do {
-            var result = if let library {
+            let loaded = if let library {
                 try await library.loadLibraryHome(metadata: metadata, cached: content, includeNextUp: includeNextUp,
-                                                  libraryOnly: libraryOnly)
+                                                  libraryOnly: libraryOnly) { [weak self] part in
+                    guard let self, isFirstLoad, isActive, generation == request else { return }
+                    showPart(part)
+                }
             } else {
                 try await metadata.loadPublicHome()
             }
             try Task.checkCancellation()
             guard isActive, generation == request else { return }
-            // with cached rows on screen there is time to wait; on a first
-            // launch the skeleton should not hang on slow lookups.
-            await prefetchCardArtwork(result, deadline: content == nil ? .milliseconds(1500) : .seconds(4))
-            try Task.checkCancellation()
-            guard isActive, generation == request else { return }
-            let resumed = Set(result.continueWatching.filter { $0.state == .resume }.map(\.playableItem.id))
-            hiddenEpisodeIDs.removeAll { resumed.contains($0) }
-            result.continueWatching.removeAll { $0.state == .nextUp && hiddenEpisodeIDs.contains($0.playableItem.id) }
-            content = result
+            if !isFirstLoad {
+                // the old rows stay on screen meanwhile, so there is time to wait.
+                await prefetchCardArtwork(loaded, deadline: .seconds(4))
+                try Task.checkCancellation()
+                guard isActive, generation == request else { return }
+            }
+            show(loaded)
             updatedAt = .now
             await persist()
         } catch {
             guard generation == request, !Task.isCancelled else { return }
             self.error = error.localizedDescription
         }
+    }
+
+    /// Publishes an unfinished Home, unless a load that ended early already showed more of it.
+    private func showPart(_ part: LibraryHomeContent) {
+        guard content?.pending.isSuperset(of: part.pending) != false else { return }
+        show(part)
+    }
+
+    /// Publishes rows from the server, without the episodes the person took out of Continue Watching.
+    private func show(_ loaded: LibraryHomeContent) {
+        var shown = loaded
+        let resumed = Set(shown.continueWatching.filter { $0.state == .resume }.map(\.playableItem.id))
+        hiddenEpisodeIDs.removeAll { resumed.contains($0) }
+        shown.continueWatching.removeAll { $0.state == .nextUp && hiddenEpisodeIDs.contains($0.playableItem.id) }
+        content = shown
+        // titles already found, on their way or waiting are skipped. a card keeps its plain surface until its own lands.
+        Task { await prefetchCardArtwork(shown, deadline: .zero) }
     }
 
     public func removeFromContinueWatching(_ entry: ContinueWatchingEntry) async throws {
@@ -149,6 +172,22 @@ public final class HomeStore {
         await remove(entry, since: request)
     }
 
+    /// Moves the title that just stopped to the front of Continue Watching, or
+    /// takes it out once watched.
+    // the refresh after the player's last report brings the server's list.
+    public func apply(_ progress: WatchProgress) {
+        guard isActive, var row = content?.continueWatching,
+              let index = row.firstIndex(where: { $0.playableItem.id == progress.itemID }) else { return }
+        if isRefreshing {
+            // it may have read the list from before this.
+            generation += 1
+            isRefreshing = false
+        }
+        let entry = row.remove(at: index)
+        if !progress.played { row.insert(entry.stopped(at: progress), at: 0) }
+        content?.continueWatching = row
+    }
+
     private func remove(_ entry: ContinueWatchingEntry, since request: Int) async {
         // An in-flight refresh may have fetched the old resume list.
         if isRefreshing || generation != request {
@@ -156,7 +195,8 @@ public final class HomeStore {
             isRefreshing = false
         }
         content?.continueWatching.removeAll { $0.id == entry.id }
-        await persist()
+        // the first load ended above with parts still missing, so it starts over.
+        if content?.pending.isEmpty == false { await refresh() } else { await persist() }
     }
 
     /// Call when a new store replaces this one. Its cache stays, and an
@@ -180,7 +220,8 @@ public final class HomeStore {
     }
 
     private func persist() async {
-        guard let content else { return }
+        // half a home on disk would be the next launch's whole home.
+        guard let content, content.pending.isEmpty else { return }
         try? await cache.saveHomeRecord(.init(scope: scope, revision: titleRevision, updatedAt: updatedAt ?? .now,
                                               content: content, hiddenEpisodeIDs: hiddenEpisodeIDs, libraryOnly: libraryOnly))
     }

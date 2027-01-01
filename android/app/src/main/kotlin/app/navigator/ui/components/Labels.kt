@@ -6,6 +6,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
@@ -13,16 +16,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -33,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -54,7 +63,9 @@ import app.navigator.R
 import app.navigator.core.Lucide
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.textShadow
@@ -397,6 +408,27 @@ fun SectionHeader(title: String, metrics: LayoutMetrics, modifier: Modifier = Mo
     maxLines = 1,
     overflow = TextOverflow.Ellipsis,
   )
+}
+
+/**
+ * A text action at the trailing end of a section header, in muted text so it
+ * stays quieter than the header. It dims while pressed, as text actions do.
+ * [label] is what TalkBack reads.
+ */
+@Composable
+fun HeaderAction(onClick: () -> Unit, label: String, modifier: Modifier = Modifier, content: @Composable RowScope.(ink: Color) -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  Row(
+    modifier
+      .heightIn(min = ControlMetrics.minHeight)
+      .focusRing(interaction, RoundedCornerShape(Radius.medium))
+      .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+      .clearAndSetSemantics { contentDescription = label }
+      .alpha(if (pressed) Motion.pressedOpacity else 1f),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    verticalAlignment = Alignment.CenterVertically,
+  ) { content(NavigatorTheme.palette.mutedForeground) }
 }
 
 @Preview

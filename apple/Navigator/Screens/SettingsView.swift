@@ -73,6 +73,7 @@ struct SettingsView: View {
             #if os(iOS)
             if model.liveTV?.isAvailable == true {
                 ChannelLogoSettingsSection()
+                LeagueGamesSettingsSection()
                 LiveVersionSettingsSection()
             }
             #endif

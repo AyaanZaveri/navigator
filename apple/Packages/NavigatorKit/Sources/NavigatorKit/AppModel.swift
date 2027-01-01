@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -28,6 +29,11 @@ public final class AppModel {
     /// Goes up each time the player closes and its last progress report is
     /// sent, so open title pages can reload what Play continues.
     public private(set) var watchProgressRevision = 0
+    /// Where the last title stopped, set the moment its player closes and
+    /// before the server knows.
+    public private(set) var watchProgress: WatchProgress?
+    /// Goes up with every `watchProgress`, so stopping twice at one place counts twice.
+    public private(set) var watchStops = 0
 
     public let metadataSettings = MetadataSettings()
     /// Skip segment actions, online skip timings and the still watching check.
@@ -170,13 +176,30 @@ public final class AppModel {
         let session = service.session
         let listings = LiveListings(server: service, choice: channelSource)
         liveListings = listings
-        let model = LiveTVModel(source: listings, accountKey: "\(session.server.absoluteString)|\(session.userID)", defaults: defaults)
+        let account = "\(session.server.absoluteString)|\(session.userID)"
+        let index = LiveSearchIndex(source: listings, file: Self.liveSearchFile(account: account)) {
+            let network = NetworkConditions.shared
+            return network.isConstrained ? .nothing : network.isExpensive ? .metered : .free
+        }
+        let model = LiveTVModel(source: listings, accountKey: account, defaults: defaults, index: index)
+        model.prepareTennis = { TennisArtwork.shared.prepare() }
         liveTV = model
         listingsTask?.cancel()
         listingsTask = Task { [weak model] in
             for await _ in listings.changes() { await model?.relist() }
         }
-        Task { await model.checkAvailability() }
+        Task { [weak model] in
+            await model?.checkAvailability()
+            // home and the first video come first.
+            try? await Task.sleep(for: .seconds(20))
+            if model?.isAvailable == true { await model?.prepareSearch(opened: false) }
+        }
+    }
+
+    /// Where Search keeps the server's channels and guide. It loads again, so the system may remove it.
+    private static func liveSearchFile(account: String) -> URL {
+        let name = SHA256.hash(data: Data(account.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        return URL.cachesDirectory.appending(path: "Navigator/LiveSearch/\(name)")
     }
 
     public func signOut() async {
@@ -188,7 +211,7 @@ public final class AppModel {
     public func signOutReportingFailure() async throws {
         let current = service
         try keychain.delete()
-        let previousHome = homeStore
+        let previousHome = homeStore, previousLive = liveTV
         service = nil
         account = nil
         liveTV = nil
@@ -198,7 +221,16 @@ public final class AppModel {
         homeState = .idle
         phase = .signedOut
         await previousHome.clear()
+        await previousLive?.close()
         await current?.signOut()
+    }
+
+    /// Call as the player closes, so Continue Watching and open title pages
+    /// show where it stopped at once.
+    public func playbackStopped(_ progress: WatchProgress) {
+        homeStore.apply(progress)
+        watchStops += 1
+        watchProgress = progress
     }
 
     /// Call after the player's final progress report reaches the server.

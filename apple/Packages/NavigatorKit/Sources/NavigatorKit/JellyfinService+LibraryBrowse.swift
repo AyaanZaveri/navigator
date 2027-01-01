@@ -130,6 +130,22 @@ extension JellyfinService: LibraryBrowseSource {
         return LibraryFilterOptions(genres: filters.genres ?? [], years: filters.years ?? [], officialRatings: filters.officialRatings ?? [])
     }
 
+    public func savedLibraryViews() async -> [LibraryView]? {
+        await StartupCache.shared.libraryViews(scope: .init(session: session))
+    }
+
+    public func saveLibraryViews(_ views: [LibraryView]) async {
+        try? await StartupCache.shared.saveLibraryViews(views, scope: .init(session: session))
+    }
+
+    public func savedLibraryPage(_ query: LibraryQuery) async -> LibraryPage? {
+        await StartupCache.shared.libraryPage(query, scope: .init(session: session))
+    }
+
+    public func saveLibraryPage(_ page: LibraryPage, for query: LibraryQuery) async {
+        try? await StartupCache.shared.saveLibraryPage(page, for: query, scope: .init(session: session))
+    }
+
     public func libraryServerVersion() async throws -> String? {
         try await client.send(Paths.getPublicSystemInfo).value.version
     }

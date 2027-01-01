@@ -179,6 +179,22 @@ class AppRouter(val playback: PlaybackController = PlaybackController()) : ViewM
     _stacks.update { it + (tab to it[tab].orEmpty() + RoutePush(route, zoomSourceID, artwork)) }
   }
 
+  private val _liveSearch = MutableStateFlow<String?>(null)
+
+  /** A search for live TV that another page hands to Search. */
+  val liveSearch: StateFlow<String?> = _liveSearch.asStateFlow()
+
+  /** Opens Search with [term] in its Live TV filter. */
+  fun searchLive(term: String) {
+    _liveSearch.value = term
+    popToRoot(AppTab.search)
+    select(AppTab.search)
+  }
+
+  fun tookLiveSearch() {
+    _liveSearch.value = null
+  }
+
   /** Pops the top page of the selected tab. Returns false at the root. */
   fun pop(): Boolean {
     val tab = _tab.value

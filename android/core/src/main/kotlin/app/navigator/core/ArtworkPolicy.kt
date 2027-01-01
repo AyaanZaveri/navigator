@@ -169,6 +169,19 @@ public object ArtworkURL {
   }
 
   /**
+   * The copy of a TMDB original that a download keeps: the smallest size at
+   * least [width] wide. A server that redirects its images ignores the width
+   * it was asked for, and an original can be several megabytes.
+   */
+  internal fun saved(url: String, width: Int): String {
+    val original = "https://image.tmdb.org/t/p/original/"
+    // tmdb keeps an svg logo only as the original.
+    if (!url.startsWith(original) || url.endsWith(".svg", ignoreCase = true)) return url
+    val size = listOf(500, 780, 1280).firstOrNull { it >= width } ?: return url
+    return "https://image.tmdb.org/t/p/w$size/" + url.removePrefix(original)
+  }
+
+  /**
    * A TMDB logo at 500 pixels wide for a poster card, in place of the
    * original, which is often thousands of pixels wide. Cards keep many
    * logos decoded in memory, so each must stay small.

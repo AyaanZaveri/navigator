@@ -5,8 +5,8 @@ import java.util.Locale
 // parity: browse.live-versions
 /**
  * Which channel a provider's name means, so that copies of one channel
- * find each other: "CA: CP 24" and "CA | Cable Pulse 24 (CP24) [HD]" are
- * both CP24 of Canada.
+ * find each other: "CA: MP 31" and "CA | Maple Pulse 31 (MP31) [HD]" are
+ * both MP31 of Canada.
  *
  * A wrong match hides a channel, and a missed one only leaves two rows, so
  * every word that is not surely a note about the picture counts.
@@ -85,7 +85,7 @@ public data class ChannelIdentity private constructor(
     /** The name's own words, without notes. */
     val words = mutableListOf<String>()
 
-    /** What sets the feed apart from the channel it is named after: "NBA" in "NBA: ESPN (GAMES ONLY)". */
+    /** What sets the feed apart from the channel it is named after: "NBA" in "NBA: VORN (MATCH FEED)". */
     private var extras = mutableListOf<String>()
     private var isWest = false
     private var initials: String? = null
@@ -99,7 +99,7 @@ public data class ChannelIdentity private constructor(
       val parts = mutableListOf<String>()
       for (raw in text.split('|')) {
         val part = raw.trim { isSpace(it) }
-        // "UK: EDEN | VIP" and "4K| RELAX" have a part that is only a note.
+        // "UK: KELP | VIP" and "4K| MELLOW" have a part that is only a note.
         if (part.isNotEmpty() && !takesNote(part)) parts += part
       }
       var body = parts.lastOrNull()
@@ -108,12 +108,12 @@ public data class ChannelIdentity private constructor(
         if (parts.size > 1) {
           val tag = parts[0]
           if (tag in states && group?.let { countryOfGroup(it) } == "us") {
-            // "LA | LAFAYETTE | ABC 3 KATC" is not from Laos.
+            // "LA | LAKEVIEW | ABC 3 KQTZ" is not from Laos.
             country = "us"
           } else {
             val known = country(tag)
             if (known != null) {
-              // "TF| CUATRO" is in "ES| TELEFONICA".
+              // "TF| KELPO" is in "ES| VERANO".
               country = groupCountry ?: known
             } else {
               if (!takesCountry(tag) && groupCountry == null) extras.add(tag)
@@ -137,9 +137,9 @@ public data class ChannelIdentity private constructor(
               country = groupCountry ?: known
               body = rest
             } else {
-              // "US-S: FOX SPORTS 1" is in one list, "US: FS1" in the next.
+              // "US-S: OVAL SPORTS 1" is in one list, "US: OVAL SPORTS 1" in the next.
               if (!takesNote(head) && !takesCountry(head)) extras.add(head)
-              // "SKY PL: SKY SPORTS F1" in "UK| SPORTS" is not from Poland.
+              // "OVAL PL: OVAL SPORTS 4" in "UK| SPORTS UHD" is not from Poland.
               country = groupCountry ?: country
               body = rest
             }
@@ -150,8 +150,8 @@ public data class ChannelIdentity private constructor(
           val known = first?.let { country(it) }
           if (first != null && known != null && first.all { it.isUpperCase() }) {
             val rest = body.substring(space).trimStart(' ')
-            // "GR MAD" is in the group "GREEK", and "FR (STV) ADN" is clear on its own. "IT CROWD" is neither.
-            // "CW (KBCW) San Francisco" is a station, and not from Curaçao.
+            // "GR MIX" is in the group "GREEK", and "FR (STV) KELP" is clear on its own. "IT CROWD" is neither.
+            // "CW (KQZW) Harbor City" is a station, and not from Curaçao.
             if (stationSign(body) == null && (rest.startsWith("(") || group?.let { countryOfGroup(it) } == known)) {
               country = known
               body = rest
@@ -164,12 +164,12 @@ public data class ChannelIdentity private constructor(
       }
     }
 
-    /** Reads a longer tag that has its country inside: "US-S", "4K-UK" or "MX-VIX". */
+    /** Reads a longer tag that has its country inside: "US-S", "4K-UK" or "MX-QIX". */
     private fun takesCountry(tag: String): Boolean {
       val inside = ChannelName.countryInside(tag) ?: return false
       country = inside
       for (word in tag.split('-')) quality = quality.read(word)
-      // "SP-US" and "ES-C" say no more than the country does. "MX-VIX" is a service.
+      // "SP-US" and "ES-C" say no more than the country does. "MX-QIX" is a service.
       val rest = splitCharacters(tag) { !isLetter(it) }
         .filter { ChannelName.country(it) == null && characterCount(it) > 2 && it.lowercase(Locale.ROOT) !in packages }
       if (rest.isNotEmpty()) extras.add(tag)
@@ -195,7 +195,7 @@ public data class ChannelIdentity private constructor(
       // "006" is a feed of something the name does not say.
       if (base.length <= 1 || base.none { it.isLetter() }) return null
       val extra = extras.map { ChannelLogoCatalog.key(it) }
-        // "Chicago Sports Network (CHSN)" says its name twice.
+        // "Chicago Sports Network [CHSN]" says its name twice.
         .filter { it.isNotEmpty() && base(it, place) != base }.joinToString("") { "+$it" }
       return "$place/$base${if (isWest) "-west" else ""}$extra"
     }
@@ -209,7 +209,7 @@ public data class ChannelIdentity private constructor(
 
     // most lists without country tags are north american, and a list from
     // elsewhere tags none of its channels. so "ESPN" is the one of the us,
-    // but only canada has a "TSN 1".
+    // but only canada has a "TSN".
     /**
      * The country of a name that does not say its own. The whole name
      * counts too: "Disney" alone is a channel of Russia.
@@ -221,7 +221,7 @@ public data class ChannelIdentity private constructor(
       for (country in if (isLocal) listOf(region, "us") else listOf("us", region)) {
         if (country != null && found.any { country in it }) return country
       }
-      // "Alice" the series is not Alice of Italy, but "TSN 1" is a channel. canada's is
+      // "Alice" the series is not Alice of Italy, but "TSN" is a channel. canada's is
       // the likely one, and not malta's.
       if (!ChannelName.isRare(words)) return "us"
       val near = listOfNotNull(region, "us").flatMap { ChannelLogoCatalog.near(it) }
@@ -257,7 +257,7 @@ public data class ChannelIdentity private constructor(
         // the show is named after the word.
         if (ChannelQuality.isNote(word) && words.lastOrNull()?.lowercase(Locale.ROOT) != "wwe") quality = quality.read(word) else words += word
       }
-      // "ESPN -" once its note is gone.
+      // "VORN -" once its note is gone.
       while (words.isNotEmpty() && ChannelLogoCatalog.key(words.last()).isEmpty()) words.removeLast()
       val isAmerican = country in americas
       // "Sportsnet East" and "Bally Sports West" are channels of their own.
@@ -276,13 +276,13 @@ public data class ChannelIdentity private constructor(
         val key = ChannelLogoCatalog.key(item)
         val noteWords = item.split(' ', '/').filter { it.isNotEmpty() }
         if (key.isEmpty() || key == whole || key == station?.sign) continue
-        // "Ipswich Town (2)" is one more feed of the same game, and "(S)" is a provider's mark.
+        // "Leeds United (2)" is one more feed of the same game, and "(S)" is a provider's mark.
         if (key.length == 1 && words.isNotEmpty()) {
-          // west where there are coasts, and Wales in "BBC One (W)".
+          // west where there are coasts, and Wales in "QUV One (W)".
           if (key == "w") if (hasCoasts) isWest = true else extras.add(item)
           continue
         }
-        // one list marks its canadian channels with their owner: "CA: (GLB) ABC SPARK".
+        // one list marks its canadian channels with their owner: "CA: (GLB) PINE SPARK".
         if (marks[country]?.contains(key) == true) continue
         if (key.length > 2 && key == short) {
           initials = key
@@ -304,7 +304,7 @@ public data class ChannelIdentity private constructor(
       }
     }
 
-    /** "AK | FAIRBANKS | ABC - KATN" and "ABC (KATN) Fairbanks AK" are one station. */
+    /** "AK | NORTHPORT | ABC - KQZN" and "ABC (KQZN) Northport AK" are one station. */
     private fun readStation(body: String, parts: List<String>) {
       val found = stationSign(body) ?: return
       station = Station(found.sign.lowercase(Locale.ROOT), found.sub.lowercase(Locale.ROOT), body)
@@ -332,7 +332,7 @@ public data class ChannelIdentity private constructor(
     private fun stationSign(body: String): Sign? {
       // a sign alone is not enough: "KIDS" and "WWE" look like one.
       val first = body.takeWhile { it.isLetter() }.lowercase(Locale.ROOT)
-      // "ABC - KATN", "ABC (KATN)", "ABC KATN" and "ABC 3 KATN".
+      // "ABC - KQZN", "ABC (KQZN)", "ABC KQZN" and "ABC 3 KQZN".
       if (!(first in networks || first.startsWith("my"))) return null
       val match = signPattern.find(body) ?: return null
       val sign = match.groupValues[1]
@@ -349,11 +349,11 @@ public data class ChannelIdentity private constructor(
       return if (code.length == 3 || code == "uk" || LiveGroupIcon.isCountry(code)) code else null
     }
 
-    /** The code a group's name starts with: "ES| TELEFONICA". */
+    /** The code a group's name starts with: "ES| VERANO". */
     private fun groupCode(group: String): String? {
       val bar = group.indexOf('|')
       if (bar < 0) return null
-      // one provider's "IR| IRELAND" is not Iran.
+      // one provider's "IR| IRELAND UHD" is not Iran.
       val code = country(group.substring(0, bar))
       return if (code == "ir" && group.contains("ireland", ignoreCase = true)) "ie" else code
     }
@@ -376,7 +376,7 @@ public data class ChannelIdentity private constructor(
       /** The part of a name that every list writes. */
       private fun base(whole: String, country: String): String {
         var name = whole
-        // "CA | NBA TV Canada" says where it is twice.
+        // "CA | PINE TV Canada" says where it is twice.
         val own = ownNames[country]
         if (own != null && name.endsWith(own) && name.length >= own.length + 2 && name != "radiocanada") name = name.dropLast(own.length)
         return usual(core(name), country)
@@ -422,7 +422,7 @@ public data class ChannelIdentity private constructor(
         "abc", "cbs", "nbc", "fox", "cw", "pbs", "ion", "mynetworktv", "mytv", "independent", "ind", "telemundo", "univision", "unimas",
       )
 
-      // swift's \b after the sign breaks words the unicode way, so "KATN.TV" is one word.
+      // swift's \b after the sign breaks words the unicode way, so "KQZN.TV" is one word.
       private const val afterLetter = "(?![\\p{L}\\p{M}\\p{Nd}_]|[.':’·](?=\\p{L}))"
       private const val afterDigit = "(?![\\p{L}\\p{M}\\p{Nd}_]|[.,;'’](?=\\p{Nd}))"
       private val signPattern = Regex(
@@ -450,7 +450,7 @@ public data class ChannelIdentity private constructor(
         return false
       }
 
-      /** Two ways to start a name: "CITY TV TORONTO" is City Toronto, and "NBCSN Boston" is NBC Sports Boston. */
+      /** Two ways to start a name: "CITY TV MAPLE BAY" is City Toronto, and "NBCSN Harbor City" is NBC Sports Harbor City. */
       val starts: Map<String, List<Pair<String, String>>> = mapOf(
         "ca" to listOf(
           "iciradiocanadatele" to "icitele", "citynews247" to "citynews", "citytv" to "city", "ctvtwo" to "ctv2",
@@ -650,7 +650,7 @@ public data class ChannelQuality(
   internal fun read(word: String): ChannelQuality {
     var next = size
     for (part in plain(word).split('/')) {
-      // "TVN HD 4K" is the better of the two.
+      // "VORN HD 4K" is the better of the two.
       val found = sizes[part] ?: continue
       next = if (next == null || found > next) found else next
     }

@@ -117,6 +117,8 @@ struct LiveGuide: View {
     let refresh: () async -> Void
     let watch: (LiveChannel, [LiveChannel]) -> Void
     let showInfo: (LiveProgramInfo) -> Void
+    /// Opens what a search found for later.
+    let showLater: () -> Void
 
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
@@ -141,25 +143,32 @@ struct LiveGuide: View {
         // Resolve each logo once, before the two scroll views build their columns.
         let places = places(total: total)
         ScrollView {
-            HStack(alignment: .top, spacing: -LiveGuideLayout.tuck) {
-                // the logos lie over the programs, which slide under them.
-                channels(places, total: total).zIndex(1)
-                ScrollView(.horizontal) {
-                    programs(places, total: total)
+            VStack(alignment: .leading, spacing: Spacing.l) {
+                HStack(alignment: .top, spacing: -LiveGuideLayout.tuck) {
+                    // the logos lie over the programs, which slide under them.
+                    channels(places, total: total).zIndex(1)
+                    ScrollView(.horizontal) {
+                        programs(places, total: total)
+                    }
+                    .scrollPosition($sideways)
+                    .scrollIndicators(.hidden)
+                    .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.x) } action: { _, x in
+                        if scroll.move(to: x, slot: layout.x(LiveGuideTimeline.slot)) { haptics.play(.guideTime) }
+                    }
+                    // a tick for each half hour that passes the logos, and on
+                    // through a fling until it stops, as a picker wheel does.
+                    .onScrollPhaseChange { _, phase in
+                        scroll.follow(phase)
+                        if phase == .interacting { haptics.prepare(.guideTime) }
+                    }
+                    .onScrollGeometryChange(for: CGRect.self) { $0.bounds } action: { _, bounds in
+                        scroll.updateWindows(x: bounds.minX, width: bounds.width, slot: layout.x(LiveGuideTimeline.slot))
+                    }
                 }
-                .scrollPosition($sideways)
-                .scrollIndicators(.hidden)
-                .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentOffset.x) } action: { _, x in
-                    if scroll.move(to: x, slot: layout.x(LiveGuideTimeline.slot)) { haptics.play(.guideTime) }
-                }
-                // a tick for each half hour that passes the logos, and on
-                // through a fling until it stops, as a picker wheel does.
-                .onScrollPhaseChange { _, phase in
-                    scroll.follow(phase)
-                    if phase == .interacting { haptics.prepare(.guideTime) }
-                }
-                .onScrollGeometryChange(for: CGRect.self) { $0.bounds } action: { _, bounds in
-                    scroll.updateWindows(x: bounds.minX, width: bounds.width, slot: layout.x(LiveGuideTimeline.slot))
+                if store.hasLater {
+                    Button("Show later programs", action: showLater)
+                        .navigatorButton(.secondary)
+                        .accessibilityIdentifier("live-show-later")
                 }
             }
             .padding(.leading, layout.gutter)
@@ -194,6 +203,11 @@ struct LiveGuide: View {
                 withAnimation(reduceMotion ? nil : Motion.easeOut(0.35)) { sideways.scrollTo(x: 0) }
             }
         })
+        .onAppear {
+            // a search that fits only tonight's program opens the guide there. "Now" is the way back.
+            if let time = store.opensAt, time > start { sideways.scrollTo(x: layout.x(time.timeIntervalSince(start))) }
+            for row in rows { if let channel = store.channel(at: row) { logos[row % max(1, rows.count)].refresh(channel, source: settings.channelLogoSource) } }
+        }
         .onChange(of: store.total, initial: true) { load() }
         .onChange(of: settings.channelLogoSource, initial: true) { prepareLogos(up: false, visible: true) }
         // the first channels after a jump arrive when no row has moved.
@@ -483,7 +497,7 @@ private struct LiveGuideChannel: View, Equatable {
             }
             .cardButton()
             .liveChannelMenu(channel, lineup: { store.lineup(around: index) })
-            .accessibilityLabel([channel.name, channel.number.map { "channel \($0)" }, channel.hasFavorite ? "favorite" : nil]
+            .accessibilityLabel([store.title(of: channel), channel.number.map { "channel \($0)" }, channel.hasFavorite ? "favorite" : nil]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint("Watch channel")
             .accessibilityIdentifier("live-channel-\(channel.id)")
@@ -583,7 +597,7 @@ private struct LiveGuideRow: View, Equatable {
         let end = start.addingTimeInterval(LiveGuideTimeline.length)
         let blocks = channel.map { store.blocks(for: $0, from: start, to: end) }
             ?? LiveGuideTimeline.blocks(channelID: "", programs: [], loaded: [], from: start, to: end)
-        LiveGuideStrip(row: self, blocks: blocks, capacity: capacity(for: blocks), nameEnd: layout.nameEnd(channel?.name ?? "") + Spacing.s)
+        LiveGuideStrip(row: self, blocks: blocks, capacity: capacity(for: blocks), nameEnd: layout.nameEnd(channel.map(store.title) ?? "") + Spacing.s)
     }
 
     /// The largest number of events in any one window. Reuse a button for
@@ -632,7 +646,8 @@ private struct LiveGuideStrip: View {
         // resize the new window can arrive before the row updates its capacity.
         let size = max(capacity, visible.count)
         let places = visible.map { Place(id: $0 % size, index: $0) }.sorted { $0.id < $1.id }
-        let waits = visible.first { blocks[$0].content == .loading }.map { Wait(row: row.index, block: blocks[$0]) }
+        // what is on is known before the rest. a gap that is over by now must not hide it.
+        let waits = visible.first { blocks[$0].content == .loading && blocks[$0].end > row.now }.map { Wait(row: row.index, block: blocks[$0]) }
         let shown = waited?.row == row.index ? waited : waits
         // At most one spare slot precedes the screen. Only events within reach of the pinned name
         // before the next slot boundary need to follow the scroll position.
@@ -645,7 +660,7 @@ private struct LiveGuideStrip: View {
             }
             ForEach(places) { place in
                 let block = blocks[place.index]
-                if block.content != .loading {
+                if block.content != .loading || block.end <= row.now {
                     event(block, reach: reach)
                         .opacity(shown.map { $0.block.start <= block.start } == true ? 0 : 1)
                 }
@@ -733,7 +748,7 @@ private struct LiveGuideEvent: View, Equatable {
             }
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 HStack(spacing: Spacing.s) {
-                    Text(channel.name).navigatorFont(LiveGuideLayout.nameRole)
+                    Text(row.store.title(of: channel)).navigatorFont(LiveGuideLayout.nameRole)
                     if let program = block.program { Text(LiveTime.clock(program.start)).navigatorFont(.cardSubtitle).monospacedDigit().fixedSize() }
                 }
                 .foregroundStyle(LiveGuideName.ink)
@@ -768,7 +783,8 @@ private struct LiveGuideEvent: View, Equatable {
     /// `width` is the program's time; `lead` is the part under the logo before it.
     private func label(_ block: LiveGuideBlock, channel: LiveChannel?, width: CGFloat, lead: CGFloat, x: CGFloat) -> some View {
         // without a program nothing says that the channel is on, so its cell is a quiet one.
-        let isOn = isOn(block) && block.program != nil
+        // one that the viewer looks for is as strong as what is on.
+        let isOn = block.program.map { isOn(block) || row.store.isMatch($0) } ?? false
         let colors = colors(isOn: isOn), aired = aired(block, width: width, lead: lead)
         // what the end of a title fades into.
         let end = aired < lead + width ? colors.rest : colors.aired
@@ -798,7 +814,7 @@ private struct LiveGuideEvent: View, Equatable {
         .overlay(alignment: .leading) {
             if follows {
                 // Each button clips and scales its own slice of the pinned name.
-                LiveGuideName(name: channel?.name, index: index, layout: layout, isHere: showsName)
+                LiveGuideName(name: channel.map(row.store.title), index: index, layout: layout, isHere: showsName)
                     .equatable()
                     .visualEffect { [x] content, proxy in
                         // A later cell starts past the name, so its offset can be negative.
@@ -876,8 +892,9 @@ private struct LiveGuideEvent: View, Equatable {
     }
 
     private func spoken(_ block: LiveGuideBlock, channel: LiveChannel, airing: Bool) -> String {
-        guard let program = block.program else { return block.content == .loading ? channel.name : "\(channel.name), no schedule" }
-        return "\(program.name), \(channel.name), \(airing ? "on now, " : "")\(LiveTime.day(program.start)) \(LiveTime.range(program))"
+        let name = row.store.title(of: channel)
+        guard let program = block.program else { return block.content == .loading ? name : "\(name), no schedule" }
+        return "\(program.name), \(name), \(airing ? "on now, " : "")\(LiveTime.day(program.start)) \(LiveTime.range(program))"
     }
 }
 #endif

@@ -16,8 +16,8 @@ data class MenuRect(val x: Float, val y: Float, val width: Float, val height: Fl
 /** Safe-area insets in dp. */
 data class MenuInsets(val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f)
 
-/** The anchored menu's two sizes: standard for headings and rows, compact for small circular triggers. */
-enum class AnchoredMenuVariant { Standard, Compact }
+/** Wide pickers align to the trailing edge. Compact menus center on small circular triggers. */
+enum class AnchoredMenuVariant { Standard, Compact, Wide }
 
 /** Where an anchored menu sits, from [AnchoredMenuGeometry.layout]. */
 data class AnchoredMenuLayout(
@@ -44,9 +44,11 @@ object AnchoredMenuGeometry {
   /** 4dp between the trigger and the menu. */
   const val GAP: Float = 4f
 
-  /** Expo's android base and largest widths; compact is the player's speed menu. */
-  private fun widths(variant: AnchoredMenuVariant): Pair<Float, Float> =
-    if (variant == AnchoredMenuVariant.Compact) 144f to 240f else 240f to 320f
+  private fun widths(variant: AnchoredMenuVariant): Pair<Float, Float> = when (variant) {
+    AnchoredMenuVariant.Standard -> 240f to 320f
+    AnchoredMenuVariant.Compact -> 144f to 240f
+    AnchoredMenuVariant.Wide -> 300f to 360f
+  }
 
   /** 48dp rows that grow with system text size. */
   fun rowHeight(fontScale: Float): Float = max(48f, ceil(22f * fontScale + 16f))
@@ -103,7 +105,7 @@ object AnchoredMenuGeometry {
     val naturalTop = if (opensBelow) belowStart else aboveEnd - menuHeight
     val leading = when {
       compact -> anchor.x + (anchor.width - menuWidth) / 2
-      rtl -> anchor.x + anchor.width - menuWidth
+      rtl != (variant == AnchoredMenuVariant.Wide) -> anchor.x + anchor.width - menuWidth
       else -> anchor.x
     }
     val left = max(leftEdge, min(leading, rightEdge - menuWidth))

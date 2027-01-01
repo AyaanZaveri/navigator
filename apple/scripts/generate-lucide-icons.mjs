@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Generates Navigator's Lucide icon data for the native Apple app.
 //
-// It takes each icon's SVG elements from lucide-react-native at the version
-// in LUCIDE_VERSION, and writes them as Swift to NavigatorKit. The SwiftUI view `LucideIcon` strokes
+// It combines the pinned lucide-react-native package with additional paths
+// listed below and writes them as Swift to NavigatorKit. The SwiftUI view `LucideIcon` strokes
 // them at any size and stroke width. It also copies Lucide's ISC license
 // next to the other bundled licenses.
 //
@@ -46,6 +46,8 @@ const EXTRA_ICONS = [
   'ArrowUp',
   // The Request pill's states on the title page.
   'CircleSlash', 'Clock', 'Plus',
+  // The Ashes urn and mixed martial arts in Sports.
+  'Amphora', 'HandFist',
   // Live TV's channel groups (NavigatorKit `LiveGroupIcon`).
   'Church', 'Crown', 'Globe', 'LayoutGrid', 'List', 'RadioTower', 'Repeat', 'Ticket', 'TreePine',
 ];
@@ -60,6 +62,92 @@ const LAB_ICONS = {
       ['path', { d: 'M15 14h2a2 2 0 0 0 2-2V6' }],
       ['path', { d: 'M9 22V5a3 3 0 1 1 6 0v17' }],
       ['path', { d: 'M7 22h10' }],
+    ],
+  },
+  // @lucide/lab 0.25.0, icon-nodes.json.
+  CricketWicket: {
+    node: [
+      ['path', { d: 'm6 2 4 2' }],
+      ['path', { d: 'm14 3 4-1' }],
+      ['circle', { cx: 12, cy: 13, r: 2 }],
+      ['path', { d: 'M6 7v15' }],
+      ['path', { d: 'm13 7-.3 4.1' }],
+      ['path', { d: 'M12.5 14.9 12 22' }],
+      ['path', { d: 'M18 7v15' }],
+    ],
+  },
+  TennisRacket: {
+    node: [
+      ['path', { d: 'M10.7 4.7c3-3 7.4-3.6 9.8-1.2s1.8 6.8-1.2 9.8a9.5 9.5 0 0 1-4.3 2.5c-2.1.5-4.1.1-5.5-1.3S7.7 11.1 8.2 9a9.5 9.5 0 0 1 2.5-4.3' }],
+      ['path', { d: 'M8.2 9 6 18l9-2.2' }],
+      ['path', { d: 'm2 22 4-4' }],
+      ['circle', { cx: 20, cy: 20, r: 2 }],
+    ],
+  },
+  GoalNet: {
+    node: [
+      ['path', { d: 'M2 20V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14' }],
+      ['path', { d: 'M8 8v12' }],
+      ['path', { d: 'M12 8v12' }],
+      ['path', { d: 'M16 8v12' }],
+      ['path', { d: 'M6 10h12' }],
+      ['path', { d: 'M6 14h12' }],
+      ['path', { d: 'M6 18h12' }],
+    ],
+  },
+};
+
+// These sports were added after the app's pinned Lucide version.
+// Copied from lucide 1.98.0, dist/esm/icons/<name>.mjs (same ISC license).
+const SPORT_ICONS = {
+  Baseball: {
+    node: [
+      ['circle', { cx: 12, cy: 12, r: 10 }],
+      ['path', { d: 'M2 12A10 10 0 0 0 12 2' }],
+      ['path', { d: 'M22 12a10 10 0 0 0-10 10' }],
+      ['path', { d: 'm11.5 8.5-2-2' }],
+      ['path', { d: 'm14.5 17.5-2-2' }],
+      ['path', { d: 'm17.5 14.5-2-2' }],
+      ['path', { d: 'm8.5 11.5-2-2' }],
+    ],
+  },
+  Basketball: {
+    node: [
+      ['path', { d: 'M19 4.9 5 19.1' }],
+      ['path', { d: 'M2 12A10 10 0 0 0 12 2' }],
+      ['path', { d: 'M22 12a10 10 0 0 0-10 10' }],
+      ['path', { d: 'm5 4.9 14 14.2' }],
+      ['circle', { cx: 12, cy: 12, r: 10 }],
+    ],
+  },
+  BoxingGlove: {
+    node: [
+      ['path', { d: 'M12 17h3' }],
+      ['path', { d: 'M5 7a2 2 0 0 0-2 2v2.5a5.5 5.5 0 0 0 4.1 5.32c.501.132.9.554.9 1.072V20a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2a1 1 0 0 1 .293-.707C20.293 16.293 21 14 21 12V7a5 5 0 0 0-5-5h-4a5 5 0 0 0-5 5z' }],
+      ['path', { d: 'M7 7v4' }],
+    ],
+  },
+  Football: {
+    node: [
+      ['path', { d: 'm12 7.055-4.703 3.417-2.905-.944' }],
+      ['path', { d: 'm15.651 21.312 1.051-2.84-1.795-2.471 1.797-5.53L12 7.056V4' }],
+      ['path', { d: 'm16.702 18.472 3.026-.122' }],
+      ['path', { d: 'm16.704 10.472 2.905-.944.819-2.915' }],
+      ['path', { d: 'm19.609 9.528 2.376 1.877' }],
+      ['path', { d: 'm3.573 6.612.819 2.916-2.376 1.877' }],
+      ['path', { d: 'M7.297 10.472 9.094 16h5.813' }],
+      ['path', { d: 'm8.35 21.312-1.052-2.84-3.026-.122' }],
+      ['path', { d: 'm9.094 16-1.796 2.472' }],
+      ['path', { d: 'M9.48 2.32 12 4l2.52-1.68' }],
+      ['circle', { cx: 12, cy: 12, r: 10 }],
+    ],
+  },
+  FootballHelmet: {
+    node: [
+      ['path', { d: 'M11 13a3 3 0 0 1 3-3h6.577c.632 0 1.107-.582.906-1.181A10 10 0 1 0 4.797 18.936 3.63 3.63 0 0 0 11 16.368z' }],
+      ['path', { d: 'M11 14h9a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2 5 5 0 0 1-5-5v-3' }],
+      ['path', { d: 'M22 18H10.7' }],
+      ['path', { d: 'M7 14h.01' }],
     ],
   },
 };
@@ -119,7 +207,8 @@ const lucideDir = path.resolve(lucideArg);
 const installed = JSON.parse(fs.readFileSync(path.join(lucideDir, 'package.json'), 'utf8')).version;
 if (installed !== LUCIDE_VERSION) fail(`${lucideDir} is lucide-react-native ${installed}; Navigator pins ${LUCIDE_VERSION}.`);
 
-const names = new Set([...EXPO_ICONS, ...EXTRA_ICONS]);
+const SPORT_HEADINGS = ['HockeyStick', 'RugbyBall', 'Volleyball'];
+const names = new Set([...EXPO_ICONS, ...EXTRA_ICONS, ...SPORT_HEADINGS]);
 
 const iconsDir = path.join(lucideDir, 'dist/esm/icons');
 
@@ -191,6 +280,9 @@ for (const name of [...names].sort()) {
   const data = iconData(file);
   icons.push({ name, swift: caseName(name), raw: kebab(name), lucide: data.name, node: data.node, strokeWidth: 2 });
 }
+for (const [name, sport] of Object.entries(SPORT_ICONS)) {
+  icons.push({ name, swift: caseName(name), raw: kebab(name), lucide: kebab(name), node: sport.node, strokeWidth: 2 });
+}
 for (const [name, lab] of Object.entries(LAB_ICONS)) {
   icons.push({ name, swift: caseName(name), raw: `lab-${kebab(name)}`, lucide: null, lab: kebab(name), node: lab.node, strokeWidth: 2 });
 }
@@ -209,8 +301,9 @@ lines.push('/// uses, Lucide Lab icons, and Navigator glyphs drawn on the Lucide
 lines.push('/// Draw them with the app\'s `LucideIcon` view.');
 lines.push('public enum Lucide: String, CaseIterable, Sendable {');
 for (const icon of icons) {
-  const doc = icon.lucide
-    ? `Lucide \`${icon.lucide}\` (\`${icon.name}\` in ${EXTRA_ICONS.includes(icon.name) ? 'the Apple app only' : 'mobile'}).`
+  const doc = SPORT_ICONS[icon.name] ? `Lucide 1.98.0 \`${icon.raw}\`.`
+    : SPORT_HEADINGS.includes(icon.name) ? `Lucide \`${icon.lucide}\`.`
+    : icon.lucide ? `Lucide \`${icon.lucide}\` (\`${icon.name}\` in ${EXTRA_ICONS.includes(icon.name) ? 'the Apple app only' : 'mobile'}).`
     : icon.lab ? `Lucide Lab \`${icon.lab}\`.` : `Navigator glyph from \`${icon.source}\`.`;
   lines.push(`    /// ${doc}`);
   lines.push(`    case ${icon.swift} = ${swiftString(icon.raw)}`);

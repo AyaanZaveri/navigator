@@ -60,6 +60,9 @@ object ControlMetrics {
   /** The hero dot rail keeps a 44dp touch height. */
   val railHeight: Dp = 44.dp
 
+  /** A search field, and what stands beside it. */
+  val fieldHeight: Dp = 52.dp
+
   /** View keeps at least this width. */
   val pillMinWidth: Dp = 128.dp
 

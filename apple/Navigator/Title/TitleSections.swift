@@ -38,6 +38,11 @@ struct TitleActions: View {
     /// library" for a missing title. A library show asks for more seasons
     /// from the episode rail's season header instead. Nil leaves the row alone.
     var request: AnyView?
+    /// Takes Play's place while there is nothing to play: the Download pill
+    /// of a downloaded title whose first file is still on its way.
+    var inPlaceOfPlay: AnyView?
+    /// What VoiceOver says Play does, when it is not the default version.
+    var playHint: String?
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.colorScheme) private var colorScheme
@@ -64,6 +69,8 @@ struct TitleActions: View {
                     if missing {
                         // with seerr connected, the request pill takes the place of the note that the title is missing
                         if let request { request } else { notInLibrary }
+                    } else if let inPlaceOfPlay {
+                        inPlaceOfPlay
                     } else {
                         playButton
                         chooserButton
@@ -156,7 +163,8 @@ struct TitleActions: View {
             .disabled(!canPlay)
             .accessibilityLabel(([detail.map { "\(verb) \($0)" } ?? verb] + [progress?.left.spoken].compactMap { $0 }).joined(separator: ", "))
             .accessibilityValue(isLoading ? "Loading" : "")
-            .accessibilityHint(canPlay ? (chooseStream == nil ? "Find streams" : "Plays the default version") : "No episode is available to select")
+            .accessibilityHint(canPlay ? playHint ?? (chooseStream == nil ? "Find streams" : "Plays the default version")
+                                       : "No episode is available to select")
             .accessibilityIdentifier("title-play")
     }
 
@@ -382,6 +390,8 @@ struct TitleCredits: View {
 struct CastRail: View {
     let people: [TitlePerson]
     let metrics: LayoutMetrics
+    /// Photos kept with a download, by person ID. They need no server.
+    var savedPhotos: [String: URL] = [:]
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -395,7 +405,7 @@ struct CastRail: View {
                 .padding(.horizontal, metrics.gutter)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: layout.itemGap) {
-                    ForEach(people) { CastCell(person: $0, layout: layout) }
+                    ForEach(people) { CastCell(person: $0, layout: layout, savedPhoto: savedPhotos[$0.id]) }
                 }
                 .scrollTargetLayout()
             }
@@ -412,6 +422,7 @@ struct CastRail: View {
 struct CastCell: View {
     let person: TitlePerson
     let layout: CastRailLayout
+    var savedPhoto: URL?
 
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var displayScale
@@ -464,7 +475,7 @@ struct CastCell: View {
             .frame(width: layout.avatarSize, height: layout.avatarSize)
     }
 
-    private var imageURL: URL? { Self.imageURL(person, layout: layout, app: model, scale: displayScale) }
+    private var imageURL: URL? { savedPhoto ?? Self.imageURL(person, layout: layout, app: model, scale: displayScale) }
 
     /// The photo a cell draws. `TitleRailArt` loads the same one early.
     static func imageURL(_ person: TitlePerson, layout: CastRailLayout, app: AppModel, scale: CGFloat) -> URL? {

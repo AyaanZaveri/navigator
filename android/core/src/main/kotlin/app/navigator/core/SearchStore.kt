@@ -26,10 +26,31 @@ public enum class SearchFilter(public val rawValue: String) {
 
   @SerialName("series")
   series("series"),
+
+  /** Channels and programs. They are in `LiveSearchStore`, and no title is one. */
+  @SerialName("live")
+  live("live"),
   ;
+
+  /** All keeps the default movie suggestions. TV shows has its own feed. */
+  public val discoveryKind: CatalogKind get() = if (this == series) CatalogKind.series else CatalogKind.movie
 
   public companion object {
     public fun fromRawValue(raw: String): SearchFilter? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
+/** Keep the last Live TV menu choice when the viewer switches to a title filter. */
+@Serializable
+public data class SearchMode(
+  val filter: SearchFilter = SearchFilter.all,
+  val prefersSports: Boolean = false,
+) {
+  /** A guide link or unavailable source can change the screen without changing the preference. */
+  public fun displayed(hasLiveTV: Boolean, linked: Boolean): SearchMode = when {
+    linked && hasLiveTV -> SearchMode(SearchFilter.live)
+    filter == SearchFilter.live && !hasLiveTV -> copy(filter = SearchFilter.all)
+    else -> this
   }
 }
 
@@ -45,21 +66,39 @@ public class SearchResults(
 ) {
   public val all: List<CatalogEntry>
 
+  /** A title is called what the viewer typed. One without a poster is mostly an obscure entry and does not count. */
+  public val hasNamesake: Boolean
+
   init {
     val target = normalized(term)
     val mixed = interleave(movies, series)
-    // library titles lead: on a jellyfin client, search is mostly for
-    // finding your own titles. exact name matches lead within each group.
-    // a catalog title with no poster is mostly an obscure entry, so it goes last.
-    fun postersFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
-      entries.filter { it.title.hasPoster } + entries.filter { !it.title.hasPoster }
-    fun exactFirst(entries: List<CatalogEntry>): List<CatalogEntry> =
-      if (target.isEmpty()) {
-        entries
-      } else {
-        entries.filter { normalized(it.title.name) == target } + entries.filter { normalized(it.title.name) != target }
-      }
-    all = exactFirst(mixed.filter { it.libraryItemID != null }) + exactFirst(postersFirst(mixed.filter { it.libraryItemID == null }))
+    val query = LiveQuery(term)
+    val fits = mixed.map { query?.fit(it.title.name) }
+    hasNamesake = mixed.indices.any { fits[it] == LiveQuery.Fit.exact && mixed[it].title.hasPoster && mixed[it].title.year != null }
+    // a catalog also answers with names that are one letter off: "lakers" finds Takers. they go behind the titles that
+    // have the word. a search with no such title can be a typing mistake, so there the catalog's order stays.
+    val hasWord = fits.any { it != null }
+    val typed = LiveQuery.words(term).filter { it.size >= 5 }
+    fun isLookalike(entry: CatalogEntry): Boolean = hasWord && query?.fit(entry.title.name) == null &&
+      LiveQuery.words(entry.title.name).any { word -> typed.any { LiveQuery.isOneLetterOff(it, word) } }
+    // "spurs" also finds Zodiac, since its German name has "Spur" in it. several words are mostly a whole name in another
+    // language, "la casa de papel" is Money Heist, so there the catalog knows better.
+    val isOneWord = LiveQuery.words(term).size == 1
+    fun points(entry: CatalogEntry): Int {
+      val name = entry.title.name
+      val isOwn = entry.libraryItemID != null
+      val isExact = target.isNotEmpty() && normalized(name) == target
+      var points = 0
+      // own titles lead: on a jellyfin client, search is mostly for finding them.
+      if (isOwn) points += 100
+      if (isExact) points += 50
+      // a catalog title with no poster is mostly an obscure entry.
+      if (!isOwn && !isExact && !entry.title.hasPoster) points -= 300
+      if (isLookalike(entry)) points -= if (isOwn) 90 else 400
+      if (isOneWord && !isExact && query != null && query.fit(name) == null && !query.hasSingular(name)) points -= 150
+      return points
+    }
+    all = mixed.map { it to points(it) }.sortedByDescending { it.second }.map { it.first }
   }
 
   public val movieCount: Int get() = all.count { it.title.kind == CatalogKind.movie }
@@ -70,6 +109,7 @@ public class SearchResults(
       SearchFilter.all -> all
       SearchFilter.movie -> all.filter { it.title.kind == CatalogKind.movie }
       SearchFilter.series -> all.filter { it.title.kind == CatalogKind.series }
+      SearchFilter.live -> emptyList()
     }
 
   override fun equals(other: Any?): Boolean = other is SearchResults && other.term == term && other.all == all
@@ -240,8 +280,12 @@ public class SearchStore {
   private val _discovery = MutableStateFlow<CatalogSection?>(null)
   public val discovery: StateFlow<CatalogSection?> = _discovery.asStateFlow()
 
+  /** A request for the next filter can still be in flight or have failed. */
+  public val matchingDiscovery: CatalogSection?
+    get() = _discovery.value?.takeIf { it.items.firstOrNull()?.title?.kind == _filter.value.discoveryKind }
+
   public val items: List<CatalogEntry>
-    get() = if (_phase.value == Phase.idle) _discovery.value?.items ?: emptyList() else _results.value.items(_filter.value)
+    get() = if (_phase.value == Phase.idle) matchingDiscovery?.items ?: emptyList() else _results.value.items(_filter.value)
 
   private var generation = 0
   private var partial: Map<CatalogKind, List<CatalogEntry>> = emptyMap()
@@ -249,8 +293,12 @@ public class SearchStore {
   private val _isSearching = MutableStateFlow(false)
   public val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
-  public suspend fun loadDiscovery(metadata: MetadataClient = MetadataClient(), index: JellyfinLibraryIndex? = null) {
-    val section = metadata.searchDiscovery(index = index)
+  public suspend fun loadDiscovery(
+    metadata: MetadataClient = MetadataClient(),
+    kind: CatalogKind = CatalogKind.movie,
+    index: JellyfinLibraryIndex? = null,
+  ) {
+    val section = metadata.searchDiscovery(kind = kind, index = index)
     currentCoroutineContext().ensureActive()
     _discovery.value = section
   }
@@ -275,7 +323,6 @@ public class SearchStore {
   ) {
     generation += 1
     val request = generation
-    _filter.value = SearchFilter.all
     _error.value = null
     partial = emptyMap()
     val term = query.nonBlank ?: ""

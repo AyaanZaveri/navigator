@@ -4,18 +4,18 @@ import Testing
 
 struct LiveGroupIconTests {
     @Test(arguments: [
-        ("USA SPORTS", "us"), ("US PARAMOUNT+", "us"), ("CA TSN+ EVENTS", "ca"), ("CANADA FRENCH", "ca"), ("UK SKY NETWORK", "gb"),
-        ("ESPAÑA", "es"), ("LA LIGA ESPAÑOLA MOVISTAR⚽", "es"), ("BRASIL", "br"), ("REPUBLICA DOMINICANA", "do"), ("FILIPINO", "ph"),
-        ("PERU DEPORTES EXCLUSIVO", "pe"), ("CUBA/MIAMI", "cu"), ("CARIBBEAN / CURACAO AMP", "cw"), ("Scottish SPFL", "gb-sct"),
-        ("GR | SPORTS", "gr"), ("IT: CINEMA", "it"), ("English Canada", "ca"), ("DAZN CANADA & UK", "ca"),
+        ("USA SPORTS", "us"), ("US QUILL+", "us"), ("CA MAPLE+ EVENTS", "ca"), ("CANADA FRENCH", "ca"), ("UK OVAL NETWORK", "gb"),
+        ("ESPAÑA", "es"), ("LA LIGA ESPAÑOLA VERANO⚽", "es"), ("BRASIL", "br"), ("REPUBLICA DOMINICANA", "do"), ("FILIPINO", "ph"),
+        ("PERU DEPORTES ESTELAR", "pe"), ("CUBA/HARBOR", "cu"), ("CARIBBEAN / CURACAO HUB", "cw"), ("Scottish SPFL", "gb-sct"),
+        ("GR | SPORTS", "gr"), ("IT: CINEMA", "it"), ("English Canada", "ca"), ("OVAL CANADA & UK", "ca"),
     ])
     func aGroupThatNamesACountryHasItsFlag(name: String, code: String) {
         #expect(LiveGroupIcon(.named(name)) == .flag(code))
     }
 
     @Test(arguments: [
-        ("NETWORK TV", Lucide.tv), ("SPORTSNET+", .trophy), ("SEC+ / ACC extra", .trophy), ("NCAAF", .trophy), ("LAT DEPORTES", .trophy),
-        ("PREMIUM MOVIE CHANNELS", .clapperboard), ("24/7 KIDS", .toyBrick), ("24/7 | A-D", .repeat), ("24/7 CHRISTMAS", .treePine),
+        ("NETWORK TV", Lucide.tv), ("SPORTSREEL+", .trophy), ("SEC+ / ACC plus", .trophy), ("NCAAF", .trophy), ("LAT DEPORTES", .trophy),
+        ("PREMIUM MOVIE CHANNELS", .clapperboard), ("24/7 KIDS", .toyBrick), ("24/7 | E-H", .repeat), ("24/7 CHRISTMAS", .treePine),
         ("LAT NOTICIAS", .newspaper), ("LOCALS", .radioTower), ("PPV - EVENTS", .ticket), ("UHD/4K", .ultraHd), ("4K CHANNELS", .ultraHd), ("VIP", .crown), ("LATINO", .globe),
         ("FOR ADULTS", .lock), ("RELIGION", .church), ("IT CROWD", .tv), ("NO LIMITS", .tv), ("", .tv),
     ])

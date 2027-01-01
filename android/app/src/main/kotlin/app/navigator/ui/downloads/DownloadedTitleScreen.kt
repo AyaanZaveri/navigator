@@ -392,9 +392,9 @@ internal fun DownloadedTitleContent(
   val provider = if (usesLibraryMetadata) null else state?.details?.metadata
   val displayName = provider?.name?.takeIf { it.isNotBlank() } ?: title.name
   val logoURL = provider?.logo ?: title.artwork(DownloadArtwork.logo, artwork)
-  val plainTitle = remember(provider) {
-    provider?.let { PlainLogoTitle(kind = it.kind, imdbID = it.id, tmdbID = it.tmdbID) }
-  }
+  // the title page's identity, with every source. without it, light mode kept the colored logo here.
+  val plainTitle = state?.plainLogoTitle
+  val waitsForPlainTitle = plainTitle == null && state?.isLoadingDetails == true
   val backdropSources = remember(provider, title, artwork) {
     (
       ArtworkURL.textlessHeader(provider).ifEmpty { listOfNotNull(provider?.backdrop) } +
@@ -436,7 +436,7 @@ internal fun DownloadedTitleContent(
         .verticalScroll(scroll, overscrollEffect = overscroll)
         .onPlaced { header.placeContent(it, density.density) },
     ) {
-      DownloadedHero(title, displayName, page, header, logoURL, plainTitle, backdropSources, overscroll)
+      DownloadedHero(title, displayName, page, header, logoURL, plainTitle, waitsForPlainTitle, backdropSources, overscroll)
       DownloadedDetails(
         title = title,
         state = state,
@@ -457,7 +457,7 @@ internal fun DownloadedTitleContent(
       )
     }
     CompositionLocalProvider(LocalControlGlass provides activeControlGlass) {
-      DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack, blur = activeHeaderBlur)
+      DownloadedToolbar(header, page, displayName, logoURL, plainTitle, waitsForPlainTitle, onBack, blur = activeHeaderBlur)
     }
   }
 }
@@ -470,6 +470,7 @@ private fun DownloadedHero(
   header: TitleHeaderState,
   logoURL: String?,
   plainTitle: PlainLogoTitle?,
+  waitsForPlainTitle: Boolean,
   backdropSources: List<String>,
   overscroll: ElasticOverscrollEffect? = null,
 ) {
@@ -532,6 +533,7 @@ private fun DownloadedHero(
         title = displayName,
         slot = page.wordmarkSlot,
         plainTitle = plainTitle,
+        waitsForPlainTitle = waitsForPlainTitle,
         alignment = if (page.roomy) Alignment.BottomStart else Alignment.BottomCenter,
         canvasWidth = min(page.metrics.width * 0.96f, if (page.roomy) 520.dp else page.metrics.width),
         fallbackRole = TypeRole.detailWordmarkFallback,
@@ -573,6 +575,7 @@ private fun DownloadedToolbar(
   title: String,
   logoURL: String?,
   plainTitle: PlainLogoTitle?,
+  waitsForPlainTitle: Boolean,
   onBack: () -> Unit,
   blur: BlurTarget? = null,
 ) {
@@ -617,6 +620,7 @@ private fun DownloadedToolbar(
           title = title,
           slot = DpSize(page.compact.width.dp, page.compact.height.dp),
           plainTitle = plainTitle,
+          waitsForPlainTitle = waitsForPlainTitle,
           alignment = if (page.tablet) Alignment.CenterStart else Alignment.Center,
           fallbackRole = role,
           fallbackColor = NavigatorTheme.palette.foreground,

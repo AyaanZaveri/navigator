@@ -1,0 +1,908 @@
+# The teams that Search knows, for a game's name and art. The crests are only addresses: no picture of a team belongs in this repository or in the app.
+# league	code	name	short name	main and second color	other names	crest or flag
+NBA	ATL	Atlanta Hawks	Hawks	C8102E FDB927	Atlanta	https://a.espncdn.com/i/teamlogos/nba/500/atl.png
+NBA	BOS	Boston Celtics	Celtics	007A33 BA9653	Boston	https://a.espncdn.com/i/teamlogos/nba/500/bos.png
+NBA	BKN	Brooklyn Nets	Nets	1C1C1E 8A8D8F	Brooklyn	https://a.espncdn.com/i/teamlogos/nba/500/bkn.png
+NBA	CHA	Charlotte Hornets	Hornets	00788C 1D1160	Charlotte	https://a.espncdn.com/i/teamlogos/nba/500/cha.png
+NBA	CHI	Chicago Bulls	Bulls	CE1141 1C1C1E	Chicago	https://a.espncdn.com/i/teamlogos/nba/500/chi.png
+NBA	CLE	Cleveland Cavaliers	Cavaliers	860038 FDBB30	Cavs|Cleveland	https://a.espncdn.com/i/teamlogos/nba/500/cle.png
+NBA	DAL	Dallas Mavericks	Mavericks	00538C B8C4CA	Mavs|Dallas	https://a.espncdn.com/i/teamlogos/nba/500/dal.png
+NBA	DEN	Denver Nuggets	Nuggets	0E2240 FEC524	Denver	https://a.espncdn.com/i/teamlogos/nba/500/den.png
+NBA	DET	Detroit Pistons	Pistons	1D42BA C8102E	Detroit	https://a.espncdn.com/i/teamlogos/nba/500/det.png
+NBA	GSW	Golden State Warriors	Warriors	1D428A FFC72C	Golden State|GS Warriors	https://a.espncdn.com/i/teamlogos/nba/500/gs.png
+NBA	HOU	Houston Rockets	Rockets	CE1141 9EA2A2	Houston	https://a.espncdn.com/combiner/i?img=/guid/78113ad4-1ac7-0c04-dada-388a6ff4e15e/logos/primary_logo_white.png&w=500&h=500
+NBA	IND	Indiana Pacers	Pacers	002D62 FDBB30	Indiana	https://a.espncdn.com/i/teamlogos/nba/500/ind.png
+NBA	LAC	Los Angeles Clippers	Clippers	12173F C8102E	LA Clippers|L.A. Clippers	https://a.espncdn.com/i/teamlogos/nba/500/lac.png
+NBA	LAL	Los Angeles Lakers	Lakers	552583 FDB927	LA Lakers|L.A. Lakers	https://a.espncdn.com/i/teamlogos/nba/500/lal.png
+NBA	MEM	Memphis Grizzlies	Grizzlies	5D76A9 12173F	Memphis	https://a.espncdn.com/i/teamlogos/nba/500/mem.png
+NBA	MIA	Miami Heat	Heat	98002E F9A01B	Miami	https://a.espncdn.com/i/teamlogos/nba/500/mia.png
+NBA	MIL	Milwaukee Bucks	Bucks	00471B EEE1C6	Milwaukee	https://a.espncdn.com/i/teamlogos/nba/500/mil.png
+NBA	MIN	Minnesota Timberwolves	Timberwolves	0C2340 78BE20	Wolves|T-Wolves|Minnesota	https://a.espncdn.com/i/teamlogos/nba/500/min.png
+NBA	NOP	New Orleans Pelicans	Pelicans	0C2340 C8102E	Pels|New Orleans	https://a.espncdn.com/i/teamlogos/nba/500/no.png
+NBA	NYK	New York Knicks	Knicks	006BB6 F58426	NY Knicks|New York	https://a.espncdn.com/i/teamlogos/nba/500/ny.png
+NBA	OKC	Oklahoma City Thunder	Thunder	007AC1 EF3B24	OKC Thunder|Oklahoma City	https://a.espncdn.com/i/teamlogos/nba/500/okc.png
+NBA	ORL	Orlando Magic	Magic	0077C0 1C1C1E	Orlando	https://a.espncdn.com/i/teamlogos/nba/500/orl.png
+NBA	PHI	Philadelphia 76ers	76ers	006BB6 ED174C	Sixers|Philadelphia|Philadelphie 76ers	https://a.espncdn.com/i/teamlogos/nba/500/phi.png
+NBA	PHX	Phoenix Suns	Suns	1D1160 E56020	Phoenix	https://a.espncdn.com/i/teamlogos/nba/500/phx.png
+NBA	POR	Portland Trail Blazers	Trail Blazers	E03A3E 1C1C1E	Blazers|Portland	https://a.espncdn.com/i/teamlogos/nba/500/por.png
+NBA	SAC	Sacramento Kings	Kings	5A2D81 63727A	Sacramento	https://a.espncdn.com/i/teamlogos/nba/500/sac.png
+NBA	SAS	San Antonio Spurs	Spurs	1C1C1E C4CED4	San Antonio	https://a.espncdn.com/i/teamlogos/nba/500/sa.png
+NBA	TOR	Toronto Raptors	Raptors	BA0C2F 1C1C1E	Raps|Toronto	https://a.espncdn.com/i/teamlogos/nba/500-dark/tor.png
+NBA	UTA	Utah Jazz	Jazz	002B5C F9A01B	Utah	https://a.espncdn.com/i/teamlogos/nba/500-dark/utah.png
+NBA	WAS	Washington Wizards	Wizards	002B5C E31837	Washington	https://a.espncdn.com/i/teamlogos/nba/500/wsh.png
+GLEAGUE	AUS	Austin Spurs	Austin Spurs	061922 C4CED3	Austin|Spurs	https://a.espncdn.com/i/teamlogos/nba-development/500/aus.png
+GLEAGUE	CAP	Capital City Go-Go	Capital City Go-Go	002B5C E31837	Capital City|Go-Go	https://a.espncdn.com/i/teamlogos/nba-development/500/cap.png
+GLEAGUE	CLC	Cleveland Charge	Cleveland Charge	860038 FDBB30	Cleveland|Charge	https://a.espncdn.com/i/teamlogos/nba-development/500/clc.png
+GLEAGUE	CVL	Coachella Valley Lakers	Coachella Valley Lakers	35236B FDB827	Coachella Valley|Lakers	https://a.espncdn.com/guid/ed81f2d5-eaa5-343d-5b76-c685a731f733/logos/default.png
+GLEAGUE	CPS	College Park Skyhawks	College Park Skyhawks	C8102E FDB927	College Park|Skyhawks	https://a.espncdn.com/i/teamlogos/nba-development/500/cps.png
+GLEAGUE	DEL	Delaware Blue Coats	Delaware Blue Coats	006BB6 ED174C	Delaware|Blue Coats	https://a.espncdn.com/i/teamlogos/nba-development/500/del.png
+GLEAGUE	GRD	Grand Rapids Gold	Grand Rapids Gold	0E2240 FEC524	Grand Rapids|Gold	https://a.espncdn.com/i/teamlogos/nba-development/500/grd.png
+GLEAGUE	GBO	Greensboro Swarm	Greensboro Swarm	00788C 1D1160	Greensboro|Swarm	https://a.espncdn.com/i/teamlogos/nba-development/500/gbo.png
+GLEAGUE	IWA	Iowa Wolves	Iowa Wolves	0C2340 236192	Iowa|Wolves	https://a.espncdn.com/i/teamlogos/nba-development/500/iwa.png
+GLEAGUE	LAK	Laketown Squadron	Laketown Squadron	0A2340 B9975B	Laketown|Squadron	https://a.espncdn.com/i/teamlogos/nba-development/500/lak.png
+GLEAGUE	LIN	Long Island Nets	Long Island Nets	006BB6 ED174C	Long Island|Nets	https://a.espncdn.com/i/teamlogos/nba-development/500/lin.png
+GLEAGUE	MNE	Maine Celtics	Maine Celtics	008348 1A5632	Maine|Celtics	https://a.espncdn.com/i/teamlogos/nba-development/500/mne.png
+GLEAGUE	MHU	Memphis Hustle	Memphis Hustle	E2231A 717271	Memphis|Hustle	https://a.espncdn.com/i/teamlogos/nba-development/500/mhu.png
+GLEAGUE	MXC	Mexico City Capitanes	Mexico City Capitanes	1D428A FEE11A	Mexico City|Capitanes|Capitanes de Ciudad de México|Capitanes CDMX	https://a.espncdn.com/i/teamlogos/nba-development/500/mxc.png
+GLEAGUE	MCC	Motor City Cruise	Motor City Cruise	1D42BA C8102E	Motor City|Cruise	https://a.espncdn.com/i/teamlogos/nba-development/500/mcc.png
+GLEAGUE	NOB	Noblesville Boom	Noblesville Boom	0C2340 00A7E1	Noblesville|Boom	https://a.espncdn.com/guid/373d77e0-4edd-aaeb-ec83-eefc2ca511cb/logos/default.png
+GLEAGUE	OKL	Oklahoma City Blue	Oklahoma City Blue	007AC1 EF3B24	Oklahoma City|Blue|OKC Blue	https://a.espncdn.com/i/teamlogos/nba-development/500/okl.png
+GLEAGUE	OSC	Osceola Magic	Osceola Magic	061922 0050B5	Osceola|Magic	https://a.espncdn.com/i/teamlogos/nba-development/500/osc.png
+GLEAGUE	RAP	Raptors 905	Raptors 905	CE1141 A1A1A4	Raptors|905	https://a.espncdn.com/i/teamlogos/nba-development/500/rap.png
+GLEAGUE	RGV	Rio Grande Valley Vipers	Rio Grande Valley Vipers	CE1141 BEC0C2	Rio Grande Valley|Vipers|RGV Vipers	https://a.espncdn.com/i/teamlogos/nba-development/500/rgv.png
+GLEAGUE	RIP	Rip City Remix	Rip City Remix	E03A3E EFDBB2	Rip City|Remix|RCITY	https://a.espncdn.com/i/teamlogos/nba-development/500/rcity.png
+GLEAGUE	SLC	Salt Lake City Stars	Salt Lake City Stars	4E008E 79A3DC	Salt Lake City|Stars|SLC Stars	https://a.espncdn.com/i/teamlogos/nba-development/500/slc.png
+GLEAGUE	SAN	San Diego Clippers	San Diego Clippers	12173F C8102E	San Diego|Clippers	https://a.espncdn.com/i/teamlogos/nba-development/500/san.png
+GLEAGUE	SCW	Santa Cruz Warriors	Santa Cruz Warriors	1D428A FDB927	Santa Cruz|Warriors	https://a.espncdn.com/i/teamlogos/nba-development/500/scw.png
+GLEAGUE	SXF	Sioux Falls Skyforce	Sioux Falls Skyforce	98002E F9A01B	Sioux Falls|Skyforce	https://a.espncdn.com/i/teamlogos/nba-development/500/sxf.png
+GLEAGUE	STO	Stockton Kings	Stockton Kings	5A2D81 63727A	Stockton|Kings	https://a.espncdn.com/i/teamlogos/nba-development/500/sto.png
+GLEAGUE	TEX	Texas Legends	Texas Legends	00285E 0064B1	Texas|Legends	https://a.espncdn.com/i/teamlogos/nba-development/500/tex.png
+GLEAGUE	VAL	Valley Suns	Valley Suns	3C286E FA4B0A	Valley|Suns	https://a.espncdn.com/i/teamlogos/nba-development/500/valley.png
+GLEAGUE	WES	Westchester Knicks	Westchester Knicks	006BB6 F58426	Westchester|Knicks	https://a.espncdn.com/i/teamlogos/nba-development/500/wes.png
+GLEAGUE	WCB	Windy City Bulls	Windy City Bulls	CE1141 1C1C1E	Windy City|Bulls	https://a.espncdn.com/i/teamlogos/nba-development/500/wcb.png
+GLEAGUE	WIS	Wisconsin Herd	Wisconsin Herd	004718 EEE1C6	Wisconsin|Herd	https://a.espncdn.com/i/teamlogos/nba-development/500/wis.png
+WNBA	ATL	Atlanta Dream	Dream	C8102E 418FDE	Atlanta	https://a.espncdn.com/i/teamlogos/wnba/500/atl.png
+WNBA	CHI	Chicago Sky	Sky	418FDE FFCD00	Chicago	https://a.espncdn.com/i/teamlogos/wnba/500/chi.png
+WNBA	CON	Connecticut Sun	Sun	F05023 0A2240	Connecticut	https://a.espncdn.com/i/teamlogos/wnba/500/con.png
+WNBA	DAL	Dallas Wings	Wings	0C2340 C4D600	Dallas	https://a.espncdn.com/i/teamlogos/wnba/500/dal.png
+WNBA	GSV	Golden State Valkyries	Valkyries	B38FCF 1C1C1E	Golden State	https://a.espncdn.com/i/teamlogos/wnba/500/gs.png
+WNBA	IND	Indiana Fever	Fever	041E42 C8102E	Indiana	https://a.espncdn.com/i/teamlogos/wnba/500/ind.png
+WNBA	LVA	Las Vegas Aces	Aces	A7A8AA 1C1C1E	Las Vegas	https://a.espncdn.com/i/teamlogos/wnba/500/lv.png
+WNBA	LAS	Los Angeles Sparks	Sparks	702F8A FFC72C	LA Sparks|Los Angeles	https://a.espncdn.com/i/teamlogos/wnba/500/la.png
+WNBA	MIN	Minnesota Lynx	Lynx	0C2340 78BE20	Minnesota	https://a.espncdn.com/i/teamlogos/wnba/500/min.png
+WNBA	NYL	New York Liberty	Liberty	6ECEB2 1C1C1E	New York	https://a.espncdn.com/i/teamlogos/wnba/500/ny.png
+WNBA	PHX	Phoenix Mercury	Mercury	201747 E56020	Phoenix	https://a.espncdn.com/i/teamlogos/wnba/500/phx.png
+WNBA	POR	Portland Fire	Fire	C8102E 2D5DA1	Portland	https://a.espncdn.com/i/teamlogos/wnba/500-dark/por.png
+WNBA	SEA	Seattle Storm	Storm	2C5234 FBE122	Seattle	https://a.espncdn.com/i/teamlogos/wnba/500/sea.png
+WNBA	TOR	Toronto Tempo	Tempo	77202E 8FC1E3	Toronto	https://a.espncdn.com/i/teamlogos/wnba/500-dark/tor.png
+WNBA	WAS	Washington Mystics	Mystics	0C2340 C8102E	Washington	https://a.espncdn.com/i/teamlogos/wnba/500/wsh.png
+NFL	ARI	Arizona Cardinals	Cardinals	97233F FFB612	Arizona	https://a.espncdn.com/i/teamlogos/nfl/500/ari.png
+NFL	ATL	Atlanta Falcons	Falcons	A71930 1C1C1E	Atlanta	https://a.espncdn.com/i/teamlogos/nfl/500/atl.png
+NFL	BAL	Baltimore Ravens	Ravens	241773 9E7C0C	Baltimore	https://a.espncdn.com/i/teamlogos/nfl/500/bal.png
+NFL	BUF	Buffalo Bills	Bills	00338D C60C30	Buffalo	https://a.espncdn.com/i/teamlogos/nfl/500/buf.png
+NFL	CAR	Carolina Panthers	Panthers	0085CA 101820	Carolina	https://a.espncdn.com/i/teamlogos/nfl/500/car.png
+NFL	CHI	Chicago Bears	Bears	0B162A C83803	Chicago	https://a.espncdn.com/i/teamlogos/nfl/500/chi.png
+NFL	CIN	Cincinnati Bengals	Bengals	FB4F14 1C1C1E	Cincinnati	https://a.espncdn.com/i/teamlogos/nfl/500/cin.png
+NFL	CLE	Cleveland Browns	Browns	4B2D1A FF3C00	Cleveland	https://a.espncdn.com/i/teamlogos/nfl/500/cle.png
+NFL	DAL	Dallas Cowboys	Cowboys	003594 869397	Dallas	https://a.espncdn.com/i/teamlogos/nfl/500-dark/dal.png
+NFL	DEN	Denver Broncos	Broncos	FB4F14 002244	Denver	https://a.espncdn.com/i/teamlogos/nfl/500/den.png
+NFL	DET	Detroit Lions	Lions	0076B6 B0B7BC	Detroit	https://a.espncdn.com/i/teamlogos/nfl/500/det.png
+NFL	GB	Green Bay Packers	Packers	203731 FFB612	Green Bay	https://a.espncdn.com/i/teamlogos/nfl/500/gb.png
+NFL	HOU	Houston Texans	Texans	03202F A71930	Houston	https://a.espncdn.com/i/teamlogos/nfl/500/hou.png
+NFL	IND	Indianapolis Colts	Colts	002C5F A2AAAD	Indianapolis	https://a.espncdn.com/i/teamlogos/nfl/500/ind.png
+NFL	JAX	Jacksonville Jaguars	Jaguars	006778 D7A22A	Jags|Jacksonville|JAC	https://a.espncdn.com/i/teamlogos/nfl/500/jax.png
+NFL	KC	Kansas City Chiefs	Chiefs	E31837 FFB81C	KC Chiefs|Kansas City	https://a.espncdn.com/i/teamlogos/nfl/500/kc.png
+NFL	LAR	Los Angeles Rams	Rams	003594 FFA300	LA Rams	https://a.espncdn.com/i/teamlogos/nfl/500-dark/lar.png
+NFL	LAC	Los Angeles Chargers	Chargers	0080C6 FFC20E	LA Chargers	https://a.espncdn.com/i/teamlogos/nfl/500/lac.png
+NFL	LV	Las Vegas Raiders	Raiders	1C1C1E A5ACAF	Las Vegas	https://a.espncdn.com/i/teamlogos/nfl/500/lv.png
+NFL	MIA	Miami Dolphins	Dolphins	008E97 FC4C02	Miami	https://a.espncdn.com/i/teamlogos/nfl/500/mia.png
+NFL	MIN	Minnesota Vikings	Vikings	4F2683 FFC62F	Minnesota	https://a.espncdn.com/i/teamlogos/nfl/500/min.png
+NFL	NE	New England Patriots	Patriots	002244 C60C30	Pats|New England	https://a.espncdn.com/i/teamlogos/nfl/500/ne.png
+NFL	NO	New Orleans Saints	Saints	B59A57 101820	New Orleans	https://a.espncdn.com/i/teamlogos/nfl/500/no.png
+NFL	NYG	New York Giants	Giants	0B2265 A71930	NY Giants	https://a.espncdn.com/i/teamlogos/nfl/500-dark/nyg.png
+NFL	NYJ	New York Jets	Jets	125740 8A8D8F	NY Jets	https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500-dark/nyj.png&w=500&h=500
+NFL	PHI	Philadelphia Eagles	Eagles	004C54 A5ACAF	Philadelphia	https://a.espncdn.com/i/teamlogos/nfl/500/phi.png
+NFL	PIT	Pittsburgh Steelers	Steelers	1C1C1E FFB612	Pittsburgh	https://a.espncdn.com/i/teamlogos/nfl/500/pit.png
+NFL	SF	San Francisco 49ers	49ers	AA0000 B3995D	Niners|San Francisco	https://a.espncdn.com/i/teamlogos/nfl/500/sf.png
+NFL	SEA	Seattle Seahawks	Seahawks	002244 69BE28	Seattle	https://a.espncdn.com/i/teamlogos/nfl/500/sea.png
+NFL	TB	Tampa Bay Buccaneers	Buccaneers	D50A0A 34302B	Bucs|Tampa Bay	https://a.espncdn.com/i/teamlogos/nfl/500/tb.png
+NFL	TEN	Tennessee Titans	Titans	4B92DB 0C2340	Tennessee	https://a.espncdn.com/i/teamlogos/nfl/500/ten.png
+NFL	WAS	Washington Commanders	Commanders	5A1414 FFB612	Washington|WSH	https://a.espncdn.com/i/teamlogos/nfl/500/wsh.png
+NHL	ANA	Anaheim Ducks	Ducks	CF4520 B9975B	Anaheim	https://a.espncdn.com/i/teamlogos/nhl/500/ana.png
+NHL	BOS	Boston Bruins	Bruins	1C1C1E FFB81C	Boston	https://a.espncdn.com/i/teamlogos/nhl/500-dark/bos.png
+NHL	BUF	Buffalo Sabres	Sabres	003087 FFB81C	Buffalo	https://a.espncdn.com/i/teamlogos/nhl/500/buf.png
+NHL	CGY	Calgary Flames	Flames	C8102E F1BE48	Calgary	https://a.espncdn.com/i/teamlogos/nhl/500/cgy.png
+NHL	CAR	Carolina Hurricanes	Hurricanes	CC0000 1C1C1E	Canes|Carolina|Caroline Hurricanes	https://a.espncdn.com/i/teamlogos/nhl/500/car.png
+NHL	CHI	Chicago Blackhawks	Blackhawks	CF0A2C 1C1C1E	Chicago	https://a.espncdn.com/i/teamlogos/nhl/500/chi.png
+NHL	COL	Colorado Avalanche	Avalanche	6F263D 236192	Avs|Colorado	https://a.espncdn.com/i/teamlogos/nhl/500/col.png
+NHL	CBJ	Columbus Blue Jackets	Blue Jackets	002654 CE1126	Columbus	https://a.espncdn.com/i/teamlogos/nhl/500/cbj.png
+NHL	DAL	Dallas Stars	Stars	006847 8F8F8C	Dallas	https://a.espncdn.com/i/teamlogos/nhl/500-dark/dal.png
+NHL	DET	Detroit Red Wings	Red Wings	CE1126 8A8D8F	Detroit	https://a.espncdn.com/i/teamlogos/nhl/500/det.png
+NHL	EDM	Edmonton Oilers	Oilers	041E42 FF4C00	Edmonton	https://a.espncdn.com/i/teamlogos/nhl/500/edm.png
+NHL	FLA	Florida Panthers	Panthers	C8102E 041E42	Florida|Floride Panthers	https://a.espncdn.com/i/teamlogos/nhl/500/fla.png
+NHL	LAK	Los Angeles Kings	Kings	1C1C1E A2AAAD	LA Kings|Los Angeles|LA	https://a.espncdn.com/i/teamlogos/nhl/500/la.png
+NHL	MIN	Minnesota Wild	Wild	154734 A6192E	Minnesota	https://a.espncdn.com/i/teamlogos/nhl/500/min.png
+NHL	MTL	Montreal Canadiens	Canadiens	AF1E2D 192168	Habs|Montreal|Canadiens de Montréal|MON	https://a.espncdn.com/i/teamlogos/nhl/500/mtl.png
+NHL	NSH	Nashville Predators	Predators	FFB81C 041E42	Preds|Nashville	https://a.espncdn.com/i/teamlogos/nhl/500/nsh.png
+NHL	NJD	New Jersey Devils	Devils	CE1126 1C1C1E	New Jersey|NJ Devils|NJ	https://a.espncdn.com/i/teamlogos/nhl/500/nj.png
+NHL	NYI	New York Islanders	Islanders	00539B F47D30	NY Islanders	https://a.espncdn.com/i/teamlogos/nhl/500/nyi.png
+NHL	NYR	New York Rangers	Rangers	0038A8 CE1126	NY Rangers	https://a.espncdn.com/i/teamlogos/nhl/500/nyr.png
+NHL	OTT	Ottawa Senators	Senators	1C1C1E DA1A32	Sens|Ottawa|Sénateurs d'Ottawa	https://a.espncdn.com/i/teamlogos/nhl/500/ott.png
+NHL	PHI	Philadelphia Flyers	Flyers	F74902 1C1C1E	Philadelphia|Philadelphie Flyers	https://a.espncdn.com/i/teamlogos/nhl/500/phi.png
+NHL	PIT	Pittsburgh Penguins	Penguins	1C1C1E FCB514	Pens|Pittsburgh	https://a.espncdn.com/i/teamlogos/nhl/500/pit.png
+NHL	SJS	San Jose Sharks	Sharks	006D75 EA7200	San Jose|SJ	https://a.espncdn.com/i/teamlogos/nhl/500/sj.png
+NHL	SEA	Seattle Kraken	Kraken	001628 99D9D9	Seattle	https://a.espncdn.com/i/teamlogos/nhl/500/sea.png
+NHL	STL	St. Louis Blues	Blues	002F87 FCB514	St. Louis|Saint Louis Blues	https://a.espncdn.com/i/teamlogos/nhl/500/stl.png
+NHL	TBL	Tampa Bay Lightning	Lightning	002868 8A9FC4	Bolts|Tampa Bay|TB|Tampa	https://a.espncdn.com/i/teamlogos/nhl/500-dark/tb.png
+NHL	TOR	Toronto Maple Leafs	Maple Leafs	00205B 7B93C4	Leafs|Toronto	https://a.espncdn.com/i/teamlogos/nhl/500-dark/tor.png
+NHL	UTA	Utah Mammoth	Mammoth	1C1C1E 6CACE4	Utah	https://a.espncdn.com/i/teamlogos/nhl/500/utah.png
+NHL	VAN	Vancouver Canucks	Canucks	00205B 00843D	Vancouver	https://a.espncdn.com/i/teamlogos/nhl/500-dark/van.png
+NHL	VGK	Vegas Golden Knights	Golden Knights	B4975A 333F42	Vegas|Las Vegas	https://a.espncdn.com/i/teamlogos/nhl/500/vgk.png
+NHL	WPG	Winnipeg Jets	Jets	041E42 AC162C	Winnipeg	https://a.espncdn.com/i/teamlogos/nhl/500/wpg.png
+NHL	WSH	Washington Capitals	Capitals	C8102E 041E42	Caps|Washington|WAS	https://a.espncdn.com/i/teamlogos/nhl/500-dark/wsh.png
+MLB	ARI	Arizona Diamondbacks	Diamondbacks	A71930 E3D4AD	D-backs|Dbacks|Arizona	https://a.espncdn.com/i/teamlogos/mlb/500/ari.png
+MLB	ATH	Athletics	Athletics	003831 EFB21E	A's|Oakland Athletics	https://a.espncdn.com/i/teamlogos/mlb/500/ath.png
+MLB	ATL	Atlanta Braves	Braves	13274F CE1141	Atlanta	https://a.espncdn.com/i/teamlogos/mlb/500-dark/atl.png
+MLB	BAL	Baltimore Orioles	Orioles	DF4601 1C1C1E	O's|Baltimore	https://a.espncdn.com/i/teamlogos/mlb/500/bal.png
+MLB	BOS	Boston Red Sox	Red Sox	BD3039 0C2340	Boston	https://a.espncdn.com/i/teamlogos/mlb/500/bos.png
+MLB	CHC	Chicago Cubs	Cubs	0E3386 CC3433	Cubbies	https://a.espncdn.com/i/teamlogos/mlb/500/chc.png
+MLB	CWS	Chicago White Sox	White Sox	27251F C4CED4	CHW	https://a.espncdn.com/i/teamlogos/mlb/500-dark/chw.png
+MLB	CIN	Cincinnati Reds	Reds	C6011F 1C1C1E	Cincinnati	https://a.espncdn.com/i/teamlogos/mlb/500/cin.png
+MLB	CLE	Cleveland Guardians	Guardians	00385D E50022	Cleveland	https://a.espncdn.com/i/teamlogos/mlb/500-dark/cle.png
+MLB	COL	Colorado Rockies	Rockies	33006F C4CED4	Colorado	https://a.espncdn.com/i/teamlogos/mlb/500-dark/col.png
+MLB	DET	Detroit Tigers	Tigers	0C2340 FA4616	Detroit	https://a.espncdn.com/i/teamlogos/mlb/500-dark/det.png
+MLB	HOU	Houston Astros	Astros	002D62 EB6E1F	Houston	https://a.espncdn.com/i/teamlogos/mlb/500/hou.png
+MLB	KC	Kansas City Royals	Royals	004687 BD9B60	Kansas City	https://a.espncdn.com/i/teamlogos/mlb/500-dark/kc.png
+MLB	LAA	Los Angeles Angels	Angels	BA0021 003263	LA Angels	https://a.espncdn.com/i/teamlogos/mlb/500/laa.png
+MLB	LAD	Los Angeles Dodgers	Dodgers	005A9C EF3E42	LA Dodgers	https://a.espncdn.com/i/teamlogos/mlb/500-dark/lad.png
+MLB	MIA	Miami Marlins	Marlins	00A3E0 1C1C1E	Miami	https://a.espncdn.com/i/teamlogos/mlb/500/mia.png
+MLB	MIL	Milwaukee Brewers	Brewers	12284B FFC52F	Milwaukee	https://a.espncdn.com/i/teamlogos/mlb/500/mil.png
+MLB	MIN	Minnesota Twins	Twins	002B5C D31145	Minnesota	https://a.espncdn.com/i/teamlogos/mlb/500-dark/min.png
+MLB	NYM	New York Mets	Mets	002D72 FF5910	NY Mets	https://a.espncdn.com/i/teamlogos/mlb/500/nym.png
+MLB	NYY	New York Yankees	Yankees	0C2340 8A8D8F	NY Yankees|Yanks	https://a.espncdn.com/i/teamlogos/mlb/500-dark/nyy.png
+MLB	PHI	Philadelphia Phillies	Phillies	E81828 002D72	Philadelphia	https://a.espncdn.com/i/teamlogos/mlb/500-dark/phi.png
+MLB	PIT	Pittsburgh Pirates	Pirates	27251F FDB827	Pittsburgh	https://a.espncdn.com/i/teamlogos/mlb/500/pit.png
+MLB	SD	San Diego Padres	Padres	2F241D FFC425	San Diego	https://a.espncdn.com/i/teamlogos/mlb/500-dark/sd.png
+MLB	SF	San Francisco Giants	Giants	FD5A1E 27251F	San Francisco	https://a.espncdn.com/combiner/i?img=/guid/e072b79c-4fa1-3a55-bdcd-4d7d9734d79b/logos/primary_logo_white.png&w=500&h=500
+MLB	SEA	Seattle Mariners	Mariners	0C2C56 005C5C	Seattle	https://a.espncdn.com/i/teamlogos/mlb/500/sea.png
+MLB	STL	St. Louis Cardinals	Cardinals	C41E3A 0C2340	St. Louis	https://a.espncdn.com/i/teamlogos/mlb/500-dark/stl.png
+MLB	TB	Tampa Bay Rays	Rays	092C5C 8FBCE6	Tampa Bay	https://a.espncdn.com/i/teamlogos/mlb/500-dark/tb.png
+MLB	TEX	Texas Rangers	Rangers	003278 C0111F	Texas	https://a.espncdn.com/i/teamlogos/mlb/500-dark/tex.png
+MLB	TOR	Toronto Blue Jays	Blue Jays	134A8E E8291C	Jays|Toronto	https://a.espncdn.com/i/teamlogos/mlb/500/tor.png
+MLB	WSH	Washington Nationals	Nationals	AB0003 14225A	Nats|Washington	https://a.espncdn.com/i/teamlogos/mlb/500-dark/wsh.png
+MLS	ATL	Atlanta United	Atlanta	80000A A19060	Atlanta United FC|Atlanta Utd	https://a.espncdn.com/i/teamlogos/soccer/500/18418.png
+MLS	ATX	Austin FC	Austin	00B140 1C1C1E	Austin	https://a.espncdn.com/i/teamlogos/soccer/500/20906.png
+MLS	CLT	Charlotte FC	Charlotte	1A85C8 1C1C1E	Charlotte	https://a.espncdn.com/i/teamlogos/soccer/500/21300.png
+MLS	CHI	Chicago Fire	Chicago Fire	7CCDEF FF0000	Chicago Fire FC	https://a.espncdn.com/i/teamlogos/soccer/500/182.png
+MLS	CIN	FC Cincinnati	Cincinnati	F05323 263B80	Cincinnati	https://a.espncdn.com/i/teamlogos/soccer/500/18267.png
+MLS	COL	Colorado Rapids	Rapids	862633 8BB8E8	Colorado	https://a.espncdn.com/i/teamlogos/soccer/500/184.png
+MLS	CLB	Columbus Crew	Crew	1C1C1E FEDD00	Columbus	https://a.espncdn.com/i/teamlogos/soccer/500/183.png
+MLS	DAL	FC Dallas	Dallas	BF0D3E 0C2340	Dallas	https://a.espncdn.com/i/teamlogos/soccer/500/185.png
+MLS	DC	D.C. United	D.C. United	1C1C1E EF3E42	DC United	https://a.espncdn.com/i/teamlogos/soccer/500/193.png
+MLS	HOU	Houston Dynamo	Dynamo	FF6B00 101820	Houston Dynamo FC|Houston	https://a.espncdn.com/i/teamlogos/soccer/500/6077.png
+MLS	LA	LA Galaxy	Galaxy	00245D FFD200	Los Angeles Galaxy	https://a.espncdn.com/i/teamlogos/soccer/500/187.png
+MLS	LAFC	Los Angeles FC	LAFC	1C1C1E C39E6D	LAFC	https://a.espncdn.com/i/teamlogos/soccer/500/18966.png
+MLS	MIA	Inter Miami	Inter Miami	F7B5CD 231F20	Inter Miami CF	https://a.espncdn.com/i/teamlogos/soccer/500/20232.png
+MLS	MIN	Minnesota United	Minnesota	585958 8CD2F4	Minnesota United FC|Minnesota Utd	https://a.espncdn.com/i/teamlogos/soccer/500/17362.png
+MLS	MTL	CF Montréal	Montréal	003DA6 1C1C1E	Montreal|Club de Foot Montréal	https://a.espncdn.com/i/teamlogos/soccer/500/9720.png
+MLS	NSH	Nashville SC	Nashville	ECE83A 1F1646	Nashville	https://a.espncdn.com/i/teamlogos/soccer/500/18986.png
+MLS	NE	New England Revolution	Revolution	0A2240 CE0E2D	New England|Revs	https://a.espncdn.com/i/teamlogos/soccer/500/189.png
+MLS	NYC	New York City FC	NYCFC	6CACE4 041E42	New York City|NYCFC	https://a.espncdn.com/i/teamlogos/soccer/500/17606.png
+MLS	RBNY	New York Red Bulls	Red Bulls	ED1E36 23326A	NY Red Bulls	https://a.espncdn.com/i/teamlogos/soccer/500/190.png
+MLS	ORL	Orlando City	Orlando City	633492 FDE192	Orlando City SC|Orlando	https://a.espncdn.com/i/teamlogos/soccer/500/12011.png
+MLS	PHI	Philadelphia Union	Union	071B2C B18500	Philadelphia	https://a.espncdn.com/i/teamlogos/soccer/500/10739.png
+MLS	POR	Portland Timbers	Timbers	00482B D69A00	Portland	https://a.espncdn.com/i/teamlogos/soccer/500/9723.png
+MLS	RSL	Real Salt Lake	Salt Lake	B30838 013A81	Salt Lake	https://a.espncdn.com/i/teamlogos/soccer/500/4771.png
+MLS	SD	San Diego FC	San Diego	697A7C F89E1A	San Diego	https://a.espncdn.com/i/teamlogos/soccer/500/22529.png
+MLS	SEA	Seattle Sounders	Sounders	005695 5D9741	Seattle Sounders FC|Seattle	https://a.espncdn.com/i/teamlogos/soccer/500/9726.png
+MLS	SJ	San Jose Earthquakes	Earthquakes	0067B1 1C1C1E	San Jose|Quakes	https://a.espncdn.com/i/teamlogos/soccer/500/191.png
+MLS	SKC	Sporting Kansas City	Sporting KC	002F65 91B0D5	Sporting KC|Kansas City	https://a.espncdn.com/i/teamlogos/soccer/500/186.png
+MLS	STL	St. Louis City SC	St. Louis	DD004A 001544	St. Louis City|St. Louis	https://a.espncdn.com/i/teamlogos/soccer/500/21812.png
+MLS	TOR	Toronto FC	Toronto	B81137 455560	Toronto	https://a.espncdn.com/i/teamlogos/soccer/500/7318.png
+MLS	VAN	Vancouver Whitecaps	Whitecaps	00245E 9DC2EA	Vancouver Whitecaps FC|Vancouver	https://a.espncdn.com/i/teamlogos/soccer/500/9727.png
+EPL	ARS	Arsenal	Arsenal	DB0007 9C824A	Arsenal FC	https://a.espncdn.com/i/teamlogos/soccer/500/359.png
+EPL	AVL	Aston Villa	Aston Villa	670E36 95BFE5	Aston Villa FC|Villa|A Villa	https://a.espncdn.com/i/teamlogos/soccer/500/362.png
+EPL	BOU	Bournemouth	Bournemouth	DA291C 1C1C1E	AFC Bournemouth|B'mouth	https://a.espncdn.com/i/teamlogos/soccer/500/349.png
+EPL	BRE	Brentford	Brentford	D20000 FBB800	Brentford FC	https://a.espncdn.com/i/teamlogos/soccer/500/337.png
+EPL	BHA	Brighton	Brighton	0057B8 FFCD00	Brighton & Hove Albion|Brighton and Hove Albion	https://a.espncdn.com/i/teamlogos/soccer/500/331.png
+EPL	CHE	Chelsea	Chelsea	034694 D1D3D4	Chelsea FC	https://a.espncdn.com/i/teamlogos/soccer/500/363.png
+EPL	COV	Coventry	Coventry	59CBE8 1C1C1E	Coventry City	https://a.espncdn.com/i/teamlogos/soccer/500/388.png
+EPL	CRY	Crystal Palace	Crystal Palace	1B458F C4122E	C Palace|Palace	https://a.espncdn.com/i/teamlogos/soccer/500/384.png
+EPL	EVE	Everton	Everton	003399 A9B7D9	Everton FC	https://a.espncdn.com/i/teamlogos/soccer/500/368.png
+EPL	FUL	Fulham	Fulham	1C1C1E CC0000	Fulham FC|FC Fulham	https://a.espncdn.com/i/teamlogos/soccer/500/370.png
+EPL	HUL	Hull City	Hull	F5A12D 1C1C1E	Hull	https://a.espncdn.com/i/teamlogos/soccer/500/306.png
+EPL	IPS	Ipswich Town	Ipswich	0044A9 DE2C37	Ipswich	https://a.espncdn.com/i/teamlogos/soccer/500/373.png
+EPL	LEE	Leeds United	Leeds	1D428A FFCD00	Leeds|Leeds Utd	https://a.espncdn.com/i/teamlogos/soccer/500/357.png
+EPL	LIV	Liverpool	Liverpool	C8102E 00B2A9	Liverpool FC|FC Liverpool	https://a.espncdn.com/i/teamlogos/soccer/500-dark/364.png
+EPL	MCI	Manchester City	Man City	6CABDD 1C2C5B	Man City	https://a.espncdn.com/i/teamlogos/soccer/500/382.png
+EPL	MUN	Manchester United	Man United	DA291C FBE122	Man United|Man Utd|Manchester Utd	https://a.espncdn.com/i/teamlogos/soccer/500/360.png
+EPL	NEW	Newcastle United	Newcastle	241F20 8D9093	Newcastle|Newcastle Utd	https://a.espncdn.com/i/teamlogos/soccer/500/361.png
+EPL	NFO	Nottingham Forest	Nottingham Forest	DD0000 1C1C1E	Nottm Forest|Nott'm Forest|Notts Forest|Nottingham|N Forest	https://a.espncdn.com/i/teamlogos/soccer/500-dark/393.png
+EPL	SUN	Sunderland	Sunderland	EB172B 211E1F	Sunderland AFC|Sund'land	https://a.espncdn.com/i/teamlogos/soccer/500/366.png
+EPL	TOT	Tottenham Hotspur	Tottenham	132257 8E96AE	Tottenham|Spurs	https://a.espncdn.com/i/teamlogos/soccer/500-dark/367.png
+EPL	WHU	West Ham United	West Ham	7A263A 1BB1E7	West Ham|West Ham Utd	https://a.espncdn.com/i/teamlogos/soccer/500/371.png
+EPL	WOL	Wolverhampton Wanderers	Wolves	FDB913 231F20	Wolves|Wolverhampton	https://a.espncdn.com/i/teamlogos/soccer/500/380.png
+EPL	BUR	Burnley	Burnley	6C1D45 99D6EA	Burnley FC	https://a.espncdn.com/i/teamlogos/soccer/500/379.png
+EPL	LEI	Leicester City	Leicester	003090 FDBE11	Leicester	https://a.espncdn.com/i/teamlogos/soccer/500/375.png
+EPL	SOU	Southampton	Southampton	D71920 130C0E	Southampton FC	https://a.espncdn.com/i/teamlogos/soccer/500/376.png
+LALIGA	ALA	Alavés	Alavés	0761AF 8AB4DC	Deportivo Alavés|Alaves	https://a.espncdn.com/i/teamlogos/soccer/500/96.png
+LALIGA	ATH	Athletic Club	Athletic Club	EE2523 1C1C1E	Athletic Bilbao|Ath. Bilbao|Bilbao	https://a.espncdn.com/i/teamlogos/soccer/500/93.png
+LALIGA	ATM	Atlético Madrid	Atlético Madrid	CB3524 262E62	Atletico de Madrid|Atl. Madrid|Atletico|Atlético de Madrid	https://a.espncdn.com/i/teamlogos/soccer/500/1068.png
+LALIGA	BAR	Barcelona	Barcelona	A50044 004D98	FC Barcelona|Barça|Barca	https://a.espncdn.com/i/teamlogos/soccer/500/83.png
+LALIGA	BET	Real Betis	Real Betis	00954C BB9753	Betis|Betis Sevilla	https://a.espncdn.com/i/teamlogos/soccer/500/244.png
+LALIGA	CEL	Celta Vigo	Celta	8AC3EE E5254E	Celta|Celta de Vigo|RC Celta	https://a.espncdn.com/i/teamlogos/soccer/500/85.png
+LALIGA	DEP	Deportivo La Coruña	Deportivo	0066B3 8AB4DC	La Coruña|La Coruna|Deportivo de A Coruña|Dep. La Coruña	https://a.espncdn.com/i/teamlogos/soccer/500/90.png
+LALIGA	ELC	Elche	Elche	05642C 8FBFA2	Elche CF	https://a.espncdn.com/i/teamlogos/soccer/500/3751.png
+LALIGA	ESP	Espanyol	Espanyol	007FC8 9ACBE8	RCD Espanyol|Espanyol Barcelona	https://a.espncdn.com/i/teamlogos/soccer/500/88.png
+LALIGA	GET	Getafe	Getafe	005999 9CC3DC	Getafe CF	https://a.espncdn.com/i/teamlogos/soccer/500/2922.png
+LALIGA	GIR	Girona	Girona	CD2534 FFEC00	Girona FC	https://a.espncdn.com/i/teamlogos/soccer/500/9812.png
+LALIGA	LEV	Levante	Levante	B4053F 005CA5	Levante UD|UD Levante	https://a.espncdn.com/i/teamlogos/soccer/500/1538.png
+LALIGA	MAL	Málaga	Málaga	0B6FB8 9CC8E8	Málaga CF|Malaga	https://a.espncdn.com/i/teamlogos/soccer/500/99.png
+LALIGA	MLL	Mallorca	Mallorca	E20613 FFE667	RCD Mallorca	https://a.espncdn.com/i/teamlogos/soccer/500/84.png
+LALIGA	OSA	Osasuna	Osasuna	D91A21 0A346F	CA Osasuna	https://a.espncdn.com/i/teamlogos/soccer/500/97.png
+LALIGA	RAC	Racing Santander	Racing	00833E 1C1C1E	Racing de Santander|Racing	https://a.espncdn.com/i/teamlogos/soccer/500/87.png
+LALIGA	RAY	Rayo Vallecano	Rayo	E53027 FFE500	Rayo	https://a.espncdn.com/i/teamlogos/soccer/500/101.png
+LALIGA	RMA	Real Madrid	Real Madrid	00529F FEBE10	Real Madrid CF|R. Madrid	https://a.espncdn.com/i/teamlogos/soccer/500/86.png
+LALIGA	RSO	Real Sociedad	Real Sociedad	0067B1 A3C8E6	R. Sociedad|La Real	https://a.espncdn.com/i/teamlogos/soccer/500/89.png
+LALIGA	SEV	Sevilla	Sevilla	D91A21 6E6E73	Sevilla FC|FC Sevilla	https://a.espncdn.com/i/teamlogos/soccer/500/243.png
+LALIGA	VAL	Valencia	Valencia	EE3524 FFDF1C	Valencia CF|FC Valencia	https://a.espncdn.com/i/teamlogos/soccer/500/94.png
+LALIGA	VIL	Villarreal	Villarreal	FFE667 005187	Villarreal CF|FC Villarreal	https://a.espncdn.com/i/teamlogos/soccer/500/102.png
+SERIEA	ATA	Atalanta	Atalanta	1E71B8 1C1C1E	Atalanta BC|Atalanta Bergamo	https://a.espncdn.com/i/teamlogos/soccer/500/105.png
+SERIEA	BOL	Bologna	Bologna	1A2F48 A21C26	Bologna FC|FC Bologna	https://a.espncdn.com/i/teamlogos/soccer/500/107.png
+SERIEA	CAG	Cagliari	Cagliari	A6192E 002350	Cagliari Calcio	https://a.espncdn.com/i/teamlogos/soccer/500/2925.png
+SERIEA	COM	Como	Como	003DA5 9CB9E4	Como 1907	https://a.espncdn.com/i/teamlogos/soccer/500/2572.png
+SERIEA	FIO	Fiorentina	Fiorentina	482E92 B8A6E0	ACF Fiorentina|AC Florenz	https://a.espncdn.com/i/teamlogos/soccer/500/109.png
+SERIEA	FRO	Frosinone	Frosinone	FFD700 004292	Frosinone Calcio	https://a.espncdn.com/i/teamlogos/soccer/500/4057.png
+SERIEA	GEN	Genoa	Genoa	AD122B 002039	Genoa CFC|CFC Genua	https://a.espncdn.com/i/teamlogos/soccer/500/3263.png
+SERIEA	INT	Inter Milan	Inter	010E80 5AA2E0	Inter|Internazionale|Inter Mailand|FC Internazionale	https://a.espncdn.com/i/teamlogos/soccer/500-dark/110.png
+SERIEA	JUV	Juventus	Juventus	1C1C1E A6A6A8	Juventus FC|Juventus Turin|Juve	https://a.espncdn.com/i/teamlogos/soccer/500-dark/111.png
+SERIEA	LAZ	Lazio	Lazio	87D8F7 15366F	SS Lazio|Lazio Rom|Lazio Roma	https://a.espncdn.com/i/teamlogos/soccer/500/112.png
+SERIEA	LEC	Lecce	Lecce	DB2B20 FFED00	US Lecce	https://a.espncdn.com/i/teamlogos/soccer/500/113.png
+SERIEA	MIL	AC Milan	Milan	FB090B 1C1C1E	Milan|AC Mailand	https://a.espncdn.com/i/teamlogos/soccer/500/103.png
+SERIEA	MON	Monza	Monza	E4032E 8A8D8F	AC Monza	https://a.espncdn.com/i/teamlogos/soccer/500/4007.png
+SERIEA	NAP	Napoli	Napoli	12A0D7 003C82	SSC Napoli|SSC Neapel|Neapel	https://a.espncdn.com/i/teamlogos/soccer/500/114.png
+SERIEA	PAR	Parma	Parma	1B4094 FFD200	Parma Calcio	https://a.espncdn.com/i/teamlogos/soccer/500/115.png
+SERIEA	ROM	Roma	Roma	8E1F2F F0BC42	AS Roma|AS Rom	https://a.espncdn.com/i/teamlogos/soccer/500/104.png
+SERIEA	SAS	Sassuolo	Sassuolo	00A752 1C1C1E	US Sassuolo	https://a.espncdn.com/i/teamlogos/soccer/500/3997.png
+SERIEA	TOR	Torino	Torino	8A1E03 C9A28B	Torino FC|FC Turin|FC Torino	https://a.espncdn.com/i/teamlogos/soccer/500/239.png
+SERIEA	UDI	Udinese	Udinese	1C1C1E A6A6A8	Udinese Calcio	https://a.espncdn.com/i/teamlogos/soccer/500/118.png
+SERIEA	VEN	Venezia	Venezia	FF6600 00582C	Venezia FC	https://a.espncdn.com/i/teamlogos/soccer/500/17530.png
+BUNDESLIGA	AUG	Augsburg	Augsburg	BA3733 46714D	FC Augsburg	https://a.espncdn.com/i/teamlogos/soccer/500/3841.png
+BUNDESLIGA	BMG	Borussia Mönchengladbach	Mönchengladbach	1C1C1E 009F4D	Gladbach|Borussia M'gladbach|M'gladbach|Mönchengladbach|Bor. Mönchengladbach|MGB	https://a.espncdn.com/i/teamlogos/soccer/500/268.png
+BUNDESLIGA	BRE	Werder Bremen	Bremen	1D9053 8FC9A9	SV Werder Bremen|Bremen|Werder|SVW	https://a.espncdn.com/i/teamlogos/soccer/500/137.png
+BUNDESLIGA	BVB	Borussia Dortmund	Dortmund	FDE100 1C1C1E	Dortmund|BVB|DOR	https://a.espncdn.com/i/teamlogos/soccer/500/124.png
+BUNDESLIGA	ELV	Elversberg	Elversberg	1D1D1B 9C9C9E	SV Elversberg	https://a.espncdn.com/i/teamlogos/soccer/500/10388.png
+BUNDESLIGA	FCB	Bayern Munich	Bayern	DC052D 0066B2	FC Bayern München|Bayern München|Bayern|FC Bayern|Bayern Munchen|BAY	https://a.espncdn.com/i/teamlogos/soccer/500/132.png
+BUNDESLIGA	KOE	1. FC Köln	Köln	ED1C24 6E6E73	FC Köln|Köln|Koln|Cologne	https://a.espncdn.com/i/teamlogos/soccer/500/122.png
+BUNDESLIGA	SGE	Eintracht Frankfurt	Frankfurt	E1000F 1C1C1E	Frankfurt|Eintracht|FRA	https://a.espncdn.com/i/teamlogos/soccer/500/125.png
+BUNDESLIGA	SCF	SC Freiburg	Freiburg	E2001A 1C1C1E	Freiburg|FRE	https://a.espncdn.com/i/teamlogos/soccer/500/126.png
+BUNDESLIGA	HSV	Hamburger SV	Hamburg	005CA9 1C1C1E	Hamburg|HSV	https://a.espncdn.com/i/teamlogos/soccer/500/127.png
+BUNDESLIGA	TSG	TSG Hoffenheim	Hoffenheim	1961B5 9FC1E8	Hoffenheim|TSG 1899 Hoffenheim|1899 Hoffenheim|HOF	https://a.espncdn.com/i/teamlogos/soccer/500/7911.png
+BUNDESLIGA	RBL	RB Leipzig	Leipzig	DD0741 001F47	Leipzig|LEI	https://a.espncdn.com/i/teamlogos/soccer/500/11420.png
+BUNDESLIGA	B04	Bayer Leverkusen	Leverkusen	E32221 1C1C1E	Leverkusen|Bayer 04 Leverkusen|LEV	https://a.espncdn.com/i/teamlogos/soccer/500/131.png
+BUNDESLIGA	M05	Mainz 05	Mainz	C3141E 6E6E73	Mainz|1. FSV Mainz 05|FSV Mainz 05|MAI	https://a.espncdn.com/i/teamlogos/soccer/500/2950.png
+BUNDESLIGA	SCP	SC Paderborn	Paderborn	005CA9 1C1C1E	Paderborn|SC Paderborn 07	https://a.espncdn.com/i/teamlogos/soccer/500/3307.png
+BUNDESLIGA	S04	Schalke 04	Schalke	004D9D 9FBFE0	Schalke|FC Schalke 04|FC Schalke|SCH	https://a.espncdn.com/i/teamlogos/soccer/500/133.png
+BUNDESLIGA	VFB	VfB Stuttgart	Stuttgart	E32219 6E6E73	Stuttgart|STU	https://a.espncdn.com/i/teamlogos/soccer/500/134.png
+BUNDESLIGA	FCU	Union Berlin	Union Berlin	EB1923 FFED00	1. FC Union Berlin|FC Union Berlin	https://a.espncdn.com/i/teamlogos/soccer/500/598.png
+BUNDESLIGA	WOB	VfL Wolfsburg	Wolfsburg	65B32E 1C1C1E	Wolfsburg	https://a.espncdn.com/i/teamlogos/soccer/500/138.png
+LIGUE1	ANG	Angers	Angers	1C1C1E B49A5F	Angers SCO|SCO Angers	https://a.espncdn.com/i/teamlogos/soccer/500/7868.png
+LIGUE1	AUX	Auxerre	Auxerre	1D4F91 A9C4E5	AJ Auxerre	https://a.espncdn.com/i/teamlogos/soccer/500/172.png
+LIGUE1	BRE	Brest	Brest	E30613 6E6E73	Stade Brestois|Stade Brestois 29	https://a.espncdn.com/i/teamlogos/soccer/500/6997.png
+LIGUE1	LEH	Le Havre	Le Havre	00A3E0 0C2340	Le Havre AC	https://a.espncdn.com/i/teamlogos/soccer/500/3236.png
+LIGUE1	LMA	Le Mans	Le Mans	C8102E FFC72C	Le Mans FC	https://a.espncdn.com/i/teamlogos/soccer/500/2697.png
+LIGUE1	LEN	Lens	Lens	EC1C24 FFF200	RC Lens	https://a.espncdn.com/i/teamlogos/soccer/500/175.png
+LIGUE1	LIL	Lille	Lille	E01E13 24216A	Lille OSC|LOSC|OSC Lille|LOSC Lille	https://a.espncdn.com/i/teamlogos/soccer/500/166.png
+LIGUE1	LOR	Lorient	Lorient	F58113 1C1C1E	FC Lorient	https://a.espncdn.com/i/teamlogos/soccer/500/273.png
+LIGUE1	LYO	Lyon	Lyon	1B3B8C DA001A	Olympique Lyonnais|Olympique Lyon|OL	https://a.espncdn.com/i/teamlogos/soccer/500/167.png
+LIGUE1	OM	Marseille	Marseille	2FAEE0 B9975B	Olympique de Marseille|Olympique Marseille|OM|MAR	https://a.espncdn.com/i/teamlogos/soccer/500/176.png
+LIGUE1	ASM	Monaco	Monaco	E51B22 B9975B	AS Monaco|MON	https://a.espncdn.com/i/teamlogos/soccer/500/174.png
+LIGUE1	NIC	Nice	Nice	C8102E 1C1C1E	OGC Nice|OGC Nizza	https://a.espncdn.com/i/teamlogos/soccer/500/2502.png
+LIGUE1	PFC	Paris FC	Paris FC	0B1F46 6FA8DC		https://a.espncdn.com/i/teamlogos/soccer/500/6851.png
+LIGUE1	PSG	Paris Saint-Germain	PSG	004170 DA291C	PSG|Paris SG|Paris Saint Germain|Paris St. Germain	https://a.espncdn.com/i/teamlogos/soccer/500/160.png
+LIGUE1	REN	Rennes	Rennes	E13327 1C1C1E	Stade Rennais|Stade Rennes	https://a.espncdn.com/i/teamlogos/soccer/500/169.png
+LIGUE1	STR	Strasbourg	Strasbourg	009FE3 003D7C	RC Strasbourg|Racing Straßburg|RC Straßburg	https://upload.wikimedia.org/wikipedia/en/thumb/8/80/Racing_Club_de_Strasbourg_logo.svg/500px-Racing_Club_de_Strasbourg_logo.svg.png
+LIGUE1	TFC	Toulouse	Toulouse	3E2C56 B8A0DC	Toulouse FC|FC Toulouse|TOU	https://a.espncdn.com/i/teamlogos/soccer/500/179.png
+LIGUE1	TRO	Troyes	Troyes	0067A9 8FBFE0	ES Troyes|ESTAC Troyes	https://a.espncdn.com/i/teamlogos/soccer/500/170.png
+UEFA	AEK	AEK Athens	AEK Athens	FFD400 1C1C1E	AEK|AEK Athen	https://a.espncdn.com/i/teamlogos/soccer/500/887.png
+UEFA	AJA	Ajax	Ajax	D2122E 6E6E73	AFC Ajax|Ajax Amsterdam	https://a.espncdn.com/i/teamlogos/soccer/500/139.png
+UEFA	BEN	Benfica	Benfica	E83030 6E6E73	SL Benfica|Benfica Lisbon|Benfica Lissabon	https://a.espncdn.com/i/teamlogos/soccer/500/1929.png
+UEFA	BES	Beşiktaş	Beşiktaş	1C1C1E A6A6A8	Besiktas	https://a.espncdn.com/i/teamlogos/soccer/500/1895.png
+UEFA	BRU	Club Brugge	Club Brugge	0078BF 1C1C1E	FC Brügge|Club Brugge KV	https://a.espncdn.com/i/teamlogos/soccer/500/570.png
+UEFA	BOD	Bodø/Glimt	Bodø/Glimt	FFDD00 1C1C1E	Bodo/Glimt|FK Bodø/Glimt|Bodoe/Glimt	https://a.espncdn.com/i/teamlogos/soccer/500/2980.png
+UEFA	CELT	Celtic	Celtic	018749 8FC9A9	Celtic FC|Celtic Glasgow	https://a.espncdn.com/i/teamlogos/soccer/500/256.png
+UEFA	FEN	Fenerbahçe	Fenerbahçe	002D72 FFED00	Fenerbahce|Fenerbahçe SK	https://a.espncdn.com/i/teamlogos/soccer/500/436.png
+UEFA	FEY	Feyenoord	Feyenoord	E2001A 1C1C1E	Feyenoord Rotterdam	https://a.espncdn.com/i/teamlogos/soccer/500/142.png
+UEFA	GAL	Galatasaray	Galatasaray	A90432 FDB912	Galatasaray SK	https://a.espncdn.com/i/teamlogos/soccer/500/432.png
+UEFA	LASK	LASK	LASK	1C1C1E A6A6A8	LASK Linz	https://a.espncdn.com/i/teamlogos/soccer/500/4411.png
+UEFA	OLY	Olympiacos	Olympiacos	E30613 6E6E73	Olympiakos|Olympiakos Piräus	https://a.espncdn.com/i/teamlogos/soccer/500/435.png
+UEFA	POR	Porto	Porto	003893 8FB1E0	FC Porto	https://a.espncdn.com/i/teamlogos/soccer/500/437.png
+UEFA	PSV	PSV Eindhoven	PSV	ED1C24 6E6E73	PSV	https://a.espncdn.com/i/teamlogos/soccer/500/148.png
+UEFA	RAN	Rangers	Rangers	1B458F D81E2C	Rangers FC|Glasgow Rangers	https://a.espncdn.com/i/teamlogos/soccer/500/257.png
+UEFA	SHK	Shakhtar Donetsk	Shakhtar	F57F20 1C1C1E	Schachtar Donezk|Shakhtar	https://a.espncdn.com/i/teamlogos/soccer/500/493.png
+UEFA	SLP	Slavia Prague	Slavia Prague	D4001A 6E6E73	Slavia Praha|Slavia Prag|SK Slavia Prague	https://a.espncdn.com/i/teamlogos/soccer/500/494.png
+UEFA	SLB	Slovan Bratislava	Slovan	009FE3 1C3F94	ŠK Slovan Bratislava	https://a.espncdn.com/i/teamlogos/soccer/500/521.png
+UEFA	SCP	Sporting CP	Sporting	008057 FFD100	Sporting|Sporting Lisbon|Sporting Lissabon	https://a.espncdn.com/i/teamlogos/soccer/500/2250.png
+UEFA	VIK	Viking	Viking	0C1D4F 8FA3D4	Viking FK|Viking Stavanger	https://a.espncdn.com/i/teamlogos/soccer/500/510.png
+AUS	ADL	Adelaide United FC	Adelaide United	EA413C 00305F	Adelaide Utd|Adelaide	https://a.espncdn.com/i/teamlogos/soccer/500/5321.png
+AUS	AUC	Auckland FC	Auckland	0900FF 1C1C1E	Auckland Football Club	https://a.espncdn.com/i/teamlogos/soccer/500/22344.png
+AUS	BRI	Brisbane Roar FC	Brisbane Roar	F26622 231F20	Brisbane|Roar	https://a.espncdn.com/i/teamlogos/soccer/500/5326.png
+AUS	CCM	Central Coast Mariners FC	Central Coast	FFDA00 00305F	Central Coast Mariners|Central Coast M	https://a.espncdn.com/i/teamlogos/soccer/500/5325.png
+AUS	MAC	Macarthur FC	Macarthur FC	1C1C1E D2B12A	Macarthur|Macarthur Bulls	https://a.espncdn.com/i/teamlogos/soccer/500/19340.png
+AUS	MCY	Melbourne City FC	Melbourne City	6DAAD9 1E3666	Melbourne City Football Club|MBC	https://a.espncdn.com/i/teamlogos/soccer/500/11143.png
+AUS	MVC	Melbourne Victory	Melbourne Victory	002D62 D3D3D3	Melbourne Victory FC|Melb Victory|MBV	https://a.espncdn.com/i/teamlogos/soccer/500/5328.png
+AUS	NEW	Newcastle Jets	Newcastle Jets	004E95 B92234	Newcastle Jets FC|Newcastle United Jets|Newcastle United Jets FC	https://a.espncdn.com/i/teamlogos/soccer/500/5323.png
+AUS	PGL	Perth Glory FC	Perth Glory	5D2881 F26622	Perth	https://a.espncdn.com/i/teamlogos/soccer/500/5322.png
+AUS	SYD	Sydney FC	Sydney FC	83B4E2 162D4D	Sydney	https://a.espncdn.com/i/teamlogos/soccer/500/5327.png
+AUS	WEL	Wellington Phoenix	Wellington	FFDE00 231F20	Wellington Phoenix FC|Wellington Phx	https://a.espncdn.com/i/teamlogos/soccer/500/8352.png
+AUS	WSW	Western Sydney Wanderers FC	Wanderers	D01F3D 21201E	Western Sydney Wanderers|Western Sydney|WS Wanderers|W Sydney Wanderers	https://a.espncdn.com/i/teamlogos/soccer/500/13696.png
+SLE	MBP	Mighty Blackpool FC	Mighty Blackpool	FF7500 1C1C1E	Mighty Blackpool Freetown|Mighty Blackpool F.C.	https://tmssl.akamaized.net/images/wappen/head/18944.png
+SLE	DIA	Diamond Stars FC	Diamond Stars FC	EDC436 1C1C1E	Diamond Stars|Diamond Stars FC of Kono|Diamond Stars of Kono|Diamond Stars Kono	https://tmssl.akamaized.net/images/wappen/head/38685.png
+MTN	GEN	ASC Gendrim	Gendrim	293970 E0E150	ASC Gendrim Nouakchott|AS Gendrim	https://ffrim.org/storage/teams/370/370.png
+MTN	SNIM	ASC SNIM	SNIM	20539F F1E405	SNIM Nouadhibou|ASC SNIM Nouadhibou	https://ffrim.org/storage/teams/9/9.png
+MTN	NAF	Nouakchott Académie	Nouakchott Académie	D0B75C 151515	Nouakchott Academy|Nouakchott AF|Nouakchott Académie Football	https://ffrim.org/storage/teams/375/375.png
+MTN	DOU	AS Douanes	Douanes	225E34 FBAE42	AS Douanes Nouakchott|AS Douane	https://ffrim.org/storage/teams/92/92.png
+IPL	CSK	Chennai Super Kings	Chennai	FDB913 0B4EA2	Chennai	https://a.espncdn.com/i/teamlogos/cricket/500/335974.png
+IPL	DC	Delhi Capitals	Delhi	17479E EF1B23	Delhi	https://a.espncdn.com/i/teamlogos/cricket/500/335975.png
+IPL	GT	Gujarat Titans	Gujarat	1B2133 B9975B	Gujarat	https://a.espncdn.com/i/teamlogos/cricket/500/1298769.png
+IPL	KKR	Kolkata Knight Riders	Kolkata	3A225D F2C94C	Kolkata	https://a.espncdn.com/i/teamlogos/cricket/500/335971.png
+IPL	LSG	Lucknow Super Giants	Lucknow	0057E2 F28B00	Lucknow	https://a.espncdn.com/i/teamlogos/cricket/500/1298768.png
+IPL	MI	Mumbai Indians	Mumbai	004BA0 D1AB3E	Mumbai	https://a.espncdn.com/i/teamlogos/cricket/500/335978.png
+IPL	PBKS	Punjab Kings	Punjab	DD1F2D A7A9AC	Punjab	https://a.espncdn.com/i/teamlogos/cricket/500/335973.png
+IPL	RR	Rajasthan Royals	Rajasthan	EA1A85 254AA5	Rajasthan	https://a.espncdn.com/i/teamlogos/cricket/500/335977.png
+IPL	RCB	Royal Challengers Bengaluru	Bengaluru	D1171B 2B2A29	Royal Challengers Bangalore|Bengaluru	https://a.espncdn.com/i/teamlogos/cricket/500/335970.png
+IPL	SRH	Sunrisers Hyderabad	Hyderabad	F26522 1C1C1E	Hyderabad	https://a.espncdn.com/i/teamlogos/cricket/500/628333.png
+BBL	ADS	Adelaide Strikers	Strikers	0099D8 005F9E	Adelaide Strikers Women|Adelaide Strikers W|AS	https://a.espncdn.com/i/teamlogos/cricket/500/509667.png
+BBL	BRH	Brisbane Heat	Heat	1CB2BB 112F46	Brisbane Heat Women|Brisbane Heat W|BH	https://a.espncdn.com/i/teamlogos/cricket/500/509668.png
+BBL	HBH	Hobart Hurricanes	Hurricanes	674297 35325A	Hobart Hurricanes Women|Hobart Hurricanes W|HH	https://a.espncdn.com/i/teamlogos/cricket/500/509669.png
+BBL	MLR	Melbourne Renegades	Renegades	EF434C 1C1C1E	Melbourne Renegades Women|Melbourne Renegades W|MR	https://a.espncdn.com/i/teamlogos/cricket/500/509671.png
+BBL	MLS	Melbourne Stars	Stars	229852 7CC14E	Melbourne Stars Women|Melbourne Stars W|MS	https://a.espncdn.com/i/teamlogos/cricket/500/509672.png
+BBL	PRS	Perth Scorchers	Scorchers	F26B21 F2CD00	Perth Scorchers Women|Perth Scorchers W|PS	https://a.espncdn.com/i/teamlogos/cricket/500/509670.png
+BBL	SYS	Sydney Sixers	Sixers	EC008C 231F20	Sydney Sixers Women|Sydney Sixers W|SS	https://a.espncdn.com/i/teamlogos/cricket/500/509673.png
+BBL	SYT	Sydney Thunder	Thunder	B8D656 202426	Sydney Thunder Women|Sydney Thunder W|ST	https://a.espncdn.com/i/teamlogos/cricket/500/509674.png
+NZC	AUC	Auckland Aces	Auckland Aces	6EA6D9 1E2052	Auckland Men|Auckland Aces Men	https://r2.thesportsdb.com/images/media/team/badge/gmbyx01705392031.png
+NZC	CAN	Canterbury Kings	Canterbury Kings	202023 DC2C27	Canterbury Men|Canterbury Kings Men	https://r2.thesportsdb.com/images/media/team/badge/uex7eq1705391931.png
+NZC	CDS	Central Stags	Central Stags	F6E308 127B5B	Central Districts|Central Districts Stags	https://r2.thesportsdb.com/images/media/team/badge/34lmqg1705391924.png
+NZC	NBR	Northern Brave Men	Northern Brave Men	28232D F05223	Northern Brave|Northern Districts Men|Northern Brave M	https://r2.thesportsdb.com/images/media/team/badge/7lnb4g1705391916.png
+NZC	OTA	Otago Volts	Otago Volts	0059AE FDD33A	Otago|Otago Men|Otago Volts Men	https://r2.thesportsdb.com/images/media/team/badge/am7ce21705391910.png
+NZC	WEL	Wellington Firebirds	Firebirds	1C1C1E FDC43C	Wellington Men|Wellington Firebirds Men	https://r2.thesportsdb.com/images/media/team/badge/ep5kr31705391899.png
+NZW	AKH	Auckland Hearts	Auckland Hearts	6EA6D9 003868	Auckland Women|Auckland Hearts Women	https://upload.wikimedia.org/wikipedia/en/a/a7/Auckland_Hearts_Women%27s_logo.png
+NZW	CMG	Canterbury Magicians	Magicians	E31817 201B1B	Canterbury Women|Canterbury Magicians Women	https://upload.wikimedia.org/wikipedia/en/6/6b/Canterbury_Magicians_logo.png
+NZW	CDH	Central Hinds	Central Hinds	216331 F6E308	Central Districts Women|Central Districts Hinds	https://upload.wikimedia.org/wikipedia/en/d/da/Central_Districts_Hinds_logo.png
+NZW	NBW	Northern Brave Women	Northern Brave Women	28232D F15323	Northern Districts Women|Northern Brave W	https://upload.wikimedia.org/wikipedia/en/d/d6/Northern_Brave_women%27s_cricket_logo.png
+NZW	OTS	Otago Sparks	Otago Sparks	354597 F5CD2B	Otago Women|Otago Sparks Women|Zestt Otago Sparks	https://upload.wikimedia.org/wikipedia/en/c/ce/Otago_Sparks_logo.png
+NZW	WBL	Wellington Blaze	Blaze	252123 E9A51D	Wellington Women|Wellington Blaze Women	https://upload.wikimedia.org/wikipedia/en/0/03/Wellington_Blaze.png
+PREMR	BAT	Bath Rugby	Bath	06529D C7A363	Bath RFC	https://media-cdn.incrowdsports.com/f4d9a293-9086-41bf-aa1b-c98d1c62fe3b.png
+PREMR	BRI	Bristol Bears	Bristol Bears	182C68 E6EFF8	Bristol Rugby|Bristol RFC	https://media-cdn.incrowdsports.com/7952282c-a8b0-4e70-af53-906f215035c2.png
+PREMR	EXE	Exeter Chiefs	Exeter Chiefs	25212A FECD00	Exeter Rugby	https://media-cdn.incrowdsports.com/434b059d-21e6-49ba-8d26-9af27fb98f19.png
+PREMR	GLO	Gloucester Rugby	Gloucester	DD1A32 313C43	Gloucester RFC	https://media-cdn.incrowdsports.com/57109498-ebce-4d81-949a-c0bd84420813.png
+PREMR	HAR	Harlequins	Harlequins	7AC4D8 AA2B4D	Harlequins RFC|Harlequin FC|Quins	https://media-cdn.incrowdsports.com/af0358f8-9fb4-415b-a13e-03f955d1bcc8.png
+PREMR	LEI	Leicester Tigers	Leicester Tigers	014637 A8102B	Leicester Rugby|Leicester RFC	https://a.espncdn.com/i/teamlogos/rugby/teams/500/25903.png
+PREMR	NEW	Newcastle Red Bulls	Newcastle Red Bulls	04224A D6184D	Newcastle Falcons|Newcastle Rugby	https://media-cdn.cortextech.io/16fafbdc-a308-43b3-80bd-c4b1e8077290.png
+PREMR	NOR	Northampton Saints	Northampton Saints	006342 F0B126	Northampton RFC|Northampton Rugby	https://media-cdn.incrowdsports.com/f8cf95ed-e223-43ab-bae1-1b708d811c58.png
+PREMR	SAL	Sale Sharks	Sale Sharks	003366 83B4E2	Sale Rugby|Sale RFC	https://media-cdn.incrowdsports.com/ebb6895c-51ae-4403-9a82-470bb8eed534.png
+PREMR	SAR	Saracens	Saracens	231F20 F64038	Saracens FC|Saracens Rugby|Sarries	https://media-cdn.cortextech.io/00ac0c8c-7562-4d0c-9d4e-dba7b72672b0.png
+VBL	AAC	Ladies in Black Aachen	Ladies in Black	1C1C1E A4BD43	LB Aachen|Ladies in Black Aachen eV	https://www.schweriner-sc.com/wp-content/uploads/2025/09/LB-Aachen.png
+VBL	SSC	SSC Palmberg Schwerin	Schwerin	21569C FCD25D	SSC Schwerin|Schweriner SC|Palmberg Schwerin	https://www.schweriner-sc.com/wp-content/uploads/2025/09/SSC-Palmberg-Schwerin.png
+VBL	DSC	Dresdner SC	Dresdner SC	BF1223 171717	Dresdner Sportclub|Dresdner SC Volleyball	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Dresdner-SC.png
+VBL	FLA	Binder Blaubären TSV Flacht	TSV Flacht	13365D 5EA1CE	Binder Blaubaeren TSV Flacht|Blaubären TSV Flacht	https://www.schweriner-sc.com/wp-content/uploads/2025/09/TSV-Flacht-Binder-Blaubaeren.png
+VBL	SWE	Schwarz-Weiß Erfurt	SW Erfurt	222222 D11153	Schwarz Weiss Erfurt|Schwarz-Weiß Erfurt Volley	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Schwarz-Weiss-Erfurt.png
+VBL	SUH	VfB Suhl LOTTO Thüringen	VfB Suhl	1C1D3E ECC925	VfB Suhl Lotto Thueringen|VfB 91 Suhl|Suhl	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Vfb-Suhl-Lotto-Thueringen.png
+VBL	USC	USC Münster	USC Münster	009C43 89C645	USC Muenster	https://www.schweriner-sc.com/wp-content/uploads/2025/09/USC-Muenster.png
+VBL	VCW	VC Wiesbaden	VC Wiesbaden	0077AE 10AEE6	Volleyball Club Wiesbaden	https://www.schweriner-sc.com/wp-content/uploads/2025/09/VC-Wiesbaden.png
+VBL	MTV	Allianz MTV Stuttgart	MTV Stuttgart	005CAC E20D2B	Allianz Stuttgart	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Allianz-MTV-Stuttgart.png
+VBL	BOR	Skurios Volleys Borken	Skurios Volleys	065A9B 91BD18	Skurios Borken|Volleys Borken	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Skuios-Volleys-Borken.png
+VBL	ETV	ETV Hamburger Volksbank Volleys	ETV Hamburg	ED2738 004D95	Hamburger Volksbank Volleys|ETV Volleys Hamburg	https://www.schweriner-sc.com/wp-content/uploads/2025/09/ETV-Hamburger-Volksbank-Volleys.png
+INT	AFG	Afghanistan	Afghanistan	0066B2 D32011		https://a.espncdn.com/i/teamlogos/countries/500/afg.png
+INT	ALG	Algeria	Algeria	006233 D21034	Algérie|Algerien	https://a.espncdn.com/i/teamlogos/countries/500/alg.png
+INT	ARG	Argentina	Argentina	6CACE4 F6B40E	Argentine|Argentinien	https://a.espncdn.com/i/teamlogos/countries/500/arg.png
+INT	AUS	Australia	Australia	00843D FFCD00	Australie|Australien	https://a.espncdn.com/i/teamlogos/countries/500/aus.png
+INT	AUT	Austria	Austria	C8102E 6E6E73	Autriche|Österreich	https://a.espncdn.com/i/teamlogos/countries/500/aut.png
+INT	BAN	Bangladesh	Bangladesh	006A4E F42A41		https://a.espncdn.com/i/teamlogos/countries/500/ban.png
+INT	BEL	Belgium	Belgium	C8102E FDDA24	Belgique|Belgien|Bélgica	https://a.espncdn.com/i/teamlogos/countries/500/bel.png
+INT	BRA	Brazil	Brazil	009739 FEDD00	Brésil|Brasilien|Brasil	https://a.espncdn.com/i/teamlogos/countries/500/bra.png
+INT	CMR	Cameroon	Cameroon	007A5E CE1126	Cameroun|Kamerun	https://a.espncdn.com/i/teamlogos/countries/500/cmr.png
+INT	CAN	Canada	Canada	D80621 6E6E73	Kanada	https://a.espncdn.com/i/teamlogos/countries/500/can.png
+INT	CHI	Chile	Chile	D52B1E 0039A6		https://a.espncdn.com/i/teamlogos/countries/500/chi.png
+INT	COL	Colombia	Colombia	FCD116 003893	Colombie|Kolumbien	https://a.espncdn.com/i/teamlogos/countries/500/col.png
+INT	CRC	Costa Rica	Costa Rica	CE1126 002B7F		https://a.espncdn.com/i/teamlogos/countries/500/crc.png
+INT	CRO	Croatia	Croatia	ED1C24 171796	Croatie|Kroatien|Hrvatska	https://a.espncdn.com/i/teamlogos/countries/500/cro.png
+INT	CIV	Côte d'Ivoire	Ivory Coast	F77F00 009E60	Ivory Coast|Elfenbeinküste	https://a.espncdn.com/i/teamlogos/countries/500/civ.png
+INT	DEN	Denmark	Denmark	C8102E 6E6E73	Danemark|Dänemark|Dinamarca	https://a.espncdn.com/i/teamlogos/countries/500/den.png
+INT	ECU	Ecuador	Ecuador	FFD100 0072CE	Équateur	https://a.espncdn.com/i/teamlogos/countries/500/ecu.png
+INT	EGY	Egypt	Egypt	CE1126 1C1C1E	Égypte|Ägypten	https://a.espncdn.com/i/teamlogos/countries/500/egy.png
+INT	ENG	England	England	1D3C78 CE1124	Angleterre|Inglaterra	https://a.espncdn.com/i/teamlogos/countries/500/eng.png
+INT	FRA	France	France	002654 ED2939	Frankreich|Francia|França	https://a.espncdn.com/i/teamlogos/countries/500/fra.png
+INT	GER	Germany	Germany	1C1C1E FFCC00	Allemagne|Deutschland|Alemania|Alemanha	https://a.espncdn.com/i/teamlogos/countries/500/ger.png
+INT	GHA	Ghana	Ghana	006B3F FCD116		https://a.espncdn.com/i/teamlogos/countries/500/gha.png
+INT	GUA	Guatemala	Guatemala	4997D0 0B3A6B		https://a.espncdn.com/i/teamlogos/countries/500/gua.png
+INT	HON	Honduras	Honduras	00BCE4 0B3A6B		https://a.espncdn.com/i/teamlogos/countries/500/hon.png
+INT	IND	India	India	0C4DA2 FF9933	Inde|Indien	https://a.espncdn.com/i/teamlogos/countries/500/ind.png
+INT	IRE	Ireland	Ireland	169B62 FF883E	Republic of Ireland|Irland|Irlande|IRL	https://a.espncdn.com/i/teamlogos/countries/500/irl.png
+INT	IRN	Iran	Iran	239F40 DA0000	IR Iran	https://a.espncdn.com/i/teamlogos/countries/500/irn.png
+INT	ITA	Italy	Italy	0066CC 009246	Italie|Italien|Italia	https://a.espncdn.com/i/teamlogos/countries/500/ita.png
+INT	JAM	Jamaica	Jamaica	009B3A FED100	Jamaïque	https://a.espncdn.com/i/teamlogos/countries/500/jam.png
+INT	JPN	Japan	Japan	0B1F78 BC002D	Japon	https://a.espncdn.com/i/teamlogos/countries/500/jpn.png
+INT	KAZ	Kazakhstan	Kazakhstan	00ABC2 FFEC2D	Kasachstan|Kazajistán|Cazaquistão|Kazakistan	https://a.espncdn.com/i/teamlogos/countries/500/kaz.png
+INT	KOR	South Korea	South Korea	CD2E3A 0047A0	Korea Republic|Corée du Sud|Südkorea	https://a.espncdn.com/i/teamlogos/countries/500/kor.png
+INT	KSA	Saudi Arabia	Saudi Arabia	006C35 8FC9A9	Arabie saoudite	https://a.espncdn.com/i/teamlogos/countries/500/ksa.png
+INT	MLI	Mali	Mali	14B53A FCD116		https://a.espncdn.com/i/teamlogos/countries/500/mli.png
+INT	MEX	Mexico	Mexico	006847 CE1126	México|Mexique|Mexiko	https://a.espncdn.com/i/teamlogos/countries/500/mex.png
+INT	MAR	Morocco	Morocco	C1272D 006233	Maroc|Marokko|Marruecos	https://a.espncdn.com/i/teamlogos/countries/500/mar.png
+INT	NED	Netherlands	Netherlands	F36C21 21468B	Pays-Bas|Niederlande|Holland|Países Bajos	https://a.espncdn.com/i/teamlogos/countries/500/ned.png
+INT	NZL	New Zealand	New Zealand	1C1C1E A6A6A8	NZ|Neuseeland	https://a.espncdn.com/i/teamlogos/countries/500/nzl.png
+INT	NGA	Nigeria	Nigeria	008751 8FC9A9	Nigéria	https://a.espncdn.com/i/teamlogos/countries/500/nga.png
+INT	NOR	Norway	Norway	BA0C2F 00205B	Norvège|Norwegen	https://a.espncdn.com/i/teamlogos/countries/500/nor.png
+INT	PAK	Pakistan	Pakistan	01411C 8FC9A9		https://a.espncdn.com/i/teamlogos/countries/500/pak.png
+INT	PAN	Panama	Panama	DA121A 072357	Panamá	https://a.espncdn.com/i/teamlogos/countries/500/pan.png
+INT	PAR	Paraguay	Paraguay	D52B1E 0038A8		https://a.espncdn.com/i/teamlogos/countries/500/par.png
+INT	PER	Peru	Peru	D91023 6E6E73	Perú|Pérou	https://a.espncdn.com/i/teamlogos/countries/500/per.png
+INT	POL	Poland	Poland	DC143C 6E6E73	Pologne|Polen|Polska	https://a.espncdn.com/i/teamlogos/countries/500/pol.png
+INT	POR	Portugal	Portugal	C8102E 046A38		https://a.espncdn.com/i/teamlogos/countries/500/por.png
+INT	QAT	Qatar	Qatar	8A1538 6E6E73	Katar	https://a.espncdn.com/i/teamlogos/countries/500/qat.png
+INT	RSA	South Africa	South Africa	007749 FFB81C	Afrique du Sud|Südafrika	https://a.espncdn.com/i/teamlogos/countries/500/rsa.png
+INT	SCO	Scotland	Scotland	0B2A5B 6FA8DC	Écosse|Schottland	https://a.espncdn.com/i/teamlogos/countries/500/sco.png
+INT	SEN	Senegal	Senegal	00853F FDEF42	Sénégal	https://a.espncdn.com/i/teamlogos/countries/500/sen.png
+INT	SRB	Serbia	Serbia	C6363C 0C4076	Serbie|Serbien	https://a.espncdn.com/i/teamlogos/countries/500/srb.png
+INT	ESP	Spain	Spain	C60B1E FFC400	Espagne|Spanien|España|Espanha	https://a.espncdn.com/i/teamlogos/countries/500/esp.png
+INT	SL	Sri Lanka	Sri Lanka	0A2A83 FFB700		https://a.espncdn.com/i/teamlogos/countries/500/sri.png
+INT	SWE	Sweden	Sweden	006AA7 FECC02	Suède|Schweden	https://a.espncdn.com/i/teamlogos/countries/500/swe.png
+INT	SUI	Switzerland	Switzerland	DA291C 6E6E73	Suisse|Schweiz	https://a.espncdn.com/i/teamlogos/countries/500/sui.png
+INT	TUN	Tunisia	Tunisia	E70013 6E6E73	Tunisie|Tunesien	https://a.espncdn.com/i/teamlogos/countries/500/tun.png
+INT	TUR	Türkiye	Türkiye	E30A17 6E6E73	Turkey|Turquie|Türkei	https://a.espncdn.com/i/teamlogos/countries/500/tur.png
+INT	UKR	Ukraine	Ukraine	0057B7 FFD700		https://a.espncdn.com/i/teamlogos/countries/500/ukr.png
+INT	USA	United States	USA	0A3161 B31942	USA|États-Unis|Estados Unidos	https://a.espncdn.com/i/teamlogos/countries/500/usa.png
+INT	URU	Uruguay	Uruguay	5CBFEB 0038A8		https://a.espncdn.com/i/teamlogos/countries/500/uru.png
+INT	WAL	Wales	Wales	C8102E 00B140	Pays de Galles	https://a.espncdn.com/i/teamlogos/countries/500/wal.png
+INT	WI	West Indies	West Indies	7B0041 FDB927		https://a.espncdn.com/i/teamlogos/countries/500/wi.png
+INT	ZIM	Zimbabwe	Zimbabwe	D40000 FFD200		https://a.espncdn.com/i/teamlogos/countries/500/zim.png
+# Additional player flags. A dash in the aliases field excludes the row from guide name matching.
+INT	AND	Andorra	Andorra	E10920 102E77	-	https://a.espncdn.com/i/teamlogos/countries/500/and.png
+INT	ANT	Antigua and Barbuda	Antigua and Barbuda	CE1126 0072C6	-	https://a.espncdn.com/i/teamlogos/countries/500/atg.png
+INT	ARM	Armenia	Armenia	FF0000 0000D6	-	https://a.espncdn.com/i/teamlogos/countries/500/arm.png
+INT	AZE	Azerbaijan	Azerbaijan	0094C2 ED174C	-	https://a.espncdn.com/i/teamlogos/countries/500/aze.png
+INT	BEN	Benin	Benin	048550 FACE14	-	https://a.espncdn.com/i/teamlogos/countries/500/ben.png
+INT	BIH	Bosnia and Herzegovina	Bosnia and Herzegovina	000099 FFCC00	-	https://a.espncdn.com/i/teamlogos/countries/500/bih.png
+INT	BLR	Belarus	Belarus	DD1209 107B00	-	https://a.espncdn.com/i/teamlogos/countries/500/blr.png
+INT	BOL	Bolivia	Bolivia	DE1818 007B31	-	https://a.espncdn.com/i/teamlogos/countries/500/bol.png
+INT	BRN	Bahrain	Bahrain	FE0806 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/brn.png
+INT	BUL	Bulgaria	Bulgaria	D62612 00966E	-	https://a.espncdn.com/i/teamlogos/countries/500/bul.png
+INT	CHN	China	China	DD342C FFE533	-	https://a.espncdn.com/i/teamlogos/countries/500/chn.png
+INT	CYP	Cyprus	Cyprus	F7991D 00634D	-	https://a.espncdn.com/i/teamlogos/countries/500/cyp.png
+INT	CZE	Czechia	Czechia	D7141A 11457E	-	https://a.espncdn.com/i/teamlogos/countries/500/cze.png
+INT	ESA	El Salvador	El Salvador	0D18AE 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/esa.png
+INT	EST	Estonia	Estonia	2274B9 1C1C1E	-	https://a.espncdn.com/i/teamlogos/countries/500/est.png
+INT	FIN	Finland	Finland	003580 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/fin.png
+INT	GAB	Gabon	Gabon	009E60 FCD116	-	https://a.espncdn.com/i/teamlogos/countries/500/gab.png
+INT	GBR	Great Britain	Great Britain	17216E FF2600	-	https://a.espncdn.com/i/teamlogos/countries/500/gbr.png
+INT	GEO	Georgia	Georgia	E72E3F 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/geo.png
+INT	GRE	Greece	Greece	295DA8 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/gre.png
+INT	HKG	Hong Kong	Hong Kong	FC0204 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/hkg.png
+INT	HUN	Hungary	Hungary	CE1126 008751	-	https://a.espncdn.com/i/teamlogos/countries/500/hun.png
+INT	INA	Indonesia	Indonesia	FE0000 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/ina.png
+INT	ISL	Iceland	Iceland	003897 D72828	-	https://a.espncdn.com/i/teamlogos/countries/500/isl.png
+INT	ISR	Israel	Israel	2F4FA2 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/isr.png
+INT	KEN	Kenya	Kenya	006600 BA0001	-	https://a.espncdn.com/i/teamlogos/countries/500/ken.png
+INT	KGZ	Kyrgyzstan	Kyrgyzstan	DC0000 FFF008	-	https://a.espncdn.com/i/teamlogos/countries/500/kgz.png
+INT	KUW	Kuwait	Kuwait	00AA00 F20000	-	https://a.espncdn.com/i/teamlogos/countries/500/kuw.png
+INT	LAT	Latvia	Latvia	770000 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/lat.png
+INT	LTU	Lithuania	Lithuania	03720B FEE000	-	https://a.espncdn.com/i/teamlogos/countries/500/ltu.png
+INT	LUX	Luxembourg	Luxembourg	0099FF FB1E04	-	https://a.espncdn.com/i/teamlogos/countries/500/lux.png
+INT	MAD	Madagascar	Madagascar	ED1C2E 00AB67	-	https://a.espncdn.com/i/teamlogos/countries/500/mad.png
+INT	MDA	Moldova	Moldova	0046AE FFD200	-	https://a.espncdn.com/i/teamlogos/countries/500/mda.png
+INT	MKD	North Macedonia	North Macedonia	FF0000 FFFF00	-	https://a.espncdn.com/i/teamlogos/countries/500/mkd.png
+INT	MNE	Montenegro	Montenegro	C50009 D4AF3C	-	https://a.espncdn.com/i/teamlogos/countries/500/mne.png
+INT	MON	Monaco	Monaco	FF0000 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/mon.png
+INT	PHI	Philippines	Philippines	1F449B CE2931	-	https://a.espncdn.com/i/teamlogos/countries/500/phi.png
+INT	PNG	Papua New Guinea	Papua New Guinea	DC1E00 FFD800	-	https://a.espncdn.com/i/teamlogos/countries/500/png.png
+INT	PUR	Puerto Rico	Puerto Rico	D10525 0542C7	-	https://a.espncdn.com/i/teamlogos/countries/500/pur.png
+INT	ROU	Romania	Romania	16277E F7D21F	-	https://a.espncdn.com/i/teamlogos/countries/500/rou.png
+INT	RUS	Russia	Russia	2030A6 DD0013	-	https://a.espncdn.com/i/teamlogos/countries/500/rus.png
+INT	SLO	Slovenia	Slovenia	0200AE CB0100	-	https://a.espncdn.com/i/teamlogos/countries/500/slo.png
+INT	SMR	San Marino	San Marino	0082D1 6E6E73	-	https://a.espncdn.com/i/teamlogos/countries/500/smr.png
+INT	SVK	Slovakia	Slovakia	0038A8 CE1126	-	https://a.espncdn.com/i/teamlogos/countries/500/svk.png
+INT	SYR	Syria	Syria	007C39 F00021	-	https://a.espncdn.com/i/teamlogos/countries/500/syr.png
+INT	THA	Thailand	Thailand	273476 DD2C33	-	https://a.espncdn.com/i/teamlogos/countries/500/tha.png
+INT	TPE	Chinese Taipei	Chinese Taipei	29166F DA251D	-	https://a.espncdn.com/i/teamlogos/countries/500/tpe.png
+INT	UZB	Uzbekistan	Uzbekistan	087BCE 4A9400	-	https://a.espncdn.com/i/teamlogos/countries/500/uzb.png
+INT	VEN	Venezuela	Venezuela	CF142B 00247D	-	https://a.espncdn.com/i/teamlogos/countries/500/ven.png
+NCAA	ACU	Abilene Christian Wildcats	Abilene Christian	592D82 B1B3B3	Abilene Chrstn	https://a.espncdn.com/i/teamlogos/ncaa/500/2000.png
+NCAA	AF	Air Force Falcons	Air Force	003594 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2005.png
+NCAA	AKR	Akron Zips	Akron	041E42 C5B783		https://a.espncdn.com/i/teamlogos/ncaa/500/2006.png
+NCAA	AAMU	Alabama A&M Bulldogs	Alabama A&M	790000 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2010.png
+NCAA	ALA	Alabama Crimson Tide	Alabama	9E1B32 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/333.png
+NCAA	ALST	Alabama State Hornets	Alabama State	E9A900 0A0A0A	Alabama St|Alabama St Hornets	https://a.espncdn.com/i/teamlogos/ncaa/500/2011.png
+NCAA	UAA	Alaska Anchorage Seawolves	Alaska Anchorage	0F5640 FEC52E	Alaska-Anchorage Seawolves|UAA Seawolves	https://a.espncdn.com/i/teamlogos/ncaa/500/1.png
+NCAA	AKFB	Alaska Nanooks	Alaska	005DAB FFD204	Alaska Fairbanks|Alaska Fairbanks Nanooks|UAF	https://a.espncdn.com/i/teamlogos/ncaa/500/298.png
+NCAA	ALCN	Alcorn State Braves	Alcorn State	4B0058 46166A	Alcorn St|Alcorn St Braves	https://a.espncdn.com/i/teamlogos/ncaa/500/2016.png
+NCAA	AMER	American University Eagles	American	C41130 003D7D	American University	https://a.espncdn.com/i/teamlogos/ncaa/500/44.png
+NCAA	APP	App State Mountaineers	App State	1C1C1E FFCD00	Appalachian State|App St|Appalachian St|App St Mountaineers	https://a.espncdn.com/i/teamlogos/ncaa/500/2026.png
+NCAA	ASU	Arizona State Sun Devils	Arizona State	8C1D40 FFC627	Arizona St|Arizona St Sun Devils	https://a.espncdn.com/i/teamlogos/ncaa/500/9.png
+NCAA	ARIZ	Arizona Wildcats	Arizona	CC0033 003366		https://a.espncdn.com/i/teamlogos/ncaa/500/12.png
+NCAA	ARK	Arkansas Razorbacks	Arkansas	A32136 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/8.png
+NCAA	ARST	Arkansas State Red Wolves	Arkansas State	CC092F 1C1C1E	Arkansas St|Arkansas St Red Wolves	https://a.espncdn.com/i/teamlogos/ncaa/500/2032.png
+NCAA	UAPB	Arkansas-Pine Bluff Golden Lions	Arkansas-Pine Bluff	E0AA0F EAAA00	AR-Pine Bluff	https://a.espncdn.com/i/teamlogos/ncaa/500/2029.png
+NCAA	ARMY	Army Black Knights	Army	1C1C1E D3BC8D	Army West Point	https://a.espncdn.com/i/teamlogos/ncaa/500/349.png
+NCAA	ASP	Assumption Greyhounds	Assumption	005795 C3CACF	Assumption University	https://a.espncdn.com/i/teamlogos/ncaa/500/127962.png
+NCAA	AUB	Auburn Tigers	Auburn	002B5C F26522		https://a.espncdn.com/i/teamlogos/ncaa/500/2.png
+NCAA	AUSD	Augustana (SD) Vikings	Augustana	002D62 FFDE00	Augustana SD|Augustana Vikings	https://a.espncdn.com/i/teamlogos/ncaa/500/2043.png
+NCAA	APSU	Austin Peay Governors	Austin Peay	C41E3A 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2046.png
+NCAA	BST	Bemidji State Beavers	Bemidji State	005847 D3AF7E	Bemidji St|Bemidji St Beavers|Bemidji	https://a.espncdn.com/i/teamlogos/ncaa/500/132.png
+NCAA	BENT	Bentley Falcons	Bentley	0078C3 1C1C1E	Bentley University	https://a.espncdn.com/i/teamlogos/ncaa/500/2060.png
+NCAA	BYU	BYU Cougars	BYU	0047BA 002E5D	Brigham Young	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/252.png
+NCAA	BALL	Ball State Cardinals	Ball State	BA0C2F 8A8D8F	Ball St|Ball St Cardinals	https://a.espncdn.com/i/teamlogos/ncaa/500/2050.png
+NCAA	BAY	Baylor Bears	Baylor	154734 FFB81C		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/239.png
+NCAA	BELL	Bellarmine Knights	Bellarmine	A6192E 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/91.png
+NCAA	BEL	Belmont Bruins	Belmont	182142 C9262D		https://a.espncdn.com/i/teamlogos/ncaa/500/2057.png
+NCAA	BCU	Bethune-Cookman Wildcats	Bethune-Cookman	7B1831 E9AA12	Bethune	https://a.espncdn.com/i/teamlogos/ncaa/500/2065.png
+NCAA	BING	Binghamton Bearcats	Binghamton	00614A 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2066.png
+NCAA	BOIS	Boise State Broncos	Boise State	0033A0 D64309	Boise St|Boise St Broncos	https://a.espncdn.com/i/teamlogos/ncaa/500/68.png
+NCAA	BC	Boston College Eagles	Boston College	8C2232 DBCCA6	BC Eagles	https://a.espncdn.com/i/teamlogos/ncaa/500/103.png
+NCAA	BU	Boston University Terriers	Boston University	CC0000 8A8D8F	Boston U	https://a.espncdn.com/i/teamlogos/ncaa/500/104.png
+NCAA	BGSU	Bowling Green Falcons	Bowling Green	FD5000 4F2C1D		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/189.png
+NCAA	BRAD	Bradley Braves	Bradley	B70002 C0C0C0		https://a.espncdn.com/i/teamlogos/ncaa/500/71.png
+NCAA	BRWN	Brown Bears	Brown	411E09 949300		https://a.espncdn.com/i/teamlogos/ncaa/500/225.png
+NCAA	BRY	Bryant Bulldogs	Bryant	1C1C1E 9F8343		https://a.espncdn.com/i/teamlogos/ncaa/500/2803.png
+NCAA	BUCK	Bucknell Bison	Bucknell	003865 E87722		https://a.espncdn.com/i/teamlogos/ncaa/500/2083.png
+NCAA	BUF	Buffalo Bulls	Buffalo	005BBB 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2084.png
+NCAA	BTLR	Butler Bulldogs	Butler	0D1361 00A3E0		https://a.espncdn.com/i/teamlogos/ncaa/500/2086.png
+NCAA	CP	Cal Poly Mustangs	Cal Poly	1E4D2B EED897		https://a.espncdn.com/i/teamlogos/ncaa/500/13.png
+NCAA	CSUB	Cal State Bakersfield Roadrunners	Cal State Bakersfield	003BAB FFC72C	Bakersfield|CS Bakersfield|Cal St Bakersfield|Cal St Bakersfield Roadrunners	https://a.espncdn.com/i/teamlogos/ncaa/500/2934.png
+NCAA	CSUF	Cal State Fullerton Titans	Cal State Fullerton	003767 FF8300	Fullerton|CS Fullerton|Cal St Fullerton|Cal St Fullerton Titans	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2239.png
+NCAA	CSUN	Cal State Northridge Matadors	Cal State Northridge	D22030 1C1C1E	CSU Northridge|CSUN|CS Northridge|Cal St Northridge|Cal St Northridge Matadors	https://a.espncdn.com/i/teamlogos/ncaa/500/2463.png
+NCAA	CBU	California Baptist Lancers	California Baptist	002554 A37400	CA Baptist	https://a.espncdn.com/i/teamlogos/ncaa/500/2856.png
+NCAA	CAL	California Golden Bears	California	041E42 FFC72C	Cal|Cal Bears|California Berkeley	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/25.png
+NCAA	CAM	Campbell Fighting Camels	Campbell	EA7125 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2097.png
+NCAA	CAN	Canisius Golden Griffins	Canisius	004A81 DDA50F		https://a.espncdn.com/i/teamlogos/ncaa/500/2099.png
+NCAA	CARK	Central Arkansas Bears	Central Arkansas	4F2D7F 8A8D8F	C Arkansas	https://a.espncdn.com/i/teamlogos/ncaa/500/2110.png
+NCAA	CCSU	Central Connecticut Blue Devils	Central Connecticut	1B49A2 8A8D8F	C Connecticut	https://a.espncdn.com/i/teamlogos/ncaa/500/2115.png
+NCAA	CMU	Central Michigan Chippewas	Central Michigan	4C0027 FBAB18	C Michigan	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2117.png
+NCAA	COFC	Charleston Cougars	Charleston	7A2531 9E8959	College of Charleston	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/232.png
+NCAA	CHSO	Charleston Southern Buccaneers	Charleston Southern	2E3192 DED090	Charleston So	https://a.espncdn.com/i/teamlogos/ncaa/500/2127.png
+NCAA	CLT	Charlotte 49ers	Charlotte	005035 A49665		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2429.png
+NCAA	UTC	Chattanooga Mocs	Chattanooga	00386B DCA71D		https://a.espncdn.com/i/teamlogos/ncaa/500/236.png
+NCAA	CHST	Chicago State Cougars	Chicago State	006700 8A8D8F	Chicago St|Chicago St Cougars	https://a.espncdn.com/i/teamlogos/ncaa/500/2130.png
+NCAA	CIN	Cincinnati Bearcats	Cincinnati	E00122 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2132.png
+NCAA	CLAR	Clarkson Golden Knights	Clarkson	064D44 FFCE07	Clarkson University	https://a.espncdn.com/i/teamlogos/ncaa/500/2137.png
+NCAA	CLEM	Clemson Tigers	Clemson	F56600 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/228.png
+NCAA	CLE	Cleveland State Vikings	Cleveland State	006633 231F20	Cleveland St|Cleveland St Vikings	https://a.espncdn.com/i/teamlogos/ncaa/500/325.png
+NCAA	CCU	Coastal Carolina Chanticleers	Coastal Carolina	006F71 A27752	Coastal	https://a.espncdn.com/i/teamlogos/ncaa/500/324.png
+NCAA	COLG	Colgate Raiders	Colgate	821019 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2142.png
+NCAA	COLO	Colorado Buffaloes	Colorado	CFB87C 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/38.png
+NCAA	COLC	Colorado College Tigers	Colorado College	1C1C1E FCB426	CC Tigers	https://a.espncdn.com/i/teamlogos/ncaa/500/2144.png
+NCAA	CSU	Colorado State Rams	Colorado State	004C23 C8C372	Colorado St|Colorado St Rams	https://a.espncdn.com/i/teamlogos/ncaa/500/36.png
+NCAA	COLU	Columbia Lions	Columbia	7BA4DB 183863		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/171.png
+NCAA	COPP	Coppin State Eagles	Coppin State	2E3192 FFD204	Coppin St|Coppin St Eagles	https://a.espncdn.com/i/teamlogos/ncaa/500/2154.png
+NCAA	COR	Cornell Big Red	Cornell	B31B1B 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/172.png
+NCAA	CREI	Creighton Bluejays	Creighton	005CA9 6CADDE		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/156.png
+NCAA	DART	Dartmouth Big Green	Dartmouth	005730 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/159.png
+NCAA	DAV	Davidson Wildcats	Davidson	C8102E 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2166.png
+NCAA	DAY	Dayton Flyers	Dayton	004B8D 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2168.png
+NCAA	DEP	DePaul Blue Demons	DePaul	2D649C CE1125		https://a.espncdn.com/i/teamlogos/ncaa/500/305.png
+NCAA	DEL	Delaware Blue Hens	Delaware	00539F FFD200		https://a.espncdn.com/i/teamlogos/ncaa/500/48.png
+NCAA	DSU	Delaware State Hornets	Delaware State	009CDB D51C28	Delaware St|Delaware St Hornets	https://a.espncdn.com/i/teamlogos/ncaa/500/2169.png
+NCAA	DEN	Denver Pioneers	Denver	98002E A8996E		https://a.espncdn.com/i/teamlogos/ncaa/500/2172.png
+NCAA	DETM	Detroit Mercy Titans	Detroit Mercy	165B9E D31733		https://a.espncdn.com/i/teamlogos/ncaa/500/2174.png
+NCAA	DRKE	Drake Bulldogs	Drake	005596 BEC0C2		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2181.png
+NCAA	DREX	Drexel Dragons	Drexel	020260 FFD65A		https://a.espncdn.com/i/teamlogos/ncaa/500/2182.png
+NCAA	DUKE	Duke Blue Devils	Duke	00539B 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/150.png
+NCAA	DUQ	Duquesne Dukes	Duquesne	002D62 B90B2E		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2184.png
+NCAA	ECU	East Carolina Pirates	East Carolina	582C83 FFC72C		https://a.espncdn.com/i/teamlogos/ncaa/500/151.png
+NCAA	ETSU	East Tennessee State Buccaneers	ETSU	002D61 FFC423	East Tennessee State|East Tennessee St|East Tennessee St Buccaneers	https://a.espncdn.com/i/teamlogos/ncaa/500/2193.png
+NCAA	ETAM	East Texas A&M Lions	East Texas A&M	00386C FFC333	Texas A&M Commerce	https://a.espncdn.com/i/teamlogos/ncaa/500/2837.png
+NCAA	EIU	Eastern Illinois Panthers	Eastern Illinois	004B83 8A8D8F	E Illinois	https://a.espncdn.com/i/teamlogos/ncaa/500/2197.png
+NCAA	EKU	Eastern Kentucky Colonels	Eastern Kentucky	660819 8A8D8F	E Kentucky	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2198.png
+NCAA	EMU	Eastern Michigan Eagles	Eastern Michigan	006938 8A8D8F	E Michigan	https://a.espncdn.com/i/teamlogos/ncaa/500/2199.png
+NCAA	EWU	Eastern Washington Eagles	Eastern Washington	A10022 ABB4BC	E Washington	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/331.png
+NCAA	ELON	Elon Phoenix	Elon	73000A B59A57		https://a.espncdn.com/i/teamlogos/ncaa/500/2210.png
+NCAA	EVAN	Evansville Purple Aces	Evansville	663399 EF6F00		https://a.espncdn.com/i/teamlogos/ncaa/500/339.png
+NCAA	FAIR	Fairfield Stags	Fairfield	C8102E 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2217.png
+NCAA	FDU	Fairleigh Dickinson Knights	FDU	72293C 28334A	Fairleigh Dickinson	https://a.espncdn.com/i/teamlogos/ncaa/500/161.png
+NCAA	FRST	Ferris State Bulldogs	Ferris State	D31145 FFC423	Ferris St|Ferris St Bulldogs	https://a.espncdn.com/i/teamlogos/ncaa/500/2222.png
+NCAA	FAMU	Florida A&M Rattlers	Florida A&M	F89728 00843D		https://a.espncdn.com/i/teamlogos/ncaa/500/50.png
+NCAA	FAU	Florida Atlantic Owls	FAU	003366 CC0000	Florida Atlantic	https://a.espncdn.com/i/teamlogos/ncaa/500/2226.png
+NCAA	FLA	Florida Gators	Florida	0021A5 FA4616		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/57.png
+NCAA	FGCU	Florida Gulf Coast Eagles	FGCU	00885A 076C3B	Florida Gulf Coast	https://a.espncdn.com/i/teamlogos/ncaa/500/526.png
+NCAA	FIU	Florida International Panthers	FIU	091F3F C3993F	Florida International	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2229.png
+NCAA	FSU	Florida State Seminoles	Florida State	782F40 CEB888	Florida St|Florida St Seminoles	https://a.espncdn.com/i/teamlogos/ncaa/500/52.png
+NCAA	FOR	Fordham Rams	Fordham	830032 909090		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2230.png
+NCAA	FP	Franklin Pierce Ravens	Franklin Pierce	6F1931 1C1C1E	Franklin Pierce University	https://a.espncdn.com/i/teamlogos/ncaa/500/121934.png
+NCAA	FRES	Fresno State Bulldogs	Fresno State	B1102B 13284C	Fresno St|Fresno St Bulldogs	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/278.png
+NCAA	FUR	Furman Paladins	Furman	582C83 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/231.png
+NCAA	GWEB	Gardner-Webb Runnin' Bulldogs	Gardner-Webb	C12535 909090		https://a.espncdn.com/i/teamlogos/ncaa/500/2241.png
+NCAA	GMU	George Mason Patriots	George Mason	016600 ECB010		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2244.png
+NCAA	GW	George Washington Revolutionaries	George Washington	002843 E8D2A1	G Washington	https://a.espncdn.com/i/teamlogos/ncaa/500/45.png
+NCAA	GTWN	Georgetown Hoyas	Georgetown	041E42 A39A93		https://a.espncdn.com/i/teamlogos/ncaa/500/46.png
+NCAA	UGA	Georgia Bulldogs	Georgia	BA0C2F 2C2A29		https://a.espncdn.com/i/teamlogos/ncaa/500/61.png
+NCAA	GASO	Georgia Southern Eagles	Georgia Southern	041E42 A3AAAE	GA Southern	https://a.espncdn.com/i/teamlogos/ncaa/500/290.png
+NCAA	GAST	Georgia State Panthers	Georgia State	0039A6 8A8D8F	Georgia St|Georgia St Panthers	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2247.png
+NCAA	GT	Georgia Tech Yellow Jackets	Georgia Tech	B3A369 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/59.png
+NCAA	GONZ	Gonzaga Bulldogs	Gonzaga	041E42 C8102E		https://a.espncdn.com/i/teamlogos/ncaa/500/2250.png
+NCAA	GRAM	Grambling Tigers	Grambling	EE8601 FFD10A		https://a.espncdn.com/i/teamlogos/ncaa/500/2755.png
+NCAA	GCU	Grand Canyon Lopes	Grand Canyon	522398 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2253.png
+NCAA	GB	Green Bay Phoenix	Green Bay	006633 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2739.png
+NCAA	HAMP	Hampton Pirates	Hampton	0067AC 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2261.png
+NCAA	HARV	Harvard Crimson	Harvard	990000 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/108.png
+NCAA	HAW	Hawai'i Rainbow Warriors	Hawai'i	005737 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/62.png
+NCAA	HPU	High Point Panthers	High Point	330072 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2272.png
+NCAA	HOF	Hofstra Pride	Hofstra	003594 FFC72C		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2275.png
+NCAA	HC	Holy Cross Crusaders	Holy Cross	582C83 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/107.png
+NCAA	HCU	Houston Christian Huskies	Houston Christian	00539C F47B20	Hou Christian	https://a.espncdn.com/i/teamlogos/ncaa/500/2277.png
+NCAA	HOU	Houston Cougars	Houston	C8102E 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/248.png
+NCAA	HOW	Howard Bison	Howard	003A63 E51937		https://a.espncdn.com/i/teamlogos/ncaa/500/47.png
+NCAA	IUIN	IU Indianapolis Jaguars	IU Indianapolis	A81F30 D59F0F	IU Indy|IUPUI	https://a.espncdn.com/i/teamlogos/ncaa/500/85.png
+NCAA	IDST	Idaho State Bengals	Idaho State	EF8C00 E9A126	Idaho St|Idaho St Bengals	https://a.espncdn.com/i/teamlogos/ncaa/500/304.png
+NCAA	IDHO	Idaho Vandals	Idaho	F1B300 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/70.png
+NCAA	ILL	Illinois Fighting Illini	Illinois	FF5F05 13294B		https://a.espncdn.com/i/teamlogos/ncaa/500/356.png
+NCAA	ILST	Illinois State Redbirds	Illinois State	CE1126 FFE716	Illinois St|Illinois St Redbirds	https://a.espncdn.com/i/teamlogos/ncaa/500/2287.png
+NCAA	UIW	Incarnate Word Cardinals	Incarnate Word	CB333B 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2916.png
+NCAA	IU	Indiana Hoosiers	Indiana	970310 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/84.png
+NCAA	INST	Indiana State Sycamores	Indiana State	00669A 8A8D8F	Indiana St|Indiana St Sycamores	https://a.espncdn.com/i/teamlogos/ncaa/500/282.png
+NCAA	IONA	Iona Gaels	Iona	6F2C3E F0AB00		https://a.espncdn.com/i/teamlogos/ncaa/500/314.png
+NCAA	IOWA	Iowa Hawkeyes	Iowa	FCD116 231F20		https://a.espncdn.com/i/teamlogos/ncaa/500/2294.png
+NCAA	ISU	Iowa State Cyclones	Iowa State	AE192D FFC72A	Iowa St|Iowa St Cyclones	https://a.espncdn.com/i/teamlogos/ncaa/500/66.png
+NCAA	JKST	Jackson State Tigers	Jackson State	123297 B5B7BA	Jackson St|Jackson St Tigers	https://a.espncdn.com/i/teamlogos/ncaa/500/2296.png
+NCAA	JAX	Jacksonville Dolphins	Jacksonville	004E42 A59C74		https://a.espncdn.com/i/teamlogos/ncaa/500/294.png
+NCAA	JXST	Jacksonville State Gamecocks	Jacksonville State	CC0000 1C1C1E	Jax State|Jacksonville St|Jax St|Jacksonville St Gamecocks	https://a.espncdn.com/i/teamlogos/ncaa/500/55.png
+NCAA	JMU	James Madison Dukes	James Madison	450084 CBB677		https://a.espncdn.com/i/teamlogos/ncaa/500/256.png
+NCAA	KC	Kansas City Roos	Kansas City	004B87 FFC72C	UMKC|Missouri Kansas City	https://a.espncdn.com/i/teamlogos/ncaa/500/140.png
+NCAA	KU	Kansas Jayhawks	Kansas	0051BA E8000D		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2305.png
+NCAA	KSU	Kansas State Wildcats	Kansas State	330A57 8A8D8F	Kansas St|Kansas St Wildcats	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2306.png
+NCAA	KENN	Kennesaw State Owls	Kennesaw State	FDBB30 0B1315	Kennesaw St|Kennesaw St Owls	https://a.espncdn.com/i/teamlogos/ncaa/500/338.png
+NCAA	KENT	Kent State Golden Flashes	Kent State	002664 EAAB00	Kent St|Kent St Golden Flashes	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2309.png
+NCAA	UK	Kentucky Wildcats	Kentucky	0033A0 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/96.png
+NCAA	LSS	Lake Superior State Lakers	Lake Superior State	003F87 FFC61E	Lake Superior St|Lake Superior St Lakers|LSSU	https://a.espncdn.com/i/teamlogos/ncaa/500/285.png
+NCAA	NOLA	LSU New Orleans Privateers	LSU New Orleans	461D7C FDD023	LSU N Orleans|New Orleans	https://a.espncdn.com/i/teamlogos/ncaa/500/2443.png
+NCAA	LSU	LSU Tigers	LSU	461D76 FDD023	Louisiana State|Louisiana St	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/99.png
+NCAA	LAS	La Salle Explorers	La Salle	003356 FFCE00		https://a.espncdn.com/i/teamlogos/ncaa/500/2325.png
+NCAA	LAF	Lafayette Leopards	Lafayette	790000 A59474		https://a.espncdn.com/i/teamlogos/ncaa/500/322.png
+NCAA	LAM	Lamar Cardinals	Lamar	D3212D 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2320.png
+NCAA	LEM	Le Moyne Dolphins	Le Moyne	00452A FFC72C		https://a.espncdn.com/i/teamlogos/ncaa/500/2330.png
+NCAA	LEH	Lehigh Mountain Hawks	Lehigh	6C2B2A B69E70		https://a.espncdn.com/i/teamlogos/ncaa/500/2329.png
+NCAA	LIB	Liberty Flames	Liberty	0A254E B72025		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2335.png
+NCAA	LIN	Lindenwood Lions	Lindenwood	B5A36A 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2815.png
+NCAA	LIP	Lipscomb Bisons	Lipscomb	20366C F6B734		https://a.espncdn.com/i/teamlogos/ncaa/500/288.png
+NCAA	LR	Little Rock Trojans	Little Rock	AD0000 898D8F	Arkansas Little Rock|UALR	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2031.png
+NCAA	LBSU	Long Beach State Beach	Long Beach State	1C1C1E ECAA00	Long Beach St|LBSU|Long Beach St Beach	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/299.png
+NCAA	LIU	Long Island University Sharks	LIU	50C9F7 FFBF00	Long Island University|Long Island	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/112358.png
+NCAA	LONG	Longwood Lancers	Longwood	003273 9EA2A3		https://a.espncdn.com/i/teamlogos/ncaa/500/2344.png
+NCAA	UL	Louisiana Ragin' Cajuns	Louisiana	CE181E 1C1C1E	Louisiana Lafayette|UL Lafayette	https://a.espncdn.com/i/teamlogos/ncaa/500/309.png
+NCAA	LT	Louisiana Tech Bulldogs	Louisiana Tech	003087 CB333B		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2348.png
+NCAA	LOU	Louisville Cardinals	Louisville	C9001F 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/97.png
+NCAA	LUC	Loyola Chicago Ramblers	Loyola Chicago	582931 EAAA00	Loyola CHI|Loyola IL	https://a.espncdn.com/i/teamlogos/ncaa/500/2350.png
+NCAA	L-MD	Loyola Maryland Greyhounds	Loyola Maryland	00694E 8A8D8F	Loyola MD	https://a.espncdn.com/i/teamlogos/ncaa/500/2352.png
+NCAA	LMU	Loyola Marymount Lions	Loyola Marymount	880029 00345B	LMU	https://a.espncdn.com/i/teamlogos/ncaa/500/2351.png
+NCAA	ME	Maine Black Bears	Maine	003263 B0D7FF		https://a.espncdn.com/i/teamlogos/ncaa/500/311.png
+NCAA	MAN	Manhattan Jaspers	Manhattan	4F8537 B5B7BA		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2363.png
+NCAA	MRST	Marist Red Foxes	Marist	E53730 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2368.png
+NCAA	MARQ	Marquette Golden Eagles	Marquette	003366 FFCC00		https://a.espncdn.com/i/teamlogos/ncaa/500/269.png
+NCAA	MRSH	Marshall Thundering Herd	Marshall	00B140 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/276.png
+NCAA	UMES	Maryland Eastern Shore Hawks	Maryland Eastern Shore	5C2301 B5B7BA	MD Eastern	https://a.espncdn.com/i/teamlogos/ncaa/500/2379.png
+NCAA	MD	Maryland Terrapins	Maryland	CE1126 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/120.png
+NCAA	MASS	Massachusetts Minutemen	UMass	881C1C 8A8D8F	Massachusetts	https://a.espncdn.com/i/teamlogos/ncaa/500/113.png
+NCAA	MCN	McNeese Cowboys	McNeese	00529C FFD204		https://a.espncdn.com/i/teamlogos/ncaa/500/2377.png
+NCAA	MEM	Memphis Tigers	Memphis	004991 8E908F		https://a.espncdn.com/i/teamlogos/ncaa/500/235.png
+NCAA	MER	Mercer Bears	Mercer	FF7F29 080808		https://a.espncdn.com/i/teamlogos/ncaa/500/2382.png
+NCAA	MERC	Mercyhurst Lakers	Mercyhurst	0C223F 00685E		https://a.espncdn.com/i/teamlogos/ncaa/500/2385.png
+NCAA	MRMK	Merrimack Warriors	Merrimack	2F4F93 E8C535		https://a.espncdn.com/i/teamlogos/ncaa/500/2771.png
+NCAA	M-OH	Miami (OH) RedHawks	Miami (OH)	C41230 8A8D8F	Miami Ohio	https://a.espncdn.com/i/teamlogos/ncaa/500/193.png
+NCAA	MIA	Miami Hurricanes	Miami	F47423 035131	Miami FL|Miami Florida	https://a.espncdn.com/i/teamlogos/ncaa/500/2390.png
+NCAA	MSU	Michigan State Spartans	Michigan State	173F35 8A8D8F	Michigan St|Michigan St Spartans	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/127.png
+NCAA	MTU	Michigan Tech Huskies	Michigan Tech	231F20 FACD01	Michigan Tech University	https://a.espncdn.com/i/teamlogos/ncaa/500/2392.png
+NCAA	MICH	Michigan Wolverines	Michigan	00274C FFCB05		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/130.png
+NCAA	MTSU	Middle Tennessee Blue Raiders	Middle Tennessee	036EB7 8A8D8F	MTSU|Middle Tennessee State|Middle Tennessee St	https://a.espncdn.com/i/teamlogos/ncaa/500/2393.png
+NCAA	MILW	Milwaukee Panthers	Milwaukee	1C1C1E FFC20E		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/270.png
+NCAA	UMD	Minnesota Duluth Bulldogs	Minnesota Duluth	FEC050 2E2A25	Minn Duluth|UMD Bulldogs	https://a.espncdn.com/i/teamlogos/ncaa/500/134.png
+NCAA	MINN	Minnesota Golden Gophers	Minnesota	5E0A2F FAB41C		https://a.espncdn.com/i/teamlogos/ncaa/500/135.png
+NCAA	MNST	Minnesota State Mavericks	Minnesota State	480059 F7E400	Minnesota St|Minnesota St Mavericks|Minnesota State Mankato|Minnesota St Mankato	https://a.espncdn.com/i/teamlogos/ncaa/500/2364.png
+NCAA	MSST	Mississippi State Bulldogs	Mississippi State	5D1725 C1C6C8	Mississippi St|Mississippi St Bulldogs	https://a.espncdn.com/i/teamlogos/ncaa/500/344.png
+NCAA	MVSU	Mississippi Valley State Delta Devils	Mississippi Valley State	005328 CF2D34	Miss Valley St|Mississippi Valley St|Mississippi Valley St Delta Devils	https://a.espncdn.com/i/teamlogos/ncaa/500/2400.png
+NCAA	MOST	Missouri State Bears	Missouri State	5E0009 8A8D8F	Missouri St|Missouri St Bears	https://a.espncdn.com/i/teamlogos/ncaa/500/2623.png
+NCAA	MIZ	Missouri Tigers	Missouri	F1B82D 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/142.png
+NCAA	MONM	Monmouth Hawks	Monmouth	041E42 E35205		https://a.espncdn.com/i/teamlogos/ncaa/500/2405.png
+NCAA	MONT	Montana Grizzlies	Montana	751D4A 666666		https://a.espncdn.com/i/teamlogos/ncaa/500/149.png
+NCAA	MTST	Montana State Bobcats	Montana State	00205C BC955C	Montana St|Montana St Bobcats	https://a.espncdn.com/i/teamlogos/ncaa/500/147.png
+NCAA	MORE	Morehead State Eagles	Morehead State	094FA3 FED91A	Morehead St|Morehead St Eagles	https://a.espncdn.com/i/teamlogos/ncaa/500/2413.png
+NCAA	MORG	Morgan State Bears	Morgan State	014786 F47937	Morgan St|Morgan St Bears	https://a.espncdn.com/i/teamlogos/ncaa/500/2415.png
+NCAA	MSM	Mount St. Mary's Mountaineers	Mount St. Mary's	005596 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/116.png
+NCAA	MUR	Murray State Racers	Murray State	002148 000E00	Murray St|Murray St Racers	https://a.espncdn.com/i/teamlogos/ncaa/500/93.png
+NCAA	NCSU	NC State Wolfpack	NC State	CC0000 8A8D8F	North Carolina State|NC St|North Carolina St|NC St Wolfpack	https://a.espncdn.com/i/teamlogos/ncaa/500/152.png
+NCAA	NJIT	NJIT Highlanders	NJIT	D22630 071D49		https://a.espncdn.com/i/teamlogos/ncaa/500/2885.png
+NCAA	NAVY	Navy Midshipmen	Navy	00225B B5A67C		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2426.png
+NCAA	NEB	Nebraska Cornhuskers	Nebraska	E31937 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/158.png
+NCAA	NEV	Nevada Wolf Pack	Nevada	041E42 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2440.png
+NCAA	UNH	New Hampshire Wildcats	New Hampshire	004990 C3C4C6		https://a.espncdn.com/i/teamlogos/ncaa/500/160.png
+NCAA	NHVN	New Haven Chargers	New Haven	041E42 FFC425		https://a.espncdn.com/i/teamlogos/ncaa/500/2441.png
+NCAA	UNM	New Mexico Lobos	New Mexico	BA0C2F A7A8AA		https://a.espncdn.com/i/teamlogos/ncaa/500/167.png
+NCAA	NMSU	New Mexico State Aggies	New Mexico State	7E141B 231F20	New Mexico St|New Mexico St Aggies	https://a.espncdn.com/i/teamlogos/ncaa/500/166.png
+NCAA	NIA	Niagara Purple Eagles	Niagara	69207E 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/315.png
+NCAA	NICH	Nicholls Colonels	Nicholls	C41230 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2447.png
+NCAA	NORF	Norfolk State Spartans	Norfolk State	0C8968 FDB813	Norfolk St|Norfolk St Spartans	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2450.png
+NCAA	UNA	North Alabama Lions	North Alabama	46166B DB9F11		https://a.espncdn.com/i/teamlogos/ncaa/500/2453.png
+NCAA	NCAT	North Carolina A&T Aggies	North Carolina A&T	0505AA 004684	NC A&T	https://a.espncdn.com/i/teamlogos/ncaa/500/2448.png
+NCAA	NCCU	North Carolina Central Eagles	North Carolina Central	880023 C2C3C0	NC Central	https://a.espncdn.com/i/teamlogos/ncaa/500/2428.png
+NCAA	UNC	North Carolina Tar Heels	North Carolina	7BAFD4 13294B	UNC|UNC Tar Heels	https://a.espncdn.com/i/teamlogos/ncaa/500/153.png
+NCAA	UND	North Dakota Fighting Hawks	North Dakota	00A26B C2C3C0		https://a.espncdn.com/i/teamlogos/ncaa/500/155.png
+NCAA	NDSU	North Dakota State Bison	North Dakota State	01402A 8A8D8F	N Dakota St|North Dakota St|North Dakota St Bison	https://a.espncdn.com/i/teamlogos/ncaa/500/2449.png
+NCAA	UNF	North Florida Ospreys	North Florida	004B8D BABCBE		https://a.espncdn.com/i/teamlogos/ncaa/500/2454.png
+NCAA	UNT	North Texas Mean Green	North Texas	068F33 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/249.png
+NCAA	NE	Northeastern Huskies	Northeastern	CC0001 C2C3C0		https://a.espncdn.com/i/teamlogos/ncaa/500/111.png
+NCAA	NAU	Northern Arizona Lumberjacks	Northern Arizona	003466 FFC72C	N Arizona	https://a.espncdn.com/i/teamlogos/ncaa/500/2464.png
+NCAA	UNCO	Northern Colorado Bears	Northern Colorado	13558D FFC533	N Colorado	https://a.espncdn.com/i/teamlogos/ncaa/500/2458.png
+NCAA	NIU	Northern Illinois Huskies	Northern Illinois	C8102E 1C1C1E	N Illinois|NIU	https://a.espncdn.com/i/teamlogos/ncaa/500/2459.png
+NCAA	UNI	Northern Iowa Panthers	Northern Iowa	473282 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2460.png
+NCAA	NKU	Northern Kentucky Norse	Northern Kentucky	FFC82E 1C1C1E	N Kentucky	https://a.espncdn.com/i/teamlogos/ncaa/500/94.png
+NCAA	NMI	Northern Michigan Wildcats	Northern Michigan	0D5439 FFC423	Northern Mich|N Michigan|NMU	https://a.espncdn.com/i/teamlogos/ncaa/500/128.png
+NCAA	NWST	Northwestern State Demons	Northwestern State	492F91 ED6118	N'Western St|Northwestern St|Northwestern St Demons	https://a.espncdn.com/i/teamlogos/ncaa/500/2466.png
+NCAA	NU	Northwestern Wildcats	Northwestern	492F92 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/77.png
+NCAA	ND	Notre Dame Fighting Irish	Notre Dame	062340 C99700		https://a.espncdn.com/i/teamlogos/ncaa/500/87.png
+NCAA	OAK	Oakland Golden Grizzlies	Oakland	04091C BC955C		https://a.espncdn.com/i/teamlogos/ncaa/500/2473.png
+NCAA	OHIO	Ohio Bobcats	Ohio	154734 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/195.png
+NCAA	OSU	Ohio State Buckeyes	Ohio State	BA0C2F A8ADB4	Ohio St|Ohio St Buckeyes	https://a.espncdn.com/i/teamlogos/ncaa/500/194.png
+NCAA	OU	Oklahoma Sooners	Oklahoma	990000 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/201.png
+NCAA	OKST	Oklahoma State Cowboys	Oklahoma State	FE5C00 1C1C1E	Oklahoma St|Oklahoma St Cowboys	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/197.png
+NCAA	ODU	Old Dominion Monarchs	Old Dominion	003768 A1D2F1		https://a.espncdn.com/i/teamlogos/ncaa/500/295.png
+NCAA	MISS	Ole Miss Rebels	Ole Miss	13294B CF142B	Mississippi	https://a.espncdn.com/i/teamlogos/ncaa/500/145.png
+NCAA	OMA	Omaha Mavericks	Omaha	E3193E 474648	Nebraska Omaha	https://a.espncdn.com/i/teamlogos/ncaa/500/2437.png
+NCAA	ORU	Oral Roberts Golden Eagles	Oral Roberts	002462 DAC792		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/198.png
+NCAA	ORE	Oregon Ducks	Oregon	00934B FFF41B		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2483.png
+NCAA	ORST	Oregon State Beavers	Oregon State	DC4405 1C1C1E	Oregon St|Oregon St Beavers	https://a.espncdn.com/i/teamlogos/ncaa/500/204.png
+NCAA	PAC	Pacific Tigers	Pacific	F47820 C2C3C0		https://a.espncdn.com/i/teamlogos/ncaa/500/279.png
+NCAA	PSU	Penn State Nittany Lions	Penn State	061440 8A8D8F	Penn St|Penn St Nittany Lions	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/213.png
+NCAA	PENN	Pennsylvania Quakers	Penn	082A74 A6163D	Pennsylvania	https://a.espncdn.com/i/teamlogos/ncaa/500/219.png
+NCAA	PEPP	Pepperdine Waves	Pepperdine	003A72 DC762F		https://a.espncdn.com/i/teamlogos/ncaa/500/2492.png
+NCAA	PITT	Pittsburgh Panthers	Pittsburgh	003594 FFB81C	Pitt|Pitt Panthers	https://a.espncdn.com/i/teamlogos/ncaa/500/221.png
+NCAA	PORT	Portland Pilots	Portland	330072 A8B3BA		https://a.espncdn.com/i/teamlogos/ncaa/500/2501.png
+NCAA	PRST	Portland State Vikings	Portland State	00311E 8A8D8F	Portland St|Portland St Vikings	https://a.espncdn.com/i/teamlogos/ncaa/500/2502.png
+NCAA	POST	Post Eagles	Post	622D50 FD8204	Post University	https://a.espncdn.com/i/teamlogos/ncaa/500/430.png
+NCAA	PV	Prairie View A&M Panthers	Prairie View A&M	582C83 EAAA00	Prairie View	https://a.espncdn.com/i/teamlogos/ncaa/500/2504.png
+NCAA	PRES	Presbyterian Blue Hose	Presbyterian	194896 990134		https://a.espncdn.com/i/teamlogos/ncaa/500/2506.png
+NCAA	PRIN	Princeton Tigers	Princeton	E77500 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/163.png
+NCAA	PROV	Providence Friars	Providence	1C1C1E A3A19E		https://a.espncdn.com/i/teamlogos/ncaa/500/2507.png
+NCAA	PUR	Purdue Boilermakers	Purdue	CEB888 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2509.png
+NCAA	PFW	Purdue Fort Wayne Mastodons	Purdue Fort Wayne	CFB991 1C1C1E	Purdue FW|PFW	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2870.png
+NCAA	QUC	Queens University Royals	Queens	192C66 857040	Queens University	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2511.png
+NCAA	QUIN	Quinnipiac Bobcats	Quinnipiac	0A2240 FFB819		https://a.espncdn.com/i/teamlogos/ncaa/500/2514.png
+NCAA	RAD	Radford Highlanders	Radford	BC1515 C2C3C0		https://a.espncdn.com/i/teamlogos/ncaa/500/2515.png
+NCAA	RPI	Rensselaer Engineers	RPI	ED3023 1C1C1E	Rensselaer|Rensselaer Polytechnic Institute|RPI Engineers	https://a.espncdn.com/i/teamlogos/ncaa/500/2528.png
+NCAA	URI	Rhode Island Rams	Rhode Island	091F3F 5AB3E8		https://a.espncdn.com/i/teamlogos/ncaa/500/227.png
+NCAA	RICE	Rice Owls	Rice	00205B C1C6C8		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/242.png
+NCAA	RICH	Richmond Spiders	Richmond	9E0712 B90B2E		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/257.png
+NCAA	RID	Rider Broncs	Rider	A80532 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2520.png
+NCAA	RIT	RIT Tigers	RIT	F18000 1C1C1E	Rochester Institute of Technology|Rochester Tech	https://a.espncdn.com/i/teamlogos/ncaa/500/178.png
+NCAA	RMU	Robert Morris Colonials	Robert Morris	00214D A21D2B		https://a.espncdn.com/i/teamlogos/ncaa/500/2523.png
+NCAA	RUTG	Rutgers Scarlet Knights	Rutgers	CE0E2D 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/164.png
+NCAA	SANS	Saint Anselm Hawks	Saint Anselm	0C233F 7C888E	St Anselm|St Anselm Hawks	https://a.espncdn.com/i/teamlogos/ncaa/500/2830.png
+NCAA	STM	Saint Michael's Purple Knights	Saint Michael's	661C78 C7BD8A	St Michael's|St Michael's College|Saint Michael's College|St Michael's Purple Knights	https://a.espncdn.com/i/teamlogos/ncaa/500/260.png
+NCAA	SELA	SE Louisiana Lions	SE Louisiana	215732 FFC72C		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2545.png
+NCAA	SIUE	SIU Edwardsville Cougars	SIU Edwardsville	EB1C23 080808	SIUE	https://a.espncdn.com/i/teamlogos/ncaa/500/2565.png
+NCAA	SMU	SMU Mustangs	SMU	A80000 0033A1	Southern Methodist	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2567.png
+NCAA	SAC	Sacramento State Hornets	Sacramento State	00573C CDB97D	Sacramento St|Sacramento St Hornets	https://a.espncdn.com/i/teamlogos/ncaa/500/16.png
+NCAA	SHU	Sacred Heart Pioneers	Sacred Heart	A40012 C29472		https://a.espncdn.com/i/teamlogos/ncaa/500/2529.png
+NCAA	JOES	Saint Joseph's Hawks	Saint Joseph's	9E1B32 6C6F70	St Joseph's|St Joseph's Hawks	https://a.espncdn.com/i/teamlogos/ncaa/500/2603.png
+NCAA	SLU	Saint Louis Billikens	Saint Louis	00539C 8A8D8F	St Louis|St Louis Billikens	https://a.espncdn.com/i/teamlogos/ncaa/500/139.png
+NCAA	SMC	Saint Mary's Gaels	Saint Mary's	D80024 003057	St Mary's|St Mary's Gaels	https://a.espncdn.com/i/teamlogos/ncaa/500/2608.png
+NCAA	SPU	Saint Peter's Peacocks	Saint Peter's	0033A0 8A8D8F	St Peter's|St Peter's Peacocks	https://a.espncdn.com/i/teamlogos/ncaa/500/2612.png
+NCAA	SHSU	Sam Houston Bearkats	Sam Houston	F56423 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2534.png
+NCAA	SAM	Samford Bulldogs	Samford	005485 BC0023		https://a.espncdn.com/i/teamlogos/ncaa/500/2535.png
+NCAA	SDSU	San Diego State Aztecs	San Diego State	A6192E 1C1C1E	San Diego St|SDSU|San Diego St Aztecs	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/21.png
+NCAA	USD	San Diego Toreros	San Diego	002868 2F99D4		https://a.espncdn.com/i/teamlogos/ncaa/500/301.png
+NCAA	SF	San Francisco Dons	San Francisco	005A36 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2539.png
+NCAA	SJSU	San José State Spartans	San José State	0038A8 FFB81A	San José St|San José St Spartans	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/23.png
+NCAA	SCU	Santa Clara Broncos	Santa Clara	690B0B 101010		https://a.espncdn.com/i/teamlogos/ncaa/500/2541.png
+NCAA	SEA	Seattle U Redhawks	Seattle U	BF2E1A C2C3C0		https://a.espncdn.com/i/teamlogos/ncaa/500/2547.png
+NCAA	HALL	Seton Hall Pirates	Seton Hall	0857B1 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2550.png
+NCAA	SIE	Siena Saints	Siena	037961 EEA60F		https://a.espncdn.com/i/teamlogos/ncaa/500/2561.png
+NCAA	USA	South Alabama Jaguars	South Alabama	00205B BF0D3E		https://a.espncdn.com/i/teamlogos/ncaa/500/6.png
+NCAA	SC	South Carolina Gamecocks	South Carolina	73000A 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2579.png
+NCAA	SCST	South Carolina State Bulldogs	South Carolina State	7D1315 104897	SC State|South Carolina St|SC St|South Carolina St Bulldogs	https://a.espncdn.com/i/teamlogos/ncaa/500/2569.png
+NCAA	UPST	South Carolina Upstate Spartans	South Carolina Upstate	008545 1C1C1E	SC Upstate	https://a.espncdn.com/i/teamlogos/ncaa/500/2908.png
+NCAA	SDAK	South Dakota Coyotes	South Dakota	CD1241 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/233.png
+NCAA	SDST	South Dakota State Jackrabbits	South Dakota State	0033A0 FFD100	S Dakota St|South Dakota St|South Dakota St Jackrabbits	https://a.espncdn.com/i/teamlogos/ncaa/500/2571.png
+NCAA	USF	South Florida Bulls	South Florida	006747 CFC493	USF	https://a.espncdn.com/i/teamlogos/ncaa/500/58.png
+NCAA	SEMO	Southeast Missouri State Redhawks	Southeast Missouri State	C8102E 1C1C1E	SE Missouri|Southeast Missouri St|Southeast Missouri St Redhawks	https://a.espncdn.com/i/teamlogos/ncaa/500/2546.png
+NCAA	SIU	Southern Illinois Salukis	Southern Illinois	85283D C2C3C0	S Illinois	https://a.espncdn.com/i/teamlogos/ncaa/500/79.png
+NCAA	USI	Southern Indiana Screaming Eagles	Southern Indiana	CF102D 00205B	S Indiana	https://a.espncdn.com/i/teamlogos/ncaa/500/88.png
+NCAA	SOU	Southern Jaguars	Southern	004B97 FFC82D		https://a.espncdn.com/i/teamlogos/ncaa/500/2582.png
+NCAA	USM	Southern Miss Golden Eagles	Southern Miss	FFC72C 231F20	Southern Mississippi	https://a.espncdn.com/i/teamlogos/ncaa/500/2572.png
+NCAA	SUU	Southern Utah Thunderbirds	Southern Utah	C72026 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/253.png
+NCAA	SBU	St. Bonaventure Bonnies	St. Bonaventure	54261A FDB726	Saint Bonaventure|Saint Bonaventure Bonnies	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/179.png
+NCAA	SCSU	St. Cloud State Huskies	St. Cloud State	CD1041 231F20	St Cloud St|St Cloud St Huskies|Saint Cloud State|Saint Cloud St|Saint Cloud State Huskies	https://a.espncdn.com/i/teamlogos/ncaa/500/2594.png
+NCAA	SJU	St. John's Red Storm	St. John's	D10000 101010	Saint John's|Saint John's Red Storm	https://a.espncdn.com/i/teamlogos/ncaa/500/2599.png
+NCAA	USL	St. Lawrence Saints	St. Lawrence	AC1F2D E9D3AC	Saint Lawrence|Saint Lawrence Saints	https://a.espncdn.com/i/teamlogos/ncaa/500/2779.png
+NCAA	STMN	St. Thomas Tommies	St. Thomas	510C76 8A8D8F	St Thomas MN|St Thomas Minnesota|Saint Thomas|Saint Thomas Tommies	https://a.espncdn.com/i/teamlogos/ncaa/500/2900.png
+NCAA	STAN	Stanford Cardinal	Stanford	8C1515 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/24.png
+NCAA	SFA	Stephen F. Austin Lumberjacks	Stephen F. Austin	393996 BEC0C2	SF Austin	https://a.espncdn.com/i/teamlogos/ncaa/500/2617.png
+NCAA	STET	Stetson Hatters	Stetson	0A5640 56854E		https://a.espncdn.com/i/teamlogos/ncaa/500/56.png
+NCAA	STO	Stonehill Skyhawks	Stonehill	2F2975 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/284.png
+NCAA	STBK	Stony Brook Seawolves	Stony Brook	990000 16243E		https://a.espncdn.com/i/teamlogos/ncaa/500/2619.png
+NCAA	SYR	Syracuse Orange	Syracuse	000E54 FF431B		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/183.png
+NCAA	TCU	TCU Horned Frogs	TCU	4D1979 8A8D8F	Texas Christian	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2628.png
+NCAA	TAR	Tarleton State Texans	Tarleton State	4F2D7F 8A8D8F	Tarleton St|Tarleton St Texans	https://a.espncdn.com/i/teamlogos/ncaa/500/2627.png
+NCAA	TEM	Temple Owls	Temple	A41E35 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/218.png
+NCAA	TNST	Tennessee State Tigers	Tennessee State	171796 8A8D8F	Tennessee St|Tennessee St Tigers	https://a.espncdn.com/i/teamlogos/ncaa/500/2634.png
+NCAA	TNTC	Tennessee Tech Golden Eagles	Tennessee Tech	5A4099 FFDE00		https://a.espncdn.com/i/teamlogos/ncaa/500/2635.png
+NCAA	TENN	Tennessee Volunteers	Tennessee	FF8200 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2633.png
+NCAA	TA&M	Texas A&M Aggies	Texas A&M	500000 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/245.png
+NCAA	AMCC	Texas A&M-Corpus Christi Islanders	Texas A&M-Corpus Christi	0067C5 007F3E	Texas A&M-CC|TAMUCC	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/357.png
+NCAA	TEX	Texas Longhorns	Texas	AF5C37 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/251.png
+NCAA	TXSO	Texas Southern Tigers	Texas Southern	860038 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2640.png
+NCAA	TXST	Texas State Bobcats	Texas State	501214 6A5638	Texas St|Texas St Bobcats	https://a.espncdn.com/i/teamlogos/ncaa/500/326.png
+NCAA	TTU	Texas Tech Red Raiders	Texas Tech	DA291C 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2641.png
+NCAA	CIT	The Citadel Bulldogs	The Citadel	7BADD3 002856		https://a.espncdn.com/i/teamlogos/ncaa/500/2643.png
+NCAA	TOL	Toledo Rockets	Toledo	0B2240 FFCD00		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2649.png
+NCAA	TOW	Towson Tigers	Towson	FFBB00 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/119.png
+NCAA	TROY	Troy Trojans	Troy	862633 B1B1B1		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2653.png
+NCAA	TULN	Tulane Green Wave	Tulane	006747 418FDE		https://a.espncdn.com/i/teamlogos/ncaa/500/2655.png
+NCAA	TLSA	Tulsa Golden Hurricane	Tulsa	003595 D0B787		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/202.png
+NCAA	UAB	UAB Blazers	UAB	1A5632 FDB913		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/5.png
+NCAA	UALB	UAlbany Great Danes	UAlbany	3D2777 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/399.png
+NCAA	UCD	UC Davis Aggies	UC Davis	002855 C3C4C6		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/302.png
+NCAA	UCI	UC Irvine Anteaters	UC Irvine	002B5C FEC52E		https://a.espncdn.com/i/teamlogos/ncaa/500/300.png
+NCAA	UCR	UC Riverside Highlanders	UC Riverside	003DA5 FFB81C		https://a.espncdn.com/i/teamlogos/ncaa/500/27.png
+NCAA	UCSD	UC San Diego Tritons	UC San Diego	182B49 FFCD00		https://a.espncdn.com/i/teamlogos/ncaa/500/28.png
+NCAA	UCSB	UC Santa Barbara Gauchos	UC Santa Barbara	1E1840 FEBC11	Santa Barbara	https://a.espncdn.com/i/teamlogos/ncaa/500/2540.png
+NCAA	UCF	UCF Knights	UCF	1C1C1E B4A169	Central Florida	https://a.espncdn.com/i/teamlogos/ncaa/500/2116.png
+NCAA	UCLA	UCLA Bruins	UCLA	2774AE F2A900		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/26.png
+NCAA	CONN	UConn Huskies	UConn	0C2340 A2AAAD	Connecticut	https://a.espncdn.com/i/teamlogos/ncaa/500/41.png
+NCAA	UIC	UIC Flames	UIC	001E62 D50032	Illinois Chicago	https://a.espncdn.com/i/teamlogos/ncaa/500/82.png
+NCAA	ULM	UL Monroe Warhawks	UL Monroe	840029 FDB913	Louisiana Monroe|ULM	https://a.espncdn.com/i/teamlogos/ncaa/500/2433.png
+NCAA	UMBC	UMBC Retrievers	UMBC	1C1C1E AD860A	Maryland Baltimore County	https://a.espncdn.com/i/teamlogos/ncaa/500/2378.png
+NCAA	UML	UMass Lowell River Hawks	UMass Lowell	00529C CF1F2F		https://a.espncdn.com/i/teamlogos/ncaa/500/2349.png
+NCAA	UNCA	UNC Asheville Bulldogs	UNC Asheville	003DA5 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2427.png
+NCAA	UNCG	UNC Greensboro Spartans	UNC Greensboro	003559 FFD90A	UNCG	https://a.espncdn.com/i/teamlogos/ncaa/500/2430.png
+NCAA	UNCW	UNC Wilmington Seahawks	UNC Wilmington	00665E FFDA00	UNCW	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/350.png
+NCAA	UNNY	Union Garnet Chargers	Union	7D122A 1C1C1E	Union College|Union Dutchmen	https://a.espncdn.com/i/teamlogos/ncaa/500/2785.png
+NCAA	UNLV	UNLV Rebels	UNLV	CF0A2C CAC8C8	Nevada Las Vegas	https://a.espncdn.com/i/teamlogos/ncaa/500/2439.png
+NCAA	USC	USC Trojans	USC	9D2235 FFC72C	Southern California|Southern Cal	https://a.espncdn.com/i/teamlogos/ncaa/500/30.png
+NCAA	UTA	UT Arlington Mavericks	UT Arlington	004B7C F58024		https://a.espncdn.com/i/teamlogos/ncaa/500/250.png
+NCAA	UTM	UT Martin Skyhawks	UT Martin	FF6700 102A5C	Tennessee Martin	https://a.espncdn.com/i/teamlogos/ncaa/500/2630.png
+NCAA	RGV	UT Rio Grande Valley Vaqueros	UT Rio Grande Valley	DC6000 E1732D	UT Rio Grande	https://a.espncdn.com/i/teamlogos/ncaa/500/292.png
+NCAA	UTEP	UTEP Miners	UTEP	FF8200 041E42	Texas El Paso	https://a.espncdn.com/i/teamlogos/ncaa/500/2638.png
+NCAA	UTSA	UTSA Roadrunners	UTSA	0C2340 F15A22	Texas San Antonio|UT San Antonio	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2636.png
+NCAA	USU	Utah State Aggies	Utah State	0F2439 8A8D8F	Utah St|Utah St Aggies	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/328.png
+NCAA	UTU	Utah Tech Trailblazers	Utah Tech	BA1C21 003058		https://a.espncdn.com/i/teamlogos/ncaa/500/3101.png
+NCAA	UTAH	Utah Utes	Utah	BE0000 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/254.png
+NCAA	UVU	Utah Valley Wolverines	Utah Valley	004812 E1C736		https://a.espncdn.com/i/teamlogos/ncaa/500/3084.png
+NCAA	VCU	VCU Rams	VCU	FFAF00 1C1C1E	Virginia Commonwealth	https://a.espncdn.com/i/teamlogos/ncaa/500/2670.png
+NCAA	VMI	VMI Keydets	VMI	AE122A 1C1C1E		https://a.espncdn.com/i/teamlogos/ncaa/500/2678.png
+NCAA	VAL	Valparaiso Beacons	Valparaiso	613318 FFCC00		https://a.espncdn.com/i/teamlogos/ncaa/500/2674.png
+NCAA	VAN	Vanderbilt Commodores	Vanderbilt	1C1C1E CFAE70		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/238.png
+NCAA	UVM	Vermont Catamounts	Vermont	154734 FFC72C		https://a.espncdn.com/i/teamlogos/ncaa/500-dark/261.png
+NCAA	VILL	Villanova Wildcats	Villanova	00205B 13B5EA		https://a.espncdn.com/i/teamlogos/ncaa/500/222.png
+NCAA	UVA	Virginia Cavaliers	Virginia	232D4B F84C1E	UVA	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/258.png
+NCAA	VT	Virginia Tech Hokies	Virginia Tech	6A2C3E CF4520	VT	https://a.espncdn.com/i/teamlogos/ncaa/500/259.png
+NCAA	WAG	Wagner Seahawks	Wagner	00483A 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2681.png
+NCAA	WAKE	Wake Forest Demon Deacons	Wake Forest	CEB888 2C2A29		https://a.espncdn.com/i/teamlogos/ncaa/500/154.png
+NCAA	WASH	Washington Huskies	Washington	33006F E8D3A2		https://a.espncdn.com/i/teamlogos/ncaa/500/264.png
+NCAA	WSU	Washington State Cougars	Washington State	A60F2D 4D4D4D	Washington St|Washington St Cougars	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/265.png
+NCAA	WEB	Weber State Wildcats	Weber State	18005A 8A8D8F	Weber St|Weber St Wildcats	https://a.espncdn.com/i/teamlogos/ncaa/500/2692.png
+NCAA	UWF	West Florida Argonauts	West Florida	087DC2 03B186		https://a.espncdn.com/i/teamlogos/ncaa/500/2697.png
+NCAA	WGA	West Georgia Wolves	West Georgia	0033A1 DB1A21		https://a.espncdn.com/i/teamlogos/ncaa/500/2698.png
+NCAA	WVU	West Virginia Mountaineers	West Virginia	EAAA00 002855		https://a.espncdn.com/i/teamlogos/ncaa/500/277.png
+NCAA	WCU	Western Carolina Catamounts	Western Carolina	492F91 BF9E70	W Carolina	https://a.espncdn.com/i/teamlogos/ncaa/500/2717.png
+NCAA	WIU	Western Illinois Leathernecks	Western Illinois	4E1E8A FFC90A	W Illinois	https://a.espncdn.com/i/teamlogos/ncaa/500-dark/2710.png
+NCAA	WKU	Western Kentucky Hilltoppers	Western Kentucky	E13A3E 8A8D8F	Western KY|WKU	https://a.espncdn.com/i/teamlogos/ncaa/500/98.png
+NCAA	WMU	Western Michigan Broncos	Western Michigan	532E1F F1C500	W Michigan	https://a.espncdn.com/i/teamlogos/ncaa/500/2711.png
+NCAA	WICH	Wichita State Shockers	Wichita State	FFCD00 27251F	Wichita St|Wichita St Shockers	https://a.espncdn.com/i/teamlogos/ncaa/500/2724.png
+NCAA	W&M	William & Mary Tribe	William & Mary	115740 F0B323		https://a.espncdn.com/i/teamlogos/ncaa/500/2729.png
+NCAA	WIN	Winthrop Eagles	Winthrop	9E0B0E FDB41E		https://a.espncdn.com/i/teamlogos/ncaa/500/2737.png
+NCAA	WIS	Wisconsin Badgers	Wisconsin	A00000 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/275.png
+NCAA	WOF	Wofford Terriers	Wofford	533B22 8A8D8F		https://a.espncdn.com/i/teamlogos/ncaa/500/2747.png
+NCAA	WRST	Wright State Raiders	Wright State	046A38 CBA052	Wright St|Wright St Raiders	https://a.espncdn.com/i/teamlogos/ncaa/500/2750.png
+NCAA	WYO	Wyoming Cowboys	Wyoming	492F24 FFC425		https://a.espncdn.com/i/teamlogos/ncaa/500/2751.png
+NCAA	XAV	Xavier Musketeers	Xavier	21304E A5A7A8		https://a.espncdn.com/i/teamlogos/ncaa/500/2752.png
+NCAA	YALE	Yale Bulldogs	Yale	004A81 286DC0		https://a.espncdn.com/i/teamlogos/ncaa/500/43.png
+NCAA	YSU	Youngstown State Penguins	Youngstown State	E51935 690717	Youngstown St|Youngstown St Penguins	https://a.espncdn.com/i/teamlogos/ncaa/500/2754.png
+PWHL	OTTC	Ottawa Charge	Ottawa Charge	A51B2F FDB81E		https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1727724322/PWHL_Ottawa_Charge_Emblem_Primary_bnbixd.png
+PWHL	BOSF	Boston Fleet	Boston Fleet	153F36 B3E2D8		https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1727726467/PWHL-BostonFleet-Primary-Logo-cropped_wcz9xj.png
+PWHL	NYS	New York Sirens	New York Sirens	00B9B3 011E42	NY Sirens	https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1727724085/PWHL_New_York_Sirens_Emblem_Primary_h60l54.png
+PWHL	VANG	Vancouver Goldeneyes	Vancouver Goldeneyes	10457F E8E6D7		https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1762302566/VAN-GE-11.4.25-Primary-logo.png
+AHL	IAW	Iowa Wild	Iowa Wild	154734 A6192E		https://theahl.com/wp-content/uploads/sites/3/2019/09/iowa_word64-1.png
+AHL	CHW	Chicago Wolves	Chicago Wolves	692F36 C8B28B		https://theahl.com/wp-content/uploads/sites/3/2019/09/chicago64-1.png
+SLB	LEI	Leicester Riders	Leicester Riders	E4022E 030405	Riders	https://riders.basketball/wp-content/uploads/2025/03/Leicester-riders-crest.png
+SLB	LIV	Liverpool Basketball	Liverpool	061532 55A2D8		https://riders.basketball/wp-content/uploads/2026/08/Liverpool_Basketball_150x150.png
+SLB	LON	London Lions	London Lions	202020 FF0000		https://riders.basketball/wp-content/uploads/2025/08/London-Lions-2.png
+SLB	SHE	Sheffield Sharks	Sheffield Sharks	14194B FFFF00	B. Braun Sheffield Sharks	https://riders.basketball/wp-content/uploads/2025/03/Shefiield-Sharks.png
+TBL	KRF	Körfez Basket	Körfez	0D1424 E5BC6E	Korfez|Korfez Basket|Biotekno Körfez Basket|Biotekno Korfez Basket	https://basketbolligi.com/takim/kor.webp
+TBL	BND	Bordo Bandırma	Bandırma	590F26 101012	Bandirma|Bordo Bandirma|Pizzabulls Bordo Bandırma|Pizzabulls Bordo Bandirma	https://basketbolligi.com/takim/ban.webp

@@ -49,7 +49,7 @@ public final class LiveListings: LiveTVSource {
 
     public func named(_ channels: [LiveChannel]) async -> [LiveChannel] {
         let source = source
-        let listings = source == .iptvEPG ? await directory.listings(for: channels.map(\.identity)) : [:]
+        let listings = source == .server ? [:] : await directory.listings(for: channels.map(\.identity))
         var named: [LiveChannel] = []
         for var channel in channels {
             channel.listing = listings[channel.identity]
@@ -70,7 +70,7 @@ public final class LiveListings: LiveTVSource {
     public func livePrograms(for channels: [LiveChannel], from: Date, to: Date) async throws -> [LiveProgram] {
         var found: [LiveProgram] = []
         var others: [LiveChannel] = []
-        let listed = source == .iptvEPG
+        let listed = source != .server
         for channel in channels {
             let programs = if listed, let listing = channel.listing { await schedules.programs(for: listing, from: from, to: to) } else { [LiveProgram]() }
             if programs.isEmpty { others.append(channel) }
@@ -89,5 +89,39 @@ public final class LiveListings: LiveTVSource {
     }
     public func setLiveFavorite(_ favorite: Bool, channelID: String) async throws { try await server.setLiveFavorite(favorite, channelID: channelID) }
     public func searchLiveChannels(_ term: String) async throws -> [LiveChannel] { try await server.searchLiveChannels(term) }
+    public func searchLivePrograms(_ term: String) async throws -> [LiveProgram] { try await server.searchLivePrograms(term) }
     public func liveOrigin(channelID: String) async throws -> LiveOrigin? { try await server.liveOrigin(channelID: channelID) }
+    public func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel] { await server.savedLiveChannels(in: group) }
+    public func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async { await server.saveLiveChannels(channels, in: group) }
+}
+
+/// A guide on this device that a search can read, besides the server's.
+protocol LiveGuideText: Sendable {
+    /// The channels with programs in it, by identity.
+    func held(for identities: [String]) async -> [String: EPGListing]
+    /// The programs that fit, with their listing's ID as the key.
+    func matches(_ query: LiveQuery, on listings: [EPGListing], now: Date, until: Date) async -> [LiveProgramBook.Match]
+    /// The games of a league, with their listing's ID as the key.
+    func games(of league: SportsLeague?, on listings: [EPGListing], now: Date, until: Date, year: Int) async -> [LiveProgramBook.Game]
+}
+
+extension LiveListings: LiveGuideText {
+    func held(for identities: [String]) async -> [String: EPGListing] {
+        guard source != .server else { return [:] }
+        // the lists of thirty countries are about 30 MB. on cellular only the ones of the rows on screen load.
+        let listings = await directory.listings(for: identities, loads: !NetworkConditions.shared.isExpensive)
+        // a provider can have channels of thirty countries, and a country's file can be 40 MB.
+        // so only the one that most of them are from loads for a search. the guide loads the others.
+        let countries = Dictionary(grouping: listings.values, by: \.country).mapValues(\.count)
+        if let first = countries.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key { await schedules.keep(first) }
+        return await schedules.held(listings)
+    }
+
+    func matches(_ query: LiveQuery, on listings: [EPGListing], now: Date, until: Date) async -> [LiveProgramBook.Match] {
+        await schedules.matches(query, on: listings, now: now, until: until)
+    }
+
+    func games(of league: SportsLeague?, on listings: [EPGListing], now: Date, until: Date, year: Int) async -> [LiveProgramBook.Game] {
+        await schedules.games(of: league, on: listings, now: now, until: until, year: year)
+    }
 }

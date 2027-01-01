@@ -24,20 +24,17 @@ public struct LogoTile: Codable, Equatable, Sendable {
     }
 
     /// A white mark can get its color from a version that only appears in another group.
-    public struct SharedColors {
-        private struct Key: Hashable {
-            let source: ChannelLogoSource
-            let identity: String
-            let url: URL
-        }
-        private var colors: [Key: RGB] = [:]
+    // kept between launches, or a channel is gray in search until the guide has shown it.
+    public struct SharedColors: Codable, Equatable, Sendable {
+        /// By the channel and not by the file: the channel has one color, and the sources have different files of its logo.
+        private var colors: [String: RGB] = [:]
 
         public init() {}
 
-        /// Keep the first readable color for this exact artwork. Never share the provider's image or stream.
-        public mutating func resolve(_ tile: LogoTile, channel: LiveChannel, source: ChannelLogoSource, url: URL?) -> LogoTile {
-            guard tile.isWhite, source != .server, let url, !channel.identity.hasPrefix("id:") else { return tile }
-            let key = Key(source: source, identity: channel.identity, url: url)
+        /// Keep the first readable color of this channel. Never share the provider's image or stream.
+        public mutating func resolve(_ tile: LogoTile, channel: LiveChannel, source: ChannelLogoSource) -> LogoTile {
+            guard tile.isWhite, source != .server, !channel.identity.hasPrefix("id:") else { return tile }
+            let key = channel.identity
             if let known = colors[key] {
                 var result = tile
                 result.color = known
@@ -47,6 +44,15 @@ public struct LogoTile: Codable, Equatable, Sendable {
                 colors[key] = color
             }
             return tile
+        }
+
+        /// Adds the colors of an earlier launch. A color of this one stays, since it is on screen.
+        public mutating func add(_ saved: SharedColors) {
+            for (key, color) in saved.colors.sorted(by: { $0.key < $1.key }) {
+                // before, a key was the source, the channel and the address of the logo.
+                let parts = key.split(separator: "\n"), channel = parts.count == 3 ? String(parts[1]) : key
+                if colors[channel] == nil { colors[channel] = color }
+            }
         }
     }
 
@@ -100,6 +106,19 @@ public struct LogoTile: Codable, Equatable, Sendable {
         let tile = color.map { LogoColor($0).lightness } ?? 1, share = dark ? min(1, max(0.3, tile) / 0.36) : 1
         return LogoColor(lightness: lightness * share, chroma: chroma * share, hue: Self.tileHue(brand)).rgb
     }
+
+    /// The logo's own color for a progress bar on the tile: CNN's red on white. Nil when the tile is that
+    /// color already or the bar would be hard to see, and then the bar is only light or dark.
+    public var barColor: RGB? {
+        guard !isPicture, let accent, LogoColor.contrast(accent, color ?? Self.base) >= Self.contrast else { return nil }
+        return accent
+    }
+
+    /// A picture from edge to edge, so what is drawn on it needs a shade.
+    public var isPicture: Bool { route == .picture }
+
+    /// The tile is light, so what is drawn on it is dark.
+    public var isLight: Bool { color.map(MatchupCrest.isLight) ?? false }
 
     /// The canvas's width over its height.
     public var aspect: Double { Double(width) / Double(height) }

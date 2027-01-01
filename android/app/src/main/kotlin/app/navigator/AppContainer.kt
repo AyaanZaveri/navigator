@@ -13,6 +13,7 @@ import app.navigator.core.EPGDirectory
 import app.navigator.core.EPGSchedules
 import app.navigator.core.JellyfinService
 import app.navigator.core.KeychainStore
+import app.navigator.core.LiveSearchIndex
 import app.navigator.core.MetadataSettings
 import app.navigator.core.NavigatorHttp
 import app.navigator.core.PlaybackPreferences
@@ -40,6 +41,8 @@ import app.navigator.ui.title.TitlePageRules
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
+import coil3.network.DeDupeConcurrentRequestStrategy
+import coil3.network.NetworkFetcher
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +77,10 @@ class AppContainer(
   val imageLoader: ImageLoader,
   /** Ask Navigator's models: Gemini Nano through ML Kit, or the downloaded open model. */
   val askEngines: AskEngines,
+  /** Where Live TV search keeps its file, and when it may fill it. */
+  private val cacheDirectory: File? = null,
+  tennisDirectory: File? = null,
+  private val liveSearchNetwork: () -> LiveSearchIndex.Network = { LiveSearchIndex.Network.free },
 ) {
   /** Person-facing preferences: appearance, haptics, subtitles. */
   val appSettings: AppSettings = AppSettings(settingsStore)
@@ -91,6 +98,11 @@ class AppContainer(
     defaults = settingsStore,
     metadataSettings = metadataSettings,
     http = http,
+    cacheDirectory = cacheDirectory,
+    tennisDirectory = tennisDirectory,
+    // names are read again with each new build.
+    appBuild = BuildConfig.VERSION_CODE.toString(),
+    liveSearchNetwork = liveSearchNetwork,
   ).also { it.channelSource = appSettings.channelLogoSource.value }
 
   /** Skip segment actions, online skip timings and the still watching check. */
@@ -128,7 +140,7 @@ class AppContainer(
       val secureStore = KeystoreSecureStore.create(app)
       // core types that default to `SecureStore.default` (a `KeychainStore()`, say) now use the keystore.
       SecureStore.default = secureStore
-      StartupCache.configureShared(File(app.cacheDir, "Navigator/Startup"))
+      StartupCache.configureShared(File(app.noBackupFilesDir, "Navigator/Startup"), previous = File(app.cacheDir, "Navigator/Startup"))
       SkipTimingCache.configureShared(File(app.cacheDir, "Navigator/SkipTimings"))
       SkipTimingProviders.appVersion = BuildConfig.VERSION_NAME
       // the android build of the jellyfin sdk throws without a context, so every server call failed.
@@ -140,11 +152,11 @@ class AppContainer(
       // cards and wordmarks reach these like the swift `.shared` singletons; previews leave them null.
       // an open page's art has a connection of its own, so it never waits behind the posters of the screen it came from.
       val pageImages = imageClient(http).newBuilder().connectionPool(ConnectionPool()).build()
-      ImagePipeline.install(ImagePipeline(app, imageLoader, OkHttpNetworkFetcherFactory(callFactory = { pageImages })))
+      ImagePipeline.install(ImagePipeline(app, imageLoader, artworkFetcher(pageImages)))
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
-      EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"))
-      // the big guide files come only on an unmetered network with the data saver off.
       val prefetchNetwork = AndroidPrefetchNetwork(app)
+      EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"), isConstrained = { prefetchNetwork.isConstrained }, isMetered = { prefetchNetwork.isExpensive })
+      // the big guide files come only on an unmetered network with the data saver off.
       EPGSchedules.configureShared(File(app.cacheDir, "Navigator/EPGSchedules")) { !prefetchNetwork.isExpensive && !prefetchNetwork.isConstrained }
       LiveLogoTiles.install(app)
       // title prefetch warms pages with the title page's own loading and artwork rules.
@@ -171,6 +183,16 @@ class AppContainer(
         imageLoader = imageLoader,
         // app lifetime: availability checks and the model download outlive any screen.
         askEngines = AskEngines(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)),
+        cacheDirectory = app.cacheDir,
+        tennisDirectory = File(app.noBackupFilesDir, "Tennis"),
+        // the data saver is the person asking for less, so it stops the fill even when search opens.
+        liveSearchNetwork = {
+          when {
+            !prefetchNetwork.isOnline || prefetchNetwork.isConstrained -> LiveSearchIndex.Network.nothing
+            prefetchNetwork.isExpensive -> LiveSearchIndex.Network.metered
+            else -> LiveSearchIndex.Network.free
+          }
+        },
       ).also {
         // downloads: account activation, progress sync, resume after a restart and the foreground service.
         DownloadDriver.start(app, it.appModel)
@@ -185,8 +207,7 @@ class AppContainer(
     fun imageLoader(context: Context, http: OkHttpClient): ImageLoader =
       ImageLoader.Builder(context)
         .components {
-          val images = imageClient(http)
-          add(OkHttpNetworkFetcherFactory(callFactory = { images }))
+          add(artworkFetcher(imageClient(http)))
           // poster crops have their own urls, so they cache and draw like any image.
           add(PosterCrop.FetcherFactory())
         }
@@ -199,6 +220,11 @@ class AppContainer(
         }
         // ArtworkImage owns the reveal, so a cache hit never replays a fade.
         .build()
+
+    /** Requests for one address share its download. */
+    // what warms a picture and the card that draws it ask at the same moment, and each downloaded it whole.
+    private fun artworkFetcher(client: OkHttpClient): NetworkFetcher.Factory =
+      OkHttpNetworkFetcherFactory(callFactory = { client }, concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() })
 
     /** The shared client with a queue of its own for artwork. */
     private fun imageClient(http: OkHttpClient): OkHttpClient =

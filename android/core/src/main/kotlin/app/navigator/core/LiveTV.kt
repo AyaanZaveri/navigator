@@ -1,8 +1,9 @@
 package app.navigator.core
 
-import java.text.Normalizer
 import java.time.Instant
 import java.util.Locale
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -15,7 +16,7 @@ public data class LiveChannel(
   val id: String,
   /** What the app calls it. */
   val name: String,
-  /** The provider's own name for it, with its marks: "CA | Cable Pulse 24 (CP24) [HD]". */
+  /** The provider's own name for it, with its marks: "CA | Maple Pulse 31 (MP31) [HD]". */
   val serverName: String,
   /** The server's name without the marks. */
   internal val plainName: String,
@@ -36,6 +37,9 @@ public data class LiveChannel(
   val listing: EPGListing? = null,
   /** The server's other channels that show the same thing. */
   val copies: List<LiveChannel> = emptyList(),
+  /** The game that this row is, with every channel that has it. This channel is then the first of them. */
+  // parity: search.live-games
+  val game: LiveGame? = null,
 ) {
   public companion object {
     public operator fun invoke(
@@ -85,15 +89,57 @@ public data class LiveChannel(
   /** Whether anything knows what is on it, so a title without a program is only late. */
   public val hasSchedule: Boolean get() = listing != null || versions.any { it.hasGuide }
 
+  /** Both names of a feed for one event, as in "NHL 11: 10pm Red Wings @ Kings". */
+  public data class Event(val feed: String, val name: String)
+
+  public val event: Event?
+    get() {
+      if (!identity.startsWith("id:") && !eventWords.containsMatchIn(serverName)) return null
+      val mark = eventMark.find(name) ?: return null
+      if (mark.range.first == 0 || mark.range.last + 1 >= name.length) return null
+      return Event(name.substring(0, mark.range.first), name.substring(mark.range.last + 1))
+    }
+
+  /** The country in the server's name for it, as the viewer calls it. Null for a channel from home. */
+  public val country: String? get() = country(Locale.getDefault())
+
+  /** Its name beside another channel with the same one: "VORN · Spain". */
+  public val nameWithCountry: String get() = country?.let { "$name · $it" } ?: name
+
+  /** It is known to be another country's. */
+  internal fun isAbroad(home: Locale): Boolean {
+    val slash = if (identity.startsWith("id:")) -1 else identity.indexOf('/')
+    return slash > 0 && region(identity.substring(0, slash)) != home.country
+  }
+
+  private fun region(code: String): String = when (code) {
+    "uk" -> "GB"
+    "car" -> "029"
+    "lam" -> "419"
+    else -> code.uppercase(Locale.ROOT)
+  }
+
+  internal fun country(locale: Locale): String? {
+    if (identity.startsWith("id:")) return null
+    val slash = identity.indexOf('/')
+    if (slash < 0) return null
+    val region = region(identity.substring(0, slash))
+    if (region == locale.country) return null
+    return Locale("", region).getDisplayCountry(locale).takeIf { it.isNotEmpty() && it != region }
+  }
+
   /** The server's channel to read the schedule of: some copies have none. */
   // a program of the server's set on a copy of the channel counts as guide data, as in swift's didSet.
   // one from iptv-epg says nothing about the server.
   internal val scheduleID: String get() = if (hasGuide) id else copies.firstOrNull { it.hasGuide }?.id ?: id
 
-  private val hasGuide: Boolean get() = airs || current?.isListed == false
+  internal val hasGuide: Boolean get() = airs || current?.isListed == false
 
   internal fun isIn(groups: Set<String>): Boolean = group != null && group in groups
 }
+
+private val eventWords = Regex(" vs\\.? | @ |\\d ?[ap]m .+ at ", RegexOption.IGNORE_CASE)
+private val eventMark = Regex("\\s*[|:]\\s+")
 
 /**
  * Folds copies of a channel into the first of them, so no row moves while
@@ -123,7 +169,7 @@ internal class LiveChannelMerger(channels: List<LiveChannel> = emptyList()) {
       if (!ids.add(copy.id)) continue
       var row = _rows[place]
       row = row.copy(copies = row.copies + copy, logo = row.logo ?: copy.logo)
-      // one provider writes "DISCOVERY LIFE" and the next "Discovery Life".
+      // one provider writes "HARBOR LIFE" and the next "Harbor Life".
       if (row.listing == null && (copy.listing != null || (shouts(row.name) && !shouts(copy.name)))) {
         row = row.copy(listing = copy.listing, name = copy.name)
       }
@@ -151,54 +197,6 @@ internal class LiveChannelMerger(channels: List<LiveChannel> = emptyList()) {
     name == name.uppercase(Locale.ROOT) && name.split(' ').any { word -> word.count { it.isLetter() } > 4 }
 }
 
-/**
- * Names that start with the search, then names with a word that does,
- * then the rest. Each part keeps its order.
- */
-// "tsn" is also inside "Sportsnet", which must not come before TSN.
-public fun List<LiveChannel>.bestMatches(term: String): List<LiveChannel> {
-  // without the spaces: "cp24" is "CP 24".
-  val wanted = searchWords(term).replace(" ", "")
-  if (wanted.isEmpty()) return this
-  /** The first word the search starts at. */
-  fun place(text: String): Int? {
-    val words = searchWords(text).split(' ').filter { it.isNotEmpty() }
-    return words.indices.firstOrNull { words.subList(it, words.size).joinToString("").startsWith(wanted) }
-  }
-  val parts = List(3) { mutableListOf<LiveChannel>() }
-  for (channel in this) {
-    // the provider's name counts too: "Cable Pulse 24" is there only.
-    val first = listOfNotNull(place(channel.name), place(channel.plainName)).minOrNull()
-    parts[if (first == null) 2 else if (first == 0) 0 else 1].add(channel)
-  }
-  return parts.flatten()
-}
-
-/** The words of a name, without case, accents or full width forms. */
-private fun searchWords(text: String): String {
-  val folded = Normalizer.normalize(text, Normalizer.Form.NFKD).uppercase(Locale.ROOT).lowercase(Locale.ROOT)
-  val words = StringBuilder()
-  var gap = false
-  var index = 0
-  while (index < folded.length) {
-    val point = folded.codePointAt(index)
-    index += Character.charCount(point)
-    val type = Character.getType(point)
-    // the accents that decomposing split off.
-    if (type == Character.NON_SPACING_MARK.toInt()) continue
-    val isWord = Character.isLetterOrDigit(point) || type == Character.LETTER_NUMBER.toInt() ||
-      type == Character.OTHER_NUMBER.toInt() || type == Character.COMBINING_SPACING_MARK.toInt()
-    if (!isWord) {
-      gap = true
-      continue
-    }
-    if (gap && words.isNotEmpty()) words.append(' ')
-    gap = false
-    words.appendCodePoint(point)
-  }
-  return words.toString()
-}
-
 /** One program in a channel's schedule. */
 public data class LiveProgram(
   val id: String,
@@ -210,6 +208,8 @@ public data class LiveProgram(
   val end: Instant,
 ) {
   public fun isAiring(at: Instant): Boolean = start <= at && at < end
+
+  public fun isOver(at: Instant): Boolean = end <= at
 
   /** It is from IPTV-EPG and not from the server. */
   internal val isListed: Boolean get() = id.startsWith(listedPrefix)
@@ -365,9 +365,65 @@ public interface LiveTVSource {
   /** Channels whose name matches, in the server's order. */
   public suspend fun searchLiveChannels(term: String): List<LiveChannel> = emptyList()
 
+  /** The programs the server finds by name. Many servers find none. */
+  public suspend fun searchLivePrograms(term: String): List<LiveProgram> = emptyList()
+
   /** The provider behind a channel, when the server says. */
   public suspend fun liveOrigin(channelID: String): LiveOrigin? = null
+
+  /** The first channels the group had the last time, to show until the server answers. */
+  public suspend fun savedLiveChannels(group: LiveChannelGroup): List<LiveChannel> = emptyList()
+
+  public suspend fun saveLiveChannels(channels: List<LiveChannel>, group: LiveChannelGroup) {}
 }
+
+/** A channel as the server listed it, for the next launch. */
+// the name is read again when it comes back, so a better reader of names needs no new file.
+@Serializable
+private class SavedLiveChannel(
+  val id: String,
+  val name: String,
+  val number: String? = null,
+  val logo: ImageRef? = null,
+  val isFavorite: Boolean = false,
+  val group: String? = null,
+  val airs: Boolean = false,
+  val current: Program? = null,
+) {
+  @Serializable
+  class Program(
+    val id: String,
+    val name: String,
+    val episodeTitle: String? = null,
+    val overview: String? = null,
+    @Serializable(with = StartupCache.InstantSerializer::class)
+    val start: Instant,
+    @Serializable(with = StartupCache.InstantSerializer::class)
+    val end: Instant,
+  )
+
+  constructor(channel: LiveChannel) : this(
+    id = channel.id, name = channel.serverName, number = channel.number, logo = channel.logo, isFavorite = channel.isFavorite,
+    group = channel.group, airs = channel.airs,
+    current = channel.current?.let { Program(it.id, it.name, it.episodeTitle, it.overview, it.start, it.end) },
+  )
+
+  val channel: LiveChannel
+    get() = LiveChannel(
+      id = id, name = name, number = number, logo = logo, isFavorite = isFavorite, group = group,
+      current = current?.let { LiveProgram(it.id, channelID = id, name = it.name, episodeTitle = it.episodeTitle, overview = it.overview, start = it.start, end = it.end) },
+    ).copy(airs = airs)
+}
+
+public suspend fun StartupCache.liveChannels(group: LiveChannelGroup, scope: StartupCache.Scope, now: Instant = Instant.now()): List<LiveChannel> =
+  screen("live.${group.id}", ListSerializer(SavedLiveChannel.serializer()), scope, now).orEmpty().map { it.channel }
+
+public suspend fun StartupCache.saveLiveChannels(
+  channels: List<LiveChannel>,
+  group: LiveChannelGroup,
+  scope: StartupCache.Scope,
+  now: Instant = Instant.now(),
+): Unit = saveScreen(channels.map(::SavedLiveChannel), "live.${group.id}", ListSerializer(SavedLiveChannel.serializer()), scope, now)
 
 // MARK: Guide layout
 

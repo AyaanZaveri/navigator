@@ -1,7 +1,7 @@
 package app.navigator.ui.search
 
+import app.navigator.core.CatalogKind
 import app.navigator.core.InMemorySettingsStore
-import app.navigator.core.LiveChannel
 import app.navigator.core.LiveChannelGroup
 import app.navigator.core.LiveChannelPage
 import app.navigator.core.LiveProgram
@@ -108,6 +108,45 @@ class SearchModelTest {
   }
 
   @Test
+  fun `entering sports cancels a pending title and restores an idle search`() = runTest {
+    val model = SearchModel(scope = backgroundScope, search = { search(it.term) }, discover = {})
+    model.search(request(""))
+    runCurrent()
+    model.search(request("nba"))
+    runCurrent()
+    assertEquals("nba", model.store.results.value.term)
+    model.search(request(""))
+    runCurrent()
+    assertEquals("", model.store.results.value.term)
+    assertEquals(SearchStore.Phase.idle, model.store.phase.value)
+    assertEquals(request(""), model.lastSearch.value)
+  }
+
+  @Test
+  fun `switching discovery kinds cancels an unfinished movie request and returns to movies`() = runTest {
+    val calls = mutableListOf<CatalogKind>()
+    val model = SearchModel(
+      scope = backgroundScope,
+      search = {},
+      discover = {
+        calls += it.kind
+        if (calls.size == 1) kotlinx.coroutines.awaitCancellation()
+      },
+    )
+    val movies = DiscoveryRequest(0, 0, CatalogKind.movie)
+    val series = movies.copy(kind = CatalogKind.series)
+    model.loadDiscovery(movies)
+    runCurrent()
+    model.loadDiscovery(series)
+    runCurrent()
+    assertEquals(series, model.finishedDiscovery.value)
+    model.loadDiscovery(movies)
+    runCurrent()
+    assertEquals(movies, model.finishedDiscovery.value)
+    assertEquals(listOf(CatalogKind.movie, CatalogKind.series, CatalogKind.movie), calls)
+  }
+
+  @Test
   fun `a failed discovery says so and a retry clears it`() = runTest {
     var fail = true
     val model = SearchModel(
@@ -130,28 +169,24 @@ class SearchModelTest {
   }
 
   @Test
-  fun `channels search once for the last term, and not without live TV`() = runTest {
+  fun `live TV is searched with each term, and not without live TV`() = runTest {
     val live = LiveTVModel(source = EmptyLiveTV(), accountKey = "test", defaults = InMemorySettingsStore(), scope = backgroundScope)
     val asked = mutableListOf<String>()
-    val model = SearchModel(
-      scope = backgroundScope,
-      search = {},
-      discover = {},
-      findChannels = { request, publish ->
-        asked += request.term
-        publish(listOf(LiveChannel(id = request.term, name = request.term)))
-      },
-    )
-    model.searchChannels(ChannelRequest("t", live))
-    advanceTimeBy(100)
-    model.searchChannels(ChannelRequest("tsn", live))
-    advanceTimeBy(400)
-    assertEquals(listOf("tsn"), asked)
-    assertEquals(listOf("tsn"), model.channels.value.map { it.id })
-    model.searchChannels(ChannelRequest("tsn", live = null))
+    val model = SearchModel(scope = backgroundScope, search = {}, discover = {}, searchLiveTV = { _, request -> asked += request.term + if (request.leagues) " with leagues" else "" })
+    model.searchLive(LiveSearchRequest("t", live))
     runCurrent()
-    assertTrue(model.channels.value.isEmpty())
-    assertEquals(listOf("tsn"), asked)
+    model.searchLive(LiveSearchRequest("tsn", live))
+    runCurrent()
+    // the store waits before it asks the server, so there is no wait here.
+    assertEquals(listOf("t", "tsn"), asked)
+    model.searchLive(LiveSearchRequest("tsn", live))
+    model.searchLive(LiveSearchRequest("tsn", live = null))
+    runCurrent()
+    assertEquals(listOf("t", "tsn"), asked)
+    // the setting asks again.
+    model.searchLive(LiveSearchRequest("tsn", live, leagues = true))
+    runCurrent()
+    assertEquals(listOf("t", "tsn", "tsn with leagues"), asked)
   }
 }
 

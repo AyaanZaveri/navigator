@@ -223,8 +223,14 @@ including the player's icons and the custom `seek10Backward` and
 
 `scripts/generate-lucide-icons.mjs` regenerates
 `Packages/NavigatorKit/Sources/NavigatorKit/LucideIcons.swift`. It scans
-the icons the Expo app imported (`EXPO_ICONS`) and the Apple app's own
-(`EXTRA_ICONS`), checks that the package is the pinned version, and copies Lucide's ISC license to `DesignSystem/Licenses/Lucide-LICENSE.txt`.
+the pinned package for `EXPO_ICONS`, `EXTRA_ICONS` and `SPORT_HEADINGS`.
+The script also includes paths from Lucide 1.98.0 for five sports and from
+Lucide Lab 0.25.0 for cricket, tennis and handball. It copies Lucide's ISC
+license to `DesignSystem/Licenses/Lucide-LICENSE.txt`.
+
+For a new sport, check Lucide and Lucide Lab first. If neither has a suitable
+icon, compare a few designs at heading size. Use Lucide's 24 by 24 grid,
+2-unit stroke, round caps and round joins. Use the same paths in both apps.
 
 Run it from the repository root:
 
@@ -453,8 +459,11 @@ iOS 26; the custom floating pill is Android only. The system `TabView` is
 that same bar. It becomes the top tab bar on iPad and Apple TV.
 `.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
 
-Library, Live TV, Downloads and Search share `tabRootTitle`. A phone uses
-`AccountToolbarItem` and leaves 12 points above the first controls.
+Library, Live TV, Downloads and Search share `tabRootTitle`. No page in a
+tab shows the system navigation bar: when a title page is dragged away, iOS
+brings the bar of the page under it back at once, over the page in hand.
+Give a page its buttons with `tabBarRowControls`. A phone has them on a
+44-point row beside the title and leaves 12 points above the first controls.
 On regular-width iPad windows, the selected tab identifies the page.
 Keep the heading for VoiceOver. Center the buttons on the tab row.
 Anchor the account pill to the trailing edge of the grid. Leave 12 points
@@ -469,14 +478,114 @@ from the chips or search field to the Library grid or Search results.
 On wide iPads, the search field spans half the poster columns, rounded
 down, up to four. Reserve room for the filters before the user types.
 
-A filter at the top of a tab is always `FilterChip`, never a segmented
-control. There it is `compact`: 36 points tall (`filterHeight`) in a 48-point
-touch target, in a row with `filterChipRow()`, so the page starts higher. A
-chip in a pane or a sheet keeps 48.
+A long row of choices that comes from the server (libraries, channel groups)
+is `FilterChip`. At the top of a tab it is `compact`: 36 points tall
+(`filterHeight`) in a 48-point touch target, in a row with `filterChipRow()`,
+so the page starts higher. A chip in a pane or a sheet keeps 48.
+
+A short set of fixed choices is `SegmentedControl`. Search uses it for All,
+Movies, TV shows and Live TV. On a phone it is as wide as the search field. On
+a wide screen it stands beside the field: at least 360 points, and on iPad it
+ends on a poster edge. The track is 44 points of glass, or 52 beside the field,
+so the two capsules have one height. The thumb has 4 points around it on every
+side and the fill of a selected chip.
+Every part has the same width, so labels never move and nothing changes size
+when the choice changes. When a finger holds the thumb, it grows into the lens
+of the tab bar and follows the finger. With Liquid Glass off or before iOS 26
+the thumb slides and stays solid. The control stays on screen while a search
+loads and keeps its choice while the viewer types. Clearing the field returns
+to All for title filters. Live TV and Sports keep their selection.
+
+With Live TV available, the fourth segment has a Lucide chevron. Select Live TV
+and tap it again to choose Live TV or Sports. Keep the query when the mode
+changes. With an empty field, Live TV lists all visible channels under
+Channels. Keep hidden groups out and preserve the guide selection. Place Browse
+sports beside the heading. Sports shows chips for the sports in the guide. With a query, Sports shows All, Live now,
+Today and Tomorrow. Use the existing compact chips and game rows.
 
 A chip whose label has a mark of its own needs no check (`checks: false`). Live
 TV's groups have the flag or the icon that the group list gives them
 (`LiveGroupMark`). The fill shows the selected one, and the row never moves.
+
+Search has a Live TV filter and a few Live TV rows over the titles, only on a
+server with live TV. A phone has three rows, so the titles stay on the first
+screen. A wide screen has two lines of two or three columns. From the first
+letter they are there as a skeleton with "Titles" under it. Nothing opens over
+titles that are already on screen: an answer that comes late waits in the Live
+TV filter. When nothing is on now and a title has the name that was typed, the
+titles come first and the rows are under them.
+
+Search for any sport to see games grouped by competition. For example, cricket
+can show IPL, Big Bash League and Women’s Big Bash League. Tennis can show
+Wimbledon or the United Cup, even for sessions without player names. A search
+for MMA can show UFC bouts. When the guide gives no evidence of a specific
+competition, keep the game under its sport. Sections with a live game come
+first. A direct competition search shows only that competition in the games
+section.
+
+In All, one section shows six rows on a phone or three lines on a wide screen. When
+there are several sections, each shows three rows on a phone or two lines on a
+wide screen. "Show all" opens Live TV with that section first. In Sports,
+one section shows every game. With several sections, "Show all" expands the
+selected section in place.
+
+`LeagueHeader` shows a Lucide or Lucide Lab outline beside a sport's
+name. The icon uses the heading color and measures 1.15 times the text size.
+Leave 8 points between the icon and the name.
+
+Use the urn for The Ashes, the glove for boxing and the fist for MMA.
+For a league, use its real logo. If its lettering would disappear, use the
+heading color for that theme (the mono flag in the logo registry).
+Use the sport icon when the logo is missing,
+fails to load or does not suit the current theme. The box is as wide as the logo
+itself, so the logo starts where the rows do and the name is 8 points after it.
+A narrow logo is 1.2 times as high as the name's text size. A wide one is lower,
+so that all look equally large (`SportsLeague.Logo.size`).
+
+A `LiveSearchRow` is a 112 by 63 logo tile with the name that fits the search.
+That is the program's name, or the channel's when the viewer typed a channel.
+The second line is as large as the name, in gray and regular weight. It starts
+with the time: "19m left · VORN 1" for what is on, and "9:00 PM · VORN 1" for
+what comes later. An end time alone leaves the math to the viewer. The rows are the
+channels of that name, what is on now, the next program, then other channels. A
+channel with "No Game Today" comes last. "Show all 25" in the header opens the
+Live TV filter, which has the same rows. Channels with the same name and logo
+add their country to the name, never a badge.
+
+What is on has a progress bar on its picture (`LiveTileBar`): 4 points high,
+6 from the bottom and 8 from the sides. The logo or the crests are in the middle
+of the room over it and at most 70% as high (`LiveTileBar.tallest`), so a tall
+one is as far from the bar as from the top edge. On a channel's tile the bar has the logo's own color when it reads there
+(`LogoTile.barColor`), such as red on a white tile. Else it is light, or dark on
+a light tile. The tile stays clean, because a blur or a shade smears small
+letters and turns white gray. Game art gets the Continue Watching blur and the
+poster shade under the bar, which stays light: a game has two sides. A logo that
+is a picture from edge to edge gets the shade and stays in its place. The
+minutes and the bar change with the clock, and rows for later have no bar.
+
+A game is one row, with its two teams as art in the place of the logo
+(`LiveRowPicture`, `LiveGameArt`). The second line says how many channels have
+it, and the live player has the art beside the title at 16:9.
+For individual matches and games without two known teams, Search shows the
+sport icon. Use a TV icon for a channel without a logo. Center the icon in
+the space above the progress bar. The guide keeps the channel name.
+
+The art is the two teams' colors, which flow into each other like water, with
+each team's second color at its edge, a fine grain, and the two crests on top.
+`MatchupGround` in NavigatorKit is the formula of the colors, so they are there
+at once and a crest that loads later only adds itself. A crest that would be
+lost on its color gets a thin line, white or black. A tile is a picture of its
+own, as a poster is, so it is the same in light and dark mode and over video.
+In the program sheet the art is the top of the sheet itself (`shape: .sheet`):
+it runs under the bar to all three edges and fades into the sheet, and the text
+under it is centered. It is not a card. Only there light mode has a palette of
+its own: the same hues, lighter and with less color, because the full colors
+are too strong on a white sheet.
+`LiveGameDrawing` draws each pair once for each size and mode, off the main
+thread. Android has the same numbers and draws the same picture, so change both.
+
+A held search row lifts on a card plate, as the Library's list rows do. The row
+has no ground of its own, and the shadow of a bare row shows through its text.
 
 The bar holds Home, Library and Downloads. Search has the search role, so
 on iOS 26 it sits in its own circle at the trailing end of the bar, as in
@@ -519,7 +628,9 @@ channels are. What arrives on screen fades in over the cell that stood for it
 (`Motion.revealTile`). The pinned logo and the row tint appear together.
 If the guide reuses a row, a late logo cannot replace the new channel's logo.
 The guide loads schedules up to 160 rows ahead. With Automatic on an
-unmetered connection, it also prepares up to 800 nearby logos on disk.
+unmetered connection, it also prepares up to 800 nearby logos on disk,
+for channels that IPTV-EPG has no logo for. A white logo takes the channel's own
+color, which is saved by channel and not by file.
 
 A group never opens empty. The rows of the last group stay for up to 1.2
 seconds, stepped back to 40%, and the new ones dissolve in over them with their
@@ -529,13 +640,25 @@ The title, the groups and the times stay, and the rows run under them
 (`PinnedOnTop`). They dissolve there, as results do under Search's field, so
 the guide has no line under the times.
 
-The live player opens from the selected row. The guide fades to the channel's
-color at 40% over black while the phone turns. Once the phone settles, the
-controls fade in and the channel's color brightens toward the bottom of the
-screen. The channel name stays above the title, followed by the picture size
+A search in this tab filters the guide itself. The field takes the place of the
+group chips, 44 points tall with a round close button beside it, so the times
+and the rows do not move. Each letter swaps the rows at once, with no dissolve:
+a fade on every key would never end. The rows keep everything they have in the
+guide. A later program that fits has the full color of its row and the semibold
+title, as the one that is on has. If nothing before it fits, the guide opens at
+its time, and the header has its Now button. A row whose program is hours to the
+right looks like a mistake, so it is left out, and "Show later programs" under
+the rows opens them in Search, where each card has its time.
+
+The live player opens from the selected row. The background uses the team or
+athlete colors from the matchup tile. When the player shows a channel logo,
+it uses the channel color. The guide fades to these colors at 40% over black
+while the phone turns. Once the phone settles, the controls fade in and the
+colors brighten toward the bottom of the screen. The channel name stays above
+the title, followed by the picture size
 and frame rate. On a channel change, the same glow sits over the dimmed last
 picture. The three blur layers from a title page soften the picture from the
-middle down. After 5 seconds the old picture fades into the dim channel color
+middle down. After 5 seconds the old picture fades into the dim background
 and the glow stays in place. The progress bar shows that the channel is
 loading. Closing the player fades through black.
 

@@ -4,6 +4,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinService
 import app.navigator.core.LiveChannel
 import app.navigator.core.LiveEdge
+import app.navigator.core.LiveGame
 import app.navigator.core.LiveGuideTimeline
 import app.navigator.core.LiveLineup
 import app.navigator.core.LivePlayback
@@ -15,9 +16,12 @@ import app.navigator.core.LiveTVModel
 import app.navigator.core.PlayerVideoFacts
 import app.navigator.core.PlaybackClient
 import app.navigator.core.closeLive
+import app.navigator.core.feedName
+import app.navigator.core.gameVersions
 import app.navigator.core.livePlayback
 import app.navigator.core.livePrograms
 import app.navigator.core.runCatchingCancellable
+import app.navigator.core.station
 import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.core.player.PlayerVideoFit
 import java.io.IOException
@@ -79,7 +83,11 @@ enum class LiveDrawer {
 
 /** What the live player's views draw. One value, so a tick that changes nothing redraws nothing. */
 data class LivePlayerState(
+  /** The channel on screen. */
   val channel: LiveChannel,
+  // parity: search.live-games
+  /** What the viewer opened, as it is in the list: a channel, or a game with every channel that has it. */
+  val place: LiveChannel = channel,
   /** What is on in the picture on screen. */
   val program: LiveProgram? = null,
   /** The schedule has said what is on, or that nothing is. */
@@ -119,7 +127,7 @@ data class LivePlayerState(
   /** The open side panel. */
   val drawer: LiveDrawer? = null,
   // parity: browse.live-versions
-  /** The server's channels that show this one, best first. */
+  /** The server's channels that show this one, best first. For a game on several channels, one of each. */
   val versions: List<LiveChannel> = emptyList(),
   /** The one that plays. */
   val versionID: String = channel.id,
@@ -130,6 +138,17 @@ data class LivePlayerState(
   val live: Boolean get() = firstFrame && !failed
   val loading: Boolean get() = !firstFrame && !failed
   val controlsVisible: Boolean get() = isSettled && (!firstFrame || failed || chromeVisible)
+
+  /** The game, when there is more than one channel to watch it on. */
+  val game: LiveGame? get() = place.game?.takeIf { it.isOnSeveral }
+
+  /** "Pistons at Lakers", while the game is on. */
+  // each channel has another name for it, and the title must not change with the channel.
+  val gameTitle: String? get() = place.game?.takeIf { game -> program?.let(game::isShown) ?: true }?.title
+
+  /** The channel of the game that a version is of. */
+  fun channelOf(version: LiveChannel): LiveChannel =
+    game?.channels?.firstOrNull { station -> station.versions.any { it.id == version.id } } ?: channel
 }
 
 // a model of its own, not a mode of `PlayerModel`: a channel has no resume
@@ -172,7 +191,9 @@ class LivePlayerModel(
   val lineup = LiveLineup(request.lineup, source?.let { it::programs })
 
   // the first frame has the program already, or the channel's name would be the title for a moment.
-  private val _state = MutableStateFlow(LivePlayerState(channel = request.channel, program = known(request.channel)))
+  private val _state = MutableStateFlow(
+    LivePlayerState(channel = request.channel.station, place = request.channel, program = known(request.channel.station)),
+  )
   val state: StateFlow<LivePlayerState> = _state.asStateFlow()
 
   /**
@@ -232,13 +253,13 @@ class LivePlayerModel(
     lineup.program(on = channel.id, at = clock()) ?: channel.current?.takeIf { it.isAiring(clock()) }
 
   /** The channel [step] places away in the list the player opened from. */
-  fun neighbor(step: Int): LiveChannel? = lineup.neighbor(of = channel.id, step = step)
+  fun neighbor(step: Int): LiveChannel? = lineup.neighbor(of = _state.value.place.id, step = step)
 
   // MARK: Opening
 
   fun start() {
     if (closed || loop != null) return
-    tune(channel)
+    tune(_state.value.place)
     loop = scope.launch {
       while (isActive) {
         tick()
@@ -250,16 +271,19 @@ class LivePlayerModel(
   /** Changes the channel in place. */
   fun tune(next: LiveChannel) {
     if (closed || _state.value.isClosing) return
-    val versions = next.bestFirst
+    val station = next.station
+    val isOnSeveral = next.game?.isOnSeveral == true
+    val versions = if (isOnSeveral) next.gameVersions { live?.chosenVersion(it) } else station.bestFirst
     broken = emptySet()
     choice = null
     _state.update {
       it.copy(
-        channel = next,
+        channel = station,
+        place = next,
         versions = versions,
-        versionID = live?.chosenVersion(next) ?: versions[0].id,
+        versionID = (if (isOnSeveral) null else live?.chosenVersion(station)) ?: versions[0].id,
         // the list can be hours old by now, and an old program must not name the new channel.
-        program = known(next), knowsProgram = false,
+        program = known(station), knowsProgram = false,
         firstFrame = false, isBehind = false, canGoBack = false, videoFacts = null,
         rewind = null, drawer = null, unchecked = emptySet(),
         // several quick changes keep the first picture. a slow channel's has faded out, and must not come back.
@@ -270,7 +294,8 @@ class LivePlayerModel(
     schedule = emptyList()
     recovery = LiveRecovery()
     streamIndex = 0
-    findVersions()
+    versionsJob?.cancel()
+    if (!isOnSeveral) findVersions()
     loadSchedule()
     open()
   }
@@ -296,7 +321,8 @@ class LivePlayerModel(
       if (_state.value.failed) retry()
       return
     }
-    choice = version.id
+    // a channel for one game says nothing about the channel's versions.
+    choice = if (_state.value.game == null) version.id else null
     broken = emptySet()
     change(version.id)
   }
@@ -306,7 +332,16 @@ class LivePlayerModel(
     audioChoice = null
     recovery = LiveRecovery()
     streamIndex = 0
-    _state.update { it.copy(versionID = id, firstFrame = false, holdsPicture = it.live || (it.holdsPicture && !it.slow)) }
+    val station = _state.value.versions.firstOrNull { it.id == id }?.let(_state.value::channelOf) ?: channel
+    val moves = station.id != channel.id
+    _state.update {
+      val next = it.copy(versionID = id, firstFrame = false, holdsPicture = it.live || (it.holdsPicture && !it.slow))
+      if (moves) next.copy(channel = station, program = known(station), knowsProgram = false) else next
+    }
+    if (moves) {
+      schedule = emptyList()
+      loadSchedule()
+    }
     open()
   }
 
@@ -414,13 +449,14 @@ class LivePlayerModel(
     // a new load starts at live.
     edge = LiveEdge()
     _state.update { it.copy(isBehind = false, canGoBack = false, rewind = null) }
-    val program = _state.value.program
+    val game = _state.value.gameTitle
+    val title = game ?: _state.value.program?.name
     val request = PlayerLoadRequest(
       url = stream.url,
       headers = stream.headers,
       nowPlaying = PlayerNowPlaying(
-        title = program?.name ?: channel.name,
-        subtitle = if (program == null) null else channel.name,
+        title = title ?: channel.name,
+        subtitle = if (title == null) null else if (game == null) channel.name else channel.feedName,
         artwork = artwork(channel),
       ),
       isLive = true,
@@ -782,13 +818,14 @@ class LivePlayerModel(
   private fun measureVersions() {
     val state = _state.value
     if (state.drawer != LiveDrawer.versions || !state.firstFrame || !checksVersions || live?.isChecking?.value != false) return
-    look(state.versions, playing = true)
+    // a final can be on forty channels, and each look opens a stream.
+    look(state.versions.take(MOST_CHECKS), playing = true)
   }
 
   /** Then the versions of the provider that played. The ones the viewer asked for get their look on any network. */
   private fun measureAfterClose() {
     val state = _state.value
-    val all = checksVersions && mayMeasureAfterClose()
+    val all = state.game == null && checksVersions && mayMeasureAfterClose()
     if (!all && state.unchecked.isEmpty()) return
     val versions = if (all) state.versions else state.versions.filter { it.id in state.unchecked }
     look(versions, playing = false, again = state.unchecked)
@@ -821,7 +858,7 @@ class LivePlayerModel(
 
   /** Changes to a channel from the list, and closes the list, as a chapter does. */
   fun selectChannel(next: LiveChannel) {
-    if (next.id != channel.id) return tune(next)
+    if (next.id != _state.value.place.id) return tune(next)
     closeDrawer()
     // the channel on screen needs no new start, unless it broke.
     if (_state.value.failed) retry()
@@ -873,6 +910,9 @@ class LivePlayerModel(
 
     /** Versions of one channel to try before the viewer hears that it does not open. */
     internal const val VERSION_TRIES = 3
+
+    /** Versions to look at without being asked. */
+    internal const val MOST_CHECKS = 12
     private const val AUTO_HIDE = 5.0
     private const val TICK_MILLIS = 250L
     private const val POLL_MILLIS = 100L

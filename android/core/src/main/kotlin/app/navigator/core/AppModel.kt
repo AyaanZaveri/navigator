@@ -1,14 +1,20 @@
 package app.navigator.core
 
+import java.io.File
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -34,7 +40,16 @@ public class AppModel(
   public val metadataSettings: MetadataSettings = MetadataSettings(),
   private val http: OkHttpClient = NavigatorHttp.default,
   private val scope: CoroutineScope = MainScope(),
+  /** Where Search keeps the server's channels and guide. Null keeps them in memory only. */
+  private val cacheDirectory: File? = null,
+  /** The app build. Another one reads the channel names again. */
+  private val appBuild: String = clientInfo.version,
+  /** What the network is good for, for the channel index of Search. The app knows. */
+  private val liveSearchNetwork: () -> LiveSearchIndex.Network = { LiveSearchIndex.Network.free },
+  tennisDirectory: File? = null,
 ) {
+  private val tennis = tennisDirectory?.let { TennisUpdates.live(it) }
+
   public enum class Phase {
     launching,
     signedOut,
@@ -75,6 +90,11 @@ public class AppModel(
    * sent, so open title pages can reload what Play continues.
    */
   public val watchProgressRevision: StateFlow<Int> = _watchProgressRevision.asStateFlow()
+
+  private val _watchProgress = MutableSharedFlow<WatchProgress>(extraBufferCapacity = 8)
+
+  /** Where each title stopped, the moment its player closes and before the server knows. */
+  public val watchProgress: SharedFlow<WatchProgress> = _watchProgress.asSharedFlow()
 
   /** Skip segment actions, online skip timings and the still watching check. */
   public val playbackPreferences: PlaybackPreferences = PlaybackPreferences(defaults)
@@ -240,16 +260,27 @@ public class AppModel(
     _liveTV.value?.retire()
     val listings = LiveListings(JellyfinLiveTVSource(service), channelSource)
     liveListings = listings
-    val model = LiveTVModel(
-      source = listings,
-      accountKey = "${session.server}|${session.userID}",
-      defaults = defaults,
-      scope = scope,
-    )
+    val account = "${session.server}|${session.userID}"
+    // it loads again, so the system may remove it.
+    val file = cacheDirectory?.let { File(it, "Navigator/LiveSearch/${account.encodeToByteArray().sha256Hex().take(24)}") }
+    val index = LiveSearchIndex(source = listings, file = file, build = appBuild, network = liveSearchNetwork)
+    val model = LiveTVModel(source = listings, accountKey = account, defaults = defaults, scope = scope, index = index)
+    tennis?.let { updates ->
+      model.prepareTennis = {
+        scope.launch {
+          updates.prepare(online = liveSearchNetwork() == LiveSearchIndex.Network.free) { TennisArtwork.show(it) }
+        }
+      }
+    }
     _liveTV.value = model
     listingsJob?.cancel()
     listingsJob = scope.launch { listings.changes().collect { model.relist() } }
-    scope.launch { model.checkAvailability() }
+    scope.launch {
+      model.checkAvailability()
+      // home and the first video come first.
+      delay(20.seconds)
+      if (_liveTV.value === model && model.isAvailable.value) model.prepareSearch(opened = false)
+    }
   }
 
   public suspend fun signOut() {
@@ -264,6 +295,7 @@ public class AppModel(
     val current = _service.value
     keychain.delete()
     val previousHome = _homeStore.value
+    val previousLive = _liveTV.value
     _service.value = null
     _account.value = null
     _liveTV.value?.retire()
@@ -274,7 +306,14 @@ public class AppModel(
     _homeState.value = HomeState.Idle
     _phase.value = Phase.signedOut
     previousHome.clear()
+    previousLive?.close()
     current?.signOut()
+  }
+
+  /** Call as the player closes, so Continue Watching and open title pages show where it stopped at once. */
+  public fun playbackStopped(progress: WatchProgress) {
+    _homeStore.value.apply(progress)
+    _watchProgress.tryEmit(progress)
   }
 
   /** Call after the player's final progress report reaches the server. */

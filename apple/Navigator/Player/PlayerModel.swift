@@ -290,8 +290,6 @@ final class PlayerModel {
         run.stillWatching.preset = preferences.stillWatching
         beginOpen()
         startLoop()
-        // A downloaded episode must not request an online next episode.
-        guard downloadID == nil else { return }
         startContinuation()
     }
 
@@ -470,6 +468,7 @@ final class PlayerModel {
     /// Resolve the media directly from durable storage. An engine failure
     /// can fall back to AVPlayer, but never to an online HLS stream.
     private func openDownloaded(_ id: UUID, preferAether: Bool) async {
+        await adoptRemoteProgress(id)
         guard let local = DownloadManager.shared.localPlaybackSession(for: id), local.url.isFileURL,
               !closed, !Task.isCancelled else {
             loadFailed = true
@@ -483,6 +482,8 @@ final class PlayerModel {
         }
         do {
             trackSelection.reset(account: appModel.service?.session, seriesID: item.seriesID, fresh: nil)
+            // the file is here, but intros and credits come from the server. offline there are none
+            if let service = appModel.service { loadSegments(service: service, session: local) }
             session = local
             schedule = PlaybackReportSchedule(resumePosition: local.startSeconds)
             self.engine = engine
@@ -505,9 +506,29 @@ final class PlayerModel {
         }
     }
 
-    private func saveDownloadedProgress(_ id: UUID, sample: PlaybackReportSchedule.Sample) {
+    /// You may have watched further on another device. The file must not wait
+    /// long for a server it does not need, so the question has a short limit.
+    private func adoptRemoteProgress(_ id: UUID) async {
+        guard let service = appModel.service, NetworkConditions.shared.isConnected,
+              let record = DownloadManager.shared.records.first(where: { $0.id == id }) else { return }
+        let remote = await withTaskGroup(of: DownloadRemoteProgress?.self) { group in
+            group.addTask { try? await service.remoteProgress(for: record) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(1.5))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        if let remote { DownloadManager.shared.adoptProgress(remote, id: id) }
+    }
+
+    /// `creditsStart` counts only when you move on to the next episode, as
+    /// for a stream.
+    private func saveDownloadedProgress(_ id: UUID, sample: PlaybackReportSchedule.Sample, creditsStart: Double? = nil) {
         let played = sample.ended || SkipSegmentPlan.completesItem(
-            position: sample.position, duration: sample.duration
+            position: sample.position, duration: sample.duration, creditsStart: creditsStart
         )
         DownloadManager.shared.saveProgress(id: id, position: sample.position, played: played)
     }
@@ -523,6 +544,13 @@ final class PlayerModel {
             SkipSegmentPlan.completesItem(position: $0.ended ? $0.duration : $0.position, duration: $0.duration, creditsStart: creditsStart)
         } == true
         closed = true
+        // first, so the page under the player shows it before its own reload.
+        if let sample = schedule.lastSample,
+           let stopped = WatchProgress.stopped(itemID: item.id, position: qualityResume?.position ?? sample.position,
+                                               duration: sample.duration, ended: sample.ended, markedPlayed: markPlayed) {
+            TitleModel.updateSaved(stopped)
+            appModel.playbackStopped(stopped)
+        }
         resetAutoChapters()
         secondarySubtitle.cancel()
         loop?.cancel()
@@ -547,9 +575,17 @@ final class PlayerModel {
         #if os(iOS)
         if let downloadID {
             if let sample = final?.sample {
-                saveDownloadedProgress(downloadID, sample: sample)
+                saveDownloadedProgress(downloadID, sample: sample, creditsStart: advancing ? creditsStart : nil)
             }
             DownloadProgressSync.shared.flush(service: appModel.service, manager: DownloadManager.shared)
+            guard appModel.service != nil else { return }
+            Task { [appModel] in
+                // the server has the new position once this ends, and home and the
+                // title page read it from there, as after a stream
+                await DownloadProgressSync.shared.finish()
+                appModel.watchProgressChanged()
+                if !advancing { await appModel.loadHome(force: true) }
+            }
             return
         }
         #endif
@@ -1067,11 +1103,16 @@ extension PlayerModel {
 
     // MARK: Next episode
 
-    /// Looks up the next episode and the server's autoplay setting.
+    /// Looks up the next episode and the server's autoplay setting. A saved
+    /// episode is known at once, so a flight with no network plays on too.
     private func startContinuation() {
-        guard item.kind == .episode, let service = appModel.service else { return }
+        guard item.kind == .episode else { return }
         let item = item
         let run = run
+        autoplay = run.autoplay ?? true
+        nextEpisode = savedNext(after: item)
+        guard let service = appModel.service else { return }
+        let playsFile = downloadID != nil
         continuationTask = Task { [weak self] in
             async let nextRequest = service.nextEpisode(after: item)
             if run.autoplay == nil {
@@ -1080,8 +1121,28 @@ extension PlayerModel {
             let next = try? await nextRequest
             guard let self, !self.closed, !Task.isCancelled else { return }
             self.autoplay = run.autoplay ?? true
+            guard let next else { return }
+            // you may have saved this episode to spare your data plan, so do
+            // not go from the file to a stream on cellular
+            if playsFile, NetworkConditions.shared.isExpensive, self.savedFile(for: next) == nil { return }
             self.nextEpisode = next
         }
+    }
+
+    private func savedNext(after item: MediaItem) -> MediaItem? {
+        #if os(iOS)
+        DownloadManager.shared.savedEpisode(after: item)?.item
+        #else
+        nil
+        #endif
+    }
+
+    private func savedFile(for item: MediaItem) -> DownloadRecord? {
+        #if os(iOS)
+        DownloadManager.shared.savedRecord(forItem: item.id)
+        #else
+        nil
+        #endif
     }
 
     /// The Up Next card: when it shows, its countdown, and the end of the file.
@@ -1193,6 +1254,7 @@ extension PlayerModel {
         upNext = .advancing
         countdown = nil
         var episode = preparedNext ?? PreparedEpisode(item: next)
+        episode.download = savedFile(for: next)
         if !episode.versionResolved { episode.match = currentVersion }
         onAdvance?(self, episode)
     }
@@ -1200,7 +1262,8 @@ extension PlayerModel {
     /// Loads the next episode's session, segments and artwork ahead of the
     /// card, and warms its opening bytes.
     private func preload(_ next: MediaItem) {
-        guard let service = appModel.service else { return }
+        // a saved file opens at once
+        guard let service = appModel.service, savedFile(for: next) == nil else { return }
         let match = currentVersion
         let values = preferences
         let artwork = Self.preloadArtwork(for: next, service: service)

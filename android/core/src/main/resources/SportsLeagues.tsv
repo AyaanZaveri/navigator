@@ -1,0 +1,81 @@
+# Search headings. Store only the addresses of league logos. Both themes need a mark.
+# Append mono to the visible dimensions to use the heading color for that theme.
+# id	name	sport	team list, - for a named competition, * for a whole sport	what people type	logo	logo for dark mode	how much of each logo's picture it fills, in percent	the same for dark mode
+NBA	NBA	basketball	NBA	nba|nba basketball|national basketball association	https://a.espncdn.com/i/teamlogos/leagues/500/nba.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nba.png	41x92	41x92
+WNBA	WNBA	basketball	WNBA	wnba|wnba basketball	https://a.espncdn.com/i/teamlogos/leagues/500/wnba.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/wnba.png	36x91	36x91
+GLEAGUE	NBA G League	basketball	GLEAGUE	nba g league|g league|nba gleague|gleague	https://a.espncdn.com/i/teamlogos/leagues/500/nba_gleague.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nba_gleague.png	41x93	41x93
+NFL	NFL	gridiron	NFL	nfl|nfl football|national football league	https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nfl.png	70x96	70x96
+NHL	NHL	hockey	NHL	nhl|nhl hockey|national hockey league	https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nhl.png	83x94	84x96
+MLB	MLB	baseball	MLB	mlb|mlb baseball|major league baseball	https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/mlb.png	92x48	92x48
+MLS	MLS	soccer	MLS	mls|mls soccer|major league soccer	https://a.espncdn.com/i/teamlogos/leagues/500/mls.png	https://a.espncdn.com/i/teamlogos/leagues/500/mls.png	87x93	87x93
+EPL	Premier League	soccer	EPL	premier league|epl|english premier league	https://www.premierleague.com/resources/v1.60.4/i/favicon/favicon-196x196.png	https://www.premierleague.com/resources/v1.60.4/i/favicon/favicon-196x196.png	70x89	70x89 mono
+LALIGA	LaLiga	soccer	LALIGA	la liga|spanish league	https://a.espncdn.com/i/leaguelogos/soccer/500/15.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/15.png	92x86	92x86
+SERIEA	Serie A	soccer	SERIEA	serie a|italian league	https://a.espncdn.com/i/leaguelogos/soccer/500/12.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/12.png	55x92	55x92
+BUNDESLIGA	Bundesliga	soccer	BUNDESLIGA	bundesliga|german league	https://a.espncdn.com/i/leaguelogos/soccer/500/10.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/10.png	90x90	93x93
+LIGUE1	Ligue 1	soccer	LIGUE1	ligue 1|french league	https://a.espncdn.com/i/leaguelogos/soccer/500/9.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/9.png	62x96	62x96
+UCL	Champions League	soccer	-	champions league|ucl|uefa champions league	https://a.espncdn.com/i/leaguelogos/soccer/500/2.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2.png	96x93	96x93
+UEL	Europa League	soccer	-	europa league|uel|uefa europa league	https://a.espncdn.com/i/leaguelogos/soccer/500/2310.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2310.png	62x89	65x92
+IPL	IPL	cricket	IPL	ipl|ipl cricket|indian premier league	https://a.espncdn.com/i/leaguelogos/cricket/500/8048.png	https://www.iplt20.com/cms/images/jot2qw8s50z1/68BTfjWpntEFEBXMhfs9Jf/27b791fb9dc3ee514ef5cddb5e6defb8/image.png	92x47	100x68
+NCAAF	College football	gridiron	NCAA	college football|ncaaf|ncaa football|cfb	https://www.ncaa.org/wp-content/uploads/2026/02/ncaa-logo.png	https://www.ncaa.org/wp-content/uploads/2026/02/ncaa-logo.png	82x79	82x79
+NCAAB	College basketball	basketball	NCAA	college basketball|ncaab|ncaa basketball|cbb|march madness	https://www.ncaa.org/wp-content/uploads/2026/02/ncaa-logo.png	https://www.ncaa.org/wp-content/uploads/2026/02/ncaa-logo.png	82x79	82x79
+NCAAH	College hockey	hockey	NCAA	college hockey|college ice hockey|ncaa hockey|ncaa ice hockey|ncaah	https://www.ncaa.org/wp-content/uploads/2026/02/ncaa-logo.png	https://www.ncaa.org/wp-content/uploads/2026/02/ncaa-logo.png	82x79	82x79
+# Competitions that the guide must name. Use a Lucide name in field six for an outline icon.
+EUROLEAGUE	EuroLeague	basketball	-	euroleague|euroliga	https://r2.thesportsdb.com/images/media/league/badge/7xjtuy1554397263.png	https://r2.thesportsdb.com/images/media/league/badge/7xjtuy1554397263.png	100x100	100x100
+UFL	UFL	gridiron	-	ufl|united football league	https://a.espncdn.com/i/teamlogos/leagues/500/ufl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/ufl.png	92x58	92x58
+AHL	AHL	hockey	-	ahl|american hockey league	https://r2.thesportsdb.com/images/media/league/badge/bm25ej1582197507.png	https://r2.thesportsdb.com/images/media/league/badge/bm25ej1582197507.png	100x100	100x100
+KHL	KHL	hockey	-	khl|kontinental hockey league	https://upload.wikimedia.org/wikipedia/en/thumb/a/a9/KHL_logo_shield_2016.svg/250px-KHL_logo_shield_2016.svg.png	https://upload.wikimedia.org/wikipedia/en/thumb/a/a9/KHL_logo_shield_2016.svg/250px-KHL_logo_shield_2016.svg.png	92x100	92x100
+PWHL	PWHL	hockey	-	pwhl|professional women's hockey league	https://a.espncdn.com/i/teamlogos/leagues/500/pwhl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/pwhl.png	92x57	92x57
+NPB	NPB	baseball	-	npb|nippon professional baseball	https://r2.thesportsdb.com/images/media/league/badge/lk85rg1575038781.png	https://r2.thesportsdb.com/images/media/league/badge/lk85rg1575038781.png	100x87	100x87
+KBO	KBO	baseball	-	kbo|kbo league	https://r2.thesportsdb.com/images/media/league/badge/qfr1hx1589707979.png	https://r2.thesportsdb.com/images/media/league/badge/qfr1hx1589707979.png	98x100	98x100
+NWSL	NWSL	soccer	-	nwsl|national women's soccer league	https://a.espncdn.com/i/leaguelogos/soccer/500/2323.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2323.png	92x85	92x85
+WBBL	Women’s Big Bash League	cricket	-	wbbl|women's big bash league|womens big bash league	https://r2.thesportsdb.com/images/media/league/badge/i3wqnk1796373716.png	https://r2.thesportsdb.com/images/media/league/badge/i3wqnk1796373716.png	82x91	82x91
+BBL	Big Bash League	cricket	-	bbl|big bash league	https://a.espncdn.com/i/leaguelogos/cricket/500/8044.png	https://a.espncdn.com/i/leaguelogos/cricket/500/8044.png	74x91	74x91
+PSL	Pakistan Super League	cricket	-	psl|pakistan super league	https://psl-t20.com/wp-content/uploads/2026/02/cropped-HBL-PSL-new-logo-site-icon-270x270.png	https://psl-t20.com/wp-content/uploads/2026/02/cropped-HBL-PSL-new-logo-site-icon-270x270.png	98x75	98x75 mono
+ASHES	The Ashes	cricket	-	the ashes	amphora
+WIMBLEDON	Wimbledon	tennis	-	wimbledon	https://upload.wikimedia.org/wikipedia/en/thumb/b/b9/Wimbledon.svg/250px-Wimbledon.svg.png	https://upload.wikimedia.org/wikipedia/en/thumb/b/b9/Wimbledon.svg/250px-Wimbledon.svg.png	99x99	99x99
+AO	Australian Open	tennis	-	australian open	https://upload.wikimedia.org/wikipedia/commons/thumb/b/b4/Australian_Open_Logo_2017.svg/250px-Australian_Open_Logo_2017.svg.png	https://upload.wikimedia.org/wikipedia/commons/thumb/b/b4/Australian_Open_Logo_2017.svg/250px-Australian_Open_Logo_2017.svg.png	100x100	100x100
+RG	French Open	tennis	-	french open|roland garros	https://www.rolandgarros.com/favicon.png	https://www.rolandgarros.com/favicon.png	100x100	100x100
+USOPEN	US Open	tennis	-	us open|us open tennis	https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/Usopen-horizontal-logo.svg/250px-Usopen-horizontal-logo.svg.png	https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/Usopen-horizontal-logo.svg/250px-Usopen-horizontal-logo.svg.png	100x67	100x67 mono
+DAVIS	Davis Cup	tennis	-	davis cup	https://r2.thesportsdb.com/images/media/league/badge/i0qscy1672325773.png	https://r2.thesportsdb.com/images/media/league/badge/i0qscy1672325773.png	100x97	100x97
+UNITED	United Cup	tennis	-	united cup	https://www.unitedcup.com/-/media/sites/tournaments/united-cup/logos/united_cup_apple-touch-icon.png	https://www.unitedcup.com/-/media/sites/tournaments/united-cup/logos/united_cup_apple-touch-icon.png	98x99	98x99
+ATP	ATP	tennis	-	atp|atp tour	https://www.unitedcup.com/-/media/sites/tournaments/shared/atp-logos/atp_primarylogo_wr_onlight_rgb.png	https://www.unitedcup.com/-/media/sites/tournaments/shared/atp-logos/atp_primarylogo_wr_ondark_rgb.png	99x29	99x29
+WTA	WTA	tennis	-	wta|wta tour	https://www.unitedcup.com/-/media/sites/tournaments/shared/wta-logos/wta_logo_core_purple_rgb.png	https://www.unitedcup.com/-/media/sites/tournaments/shared/wta-logos/wta_logo_core_white_rgb.png	81x37	81x37
+NRL	NRL	rugby	-	nrl|national rugby league	https://a.espncdn.com/i/teamlogos/leagues/500/nrl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nrl.png	72x92	72x92
+NRLW	NRLW	rugby	-	nrlw|nrl women's premiership	https://r2.thesportsdb.com/images/media/league/badge/nneu9b1794132799.png	https://r2.thesportsdb.com/images/media/league/badge/nneu9b1794132799.png	78x100	78x100
+SIXNATIONS	Six Nations	rugby	-	six nations	https://a.espncdn.com/guid/3c68c9b2-7e7c-3a78-9f96-cb954d22809d/logos/default.png	https://a.espncdn.com/guid/3c68c9b2-7e7c-3a78-9f96-cb954d22809d/logos/default-dark.png	54x92	54x92
+VNL	Volleyball Nations League	volleyball	-	vnl|volleyball nations league	https://r2.thesportsdb.com/images/media/league/badge/vy2eo01625239301.png	https://r2.thesportsdb.com/images/media/league/badge/vy2eo01625239301.png	94x100	94x100
+CEVCL	CEV Champions League	volleyball	-	cev champions league	https://championsleague.cev.eu/assets/img/favicon/championsleague/android-chrome-192x192.png	https://championsleague.cev.eu/assets/img/favicon/championsleague/android-chrome-192x192.png	99x98	99x98
+EHFCL	EHF Champions League	handball	-	ehf champions league	https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/EHF_Champions_League_Logo_2020.svg/250px-EHF_Champions_League_Logo_2020.svg.png	https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/EHF_Champions_League_Logo_2020.svg/250px-EHF_Champions_League_Logo_2020.svg.png	71x100	71x100 mono
+UFC	UFC	fight	-	ufc|ultimate fighting championship	https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png	https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png	93x32	93x32
+PFL	PFL	fight	-	pfl|professional fighters league	https://a.espncdn.com/i/teamlogos/leagues/500/pfl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/pfl.png	93x36	93x36
+BELLATOR	Bellator	fight	-	bellator|bellator mma	https://upload.wikimedia.org/wikipedia/en/a/a9/Bellator_MMA_Logo.png	https://upload.wikimedia.org/wikipedia/en/a/a9/Bellator_MMA_Logo.png	98x86	98x86 mono
+BKFC	BKFC	fight	-	bkfc	https://r2.thesportsdb.com/images/media/league/badge/7pngwh1564344078.png	https://r2.thesportsdb.com/images/media/league/badge/7pngwh1564344078.png	89x91 mono	89x91
+KICKBOXING	Kickboxing	fight	-	kickboxing|kick boxing	boxing-glove
+WRESTLING	Wrestling	fight	-	wrestling|wwe|aew	hand-fist
+JUDO	Judo	fight	-	judo	hand-fist
+KARATE	Karate	fight	-	karate	hand-fist
+TAEKWONDO	Taekwondo	fight	-	taekwondo	hand-fist
+BOXING	Boxing	fight	-	boxing|boxen	boxing-glove
+MMA	MMA	fight	-	mma|mixed martial arts	hand-fist
+# Whole sports have a Lucide icon name in place of the four logo fields.
+CRICKET	Cricket	cricket	*	cricket	lab-cricket-wicket
+TENNIS	Tennis	tennis	*	tennis|tenis	lab-tennis-racket
+RUGBY	Rugby	rugby	*	rugby	rugby-ball
+VOLLEYBALL	Volleyball	volleyball	*	volleyball	volleyball
+HANDBALL	Handball	handball	*	handball	lab-goal-net
+SOCCER	Soccer	soccer	*	soccer|futbol	football
+BASKETBALL	Basketball	basketball	*	basketball	basketball
+BASEBALL	Baseball	baseball	*	baseball	baseball
+HOCKEY	Hockey	hockey	*	hockey|ice hockey	hockey-stick
+GRIDIRON	American football	gridiron	*	american football|gridiron	football-helmet
+FIGHT	Combat sports	fight	*	combat sports|fights	boxing-glove
+FENCING	Fencing	fencing	*	fencing	swords
+BADMINTON	Badminton	badminton	*	badminton|bwf	lab-tennis-racket
+TABLETENNIS	Table tennis	tableTennis	*	table tennis|ping pong|ittf|wtt	trophy
+SQUASH	Squash	squash	*	squash	lab-tennis-racket
+DARTS	Darts	darts	*	darts|pdc	trophy
+SNOOKER	Snooker	snooker	*	snooker	trophy
+POOL	Pool	pool	*	pool|billiards	trophy
+CHESS	Chess	chess	*	chess|fide	crown
+GOLF	Golf	golf	*	golf|pga|lpga	trophy
+SURFING	Surfing	surfing	*	surfing	trophy

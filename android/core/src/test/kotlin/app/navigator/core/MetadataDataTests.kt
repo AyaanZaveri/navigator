@@ -124,14 +124,38 @@ class MetadataDataTests {
   }
 
   @Test
+  fun `titles one letter off go last`() {
+    fun titles(vararg names: String, poster: String? = "https://example.com/p.jpg", year: Int? = 2020) =
+      names.map { CatalogEntry(CatalogTitle(id = it, kind = CatalogKind.movie, name = it, poster = poster, year = year)) }
+    fun order(term: String, vararg names: String) = SearchResults(term = term, movies = titles(*names)).all.map { it.title.name }
+    assertEquals(
+      listOf("Winning Time: The Rise of the Lakers Dynasty", "Laker Girls", "Access Sportsnet: Los Angeles", "Takers", "The Lakes"),
+      order("lakers", "Takers", "Winning Time: The Rise of the Lakers Dynasty", "The Lakes", "Access Sportsnet: Los Angeles", "Laker Girls"),
+    )
+    // the German names of these have "Spur" in them.
+    assertEquals(listOf("The Naked Spur", "Black Spurs", "Zodiac", "Evil"), order("spurs", "Zodiac", "Evil", "The Naked Spur", "Black Spurs"))
+    // a typing mistake, a name in another language and a name with a hyphen keep the catalog's order.
+    assertEquals(listOf("Inception", "Interception"), order("incepton", "Inception", "Interception"))
+    assertEquals(listOf("Money Heist", "La Casa de Papel: The Story"), order("la casa de papel", "Money Heist", "La Casa de Papel: The Story"))
+    assertEquals(listOf("Spider-Man: No Way Home", "Spiderman Fan Film"), order("spiderman", "Spider-Man: No Way Home", "Spiderman Fan Film"))
+    assertEquals(listOf("Alien", "Aliens in the Attic"), order("aliens", "Alien", "Aliens in the Attic"))
+
+    assertTrue(SearchResults(term = "dune part two", movies = titles("Dune: Part Two")).hasNamesake)
+    assertFalse(SearchResults(term = "dune", movies = titles("Dune: Part Two")).hasNamesake)
+    assertFalse(SearchResults(term = "").hasNamesake)
+    // a film that nobody has a poster or a year of does not move tonight's game down.
+    assertFalse(SearchResults(term = "red wings", movies = titles("Red Wings", poster = null) + titles("Red Wings", year = null)).hasNamesake)
+  }
+
+  @Test
   fun `search lists library titles first and sorts exact compatibility normalized titles first`() {
     val index = JellyfinLibraryIndex(movies = mapOf("tt1" to jf("movie")), series = mapOf("tt3" to jf("show")))
     val movies = listOf(CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Zulu"), CatalogTitle(id = "tt2", kind = CatalogKind.movie, name = "Ｆ１"))
     val series = listOf(CatalogTitle(id = "tt3", kind = CatalogKind.series, name = "F1"), CatalogTitle(id = "tt4", kind = CatalogKind.series, name = "Later"))
     val result = SearchResults(term = " f1 ", movies = movies.map(index::entry), series = series.map(index::entry))
-    assertEquals(listOf("tt3", "tt1", "tt2", "tt4"), result.all.map { it.title.id })
-    assertEquals(listOf(jf("show"), jf("movie"), null, null), result.all.map { it.libraryItemID })
-    assertEquals(listOf("tt1", "tt2"), result.items(SearchFilter.movie).map { it.title.id })
+    assertEquals(listOf("tt3", "tt2", "tt1", "tt4"), result.all.map { it.title.id })
+    assertEquals(listOf(jf("show"), null, jf("movie"), null), result.all.map { it.libraryItemID })
+    assertEquals(listOf("tt2", "tt1"), result.items(SearchFilter.movie).map { it.title.id })
     assertTrue(result.movieCount == 2 && result.seriesCount == 2)
   }
 

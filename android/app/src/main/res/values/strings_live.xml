@@ -58,6 +58,14 @@
 
     <!-- channels -->
     <string name="live_watch">Watch channel</string>
+    <string name="live_watch_game">Watch game</string>
+    <string name="live_watch_now">Watch what’s on now</string>
+    <!-- "NHL Hockey is on VORN 1 until 3:00 AM" -->
+    <string name="live_watch_now_note">%1$s is on %2$s until %3$s</string>
+    <plurals name="live_game_channels">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
     <string name="live_program_info">Program info</string>
     <string name="live_add_favorite">Add to favorites</string>
     <string name="live_remove_favorite">Remove from favorites</string>
@@ -67,10 +75,13 @@
     <string name="live_ok">OK</string>
     <string name="live_open">Open Live TV</string>
 
-    <!-- search -->
-    <string name="live_search_channels">Channels</string>
-    <string name="live_search_titles">Titles</string>
-    <string name="live_search_placeholder">Search titles and channels</string>
+    <!-- search in the guide -->
+    <string name="live_search_open">Search live TV</string>
+    <string name="live_search_field">Search channels and programs</string>
+    <string name="live_search_close">Close search</string>
+    <string name="live_search_nothing_title">Nothing on live TV</string>
+    <string name="live_search_nothing_hint">Try a channel, a show or a team.</string>
+    <string name="live_search_later">Show later programs</string>
 
     <!-- player -->
     <string name="live_player_go_live">Go live</string>
@@ -89,6 +100,11 @@
     <string name="live_player_version_checking">Checking…</string>
     <string name="live_player_version_closed">Didn\'t open</string>
     <string name="live_player_versions_state">%1$d versions, %2$s</string>
+    <string name="live_player_game_channels">On %1$d channels</string>
+    <string name="live_player_game_button">Channels with this game</string>
+    <string name="live_player_game_state">%1$d channels, %2$s</string>
+    <string name="live_player_game_check">Check channels again</string>
+    <string name="live_player_game_checking">Checking channels</string>
     <string name="live_player_channel_program">%1$s, ends at %2$s</string>
     <string name="live_player_quality">Picture quality: %1$s</string>
     <string name="live_player_progress">Program progress</string>
@@ -105,13 +121,16 @@
     <string name="settings_version_checks_footer">Opens each version of a channel you watch once, for a few seconds, to find its resolution and frame rate. If your provider allows one stream, this can briefly interrupt another device.</string>
     <string name="settings_channel_logos">Channel names, logos and guide</string>
     <string name="settings_channel_logos_automatic">Automatic</string>
-    <string name="settings_channel_logos_automatic_message">Navigator uses the guide on your server and shortens its channel names. Logos come from public collections first, then from your server.</string>
-    <string name="settings_channel_logos_epg_message">Choose this if your server has little guide data. Live TV uses names, logos and guide data from iptv-epg.org first, then from your server. Every two days on Wi-Fi, it downloads the guide for each country your channels are from. The US guide is about 100&#160;MB. Others are 5 to 35&#160;MB.</string>
+    <string name="settings_channel_logos_automatic_message">Names, logos and guide data come from iptv-epg.org first, then from public logo collections and your server. Every two days on Wi-Fi, Navigator downloads the guide for each country your channels are from. The US guide is about 100&#160;MB. Others are 5 to 35&#160;MB.</string>
     <string name="settings_channel_logos_server_message">Live TV uses only the names, logos and guide from your server.</string>
+    <string name="settings_league_games">Show sports first in Search</string>
+    <string name="settings_league_games_footer">Search for a sport or league, such as cricket or the NBA, to see live and upcoming games</string>
 
     <!-- credits, as LicensesView.swift -->
+    <string name="licenses_use_athlete_portraits">Athlete portraits</string>
+    <string name="licenses_note_athlete_portraits">Navigator crops the photos, removes their backgrounds and softens the edges. Some portraits are mirrored. See the photo credits for each creator, source and license.</string>
     <string name="licenses_use_channel_logos">Channel logos</string>
-    <string name="licenses_note_iptv_epg">When you choose IPTV-EPG in Settings, Navigator gets channel logos from iptv-epg.org. Channel logos are trademarks of their owners.</string>
+    <string name="licenses_note_iptv_epg">Navigator gets channel names, logos and guide data from iptv-epg.org, unless you choose Jellyfin as the source in Settings. Channel logos are trademarks of their owners.</string>
     <string name="licenses_note_tv_logos">Navigator gets a sharper logo from this collection when your server\'s channel logo is small or missing. Channel logos are trademarks of their owners.</string>
     <string name="licenses_note_iptv_org">Navigator uses channel names and logo addresses from the iptv-org database for channels that tv-logos does not have. Channel logos are trademarks of their owners.</string>
 </resources>

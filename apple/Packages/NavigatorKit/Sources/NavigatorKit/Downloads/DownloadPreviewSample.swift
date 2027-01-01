@@ -7,6 +7,8 @@ public struct DownloadPreviewSample: Sendable {
 
     public var item: MediaItem
     public var state: DownloadState
+    /// Why a waiting sample waits.
+    public var wait: DownloadWait?
     public var expectedBytes: Int64
     /// The fraction of the file received, from 0 to 1.
     public var received: Double
@@ -19,12 +21,13 @@ public struct DownloadPreviewSample: Sendable {
     public var technicalLine: String?
     public var artwork: [DownloadArtwork: URL]
 
-    public init(item: MediaItem, state: DownloadState = .ready, expectedBytes: Int64, received: Double = 1,
+    public init(item: MediaItem, state: DownloadState = .ready, wait: DownloadWait? = nil, expectedBytes: Int64, received: Double = 1,
                 bytesPerSecond: Double = 0, durationSeconds: Double? = nil, watched: Double = 0,
                 isPlayed: Bool = false, versionTitle: String? = nil, technicalLine: String? = nil,
                 artwork: [DownloadArtwork: URL] = [:]) {
         self.item = item
         self.state = state
+        self.wait = wait
         self.expectedBytes = expectedBytes
         self.received = received
         self.bytesPerSecond = bytesPerSecond

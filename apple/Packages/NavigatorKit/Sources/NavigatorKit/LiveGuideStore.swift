@@ -41,7 +41,20 @@ public final class LiveGuideStore {
         var busy = Duration.seconds(5)
     }
 
+    // not the object's address, which the guide of the next letter can get.
+    public let id = UUID()
     public let group: LiveChannelGroup
+    /// What the viewer looks for, when these are not a group's channels but those of a search.
+    @ObservationIgnored let query: LiveQuery?
+    public let isSearch: Bool
+    /// The search is only in the descriptions of the programs.
+    @ObservationIgnored private var readsText = false
+    /// The names that several of the channels found have.
+    @ObservationIgnored private var sharedNames: Set<String> = []
+    /// When the first program that was looked for starts, if nothing is on now.
+    @ObservationIgnored public private(set) var opensAt: Date?
+    /// The search found programs that start later than those in the rows.
+    public private(set) var hasLater = false
     public private(set) var phase = Phase.loading
     /// How many rows the list has so far. Nil until the first page arrives.
     public private(set) var total: Int?
@@ -52,12 +65,17 @@ public final class LiveGuideStore {
     /// A reload's rows. The old ones stay until these are as many.
     @ObservationIgnored private var incoming = LiveChannelMerger()
     @ObservationIgnored private var isReloading = false
+    /// The rows are those of the last visit, and the first answer takes their place.
+    @ObservationIgnored private var showsSaved = false
     private var programs: [String: [LiveProgram]] = [:]
     /// The schedule chunks each channel has. The views draw these and the
     /// programs, so nothing leaves them before a new answer is in.
     private var loadedChunks: [String: Set<Int>] = [:]
 
     @ObservationIgnored private let source: any LiveTVSource
+    /// Search pages only as far as the viewer scrolls. Use the server if its index is cold or disabled.
+    @ObservationIgnored var browseIndex: LiveSearchIndex?
+    @ObservationIgnored private var indexedPage: (@Sendable (Int, Int) async -> LiveChannelPage)?
     @ObservationIgnored private let opening: Int
     @ObservationIgnored private let pageSize: Int
     @ObservationIgnored var waits = Waits()
@@ -118,6 +136,8 @@ public final class LiveGuideStore {
     public init(group: LiveChannelGroup, source: any LiveTVSource, hidden: Set<String> = [], opening: Int = LiveGuideStore.opening,
                 pageSize: Int = LiveGuideStore.pageSize, after last: LiveGuideStore? = nil) {
         self.group = group
+        query = nil
+        isSearch = false
         self.hidden = hidden
         self.source = source
         self.opening = min(opening, pageSize)
@@ -125,9 +145,58 @@ public final class LiveGuideStore {
         earlier = last.map { last in (last.programs, last.loadedChunks.filter { !last.isStale.contains($0.key) }) }
     }
 
+    /// A guide of what a search found. Its channels are here already, so only their schedules load.
+    init(found results: LiveSearchResults, isWaiting: Bool, source: any LiveTVSource, after last: LiveGuideStore?) {
+        group = .all
+        query = LiveQuery(results.term)
+        isSearch = true
+        hidden = []
+        self.source = source
+        (opening, pageSize) = (Self.opening, Self.pageSize)
+        earlier = last.map { last in (last.programs, last.loadedChunks.filter { !last.isStale.contains($0.key) }) }
+        add(results, isWaiting: isWaiting)
+    }
+
+    /// Takes what else the same search found, at the end.
+    func add(_ results: LiveSearchResults, isWaiting: Bool, now: Date = .now) {
+        let answer = results.rows(now: now), found = answer.channels, known = earlier
+        if rows.rows.isEmpty { (readsText, opensAt) = (!results.hasNames, answer.opensAt) }
+        hasLater = answer.hasLater
+        sharedNames = results.sharedNames
+        take(LiveChannelPage(channels: found, total: taken + found.count), limit: found.count)
+        next = taken
+        earlier = rows.rows.isEmpty ? known : nil
+        if rows.rows.isEmpty, isWaiting { phase = .loading }
+        loadNext()
+    }
+
+    /// A channel's name, with its country when a search found another of that name.
+    public func title(of channel: LiveChannel) -> String { sharedNames.contains(channel.name) ? channel.nameWithCountry : channel.name }
+
+    /// Whether a program is what the viewer looks for.
+    public func isMatch(_ program: LiveProgram) -> Bool {
+        guard let query else { return false }
+        return [program.name, program.episodeTitle, readsText ? program.overview : nil].contains { $0.flatMap { query.fit($0) } != nil }
+    }
+
     public func channel(at index: Int) -> LiveChannel? {
         _ = revision
         return rows.rows.indices.contains(index) ? rows.rows[index] : nil
+    }
+
+    /// A playable channel in Search, with the current program from its merged guide row.
+    public func searchHit(at index: Int, now: Date = .now) -> LiveSearchHit? {
+        guard var channel = channel(at: index) else { return nil }
+        channel.current = program(on: channel.id, at: now)
+        return LiveSearchHit(channel: channel)
+    }
+
+    /// Nearby search rows share one request. Stop asking for schedules when the list leaves.
+    public func browse(at index: Int?, now: Date = .now) {
+        guard let index else { return setAside() }
+        let start = index / Self.scheduleBatch * Self.scheduleBatch
+        if let shown, shown.rows.lowerBound == start, LiveGuideTimeline.chunk(at: shown.from) == LiveGuideTimeline.chunk(at: now) { return }
+        show(rows: start..<(start + Self.scheduleBatch), from: now)
     }
 
     /// The row that stands for the same channel.
@@ -166,19 +235,51 @@ public final class LiveGuideStore {
         }
     }
 
-    /// Loads the first channels. Does nothing once they are there.
+    /// Loads the first channels. Does nothing once they are there. Those of
+    /// the last visit show until the server answers.
     public func start() async {
         guard total == nil, pageRequests == 0 else { return }
         readAt = .now
         phase = .loading
         next = opening
         pageRequests = 1
+        // side by side, so reading the file adds no wait.
+        Task { await showSaved() }
         await loadPage(0, limit: opening)
+    }
+
+    /// Puts the last visit's rows in the guide as if a reload was replacing them.
+    private func showSaved() async {
+        let mine = reading
+        let saved = await source.savedLiveChannels(in: group).filter { !$0.isIn(hidden) }
+        guard !saved.isEmpty else { return }
+        var page = await named(LiveChannelPage(channels: saved, total: 0, read: 0))
+        // the server was faster.
+        guard mine == reading, total == nil else { return }
+        for index in page.channels.indices where page.channels[index].current?.isAiring(at: .now) == false {
+            page.channels[index].current = nil
+        }
+        let known = earlier
+        take(page, limit: 0)
+        earlier = known
+        (isReloading, showsSaved) = (true, true)
+        // what was on may have changed, so the server's word replaces it.
+        isStale.formUnion(programs.keys.filter { loadedChunks[$0] == nil })
+        // a failed first request is tried again under these rows.
+        listed = max(listed, 1)
+        if pageRequests == 0 {
+            next = taken
+            retryPages()
+        }
+        loadNext()
     }
 
     /// Loads the group again and keeps the old rows until the new ones are as many.
     public func reload() async {
+        // the rows of a search are nobody's list.
+        if isSearch { return await relist() }
         generation += 1
+        indexedPage = nil
         let mine = generation
         readAt = .now
         pageRetry?.cancel()
@@ -193,7 +294,7 @@ public final class LiveGuideStore {
         absences = 0
         askAgain()
         readAgain(from: 0)
-        (incoming, isReloading) = (LiveChannelMerger(), true)
+        (incoming, isReloading, showsSaved) = (LiveChannelMerger(), true, false)
         if total == nil { phase = .loading }
         let size = step ?? pageSize
         // no other page until this one is in.
@@ -201,8 +302,10 @@ public final class LiveGuideStore {
         // the schedules on screen need not wait for the channels.
         loadNext()
         do {
-            let page = await named(try await source.liveChannels(in: group, startIndex: 0, limit: size))
+            let answer = try await source.liveChannels(in: group, startIndex: 0, limit: size)
+            let page = await named(answer)
             guard mine == generation else { return }
+            remember(answer)
             changedFavorites = [:]
             pageRequests = 0
             next = size
@@ -233,7 +336,8 @@ public final class LiveGuideStore {
             return channel
         })
         revision += 1
-        if isReloading { return await reload() }
+        // the first answer is still on its way, and gets the new names when it lands.
+        if isReloading, !showsSaved { return await reload() }
         askAgain()
         // a page that waits for the one before it still has the old names.
         if !early.isEmpty { readAgain(from: taken) }
@@ -282,7 +386,8 @@ public final class LiveGuideStore {
 
     private func loadPages(total: Int) {
         let isNearEnd = (shown?.rows.upperBound ?? 0) + Self.hurry > total
-        let limit = step == nil ? 1 : isReloading || isNearEnd ? Self.requestLimit : 1
+        if browseIndex != nil, !isReloading, !isNearEnd { return }
+        let limit = step == nil || browseIndex != nil ? 1 : isReloading || isNearEnd ? Self.requestLimit : 1
         while pageRequests < limit, next < listed {
             let start = next
             let size = step ?? pageSize
@@ -325,7 +430,7 @@ public final class LiveGuideStore {
         let back = movesUp ? below : above
         let wanted = wanted()
         // a request is worth sending for a row less than half way to the end of what is loaded.
-        let near = Array(screen) + front.prefix(Self.ahead / 2) + back.prefix(Self.behind / 2)
+        let near = browseIndex == nil ? Array(screen) + front.prefix(Self.ahead / 2) + back.prefix(Self.behind / 2) : Array(screen)
         guard let lead = near.lazy.compactMap(wanted).first else { return [] }
         // channels that failed go on their own, in smaller requests each time,
         // so one bad channel cannot keep the others empty.
@@ -356,7 +461,8 @@ public final class LiveGuideStore {
     /// The chunks of the guide that a channel lacks.
     private func missing(_ channelID: String) -> [Int] {
         guard let from = shown?.from else { return [] }
-        let chunks = LiveGuideTimeline.chunks(from: from, to: from.addingTimeInterval(LiveGuideTimeline.length))
+        let end = browseIndex == nil ? from.addingTimeInterval(LiveGuideTimeline.length) : from
+        let chunks = LiveGuideTimeline.chunks(from: from, to: end)
         if isStale.contains(channelID) { return Array(chunks) }
         return chunks.filter { loadedChunks[channelID]?.contains($0) != true }
     }
@@ -418,8 +524,16 @@ public final class LiveGuideStore {
     private func loadPage(_ start: Int, limit: Int) async {
         let mine = reading
         do {
-            let answer = await named(try await source.liveChannels(in: group, startIndex: start, limit: limit))
+            if start == 0, let browseIndex { indexedPage = await browseIndex.channelPages() }
+            let page: LiveChannelPage
+            if let indexedPage {
+                page = await indexedPage(start, limit)
+            } else {
+                page = try await source.liveChannels(in: group, startIndex: start, limit: limit)
+            }
+            let answer = await named(page)
             guard mine == reading else { return }
+            if start == 0, indexedPage == nil { remember(page) }
             pageRequests -= 1
             pageFailures = 0
             early[start] = (answer, limit)
@@ -435,6 +549,12 @@ public final class LiveGuideStore {
                 retryPages()
             }
         }
+    }
+
+    /// Keeps the first screen for the next launch, as the server listed it.
+    private func remember(_ page: LiveChannelPage) {
+        let first = Array(page.channels.prefix(opening))
+        Task { [source, group] in await source.saveLiveChannels(first, in: group) }
     }
 
     /// Adds a page to the end of the rows.
@@ -486,7 +606,7 @@ public final class LiveGuideStore {
         if isDone { earlier = nil }
         if let total, isReloading, !isDone, list.rows.count < total { incoming = list } else {
             rows = list
-            isReloading = false
+            (isReloading, showsSaved) = (false, false)
             revision += 1
             total = rows.rows.isEmpty || isDone ? rows.rows.count : rows.rows.count + Self.waitingRows
             phase = rows.rows.isEmpty && !isDone ? .loading : .loaded

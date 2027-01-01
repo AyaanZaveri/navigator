@@ -2,8 +2,8 @@ import Foundation
 
 // parity: browse.live-versions
 /// Which channel a provider's name means, so that copies of one channel
-/// find each other: "CA: CP 24" and "CA | Cable Pulse 24 (CP24) [HD]" are
-/// both CP24 of Canada.
+/// find each other: "CA: MP 31" and "CA | Maple Pulse 31 (MP31) [HD]" are
+/// both MP31 of Canada.
 ///
 /// A wrong match hides a channel, and a missed one only leaves two rows, so
 /// every word that is not surely a note about the picture counts.
@@ -68,7 +68,7 @@ public struct ChannelIdentity: Hashable, Sendable {
         private let hasGroup: Bool
         /// The name's own words, without notes.
         private(set) var words: [String] = []
-        /// What sets the feed apart from the channel it is named after: "NBA" in "NBA: ESPN (GAMES ONLY)".
+        /// What sets the feed apart from the channel it is named after: "NBA" in "NBA: VORN (MATCH FEED)".
         private var extras: [String] = []
         private var isWest = false
         private var initials: String?
@@ -85,7 +85,7 @@ public struct ChannelIdentity: Hashable, Sendable {
             var parts: [String] = []
             for part in text.split(separator: "|") {
                 let part = part.trimmingCharacters(in: .whitespaces)
-                // "UK: EDEN | VIP" and "4K| RELAX" have a part that is only a note.
+                // "UK: KELP | VIP" and "4K| MELLOW" have a part that is only a note.
                 if !part.isEmpty, !takesNote(part) { parts.append(part) }
             }
             guard var body = parts.last else { return }
@@ -94,10 +94,10 @@ public struct ChannelIdentity: Hashable, Sendable {
             if parts.count > 1 {
                 let tag = parts[0]
                 if Self.states.contains(tag), group.flatMap(Self.country(ofGroup:)) == "us" {
-                    // "LA | LAFAYETTE | ABC 3 KATC" is not from Laos.
+                    // "LA | LAKEVIEW | ABC 3 KQTZ" is not from Laos.
                     country = "us"
                 } else if let known = Self.country(tag) {
-                    // "TF| CUATRO" is in "ES| TELEFONICA".
+                    // "TF| KELPO" is in "ES| VERANO".
                     country = groupCountry ?? known
                 } else {
                     if !takesCountry(inside: tag), groupCountry == nil { extras.append(tag) }
@@ -116,17 +116,17 @@ public struct ChannelIdentity: Hashable, Sendable {
                     country = groupCountry ?? known
                     body = rest
                 } else {
-                    // "US-S: FOX SPORTS 1" is in one list, "US: FS1" in the next.
+                    // "US-S: OVAL SPORTS 1" is in one list, "US: OVAL SPORTS 1" in the next.
                     if !takesNote(head), !takesCountry(inside: head) { extras.append(head) }
-                    // "SKY PL: SKY SPORTS F1" in "UK| SPORTS" is not from Poland.
+                    // "OVAL PL: OVAL SPORTS 4" in "UK| SPORTS UHD" is not from Poland.
                     country = groupCountry ?? country
                     body = rest
                 }
             } else if parts.count == 1, let space = body.firstIndex(of: " "), let known = Self.country(String(body[..<space])),
                       body[..<space].allSatisfy(\.isUppercase) {
                 let rest = body[space...].drop { $0 == " " }
-                // "GR MAD" is in the group "GREEK", and "FR (STV) ADN" is clear on its own. "IT CROWD" is neither.
-                // "CW (KBCW) San Francisco" is a station, and not from Curaçao.
+                // "GR MIX" is in the group "GREEK", and "FR (STV) KELP" is clear on its own. "IT CROWD" is neither.
+                // "CW (KQZW) Harbor City" is a station, and not from Curaçao.
                 if Self.stationSign(body) == nil, rest.hasPrefix("(") || group.flatMap(Self.country(ofGroup:)) == known {
                     country = known
                     body = String(rest)
@@ -137,12 +137,12 @@ public struct ChannelIdentity: Hashable, Sendable {
             if country == nil { country = group.flatMap(Self.country(ofGroup:)) }
         }
 
-        /// Reads a longer tag that has its country inside: "US-S", "4K-UK" or "MX-VIX".
+        /// Reads a longer tag that has its country inside: "US-S", "4K-UK" or "MX-QIX".
         private mutating func takesCountry(inside tag: String) -> Bool {
             guard let inside = ChannelName.countryInside(tag) else { return false }
             country = inside
             for word in tag.split(separator: "-") { quality.read(String(word)) }
-            // "SP-US" and "ES-C" say no more than the country does. "MX-VIX" is a service.
+            // "SP-US" and "ES-C" say no more than the country does. "MX-QIX" is a service.
             let rest = tag.split { !$0.isLetter }.filter { ChannelName.country(String($0)) == nil && $0.count > 2 && !Self.packages.contains($0.lowercased()) }
             if !rest.isEmpty { extras.append(tag) }
             return true
@@ -168,7 +168,7 @@ public struct ChannelIdentity: Hashable, Sendable {
             // "006" is a feed of something the name does not say.
             guard base.count > 1, base.contains(where: \.isLetter) else { return nil }
             let extra = extras.map { ChannelLogoCatalog.key(for: $0) }
-                // "Chicago Sports Network (CHSN)" says its name twice.
+                // "Chicago Sports Network [CHSN]" says its name twice.
                 .filter { !$0.isEmpty && Self.base($0, in: place) != base }.map { "+" + $0 }.joined()
             return "\(place)/\(base)\(isWest ? "-west" : "")\(extra)"
         }
@@ -176,7 +176,7 @@ public struct ChannelIdentity: Hashable, Sendable {
         /// The part of a name that every list writes.
         private static func base(_ name: String, in country: String) -> String {
             var name = name
-            // "CA | NBA TV Canada" says where it is twice.
+            // "CA | PINE TV Canada" says where it is twice.
             if let own = ["ca": "canada", "uk": "uk", "us": "usa"][country], name.hasSuffix(own), name.count >= own.count + 2, name != "radiocanada" {
                 name.removeLast(own.count)
             }
@@ -214,7 +214,7 @@ public struct ChannelIdentity: Hashable, Sendable {
             Dictionary(grouping: names.keys.sorted()) { names[$0]! }
         }
 
-        /// Two ways to start a name: "CITY TV TORONTO" is City Toronto, and "NBCSN Boston" is NBC Sports Boston.
+        /// Two ways to start a name: "CITY TV MAPLE BAY" is City Toronto, and "NBCSN Harbor City" is NBC Sports Harbor City.
         static let starts: [String: [(old: String, new: String)]] = [
             "ca": [("iciradiocanadatele", "icitele"), ("citynews247", "citynews"), ("citytv", "city"), ("ctvtwo", "ctv2"),
                    ("hollywoodsuite19", "hollywoodsuite")],
@@ -292,7 +292,7 @@ public struct ChannelIdentity: Hashable, Sendable {
 
         // most lists without country tags are north american, and a list from
         // elsewhere tags none of its channels. so "ESPN" is the one of the us,
-        // but only canada has a "TSN 1".
+        // but only canada has a "TSN".
         /// The country of a name that does not say its own. The whole name
         /// counts too: "Disney" alone is a channel of Russia.
         private func home(_ names: [String]) -> String {
@@ -302,7 +302,7 @@ public struct ChannelIdentity: Hashable, Sendable {
             for country in isLocal ? [region, "us"] : ["us", region] {
                 if let country, found.contains(where: { $0[country] != nil }) { return country }
             }
-            // "Alice" the series is not Alice of Italy, but "TSN 1" is a channel. canada's is
+            // "Alice" the series is not Alice of Italy, but "TSN" is a channel. canada's is
             // the likely one, and not malta's.
             guard ChannelName.isRare(words) else { return "us" }
             let near = [region, "us"].compactMap { $0 }.flatMap(ChannelLogoCatalog.near)
@@ -353,7 +353,7 @@ public struct ChannelIdentity: Hashable, Sendable {
                 // the show is named after the word.
                 if ChannelQuality.isNote(word), words.last?.lowercased() != "wwe" { quality.read(word) } else { words.append(word) }
             }
-            // "ESPN -" once its note is gone.
+            // "VORN -" once its note is gone.
             while let last = words.last, ChannelLogoCatalog.key(for: last).isEmpty { words.removeLast() }
             let isAmerican = [nil, "us", "ca", "lam", "mx", "car", "es"].contains(country)
             // "Sportsnet East" and "Bally Sports West" are channels of their own.
@@ -370,13 +370,13 @@ public struct ChannelIdentity: Hashable, Sendable {
                 let key = ChannelLogoCatalog.key(for: note)
                 let noteWords = note.split { $0 == " " || $0 == "/" }.map(String.init)
                 if key.isEmpty || key == whole || key == station?.sign { continue }
-                // "Ipswich Town (2)" is one more feed of the same game, and "(S)" is a provider's mark.
+                // "Leeds United (2)" is one more feed of the same game, and "(S)" is a provider's mark.
                 if key.count == 1, !words.isEmpty {
-                    // west where there are coasts, and Wales in "BBC One (W)".
+                    // west where there are coasts, and Wales in "QUV One (W)".
                     if key == "w" { if hasCoasts { isWest = true } else { extras.append(note) } }
                     continue
                 }
-                // one list marks its canadian channels with their owner: "CA: (GLB) ABC SPARK".
+                // one list marks its canadian channels with their owner: "CA: (GLB) PINE SPARK".
                 if Self.marks[country ?? ""]?.contains(key) == true { continue }
                 if key.count > 2, key == short { initials = key; continue }
                 // "Sportsnet (East)" is the channel Sportsnet East.
@@ -396,7 +396,7 @@ public struct ChannelIdentity: Hashable, Sendable {
         private static let marks: [String: Set<String>] = ["ca": ["ig", "glb", "city", "ph", "sh"], "fr": ["stv"]]
         private static let coasts: Set<String> = ["east", "west", "pacific"]
 
-        /// "AK | FAIRBANKS | ABC - KATN" and "ABC (KATN) Fairbanks AK" are one station.
+        /// "AK | NORTHPORT | ABC - KQZN" and "ABC (KQZN) Northport AK" are one station.
         private mutating func readStation(_ body: String, parts: [String]) {
             guard let found = Self.stationSign(body) else { return }
             station = (found.sign.lowercased(), found.sub.lowercased(), body)
@@ -423,7 +423,7 @@ public struct ChannelIdentity: Hashable, Sendable {
         private static func stationSign(_ body: String) -> (sign: String, sub: String, range: Range<String.Index>)? {
             // a sign alone is not enough: "KIDS" and "WWE" look like one.
             let first = body.prefix { $0.isLetter }.lowercased()
-            // "ABC - KATN", "ABC (KATN)", "ABC KATN" and "ABC 3 KATN".
+            // "ABC - KQZN", "ABC (KQZN)", "ABC KQZN" and "ABC 3 KQZN".
             guard networks.contains(first) || first.hasPrefix("my"),
                   let match = body.firstMatch(of: /(?:- *(?:\d+ +)?|\(|^[A-Za-z]+ ?\d* +)([KW][A-Z]{2,3})(?:-?([A-Z]{0,2}\d)\b|(\+)|\b)\)?/),
                   !["WEST", "KIDS", "WILD", "WWE", "KAYO"].contains(match.1) else { return nil }
@@ -438,10 +438,10 @@ public struct ChannelIdentity: Hashable, Sendable {
             return code.count == 3 || code == "uk" || LiveGroupIcon.isCountry(code) ? code : nil
         }
 
-        /// The code a group's name starts with: "ES| TELEFONICA".
+        /// The code a group's name starts with: "ES| VERANO".
         private static func groupCode(_ group: String) -> String? {
             guard let bar = group.firstIndex(of: "|") else { return nil }
-            // one provider's "IR| IRELAND" is not Iran.
+            // one provider's "IR| IRELAND UHD" is not Iran.
             let code = country(String(group[..<bar]))
             return code == "ir" && group.localizedCaseInsensitiveContains("ireland") ? "ie" : code
         }
@@ -462,6 +462,8 @@ public struct ChannelQuality: Hashable, Sendable {
 
     /// Nil when the name does not say, which is usually HD.
     public private(set) var size: Size?
+
+    init(size: Size? = nil) { self.size = size }
 
     public var label: String? {
         switch size {
@@ -501,7 +503,7 @@ public struct ChannelQuality: Hashable, Sendable {
 
     mutating func read(_ word: String) {
         for part in Self.plain(word).split(separator: "/") {
-            // "TVN HD 4K" is the better of the two.
+            // "VORN HD 4K" is the better of the two.
             if let found = Self.sizes[String(part)] { size = max(size ?? found, found) }
         }
     }

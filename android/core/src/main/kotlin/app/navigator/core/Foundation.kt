@@ -18,6 +18,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -78,6 +79,9 @@ public object NavigatorHttp {
       .connectTimeout(15, TimeUnit.SECONDS)
       .readTimeout(15, TimeUnit.SECONDS)
       .writeTimeout(15, TimeUnit.SECONDS)
+      // okhttp sends five at a time to one server and holds the rest back. home gets a screen of title pages
+      // ready, and those slow answers kept the page or list a person had just opened waiting behind them.
+      .dispatcher(Dispatcher().apply { maxRequestsPerHost = 24 })
       // the one client carries every image, download and Jellyfin call, so one interceptor covers all of them.
       .addInterceptor(userAgentInterceptor)
       .build()

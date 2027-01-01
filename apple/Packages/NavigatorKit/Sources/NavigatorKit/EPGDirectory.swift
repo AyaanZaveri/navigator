@@ -5,10 +5,9 @@ import Foundation
 // parity: settings.channel-logos
 /// Where channel names, logos and guide data come from.
 public enum ChannelLogoSource: String, CaseIterable, Sendable {
-    /// The server's guide, and the channel's own logo from public collections before the server's.
+    /// iptv-epg.org first, then public collections for a logo, and then the server.
+    // iptv-epg was a choice of its own before, and who saved it gets this one, which is the same.
     case automatic
-    /// iptv-epg.org first, then as `automatic`.
-    case iptvEPG = "iptv-epg"
     /// Only what the server has.
     case server
 
@@ -19,7 +18,8 @@ public enum ChannelLogoSource: String, CaseIterable, Sendable {
     /// Keep existing tiles except when a station could have supplied a network's logo
     /// or another copy supplies a new picture for the tile's color.
     public func tileKey(_ channel: LiveChannel) -> String {
-        let source = self == .iptvEPG && Self.networks.contains(channel.identity) ? "iptv-epg-network" : rawValue
+        // tiles from before this used iptv-epg are made again, and those of the old choice stay.
+        let source = self == .server ? rawValue : Self.networks.contains(channel.identity) ? "iptv-epg-network" : "iptv-epg"
         let key = "\(source) \(channel.id) \(channel.logo?.tag ?? "")"
         guard !channel.copies.isEmpty else { return key }
         var result = key
@@ -31,14 +31,16 @@ public enum ChannelLogoSource: String, CaseIterable, Sendable {
     /// `server` is what the server has for it.
     public func logos(server: [URL], match: ChannelLogoCatalog.Match?, listing: EPGListing?, identity: String) -> [URL] {
         guard self != .server else { return server }
-        // A network can share a schedule with a station such as WABC without carrying its logo.
-        let listing = self == .iptvEPG ? listing.flatMap { entry in
-            Self.networks.contains(identity) && entry.id.contains(/_[KW][A-Z]{2,3}\.us$/) ? nil : entry
-        } : nil
+        let listing = listing.flatMap { Self.isOnlyStation($0, of: identity) ? nil : $0 }
         // the last ones are a guess: a machine picked the logo, or many channels share it.
         let sure = [listing?.isCurated == true ? listing?.logo : nil, match?.isSeries == false ? match?.url : nil]
         let rest = [listing?.isCurated == false ? listing?.logo : nil, match?.isSeries == true ? match?.url : nil]
         return sure.compactMap { $0 } + server + rest.compactMap { $0 }
+    }
+
+    /// A network can share a schedule with a station such as WABC without carrying its logo.
+    static func isOnlyStation(_ listing: EPGListing, of identity: String) -> Bool {
+        networks.contains(identity) && listing.id.contains(/_[KW][A-Z]{2,3}\.us$/)
     }
 }
 
@@ -46,13 +48,13 @@ public enum ChannelLogoSource: String, CaseIterable, Sendable {
 public struct EPGListing: Hashable, Sendable {
     /// The guide it is in, such as "ca".
     public let country: String
-    /// Its name in that guide's schedule, such as "CP24.ca".
+    /// Its name in that guide's schedule, such as "MP31.ca".
     public let id: String
     public let name: String
     public let logo: URL?
 
     // the site adds thousands of channels by machine, with ids in small letters
-    // only, and picks a logo by a loose match: "cablepulse24(cp24).ca" had the
+    // only, and picks a logo by a loose match: "maplepulse31(mp31).ca" had the
     // one of a channel called pulse.
     /// People made this entry, so its name and its logo are right.
     public var isCurated: Bool { id.contains(where: \.isUppercase) }
@@ -112,20 +114,36 @@ public actor EPGDirectory {
         return guide[code + name]
     }
 
+    /// The channels whose logo is not here, so another source can have the best one. Waits for the lists. A channel
+    /// of a list that does not come is left out, since nobody knows.
+    public func withoutLogo(_ identities: Set<String>) async -> Set<String> {
+        var found: Set<String> = []
+        for (country, names) in Dictionary(grouping: identities, by: { Self.split($0).flatMap { Self.file(for: $0.country) } }) {
+            guard let country else { found.formUnion(names); continue }
+            guard let guide = await list(country) else { continue }
+            found.formUnion(names.filter { identity in
+                guard let name = Self.split(identity)?.name, let listing = guide[country + name], listing.isCurated, listing.logo != nil else { return true }
+                return ChannelLogoSource.isOnlyStation(listing, of: identity)
+            })
+        }
+        return found
+    }
+
     /// The channels the lists know, by identity. Does not wait for a list
     /// that must come from the network: `changes()` says when it is in.
-    func listings(for identities: [String]) async -> [String: EPGListing] {
+    /// Without `loads` it only reads what is on the device.
+    func listings(for identities: [String], loads: Bool = true) async -> [String: EPGListing] {
         var found: [String: EPGListing] = [:]
         for (country, names) in Dictionary(grouping: identities.compactMap(Self.split), by: { $0.country }) {
             guard let code = Self.file(for: country) else { continue }
-            if ready[code] == nil { await prepare(code) }
+            if ready[code] == nil { await prepare(code, loads: loads) }
             guard let guide = ready[code] else { continue }
             for (_, name) in names { found[country + name] = guide[code + name] }
         }
         return found
     }
 
-    /// "ca/cp24" is "/cp24" of Canada.
+    /// "ca/mp31" is "/mp31" of Canada.
     private static func split(_ identity: String) -> (country: String, name: Substring)? {
         identity.firstIndex(of: "/").map { (String(identity[..<$0]), identity[$0...]) }
     }
@@ -145,12 +163,12 @@ public actor EPGDirectory {
     private func forget(_ id: UUID) { listeners[id] = nil }
 
     /// Uses the saved list at once, also an old one, and leaves a download for later.
-    private func prepare(_ code: String) async {
+    private func prepare(_ code: String, loads: Bool) async {
         let file = file(code)
         if lists[code] == nil, let saved = await Task.detached(priority: .userInitiated, operation: { Self.read(file, code) }).value, ready[code] == nil {
             ready[code] = saved
         }
-        if lists[code] == nil { Task { await list(code) } }
+        if loads, lists[code] == nil { Task { await list(code) } }
     }
 
     private func file(_ code: String) -> URL { folder.appending(path: "\(code).tsv") }
@@ -206,7 +224,9 @@ public actor EPGDirectory {
     /// Reads the file until its first program, then drops the rest.
     private static func head(_ url: URL) async throws -> Data {
         // its own connection: the rest of a file cut short holds up the next download on a shared one.
-        let session = URLSession(configuration: .ephemeral)
+        let setup = URLSessionConfiguration.ephemeral
+        setup.allowsConstrainedNetworkAccess = false
+        let session = URLSession(configuration: setup)
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: URLRequest(url: url, timeoutInterval: 20))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
@@ -233,8 +253,8 @@ public actor EPGDirectory {
         return listings(reader.found, country: country)
     }
 
-    /// Channels by identity. The names start with their country: "CA - CP 24".
-    /// The others, such as "DKO - ESPN+ 058", are some provider's event feeds,
+    /// Channels by identity. The names start with their country: "CA - MP 31".
+    /// The others, such as "DKO - VORN+ 058", are some provider's event feeds,
     /// and their numbers mean nothing to another provider.
     static func listings(_ found: [(id: String, name: String, logo: URL?)], country: String) -> Guide {
         // what people made speaks for the channel, and then an entry without "4K" in
@@ -260,7 +280,7 @@ public actor EPGDirectory {
         return Dictionary(ranks.joined(), uniquingKeysWith: { first, _ in first })
     }
 
-    /// "GOLF CHANNEL" with the ID "GolfChannel.ca" is Golf Channel.
+    /// "KITE CHANNEL" with the ID "KiteChannel.ca" is Kite Channel.
     static func cased(_ name: String, like id: String) -> String {
         guard name == name.uppercased(), name.contains(where: \.isLetter), id != id.lowercased() else { return name }
         var letters = id.prefix { $0 != "." }.filter { $0.isLetter || $0.isNumber }[...]

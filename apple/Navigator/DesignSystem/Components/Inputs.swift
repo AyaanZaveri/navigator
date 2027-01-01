@@ -62,7 +62,7 @@ private struct GlassFieldModifier: ViewModifier {
             .tint(Palette.foreground)
             .padding(.leading, leading)
             .padding(.trailing, trailing)
-            .frame(minHeight: 52)
+            .frame(minHeight: ControlMetrics.fieldHeight)
             .background {
                 // a sibling layer, so the glass reacts to touches without
                 // taking them from the text field
@@ -95,7 +95,7 @@ struct SearchField: View {
     let identifier: String
     var focus: FocusState<Bool>.Binding
     var iconColor = Palette.mutedForeground
-    var height: CGFloat = 52
+    var height: CGFloat = ControlMetrics.fieldHeight
 
     @Environment(HapticsService.self) private var haptics
 

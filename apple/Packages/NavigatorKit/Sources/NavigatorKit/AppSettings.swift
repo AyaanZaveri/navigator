@@ -28,6 +28,7 @@ public final class AppSettings {
         public static let liquidGlassEnabled = "navigator.liquidGlass.enabled"
         public static let askNavigatorEnabled = "navigator.askNavigator.enabled"
         public static let channelLogoSource = "navigator.liveTV.channelLogos"
+        public static let showsLeagueGames = "navigator.search.leagueGames"
         public static let checksLiveVersions = "navigator.liveTV.checkVersions"
         public static let liveSubtitlesEnabled = "navigator.liveTV.subtitles"
         public static let subtitleSize = "navigator.subtitles.size"
@@ -62,9 +63,31 @@ public final class AppSettings {
     }
 
     // parity: settings.channel-logos
-    /// Where channel logos come from. Automatic by default: it needs no download.
+    /// Where channel names, logos and guide data come from. Automatic by default.
     public var channelLogoSource: ChannelLogoSource {
         didSet { defaults.set(channelLogoSource.rawValue, forKey: Key.channelLogoSource) }
+    }
+
+    private func searchModeKey(_ session: StoredSession?) -> String {
+        guard let session else { return "navigator.search.mode.guest" }
+        return "navigator.search.mode.\(session.server.absoluteString)|\(session.userID)"
+    }
+
+    public func searchMode(for session: StoredSession?) -> SearchMode {
+        guard let data = defaults.data(forKey: searchModeKey(session)),
+              let mode = try? JSONDecoder().decode(SearchMode.self, from: data) else { return SearchMode() }
+        return mode
+    }
+
+    public func setSearchMode(_ mode: SearchMode, for session: StoredSession?) {
+        guard let data = try? JSONEncoder().encode(mode) else { return }
+        defaults.set(data, forKey: searchModeKey(session))
+    }
+
+    // parity: settings.league-games
+    /// Whether a search for a sport or league shows its games first. On by default.
+    public var showsLeagueGames: Bool {
+        didSet { defaults.set(showsLeagueGames, forKey: Key.showsLeagueGames) }
     }
 
     // parity: settings.version-checks
@@ -149,6 +172,7 @@ public final class AppSettings {
         liquidGlassEnabled = defaults.object(forKey: Key.liquidGlassEnabled) as? Bool ?? true
         askNavigatorEnabled = defaults.object(forKey: Key.askNavigatorEnabled) as? Bool ?? true
         channelLogoSource = defaults.string(forKey: Key.channelLogoSource).flatMap(ChannelLogoSource.init(rawValue:)) ?? .automatic
+        showsLeagueGames = defaults.object(forKey: Key.showsLeagueGames) as? Bool ?? true
         checksLiveVersions = defaults.object(forKey: Key.checksLiveVersions) as? Bool ?? true
         liveSubtitlesEnabled = defaults.object(forKey: Key.liveSubtitlesEnabled) as? Bool ?? false
         subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard

@@ -19,6 +19,14 @@ public final class LiveTVModel {
     /// The favorite channels, each with what is on now.
     public private(set) var favorites: [LiveChannel] = []
 
+    /// Channels and programs in Search.
+    public let finder: LiveSearchStore
+    /// The guide with only what the viewer looks for in this tab. Nil without a search.
+    public private(set) var found: LiveGuideStore?
+    /// Its own answer, so that a search here leaves the one in Search as it was.
+    @ObservationIgnored private let guideFinder: LiveSearchStore
+    @ObservationIgnored private var foundTerm = ""
+
     public let source: any LiveTVSource
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let accountKey: String
@@ -55,8 +63,10 @@ public final class LiveTVModel {
 
     public init(source: any LiveTVSource, accountKey: String, defaults: UserDefaults = .standard,
                 groupRetries: [Duration] = [.seconds(2), .seconds(6), .seconds(15)], closingTime: Duration = .seconds(2),
-                guideLife: Duration = .seconds(600)) {
+                guideLife: Duration = .seconds(600), index: LiveSearchIndex? = nil) {
         self.source = source
+        finder = LiveSearchStore(source: source, index: index ?? LiveSearchIndex(source: source))
+        guideFinder = LiveSearchStore(source: source, index: finder.index)
         self.closingTime = closingTime
         self.guideLife = guideLife
         pictures = defaults.data(forKey: "livetv.pictures.\(accountKey)").flatMap { try? JSONDecoder().decode([String: PlayerVideoFacts].self, from: $0) } ?? [:]
@@ -101,12 +111,23 @@ public final class LiveTVModel {
         openGuide(.all)
     }
 
+    @ObservationIgnored var prepareTennis: (() -> Void)?
+
+    // parity: search.tennis-flags
+    /// Recheck the daily roster deadline when a running app comes back into view.
+    public func prepareTennisArtwork() {
+        if isAvailable { prepareTennis?() }
+    }
+
     /// Asks whether the server has live TV. A failure keeps the last answer.
     public func checkAvailability() async {
         guard let available = try? await source.hasLiveTV() else { return }
         isAvailable = available
         defaults.set(available, forKey: "livetv.available.\(accountKey)")
-        if available { await refreshFavorites() }
+        if available {
+            prepareTennis?()
+            await refreshFavorites()
+        }
     }
 
     /// Loads the groups once, and the first channels.
@@ -199,11 +220,51 @@ public final class LiveTVModel {
 
     // MARK: Search and versions
 
-    /// Channels whose name matches, one for all the copies of each.
-    public func search(_ term: String, limit: Int = 20) async throws -> [LiveChannel] {
-        let found = await source.named(try await find(Self.spellings(of: term)).filter { !$0.isIn(hiddenGroups) })
-        return Array(LiveChannelMerger(found).rows.bestMatches(for: term).prefix(limit))
+    /// Finds channels and programs for as long as its task runs. `leagues` puts the games of a league apart.
+    public func search(_ term: String, leagues: Bool = false) async {
+        await finder.search(term, hidden: hiddenGroups, favorites: Set(favorites.map(\.identity)), leagues: leagues)
     }
+
+    /// Search gets its own visible rows and clock, even when the guide also shows All.
+    @ObservationIgnored private var browsing: LiveGuideStore?
+
+    public func channelsForSearch() -> LiveGuideStore {
+        if let browsing, browsing.hidden == hiddenGroups, !browsing.isOld(after: guideLife) { return browsing }
+        let channels = LiveGuideStore(group: .all, source: source, hidden: hiddenGroups, after: guide)
+        channels.browseIndex = finder.index
+        browsing = channels
+        return channels
+    }
+
+    /// Keeps Sports up to date while the viewer browses games.
+    public func searchSports() async {
+        await finder.searchSports(hidden: hiddenGroups, favorites: Set(favorites.map(\.identity)))
+    }
+
+    /// Leaves in the guide only what fits, for as long as its task runs. An
+    /// empty search gives the whole guide back.
+    public func filterGuide(_ term: String) async {
+        guideFinder.changed = { [weak self] in self?.showFound() }
+        await guideFinder.search(term, hidden: hiddenGroups, favorites: Set(favorites.map(\.identity)))
+    }
+
+    private func showFound() {
+        let results = guideFinder.found, isWaiting = guideFinder.isWaiting
+        guard !results.term.isEmpty else { return found = nil }
+        if let found, foundTerm == results.term { return found.add(results, isWaiting: isWaiting) }
+        foundTerm = results.term
+        found = LiveGuideStore(found: results, isWaiting: isWaiting, source: source, after: found ?? guide)
+    }
+
+    /// Gets the search ready: all of it when the viewer is about to use it,
+    /// and only what is old when nobody waits.
+    public func prepareSearch(opened: Bool) async {
+        if opened { prepareTennis?() }
+        await finder.index.prepare(forSearch: opened)
+    }
+
+    /// Ends the work for a user who signs out, and removes what it saved.
+    public func close() async { await finder.index.close() }
 
     /// Every one of the server's channels that shows the same as this one,
     /// the ones to try first at the start.
@@ -211,25 +272,14 @@ public final class LiveTVModel {
     public func versions(of channel: LiveChannel) async -> [LiveChannel] {
         var merged = LiveChannelMerger([channel])
         if let row = guide.row(like: channel.identity) { merged.add(row) }
-        if let found = try? await find(Self.clues(to: merged.rows[0].versions)) {
+        if let found = try? await LiveSearchStore.find(Self.clues(to: merged.rows[0].versions), in: source) {
             for copy in found where copy.identity == channel.identity && !copy.isIn(hiddenGroups) { merged.add(copy) }
         }
         return merged.rows[0].bestFirst
     }
 
-    /// The answers to some searches, in order.
-    private func find(_ terms: [String]) async throws -> [LiveChannel] {
-        let source = source
-        return try await withThrowingTaskGroup(of: (Int, [LiveChannel]).self) { group in
-            for (index, term) in terms.enumerated() { group.addTask { (index, try await source.searchLiveChannels(term)) } }
-            var answers: [Int: [LiveChannel]] = [:]
-            for try await (index, found) in group { answers[index] = found }
-            return answers.sorted { $0.key < $1.key }.flatMap(\.value)
-        }
-    }
-
     /// What to search for to find every copy of a channel.
-    // the server compares letters: "CBS (EAST)" does not find "CBS EAST", and "LA OTRA" does not find "LAOTRA".
+    // the server compares letters: "ZUM (EAST)" does not find "ZUM EAST", and "LA OLITA" does not find "LAOLITA".
     static func clues(to versions: [LiveChannel]) -> [String] {
         var clues: [String] = []
         for version in versions {
@@ -446,8 +496,11 @@ public final class LiveTVModel {
     /// The names or the guide data of the channels changed.
     public func relist() async {
         kept = []
+        await finder.index.relist()
         async let favorites: Void = refreshFavorites()
         await guide.relist()
+        await found?.relist()
+        await browsing?.relist()
         await favorites
     }
 
@@ -473,12 +526,14 @@ public final class LiveTVModel {
         }
         // the favorites guide lists by the server's order, so it loads again.
         kept.removeAll { $0.group == .favorites }
+        // the saved ones are from before the change.
+        await source.saveLiveChannels([], in: .favorites)
         if selected == .favorites { await guide.reload() }
         if favorite { await refreshFavorites() }
     }
 
     private func mark(_ favorite: Bool, _ ids: [String]) {
-        for guide in [guide] + kept { for id in ids { guide.setFavorite(favorite, channelID: id) } }
+        for guide in [guide, found, browsing].compactMap(\.self) + kept { for id in ids { guide.setFavorite(favorite, channelID: id) } }
     }
 
     private func apply(_ favorite: Bool, _ channel: LiveChannel, _ ids: [String]) {

@@ -135,6 +135,12 @@ private struct LiveTurnObserver: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: Controller, context: Context) {}
 }
 
+/// The art beside the title also supplies the colors while the stream opens.
+private enum LivePlayerTile {
+    case game(MatchupTile)
+    case channel(LiveLogoDisplay.Frame)
+}
+
 private struct LivePlayerContent: View {
     let model: LivePlayerModel
     let onClose: () -> Void
@@ -148,7 +154,6 @@ private struct LivePlayerContent: View {
     @State private var pip = PlayerPictureInPicture()
     @State private var airPlay = PlayerAirPlayRoutes()
     @State private var adjustments = PlayerAdjustments()
-    /// The channel's tile, which also gives the wait its color.
     @State private var logo = LiveLogoDisplay()
     /// From the bottom of the screen to the top of the title row. Subtitles lift just above it.
     @State private var chromeTop: Double?
@@ -193,6 +198,11 @@ private struct LivePlayerContent: View {
         )
     }
 
+    private var titleTile: LivePlayerTile {
+        if model.gameTitle != nil, let tile = model.game.flatMap(TennisArtwork.shared.tile) { return .game(tile) }
+        return .channel(logo.frame(model.channel, source: settings.channelLogoSource))
+    }
+
     @ViewBuilder private func stage(layout: PlayerLayoutMetrics, size: CGSize) -> some View {
         let live = model.firstFrame && !model.failed
         if let engine = model.engine {
@@ -210,7 +220,8 @@ private struct LivePlayerContent: View {
             .animation(reduceMotion ? nil : PlayerStyle.ease(model.controlsVisible ? 0.2 : 0.16), value: model.controlsVisible)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-        LiveLight(tint: logo.frame(model.channel, source: settings.channelLogoSource).result?.logo?.dark, flat: !model.isSettled, alone: model.held == nil || model.slow)
+        let tile = titleTile
+        LiveLight(tile: tile, flat: !model.isSettled, alone: model.held == nil || model.slow)
             .opacity(model.pictureUp || model.failed ? 0 : 1)
             .animation(PlayerStyle.ease(0.24), value: model.pictureUp)
 
@@ -244,7 +255,7 @@ private struct LivePlayerContent: View {
 
         topBar(layout: layout, live: live)
         // stays through a channel change, so a viewer can keep moving through the list.
-        bottomChrome(layout: layout, live: live, size: size)
+        bottomChrome(layout: layout, live: live, size: size, tile: tile)
             // the error speaks for a channel that did not open.
             .accessibilityHidden(model.failed)
 
@@ -267,11 +278,13 @@ private struct LivePlayerContent: View {
 
         // parity: browse.live-versions
         if model.drawer == .versions {
-            PlayerDrawerShell(title: "Versions", identifier: "player-drawer-versions", layout: layout, onClose: model.closeDrawer) {
+            // parity: search.live-games
+            PlayerDrawerShell(title: model.game.map { "On \($0.channels.count) channels" } ?? "Versions", identifier: "player-drawer-versions",
+                              layout: layout, onClose: model.closeDrawer) {
                 LiveVersionList(model: model)
             } accessory: {
-                let checking = model.live?.isChecking == true
-                PlayerDrawerButton(label: checking ? "Checking versions" : "Check versions again", identifier: "live-player-versions-check") {
+                let checking = model.live?.isChecking == true, what = model.game == nil ? "versions" : "channels"
+                PlayerDrawerButton(label: checking ? "Checking \(what)" : "Check \(what) again", identifier: "live-player-versions-check") {
                     model.checkVersions()
                 } glyph: { size in
                     RefreshGlyph(spinning: checking, size: size)
@@ -413,7 +426,7 @@ private struct LivePlayerContent: View {
 
     // MARK: Bottom chrome
 
-    private func bottomChrome(layout: PlayerLayoutMetrics, live: Bool, size: CGSize) -> some View {
+    private func bottomChrome(layout: PlayerLayoutMetrics, live: Bool, size: CGSize, tile: LivePlayerTile) -> some View {
         let visible = model.controlsVisible && !model.failed
         let slack = (48 - layout.chromeButtonSize) / 2
         // each part fades alone: glass inside a fading group turns flat.
@@ -423,15 +436,21 @@ private struct LivePlayerContent: View {
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 12) {
                 HStack(spacing: Spacing.m) {
-                    // the guide's tile, so the channel looks the same in both places.
-                    LiveLogoTileView(frame: logo.frame(model.channel, source: settings.channelLogoSource), size: text.tile, cornerRadius: 10, hasEdge: false)
-                        .modifier(fade)
+                    Group {
+                        switch tile {
+                        case .game(let matchup):
+                            LiveGameArt(tile: matchup, size: text.art, cornerRadius: 10, hasEdge: false)
+                        case .channel(let frame):
+                            LiveLogoTileView(frame: frame, size: text.tile, cornerRadius: 10, hasEdge: false)
+                        }
+                    }
+                    .modifier(fade)
                     VStack(alignment: .leading, spacing: LiveIdentityMetrics.gap) {
                         // the name over the program, as in the guide. it is there from the
                         // start and keeps its place, so a late program only fades in under it.
                         HStack(spacing: 0) {
                             if namesProgram {
-                                Text(model.channel.name)
+                                Text(model.gameTitle == nil ? model.channel.name : model.channel.feedName)
                                     .playerFont(.channel)
                                     .accessibilityIdentifier("live-player-channel")
                             }
@@ -466,19 +485,19 @@ private struct LivePlayerContent: View {
 
     /// The title is a program, so the channel's name has the line over it.
     /// Nothing changes places later: a channel that no schedule knows has its name as the title.
-    private var namesProgram: Bool { model.program != nil || model.channel.hasSchedule }
+    private var namesProgram: Bool { model.program != nil || model.channel.hasSchedule || model.gameTitle != nil }
 
     private func title(layout: PlayerLayoutMetrics) -> some View {
-        let text = model.program?.name ?? (!namesProgram ? model.channel.name : model.knowsProgram ? "No schedule" : nil)
+        let text = model.gameTitle ?? model.program?.name ?? (!namesProgram ? model.channel.name : model.knowsProgram ? "No schedule" : nil)
         // a space holds the line until the schedule answers.
         return Text(text ?? " ")
             .playerFont(.title(layout.titleFontSize))
-            .foregroundStyle(.white.opacity(model.program == nil && namesProgram ? 0.6 : 1))
+            .foregroundStyle(.white.opacity(model.program == nil && namesProgram && model.gameTitle == nil ? 0.6 : 1))
             .lineLimit(layout.titleMaxLines)
             .contentTransition(.opacity)
             .animation(PlayerStyle.ease(0.24), value: text)
             // another channel's words change at once, like its name.
-            .id(model.channel.id)
+            .id(model.place.id)
             .accessibilityAddTraits(.isHeader)
             .accessibilityHidden(text == nil)
             .accessibilityIdentifier("player-title")
@@ -503,15 +522,15 @@ private struct LivePlayerContent: View {
                 }
                 // first in the row: it can come a moment later, and must not push next channel away from the finger.
                 if model.versions.count > 1 {
-                    PlayerChromeButton(accessibilityLabel: "Versions", identifier: "live-player-versions", size: layout.chromeButtonSize, visible: visible) {
+                    PlayerChromeButton(accessibilityLabel: model.game == nil ? "Versions" : "Channels with this game", identifier: "live-player-versions", size: layout.chromeButtonSize, visible: visible) {
                         model.openDrawer(.versions)
                     } label: {
                         PlayerIconView(icon: .layers, size: layout.chromeIconSize)
                     }
-                    .accessibilityValue("\(model.versions.count) versions, \(model.drawer == .versions ? "Expanded" : "Collapsed")")
+                    .accessibilityValue("\(model.versions.count) \(model.game == nil ? "versions" : "channels"), \(model.drawer == .versions ? "Expanded" : "Collapsed")")
                 }
                 if model.lineup.channels.count > 1 {
-                    PlayerChromeButton(accessibilityLabel: "Previous channel\(model.previousChannel.map { ": \($0.name)" } ?? "")",
+                    PlayerChromeButton(accessibilityLabel: "Previous channel\(model.previousChannel.map { ": \($0.rowName)" } ?? "")",
                                        identifier: "live-player-previous", size: layout.chromeButtonSize, visible: visible,
                                        disabled: model.previousChannel == nil) {
                         if let channel = model.previousChannel { model.tune(to: channel) }
@@ -519,7 +538,7 @@ private struct LivePlayerContent: View {
                         // lucide draws skip-back as the mirror of skip-forward.
                         PlayerIconView(icon: .skipForward, size: layout.chromeIconSize).scaleEffect(x: -1)
                     }
-                    PlayerChromeButton(accessibilityLabel: "Next channel\(model.nextChannel.map { ": \($0.name)" } ?? "")",
+                    PlayerChromeButton(accessibilityLabel: "Next channel\(model.nextChannel.map { ": \($0.rowName)" } ?? "")",
                                        identifier: "live-player-next", size: layout.chromeButtonSize, visible: visible,
                                        disabled: model.nextChannel == nil) {
                         if let channel = model.nextChannel { model.tune(to: channel) }
@@ -610,7 +629,7 @@ private struct LivePlayerContent: View {
                         Text("Try again").playerFont(.retry).foregroundStyle(.white)
                     }
                     if let next = model.nextChannel {
-                        PlayerChromeButton(accessibilityLabel: "Next channel: \(next.name)", identifier: "live-player-error-next", pill: true) {
+                        PlayerChromeButton(accessibilityLabel: "Next channel: \(next.rowName)", identifier: "live-player-error-next", pill: true) {
                             model.tune(to: next)
                         } label: {
                             Text("Next channel").playerFont(.retry).foregroundStyle(.white)
@@ -628,7 +647,8 @@ private struct LivePlayerContent: View {
     }
 }
 
-/// Every version of the channel, each with its picture and its provider.
+/// Every version of the channel, each with its picture and its provider. For a
+/// game, every channel that has it.
 private struct LiveVersionList: View {
     let model: LivePlayerModel
 
@@ -636,15 +656,18 @@ private struct LiveVersionList: View {
     @State private var sources: [String: String] = [:]
 
     var body: some View {
-        VStack(spacing: 2) {
+        let shared = Set(Dictionary(grouping: model.game?.channels ?? [], by: \.name).filter { $0.value.count > 1 }.keys)
+        // lazy: a final can be on many channels, and each row loads a logo.
+        LazyVStack(spacing: 2) {
             ForEach(Array(model.versions.enumerated()), id: \.element.id) { index, version in
+                let channel = model.channel(of: version)
                 DrawerRow(
                     // the provider's own name for it, so two versions from one provider differ.
-                    label: version.serverName,
+                    label: model.game == nil ? version.serverName : shared.contains(channel.name) ? channel.nameWithCountry : channel.feedName,
                     labelLines: 1,
                     detail: detail(version),
                     detailShimmers: model.live?.measuringIDs.contains(version.id) == true,
-                    leading: .channel(model.channel),
+                    leading: .channel(channel),
                     selected: version.id == model.versionID,
                     identifier: "live-player-version-\(index)",
                     selectedIdentifier: "live-player-version-active"
@@ -695,26 +718,26 @@ private struct LiveChannelList: View {
                 ForEach(Array(model.lineup.channels.enumerated()), id: \.element.id) { index, channel in
                     let program = model.lineup.program(on: channel.id, at: now)
                     DrawerRow(
-                        label: channel.name,
+                        label: channel.rowName,
                         // one line, so every row is as high as the next and the list opens at the right place.
                         labelLines: 1,
-                        detail: program?.name,
+                        detail: channel.gamePlace ?? program?.name,
                         progress: program?.progress(at: now),
-                        spokenDetail: program.map { "\($0.name), ends at \(LiveTime.clock($0.end))" },
+                        spokenDetail: program.map { "\(channel.gamePlace ?? $0.name), ends at \(LiveTime.clock($0.end))" },
                         leading: .channel(channel),
-                        selected: channel.id == model.channel.id,
+                        selected: channel.id == model.place.id,
                         identifier: "live-player-channel-\(index)",
                         selectedIdentifier: "live-player-channel-active"
                     ) { model.selectChannel(channel) }
                 }
             }
-            .onAppear { proxy.scrollTo(model.channel.id, anchor: .center) }
+            .onAppear { proxy.scrollTo(model.place.id, anchor: .center) }
         }
         .task {
             // the programs change while the list is open.
             while !Task.isCancelled {
                 now = .now
-                await model.lineup.refresh(around: model.channel.id, now: now)
+                await model.lineup.refresh(around: model.place.id, now: now)
                 let toMinute = 60 - Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
                 try? await Task.sleep(for: .seconds(toMinute))
             }
@@ -740,6 +763,8 @@ private struct LiveIdentityMetrics {
     static let gap: CGFloat = 3
 
     let tile: CGSize
+    /// The same for a game. Two crests need more width than one logo.
+    let art: CGSize
     /// The height of the capitals on the first line.
     let capHeight: CGFloat
 
@@ -753,6 +778,7 @@ private struct LiveIdentityMetrics {
         // at the largest text sizes the title needs the width more than the logo does.
         let height = min(64, (title.lineHeight + Self.gap + name.lineHeight).rounded())
         tile = CGSize(width: height * 1.5, height: height)
+        art = CGSize(width: (height * 16 / 9).rounded(), height: height)
     }
 }
 
@@ -882,12 +908,12 @@ private struct LiveHeldPicture: View {
     }
 }
 
-// parity: browse.live-tv
-/// The same bottom glow on first tune and on a channel change. A dim
-/// version of the channel's color fills in when there is no last picture.
+// parity: browse.live-tv, search.live-games
+/// The tile's colors rise from the bottom. A dim version of the same
+/// colors fills in when there is no last picture.
 private struct LiveLight: View {
-    let tint: LiveLogoTile.Tint?
-    /// The phone is about to turn, and one color looks the same all the way.
+    let tile: LivePlayerTile
+    /// Keep only the dim background while the phone turns.
     let flat: Bool
     /// There is no last picture behind it.
     let alone: Bool
@@ -896,21 +922,44 @@ private struct LiveLight: View {
     /// has its new shape already, and the page would show beside it.
     static func beyond(_ color: Color) -> some View { color.padding(-1000) }
 
-    var body: some View {
-        let color = tint?.color ?? Color(white: 0.15)
-        ZStack {
-            Self.beyond(color.mix(with: .black, by: 0.6, in: .device))
-                .opacity(flat || alone ? 1 : 0)
-            LinearGradient(stops: [
-                .init(color: color.opacity(0), location: 0.36), .init(color: color.opacity(0.4), location: 0.62),
-                .init(color: color.opacity(0.8), location: 0.82), .init(color: color.opacity(0.9), location: 1),
-            ], startPoint: .top, endPoint: .bottom)
-            .opacity(flat ? 0 : 1)
+    private static let locations: [CGFloat] = [0.20, 0.43, 0.57, 0.80]
+
+    private var colors: [Color] {
+        switch tile {
+        case .game(let matchup): return matchup.playerTints.map { Color($0) }
+        case .channel(let frame):
+            let color = frame.result?.logo?.dark?.color ?? Color(white: 0.15)
+            return Array(repeating: color, count: Self.locations.count)
         }
+    }
+
+    private func gradient(_ colors: [Color]) -> LinearGradient {
+        let stops = zip(colors, Self.locations).map { Gradient.Stop(color: $0, location: $1) }
+        return LinearGradient(stops: stops, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    var body: some View {
+        let colors = colors
+        let dim = colors.map { $0.mix(with: .black, by: 0.6, in: .device) }
+        ZStack {
+            gradient(dim)
+                .background { if flat, let edge = dim.first { Self.beyond(edge) } }
+                .opacity(flat || alone ? 1 : 0)
+            gradient(colors)
+                .mask {
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.4), location: 0.62),
+                        .init(color: .black.opacity(0.8), location: 0.82), .init(color: .black.opacity(0.9), location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+                .opacity(flat ? 0 : 1)
+        }
+        // The first team is on the left in every language, as on the tile.
+        .environment(\.layoutDirection, .leftToRight)
         // only a last picture that goes away gives its place slowly. one that comes is there at once.
         .animation(alone ? .easeOut(duration: 0.4) : nil, value: alone)
         .animation(.easeOut(duration: 0.4), value: flat)
-        .animation(.easeOut(duration: 0.24), value: color)
+        .animation(.easeOut(duration: 0.24), value: colors)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

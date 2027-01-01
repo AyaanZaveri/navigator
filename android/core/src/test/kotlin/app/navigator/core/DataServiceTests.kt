@@ -103,6 +103,12 @@ class DataServiceTests {
       assertEquals(listOf<String?>(jf("movie-41"), jf("movie-42"), jf("movie-43")), home.sections.lastOrNull()?.items?.map { it.libraryItemID })
       assertEquals(listOf(ContinueWatchingEntry.State.resume, ContinueWatchingEntry.State.nextUp), home.continueWatching.map { it.state })
       val next = assertNotNull(home.continueWatching.lastOrNull())
+      // the player closed on the next up episode: it leads the row at once, with its progress.
+      store.apply(WatchProgress(next.playableItem.id, positionSeconds = 300.0, durationSeconds = 1200.0, played = false))
+      val stopped = assertNotNull(store.content.value?.continueWatching?.firstOrNull())
+      assertEquals(next.playableItem.id, stopped.playableItem.id)
+      assertEquals(0.25, stopped.progress)
+      store.refresh()
       store.removeFromContinueWatching(next)
       assertEquals(listOf(ContinueWatchingEntry.State.resume), store.content.value?.continueWatching?.map { it.state })
       val restored = HomeStore(library = library, metadata = metadata, cache = cache)
@@ -246,6 +252,41 @@ class DataServiceTests {
   }
 
   @Test
+  fun `discovery tracks the selected type and never shows the previous kind`() = runBlocking {
+    val http = StubHttp { request ->
+      when {
+        request.path == "/3/trending/tv/week" && request.headers["Authorization"] == "Bearer fixture-token" ->
+          StubResponse(200, """{"results":[{"id":51,"name":"Series"}]}""")
+        request.path == "/3/tv/51" -> StubResponse(200, """{"id":51,"external_ids":{"imdb_id":"tt51"}}""")
+        request.path == "/catalog/series/top.json" -> StubResponse(200, """{"metas":[{"id":"tt52","type":"series","name":"Another series"}]}""")
+        else -> DataFixture.response(request)
+      }
+    }
+    val store = SearchStore()
+    store.loadDiscovery(metadata = MetadataClient(session = http.client))
+    assertEquals("Popular movies", store.matchingDiscovery?.name)
+    store.selectFilter(SearchFilter.series)
+    assertNull(store.matchingDiscovery)
+    assertTrue(store.items.isEmpty())
+    val index = JellyfinLibraryIndex(series = mapOf("tt51" to "show", "tt52" to "other"))
+    fun metadata(token: String) = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.tmdb, tmdbToken = token), session = http.client,
+    )
+    store.loadDiscovery(metadata("fixture-token"), kind = store.filter.value.discoveryKind, index = index)
+    assertEquals("Trending TV shows", store.matchingDiscovery?.name)
+    assertEquals(listOf<String?>("show"), store.items.map { it.libraryItemID })
+    assertEquals(listOf(CatalogKind.series), store.items.map { it.title.kind })
+    store.loadDiscovery(metadata("wrong-token"), kind = CatalogKind.series, index = index)
+    assertEquals("Popular TV shows", store.matchingDiscovery?.name)
+    assertEquals(listOf<String?>("other"), store.items.map { it.libraryItemID })
+    for (filter in listOf(SearchFilter.movie, SearchFilter.all)) {
+      store.selectFilter(filter)
+      assertEquals(CatalogKind.movie, store.filter.value.discoveryKind)
+      assertTrue(store.items.isEmpty())
+    }
+  }
+
+  @Test
   fun `a title with no poster picture goes last`() = runBlocking {
     val results = MetadataClient(session = DataFixture.http.client).searchTitles(query = "posters")
     // only a clear "not there" counts; a server that fails keeps its poster.
@@ -301,7 +342,8 @@ class DataServiceTests {
   }
 }
 
-private object DataFixture {
+/** The server and providers these tests talk to. [HomeLoadTests] puts its own timing on it. */
+internal object DataFixture {
   val http = StubHttp { request -> response(request) }
 
   private fun jellyfin(json: String, items: Boolean = true): String =
@@ -309,7 +351,7 @@ private object DataFixture {
 
   private fun userData(json: String): String = JellyfinSdkFixtures.complete(json, UserItemDataDto.serializer())
 
-  private fun response(request: StubRequest): StubResponse {
+  fun response(request: StubRequest): StubResponse {
     fun value(key: String): String? = request.query(key)?.let(::undashed)
     val path = undashed(request.path)
     val method = request.method

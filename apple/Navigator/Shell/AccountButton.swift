@@ -172,35 +172,11 @@ struct AccountPill: View {
 }
 #endif
 
-/// The account pill as a trailing navigation bar item. On iOS 26 the bar's
-/// shared glass is hidden, because the pill draws its own capsule (and a
-/// lone picture is not boxed in a second circle, as the App Store does).
-struct AccountToolbarItem: ToolbarContent {
-    var body: some ToolbarContent {
-        #if os(iOS)
-        if #available(iOS 26, *) {
-            ToolbarItem(placement: .topBarTrailing) {
-                AccountPill()
-            }
-            .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .topBarTrailing) {
-                AccountPill()
-            }
-        }
-        #else
-        ToolbarItem {
-            AccountButton()
-        }
-        #endif
-    }
-}
-
 #if os(iOS)
 extension View {
-    /// Puts the account pill on Home where the bar puts it on Library and
-    /// Downloads: the same row and trailing margin, so it stays still when
-    /// the tab changes. Home hides its bar, so it draws the pill itself.
+    /// Puts the account pill on Home where `tabRootTitle` puts it on Library
+    /// and Downloads: the same row and trailing margin, so it stays still
+    /// when the tab changes.
     ///
     /// `scrollSpace` is the scroll view's viewport space. The pill keeps its
     /// place while the page is pulled down past its top, and scrolls away

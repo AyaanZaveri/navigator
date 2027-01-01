@@ -50,6 +50,7 @@ internal class MenuDrag {
   }
 
   private val targets = mutableMapOf<Any, Target>()
+  val hasTargets: Boolean get() = targets.isNotEmpty()
 
   /** The inner menu container's coordinates, which [Target.localBounds] are measured in. */
   var containerCoordinates: LayoutCoordinates? = null

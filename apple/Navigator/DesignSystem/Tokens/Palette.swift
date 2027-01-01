@@ -81,6 +81,9 @@ enum Palette {
         static let track = Color(hex: 0xFFFFFF, opacity: 0.25)
         static let fill = Color(hex: 0xDEDEDE)
         static let outline = Color(hex: 0xFFFFFF, opacity: 0.12)
+        /// The bar on a light picture, such as a white channel tile.
+        static let trackOnLight = Color(hex: 0x000000, opacity: 0.14)
+        static let fillOnLight = Color(hex: 0x000000, opacity: 0.62)
     }
 
     /// The dark artwork scrim color, rgb(6, 10, 12).

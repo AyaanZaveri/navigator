@@ -67,13 +67,20 @@ final class TitleModel {
     private var providerIsSaved = false
     /// A catalog page's provider has not answered yet, so a logo may come.
     private var awaitsCatalog: Bool
+    /// The facts on screen are the ones saved with a download. They have no
+    /// episodes or related titles, so they never replace a full saved page.
+    private var isDownloadCopy = false
+    /// The server answered during this visit, so the watched state is current.
+    private(set) var reachedServer = false
 
     /// A season picked in the season menu.
     var chosenSeason: Int?
     /// The episode the page was opened for (an episode route). Play starts
-    /// it until the page reloads after playback. Cards and Shuffle play an
-    /// episode without changing Play.
-    var selectedEpisode: EpisodeCoordinates?
+    /// it until an episode plays; then it is the one that stopped, or the
+    /// next one after a finished episode.
+    private(set) var selectedEpisode: EpisodeCoordinates?
+    /// The page moved Play itself when the player closed.
+    private var playMoved = false
     /// The card the rail scrolls to (episode route, Shuffle). Ordinary taps
     /// never move the rail.
     var railFocus: EpisodeCoordinates?
@@ -181,6 +188,36 @@ final class TitleModel {
         return (position / duration, TimeLeftLabel(seconds: duration - position))
     }
 
+    // MARK: After the player closes
+
+    /// Play shows where the player stopped at once: it resumes the title or
+    /// episode that stopped, or starts the next episode after a finished one.
+    /// The server's copy follows in `reloadAfterPlayback`.
+    func playbackStopped(_ progress: WatchProgress) {
+        guard !isCatalog else { return }
+        if isSeries {
+            guard let change = progress.applied(to: episodesBySeason, seasons: seasons) else { return }
+            episodesBySeason = change.episodesBySeason
+            selectedEpisode = change.next?.coordinates
+        } else {
+            guard summary.id == progress.itemID, let details else { return }
+            self.details?.userData = details.userData.applying(progress)
+        }
+        playMoved = true
+    }
+
+    /// Reads the server's copy after playback. Play stays on what stopped
+    /// here; when this page could not tell, it follows the server's Next Up.
+    func reloadAfterPlayback(service: JellyfinService, metadata: MetadataClient) async {
+        if !playMoved { selectedEpisode = nil }
+        playMoved = false
+        await load(service: service, metadata: metadata, warmOnly: true)
+    }
+
+    /// Brings the saved page of the title that just stopped up to date, so
+    /// opening it again never shows the old position.
+    static func updateSaved(_ progress: WatchProgress) { LibraryTitleMemory.apply(progress) }
+
     // MARK: Watched
 
     // parity: title.mark-watched
@@ -260,9 +297,9 @@ final class TitleModel {
         usesLibraryMetadata = metadata.usesLibraryMetadata
         let scope = StartupCache.Scope(session: service.session)
         let revision = metadata.titleRevision
-        if details == nil,
+        if details == nil || isDownloadCopy,
            let saved = await StartupCache.shared.libraryTitle(id: summary.id, scope: scope, titleRevision: revision),
-           details == nil, !Task.isCancelled {
+           details == nil || isDownloadCopy, !Task.isCancelled {
             restore(saved)
         }
         // parity: title.recommendations
@@ -297,6 +334,7 @@ final class TitleModel {
     }
 
     private func restore(_ snapshot: LibraryTitleSnapshot) {
+        isDownloadCopy = false
         details = snapshot.details
         seasons = snapshot.seasons
         episodesBySeason = snapshot.episodesBySeason
@@ -310,13 +348,54 @@ final class TitleModel {
     /// Saves the loaded page for the next visit, after a load that reached
     /// the server.
     private func save(scope: StartupCache.Scope, revision: Int) {
-        guard !isCatalog, let details, !Task.isCancelled else { return }
+        guard !isCatalog, !isDownloadCopy, let details, !Task.isCancelled else { return }
+        #if os(iOS)
+        saveForDownload(scope: scope, revision: revision)
+        #endif
         let snapshot = LibraryTitleSnapshot(details: details, seasons: seasons, episodesBySeason: episodesBySeason,
                                             resume: resume, related: related, collection: collection)
         LibraryTitleMemory.store(snapshot, id: summary.id, revision: revision)
         let id = summary.id
         Task { try? await StartupCache.shared.saveLibraryTitle(snapshot, id: id, scope: scope, titleRevision: revision) }
     }
+
+    #if os(iOS)
+    // parity: downloads.offline-title
+    /// Draws the facts saved with a download, when nothing newer is here.
+    func restore(_ saved: DownloadDetails, titleRevision: Int) {
+        guard details == nil else { return }
+        details = saved.details
+        seasons = saved.seasons
+        seasonFacts = saved.seasonFacts
+        isDownloadCopy = true
+        // facts from the metadata source before this one still beat an empty page. with no
+        // revision, `load` keeps them until the new source answers
+        loadedRevision = saved.titleRevision == titleRevision ? titleRevision : nil
+    }
+
+    /// A title with files keeps its facts beside them, with no end date.
+    private func saveForDownload(scope: StartupCache.Scope, revision: Int) {
+        let downloads = DownloadManager.shared
+        guard let details, !downloads.isPreviewing,
+              let title = DownloadTitle.title(id: summary.id, in: downloads.records),
+              title.lead.account.server == scope.server, title.lead.account.userID == scope.userID else { return }
+        let saved = DownloadDetails(id: title.id, titleRevision: revision, details: details, seasons: seasons, seasonFacts: seasonFacts)
+        let account = title.lead.account
+        Task {
+            try? await DownloadDetailsStore.shared.save(saved, account: account)
+            DownloadDetailsLoader.shared.didSave()
+        }
+    }
+
+    /// TMDB's facts for the seasons a download has, which a warm load skips.
+    func loadSeasonFacts(for title: DownloadTitle, service: JellyfinService, metadata: MetadataClient) async {
+        guard isSeries, let tmdbID else { return }
+        for season in Set(title.records.compactMap(\.item.seasonNumber)).sorted() {
+            await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
+        }
+        saveForDownload(scope: StartupCache.Scope(session: service.session), revision: metadata.titleRevision)
+    }
+    #endif
 
     /// One publish per source: the server's details alone (Jellyfin), or
     /// together with the provider's title (Cinemeta or TMDB). The provider
@@ -342,6 +421,8 @@ final class TitleModel {
             guard !Task.isCancelled else { return }
             loaded.rottenTomatoesRating = details?.rottenTomatoesRating
             details = loaded
+            isDownloadCopy = false
+            reachedServer = true
             loadFailed = false
         } catch {
             if details == nil && !Task.isCancelled { loadFailed = true }
@@ -543,6 +624,12 @@ private enum LibraryTitleMemory {
         order.removeAll { $0 == id }
         order.append(id)
         while order.count > 240 { saved[order.removeFirst()] = nil }
+    }
+
+    static func apply(_ progress: WatchProgress) {
+        for (id, page) in saved {
+            if let snapshot = page.snapshot.applying(progress) { saved[id] = (page.revision, snapshot) }
+        }
     }
 
     static func markPrepared(id: String) { prepared[id] = .now }

@@ -254,122 +254,32 @@ struct TitleDownloadButton: View {
     }
 
     private func label(_ phase: DownloadPhase, speed: String? = nil) -> some View {
-        HStack(spacing: Spacing.s) {
-            // A wait of unknown length takes the system spinner; the ring
-            // appears once there is progress to show.
-            ZStack {
-                if phase.shimmers {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    DownloadRing(phase: phase, diameter: ControlMetrics.iconSize + 2)
-                }
-            }
-            .frame(width: ControlMetrics.iconSize + 2, height: ControlMetrics.iconSize + 2)
-            text(phase, speed: speed)
-        }
-        // A cancel or remove swaps the whole label as one piece, so
-        // "Downloading 50%" and "Download" never overlap at different widths.
-        .id(phase == .none)
-        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
-        // finishing moves instead: the label narrows, so the ring slides into
-        // its new place while the text morphs. one spring for every part, so
-        // the ring, its arc and the text travel together
-        .animation(reduceMotion ? nil : DownloadMotion.finish, value: phase == .ready)
-        // The status changes in place, as a system button's does. A fade
-        // would show the old and new labels over each other at different
-        // widths. The percent and the ring keep their own animations.
-        .transaction { transaction in
-            // only the removal animates; the item is leaving, so a snap read as a glitch
-            if !transaction.removesDownload { transaction.animation = nil }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder
-    private func text(_ phase: DownloadPhase, speed: String?) -> some View {
-        switch phase {
-        case .none:
-            ViewThatFits(in: .horizontal) {
-                Text(downloadTitle)
-                Text("Download")
-            }
-        case .transferring(_?), .ready:
-            // "Download" stays one text that never changes, so as the label
-            // narrows it only slides with the ring. only the ending swaps,
-            // with the same blur swap as the percent. morphing the whole line
-            // drew the old and new words over each other at two positions.
-            // the menu's label does not animate a swapped view, so both
-            // phases share these texts instead of switching views
-            let done = phase == .ready
-            let ending = done ? "ed" : "ing \(phase.percent ?? 0)%"
-            // The speed follows the percent while it fits on one line.
-            let fullEnding = done ? ending : speed.map { "\(ending) · \($0)" } ?? ending
-            ViewThatFits(in: .horizontal) {
-                statusLine(ending: fullEnding, done: done)
-                statusLine(ending: ending, done: done)
-            }
-        case .paused:
-            Text(phase.percent.map { "Paused · \($0)%" } ?? "Paused")
-                .monospacedDigit()
-        case .failed:
-            Text(phase.label)
-        case .preparing where isFindingVersions(phase):
-            // the full phrase when the pill has room; beside shuffle it
-            // falls back to one word. voiceover always reads the full phrase
-            ViewThatFits(in: .horizontal) {
-                shimmer("Finding versions")
-                shimmer("Searching")
-            }
-        case .preparing, .queued, .waiting, .transferring(nil):
-            shimmer(phase.label)
-        }
-    }
-
-    private func shimmer(_ text: String) -> some View {
-        ShimmerText(text: text, role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)
-    }
-
-    /// "Downloading 45%" or "Downloaded", as a fixed stem and an ending.
-    private func statusLine(ending: String, done: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text("Download")
-            // the hidden text sets the width, so the label narrows on the
-            // finish spring. the visible endings sit over it and only change
-            // opacity: the menu's label animates that, but not a swapped text,
-            // and a per-letter roll from "ing 98%" to "ed" read as broken
-            Text(done ? "ed" : ending)
-                .monospacedDigit()
-                .hidden()
-                .overlay(alignment: .leading) {
-                    ZStack(alignment: .leading) {
-                        // the percent holds at 99 until the file is ready, so
-                        // 99 is what was on screen. state kept for it inside
-                        // the menu's label did not update reliably
-                        Text(done ? "ing 99%" : ending)
-                            .monospacedDigit()
-                            // no digit roll while it fades, or the roll plays
-                            // through the fade
-                            .contentTransition(reduceMotion || done ? .identity : .numericText())
-                            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: ending)
-                            // the exit runs shorter than the enter, so the two
-                            // endings barely overlap
-                            .opacity(done ? 0 : 1)
-                            .blur(radius: done && !reduceMotion ? 2 : 0)
-                            .animation(reduceMotion ? nil : Motion.easeOut(0.15), value: done)
-                        Text("ed")
-                            .opacity(done ? 1 : 0)
-                            .blur(radius: done || reduceMotion ? 0 : 2)
-                            .animation(reduceMotion ? nil : DownloadMotion.finish, value: done)
-                    }
-                    .fixedSize()
-                }
-        }
-        .fixedSize()
+        DownloadPillLabel(phase: phase, speed: speed, idleTitle: downloadTitle, isFindingVersions: isFindingVersions(phase))
     }
 
     @ViewBuilder
     private func menu(_ record: DownloadRecord) -> some View {
+        // what went wrong, over the button that tries again
+        if let reason = DownloadDisplay.reason(record) {
+            Section(reason) { transferButton(record) }
+        } else {
+            transferButton(record)
+        }
+        Button("Show in Downloads", systemImage: "arrow.down.circle") {
+            // show the shelf even if the downloads tab still has a title open.
+            router.popToRoot(.downloads)
+            router.tab = .downloads
+        }
+        Button(role: .destructive) {
+            removal = record
+        } label: {
+            DestructiveMenuLabel(record.state == .ready ? "Remove download" : "Cancel download",
+                                 systemImage: DownloadRemoval.symbol(cancels: record.state != .ready))
+        }
+    }
+
+    @ViewBuilder
+    private func transferButton(_ record: DownloadRecord) -> some View {
         let action = DownloadRingAction(record, canResume: downloads.canResume(record.id))
         switch action {
         case .play:
@@ -388,17 +298,6 @@ struct TitleDownloadButton: View {
             Button(action.title(for: record), systemImage: record.state == .failed ? "arrow.clockwise" : "arrow.down.circle") {
                 resume(record)
             }
-        }
-        Button("Show in Downloads", systemImage: "arrow.down.circle") {
-            // show the shelf even if the downloads tab still has a title open.
-            router.popToRoot(.downloads)
-            router.tab = .downloads
-        }
-        Button(role: .destructive) {
-            removal = record
-        } label: {
-            DestructiveMenuLabel(record.state == .ready ? "Remove download" : "Cancel download",
-                                 systemImage: DownloadRemoval.symbol(cancels: record.state != .ready))
         }
     }
 
@@ -444,14 +343,21 @@ enum DownloadEpisodeFacts {
             guard let record else { return [fact(phase.label)] }
             return [fact("Paused"), fact(DownloadDisplay.amount(record))]
         case .failed:
-            return [fact("Download failed")]
+            // the retry glyph says that it failed, so the words can say why
+            let reason = record.flatMap(DownloadDisplay.reason)
+            return [fact(reason.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 } ?? phase.label)]
         case .none, .preparing, .queued, .waiting, .transferring(nil):
             return [fact(phase.label)]
         }
     }
 
     /// While bytes arrive, the line first drops the total, then the speed.
+    /// A reason that is too long gives way to the plain status.
     static func shorter(_ record: DownloadRecord?) -> [[EpisodeFact]] {
+        if record?.state == .failed {
+            let failed = DownloadPhase.failed.label
+            return [[EpisodeFact(text: failed, spoken: failed)]]
+        }
         guard let record, let speed = DownloadDisplay.speed(record) else { return [] }
         let received = DownloadDisplay.bytes(record.receivedBytes)
         return [

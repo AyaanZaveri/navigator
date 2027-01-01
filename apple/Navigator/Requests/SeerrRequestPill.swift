@@ -229,14 +229,6 @@ struct SeerrRequestPill: View {
     }
 }
 
-/// A text action's press: it dims, as the synopsis "More" does, since a
-/// scale on bare text reads as a jitter.
-private struct HeaderActionPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
 extension SeerrState {
     /// The pill's words, as on the web app.
     var pillLabel: String {

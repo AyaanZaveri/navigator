@@ -28,6 +28,8 @@ struct ArtworkImage: View {
     /// draws each source's lighter copy first (`ArtworkURL.preview`) when
     /// the full one is not on this device yet, then the full one over it.
     var previews = false
+    /// Loads ahead of other artwork, without the lighter copy.
+    var urgent = false
 
     private var onDisplay: ((URL?) -> Void)?
     private var fallback: (() async -> URL?)?
@@ -36,7 +38,7 @@ struct ArtworkImage: View {
     @State private var image: UIImage?
     @State private var exhausted = false
 
-    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true, previews: Bool = false, onDisplay: ((URL?) -> Void)? = nil, fallback: (() async -> URL?)? = nil) {
+    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true, previews: Bool = false, urgent: Bool = false, onDisplay: ((URL?) -> Void)? = nil, fallback: (() async -> URL?)? = nil) {
         self.sources = sources
         self.contentMode = contentMode
         self.placeholder = placeholder
@@ -44,6 +46,7 @@ struct ArtworkImage: View {
         self.identity = identity
         self.symbol = symbol
         self.previews = previews
+        self.urgent = urgent
         self.fallback = fallback
         self.onDisplay = onDisplay
         // Seed from memory so a re-created view draws its artwork on the
@@ -82,6 +85,13 @@ struct ArtworkImage: View {
     private func load() async {
         exhausted = false
         guard !sources.isEmpty || fallback != nil else { onDisplay?(nil); return }
+        // a download's own file draws at once. a server that does not answer holds the
+        // sources before it for a minute, and the view stayed empty that long
+        if image == nil, let first = sources.first, !first.isFileURL, !ImagePipeline.isOnDisk(first),
+           let saved = sources.first(where: \.isFileURL) {
+            _ = await draw(saved)
+            if Task.isCancelled { return }
+        }
         var attempt = 0
         while !Task.isCancelled {
             for url in sources where await show(url) { return }
@@ -108,7 +118,7 @@ struct ArtworkImage: View {
     }
 
     private func draw(_ url: URL) async -> Bool {
-        guard let loaded = await ImagePipeline.shared.load(url, urgent: previews) else { return false }
+        guard let loaded = await ImagePipeline.shared.load(url, urgent: previews || urgent) else { return false }
         if Task.isCancelled { return true }
         if loaded.image !== image {
             let animate = reveal && !reduceMotion && !loaded.fromCache && image == nil

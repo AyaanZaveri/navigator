@@ -177,7 +177,7 @@ extension JellyfinService: LiveTVSource {
 
     /// The channel list's filter for a group.
     // a server splits the names it gets at each "|", so a group called
-    // "24/7 | A-D" is only found by its ID. The last group opens at launch,
+    // "24/7 | E-H" is only found by its ID. The last group opens at launch,
     // before the list of groups has come, so the ID may need its own request.
     private func filter(for group: LiveChannelGroup) async throws -> [(String, String?)] {
         guard case let .named(name) = group, name.contains("|") else { return group.query }
@@ -235,6 +235,15 @@ extension JellyfinService: LiveTVSource {
         return rows.compactMap(\.program)
     }
 
+    public func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel] {
+        await StartupCache.shared.liveChannels(in: group, scope: .init(session: session))
+    }
+
+    public func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async {
+        // a failed save only means the next launch waits for the server again.
+        try? await StartupCache.shared.saveLiveChannels(channels, in: group, scope: .init(session: session))
+    }
+
     public func setLiveFavorite(_ favorite: Bool, channelID: String) async throws {
         _ = try await setFavorite(favorite, itemID: channelID)
     }
@@ -253,6 +262,24 @@ extension JellyfinService: LiveTVSource {
             ("enableTotalRecordCount", "false"),
         ])
         return (try await client.send(request).value.items ?? []).compactMap(\.channel)
+    }
+
+    /// Programs by name. A plain server searches its whole guide; AIOStreams
+    /// has no such search and answers with an empty list.
+    public func searchLivePrograms(_ term: String) async throws -> [LiveProgram] {
+        let request = Request<LiveRows>(path: "/Items", query: [
+            ("userId", session.userID),
+            ("searchTerm", term),
+            ("includeItemTypes", "LiveTvProgram"),
+            ("recursive", "true"),
+            ("fields", "Overview"),
+            ("enableImages", "false"),
+            ("enableUserData", "false"),
+            // it has what is over too, and says nothing about the order.
+            ("limit", "200"),
+            ("enableTotalRecordCount", "false"),
+        ])
+        return (try await client.send(request).value.items ?? []).compactMap(\.program)
     }
 
     /// The provider behind a channel. AIOStreams names it on the stream; a

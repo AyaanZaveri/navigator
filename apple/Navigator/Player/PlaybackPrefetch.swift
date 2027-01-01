@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import NavigatorKit
 import OSLog
 import NavigatorPlayer
@@ -67,6 +66,10 @@ final class PlaybackPrefetch {
         prune()
         // play waits for these too, so they start with the lookup.
         service.sharedTrackPreferences()
+        #if os(iOS)
+        // play opens the saved file, so a stream for it would be wasted
+        if DownloadManager.shared.savedRecord(forItem: item.id, sourceID: sourceID) != nil { return }
+        #endif
         if entries[key] != nil { return }
         let name = item.name, source = sourceID ?? "default"
         Self.log.info("lookup start: \(name, privacy: .public) [\(source, privacy: .public)]")
@@ -230,30 +233,4 @@ final class PlaybackPrefetch {
         PlaybackPrefetchKey(account: "\(service.session.server.absoluteString)|\(service.session.userID)",
                             itemID: itemID, sourceID: sourceID)
     }
-}
-
-/// Low Data Mode and cellular, from the system's network path.
-final class NetworkConditions: @unchecked Sendable {
-    static let shared = NetworkConditions()
-
-    private let monitor = NWPathMonitor()
-    private let lock = NSLock()
-    private var constrained = false
-    private var expensive = false
-
-    private init() {
-        monitor.pathUpdateHandler = { [weak self] path in
-            guard let self else { return }
-            self.lock.withLock {
-                self.constrained = path.isConstrained
-                self.expensive = path.isExpensive
-            }
-        }
-        monitor.start(queue: DispatchQueue(label: "navigator.prefetch.network", qos: .utility))
-    }
-
-    /// Low Data Mode is on.
-    var isConstrained: Bool { lock.withLock { constrained } }
-    /// Cellular or a personal hotspot.
-    var isExpensive: Bool { lock.withLock { expensive } }
 }

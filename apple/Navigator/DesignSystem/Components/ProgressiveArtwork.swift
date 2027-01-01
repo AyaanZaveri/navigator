@@ -60,6 +60,8 @@ struct ProgressiveArtwork: View {
     /// bands stay fixed to the frame, so the fade into the page never
     /// slides below the caller's clip and leaves a hard edge.
     var parallax: ArtworkParallax?
+    /// Loads ahead of other artwork, as a page's own backdrop always does.
+    var urgent = false
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var displayedURL: URL?
@@ -69,13 +71,14 @@ struct ProgressiveArtwork: View {
     }
 
     init(sources: [URL], quality: ArtworkQuality = .full, identity: String? = nil, reveal: Bool = true,
-         onReady: (() -> Void)? = nil, parallax: ArtworkParallax? = nil) {
+         onReady: (() -> Void)? = nil, parallax: ArtworkParallax? = nil, urgent: Bool = false) {
         self.sources = sources
         self.quality = quality
         self.identity = identity
         self.reveal = reveal
         self.onReady = onReady
         self.parallax = parallax
+        self.urgent = urgent
         _displayedURL = State(initialValue: sources.lazy.map(Self.blurSource).first { ImagePipeline.shared.cached($0) != nil })
     }
 
@@ -97,7 +100,7 @@ struct ProgressiveArtwork: View {
     var body: some View {
         let light = quality != .resume && quality != .poster && colorScheme == .light
         ArtworkImage(sources: sources, placeholder: placeholder,
-                     reveal: reveal, identity: identity, symbol: false, previews: quality == .full) { url in
+                     reveal: reveal, identity: identity, symbol: false, previews: quality == .full, urgent: urgent) { url in
             if let url {
                 displayedURL = displayedURL.flatMap { $0 == ArtworkURL.preview(url) ? $0 : nil } ?? Self.blurSource(url)
             } else {

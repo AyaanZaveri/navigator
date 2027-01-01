@@ -87,6 +87,8 @@ extension PlayerArtwork {
 @Observable
 final class AppRouter {
     var tab: AppTab = .home
+    /// A search for live TV that another page hands to Search.
+    var liveSearch: String?
     private var paths: [AppTab: NavigationPath] = [:]
     @ObservationIgnored let playback: PlaybackController
 
@@ -144,7 +146,13 @@ final class PlaybackController {
     /// Plays an item. `mediaSourceID` picks one of its versions from
     /// `JellyfinService.mediaVersions(for:)`; nil plays the server's default.
     /// The player fades in over the app, as on mobile, instead of sliding up.
+    /// A saved file plays from the device instead.
     func play(_ item: MediaItem, mediaSourceID: String? = nil, artwork: PlayerArtwork? = nil) {
+        #if os(iOS)
+        if let saved = DownloadManager.shared.savedRecord(forItem: item.id, sourceID: mediaSourceID) {
+            return playDownload(saved)
+        }
+        #endif
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { request = PlaybackRequest(item: item, mediaSourceID: mediaSourceID, artwork: artwork) }
@@ -153,20 +161,10 @@ final class PlaybackController {
     #if os(iOS)
     /// Open a verified local download without resolving an online stream.
     func playDownload(_ record: DownloadRecord) {
-        let downloads = DownloadManager.shared
-        guard downloads.localURL(for: record.id) != nil else { return }
-        // The saved backdrop and logo, as the title page shows them.
-        let backdrop = downloads.artworkURL(for: record.id, kind: .backdrop)
-            ?? downloads.artworkURL(for: record.id, kind: .still)
-            ?? downloads.artworkURL(for: record.id)
-        let logo = downloads.artworkURL(for: record.id, kind: .logo)
-        let artwork = backdrop.map { PlayerArtwork(backdrop: $0, logo: logo) }
+        guard DownloadManager.shared.localURL(for: record.id) != nil else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            request = PlaybackRequest(item: record.item, mediaSourceID: record.mediaSourceID,
-                                      artwork: artwork, downloadID: record.id)
-        }
+        withTransaction(transaction) { request = PlaybackRequest(download: record) }
     }
     #endif
 }

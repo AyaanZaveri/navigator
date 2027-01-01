@@ -64,6 +64,14 @@ final class LiveLogoDisplay {
         }
         return Frame(channel: channel, source: source, request: request, result: request.result)
     }
+
+    /// Takes a color that another page found since. A tab keeps its rows, so without this
+    /// a channel stays gray in Search and is red in the guide.
+    func refresh(_ channel: LiveChannel, source: ChannelLogoSource) {
+        guard let current, current.key == LiveLogoTiles.key(channel, source) as String, let shown = current.result?.logo,
+              let known = LiveLogoTiles.shared.cached(channel, source: source), known.tile.color != shown.tile.color else { return }
+        current.result = Loaded(known)
+    }
 }
 
 // parity: browse.live-tv
@@ -75,6 +83,9 @@ struct LiveChannelLogo: View {
     var cornerRadius: CGFloat = Radius.large
     /// A line around the tile, for a page. Over video it only looks like a dark frame.
     var hasEdge = true
+    /// How much of what is on has aired, as a bar on the tile.
+    var progress: Double?
+    var fallbackIcon: Lucide?
 
     /// The tile before its logo.
     static let emptyColor = Color(LogoTile.base)
@@ -85,7 +96,8 @@ struct LiveChannelLogo: View {
 
     var body: some View {
         let frame = ownDisplay.frame(channel, source: settings.channelLogoSource)
-        LiveLogoTileView(frame: frame, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge)
+        LiveLogoTileView(frame: frame, size: size, cornerRadius: cornerRadius, hasEdge: hasEdge, progress: progress, fallbackIcon: fallbackIcon)
+            .onAppear { ownDisplay.refresh(channel, source: settings.channelLogoSource) }
     }
 }
 
@@ -95,6 +107,8 @@ struct LiveLogoTileView: View {
     let size: CGSize
     var cornerRadius: CGFloat = Radius.large
     var hasEdge = true
+    var progress: Double?
+    var fallbackIcon: Lucide?
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -107,6 +121,10 @@ struct LiveLogoTileView: View {
             Color(logo?.tile.color ?? LogoTile.base)
             if let logo {
                 artwork(logo).transition(.opacity)
+            } else if frame.result != nil, let fallbackIcon {
+                LucideIcon(fallbackIcon, size: size.height * 0.5)
+                    .foregroundStyle(.white)
+                    .offset(y: -lift)
             } else if frame.result != nil {
                 Text(channel.name)
                     .navigatorFont(.chip)
@@ -115,10 +133,17 @@ struct LiveLogoTileView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .padding(Spacing.xs)
+                    .offset(y: -lift)
                     .transition(.opacity)
             }
         }
         .frame(width: size.width, height: size.height)
+        // a tile is one flat color, so it needs no blur or shade: they only smear the letters and turn a white tile gray.
+        .overlay(alignment: .bottom) {
+            if let progress {
+                LiveTileBar(progress: progress, width: size.width, tile: logo?.tile, hasShade: logo?.tile.isPicture == true)
+            }
+        }
         .clipShape(shape)
         // black tiles on the dark page and white ones on the light page need an
         // edge, also over the guide's gray cells.
@@ -127,10 +152,12 @@ struct LiveLogoTileView: View {
         .accessibilityHidden(true)
     }
 
+    private var lift: CGFloat { progress == nil || frame.result?.logo?.tile.isPicture == true ? 0 : LiveTileBar.lift }
+
     /// The canvas drawn so that its ink fills the middle of the tile. The
     /// sides get more air than the top, or a wide wordmark towers over a square mark.
     private func artwork(_ logo: LiveLogoTile) -> some View {
-        let box = CGSize(width: size.width * 0.72, height: size.height * 0.66)
+        let box = CGSize(width: size.width * 0.72, height: lift > 0 ? LiveTileBar.tallest(size.height) : size.height * 0.66)
         let place = logo.tile.placement(width: box.width, height: box.height)
         return Image(uiImage: logo.image)
             .resizable()
@@ -139,7 +166,7 @@ struct LiveLogoTileView: View {
             // a finished picture has corners of its own; every other logo ends in clear space or the tile's color.
             .clipShape(RoundedRectangle(cornerRadius: logo.tile.isCard ? 4 : 0, style: .continuous))
             .position(x: (size.width - box.width) / 2 + place.x + place.width / 2,
-                      y: (size.height - box.height) / 2 + place.y + place.height / 2)
+                      y: (size.height - box.height) / 2 + place.y + place.height / 2 - lift)
     }
 
     private func load() async {
@@ -168,7 +195,16 @@ extension Color {
 enum LiveTime {
     static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
-    static func range(_ program: LiveProgram) -> String { (program.start..<program.end).formatted(.interval.hour().minute()) }
+    static func range(_ program: LiveProgram) -> String {
+        // past midnight the system's own form has both dates, and the day is already on the line over it.
+        guard Calendar.current.isDate(program.start, inSameDayAs: program.end) else { return "\(clock(program.start))–\(clock(program.end))" }
+        return (program.start..<program.end).formatted(.interval.hour().minute())
+    }
+
+    /// "9:00 PM", with "Tomorrow" before it after midnight.
+    static func start(_ program: LiveProgram) -> String { start(program.start) }
+
+    static func start(_ date: Date) -> String { Calendar.current.isDateInToday(date) ? clock(date) : "\(day(date)) \(clock(date))" }
 
     /// "Today", "Tomorrow" or the weekday.
     static func day(_ date: Date) -> String {
@@ -179,49 +215,142 @@ enum LiveTime {
     }
 }
 
-/// A channel as a rail card on Home and in Search: its logo, its name and
-/// what is on now.
-struct LiveChannelCard: View {
-    let channel: LiveChannel
-    let width: CGFloat
+// parity: search.live-tv
+/// A channel or a program in Search: the logo, the name that fits the search,
+/// and under it when it is on and where. What is on opens the channel, and
+/// what is not on yet opens its info.
+// a viewer types the name of a game or a show, so that name leads. the guide leads with the channel, because there it stays in place.
+struct LiveSearchRow: View {
+    let hit: LiveSearchHit
+    var section: SportsLeague?
+    /// Another result has the same channel name, so this one says where its channel is from.
+    let isNameShared: Bool
     /// The channels beside it, for channel up and down in the player.
     let lineup: [LiveChannel]
-    var onOpen: (() -> Void)?
+    let showInfo: (LiveProgramInfo) -> Void
+    let onOpen: () -> Void
 
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
 
-    var body: some View {
-        Button {
-            haptics.play(.impact)
-            onOpen?()
-            playback.watch(channel, lineup: lineup)
-        } label: {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                LiveChannelLogo(channel: channel, size: CGSize(width: width, height: (width * 9 / 16).rounded()))
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(channel.name)
-                        .navigatorFont(.cardTitle)
-                        .foregroundStyle(Palette.foreground)
-                    // a space holds the line, so cards with and without a program line up.
-                    Text(channel.current?.name ?? " ")
-                        .navigatorFont(.cardSubtitle)
-                        .foregroundStyle(Palette.mutedForeground)
-                }
-                .lineLimit(1)
-            }
-            .frame(width: width, alignment: .leading)
-            .contentShape(Rectangle())
+    static let tile = CGSize(width: 112, height: 63)
+
+    /// The plate of every other card's hold menu (`TitleCardMenu`).
+    private static let platePadding: CGFloat = 14
+
+    /// The row's width on the page, for the copy over the hold menu.
+    @State private var width: CGFloat = 0
+
+    private var channel: LiveChannel { hit.channel }
+    private var program: LiveProgram? { hit.program ?? channel.current }
+    private var place: String { isNameShared ? channel.nameWithCountry : channel.name }
+    /// What the feed of one event shows is only in its name.
+    private var event: (feed: String, name: String)? { program == nil ? channel.event : nil }
+    private var name: String { hit.title ?? event?.name ?? place }
+
+    /// What is on now. Nil for what comes later and for a channel with nothing on.
+    private func airing(at now: Date) -> LiveProgram? { hit.isLater || hit.isIdle ? nil : program.flatMap { $0.isOver(at: now) ? nil : $0 } }
+
+    /// The minutes that are left and the channel, or "9:00 PM · VORN 1" for a later program. With `spoken`, the minutes as words.
+    // the time is first, so it is never what a long name cuts off, and the rows can be compared down one edge.
+    // it says how much is left and not when it ends, because an end time alone leaves the math to the viewer.
+    private func detail(at now: Date, spoken: Bool = false) -> String? {
+        guard let program else {
+            // the provider's own words for the time when it does not say of which country its clock is.
+            let start = channel.game?.start.map(LiveTime.start) ?? [channel.game?.day.map(LiveTime.day), channel.game?.clock].compactMap { $0 }.joined(separator: " ")
+            let parts = [start.isEmpty ? nil : start, channel.gamePlace ?? event?.feed].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
-        .cardButton()
-        .liveChannelMenu(channel, lineup: { lineup })
-        .accessibilityLabel([channel.name, channel.current?.name].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint("Watch channel")
-        .accessibilityIdentifier("live-card-\(channel.id)")
+        if hit.isIdle { return program.name }
+        // a game on one channel names it, with its country beside another of that name.
+        let source = channel.game.map { $0.isOnSeveral || !isNameShared ? channel.gamePlace ?? place : place } ?? (hit.program == nil ? program.name : place)
+        if hit.isLater { return "\(LiveTime.start(program)) · \(source)" }
+        // it ended while the row was on screen. the channel is still a place to go, and the old program's name is not.
+        guard let airing = airing(at: now) else { return hit.program == nil && channel.game == nil ? nil : source }
+        let left = TimeLeftLabel(seconds: airing.end.timeIntervalSince(now))
+        return "\(spoken ? left.spoken : left.label) · \(source)"
     }
 
-    /// Two and a bit on a phone, so the rail shows that it scrolls.
-    static func width(_ metrics: LayoutMetrics) -> CGFloat { metrics.isRoomy ? 200 : 156 }
+    var body: some View {
+        Button {
+            onOpen()
+            if hit.isLater, let program {
+                haptics.play(.selection)
+                showInfo(LiveProgramInfo(channel: channel, program: program, lineup: lineup))
+            } else {
+                haptics.play(.impact)
+                playback.watch(channel, lineup: lineup)
+            }
+        } label: {
+            content.contentShape(Rectangle())
+        }
+        .cardButton()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .liveChannelMenu(channel, lineup: { lineup }, showInfo: program.map { program in
+            { showInfo(LiveProgramInfo(channel: channel, program: program, lineup: lineup)) }
+        }) {
+            // the row has no ground of its own, so the shadow of a lifted row would show through its text.
+            content
+                .frame(width: max(0, width - 2 * Self.platePadding))
+                .padding(Self.platePadding)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
+        }
+        .accessibilityHint(hit.isLater ? "Show program info" : channel.game == nil ? "Watch channel" : "Watch game")
+        .accessibilityIdentifier("live-result-\(channel.id)")
+    }
+
+    // the minutes go down and the bar grows while the page is open.
+    private var content: some View {
+        TimelineView(.everyMinute) { content(at: $0.date) }
+    }
+
+    private func content(at now: Date) -> some View {
+        HStack(spacing: Spacing.m) {
+            LiveRowPicture(channel: channel, size: Self.tile, progress: airing(at: now)?.progress(at: now), searchIcon: section?.fallbackIcon ?? hit.sportIcon ?? .tv, competition: section?.darkIcon)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(name)
+                    .navigatorFont(.cardTitle)
+                    .foregroundStyle(Palette.foreground)
+                    .lineLimit(2)
+                if let detail = detail(at: now) {
+                    // the name's size. the weight and the color already make it the quieter one.
+                    Text(detail)
+                        .navigatorFont(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.mutedForeground)
+                        // a channel's own name is short, so what is on there has room for two lines. and large text
+                        // must not hide how many channels have a game.
+                        .lineLimit(hit.program == nil || channel.game != nil ? 2 : 1)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([name, detail(at: now, spoken: true)].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// Holds the place of a `LiveSearchRow` that is on its way.
+struct LiveSearchRowSkeleton: View {
+    var body: some View {
+        HStack(spacing: Spacing.m) {
+            RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
+                .fill(Palette.skeleton)
+                .frame(width: LiveSearchRow.tile.width, height: LiveSearchRow.tile.height)
+            // the row's own text, so the bars grow with the text size.
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(" ").navigatorFont(.cardTitle).overlay(alignment: .leading) { bar(width: 160, height: 12) }
+                Text(" ").navigatorFont(.caption).overlay(alignment: .leading) { bar(width: 112, height: 10) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func bar(width: CGFloat, height: CGFloat) -> some View {
+        Capsule().fill(Palette.skeleton).frame(width: width, height: height)
+    }
 }
 
 /// Press and hold on a channel: watch it, read about the program, or
@@ -258,24 +387,27 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
     }
 
     @ViewBuilder private var items: some View {
-        let favorite = app.liveTV?.isFavorite(channel) ?? channel.hasFavorite
+        let favorite = app.liveTV?.isFavorite(channel.station) ?? channel.hasFavorite
         Button {
             haptics.play(.impact)
             playback.watch(channel, lineup: lineup())
         } label: {
-            Label("Watch Channel", systemImage: "play.fill")
+            Label(channel.game == nil ? "Watch Channel" : "Watch Game", systemImage: "play.fill")
         }
         .accessibilityIdentifier("live-menu-watch")
         if let showInfo {
             Button(action: showInfo) { Label("Program Info", systemImage: "info.circle") }
                 .accessibilityIdentifier("live-menu-info")
         }
-        Button {
-            setFavorite(!favorite)
-        } label: {
-            Label(favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart")
+        // a favorite is a channel, and a game on several does not say which.
+        if channel.game?.isOnSeveral != true {
+            Button {
+                setFavorite(!favorite)
+            } label: {
+                Label(favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart")
+            }
+            .accessibilityIdentifier("live-menu-favorite")
         }
-        .accessibilityIdentifier("live-menu-favorite")
     }
 
     private func setFavorite(_ favorite: Bool) {
@@ -283,7 +415,7 @@ private struct LiveChannelMenu<Preview: View>: ViewModifier {
         haptics.play(favorite ? .toggleOn : .toggleOff)
         Task {
             do {
-                try await live.setFavorite(favorite, channel)
+                try await live.setFavorite(favorite, channel.station)
             } catch {
                 haptics.play(.failure)
                 failed = true
@@ -298,7 +430,7 @@ extension View {
         modifier(LiveChannelMenu<EmptyView>(channel: channel, lineup: lineup, showInfo: showInfo, preview: nil))
     }
 
-    /// The same menu under a view of its own, for a cell that is longer than the screen.
+    /// The same menu under a view of its own, for a cell that is longer than the screen or has no ground.
     func liveChannelMenu(_ channel: LiveChannel, lineup: @escaping () -> [LiveChannel], showInfo: (() -> Void)?,
                          @ViewBuilder preview: @escaping () -> some View) -> some View {
         modifier(LiveChannelMenu(channel: channel, lineup: lineup, showInfo: showInfo, preview: preview))
@@ -326,25 +458,41 @@ struct LiveProgramSheet: View {
     @State private var fittedHeight: CGFloat = 0
     /// The room the home indicator takes below the content.
     @State private var bottomInset: CGFloat = 0
+    /// The bar over the content.
+    @State private var topInset: CGFloat = 0
+
+    // parity: search.live-games
+    /// A game's two teams.
+    private var game: MatchupTile? { info.channel.game.flatMap(TennisArtwork.shared.tile) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 content
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: game == nil ? .leading : .center)
                     .padding(.horizontal, Spacing.xl)
-                    .padding(.top, Spacing.s)
+                    .padding(.top, game == nil ? Spacing.s : Self.artUnderBar - Self.artFade)
+                    .background(alignment: .top) {
+                        if let game, topInset > 0 {
+                            // the sheet is about the game, so its colors are the top of the sheet itself, with the bar on them.
+                            GeometryReader { room in
+                                LiveGameArt(tile: game, shape: .sheet, size: CGSize(width: room.size.width, height: topInset + Self.artUnderBar), cornerRadius: 0, hasEdge: false)
+                                    .offset(y: -topInset)
+                            }
+                        }
+                    }
                     // the home indicator's room is part of the gap, not on top of it.
                     .padding(.bottom, max(Spacing.xs, Spacing.xl - bottomInset))
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { bottomInset = $1 }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { topInset = $1 }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top } action: { fittedHeight = $1 }
             .scrollBounceBehavior(.basedOnSize)
             .background {
                 // the sheet is glass over bright tiles, so it needs a tint to read on.
                 if usesLiquidGlass { Palette.card.opacity(0.4).ignoresSafeArea() }
             }
-            .navigationTitle(info.channel.name)
+            .navigationTitle(info.channel.gamePlace ?? info.channel.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // nothing here to finish or save, so it closes and is not "Done".
@@ -365,37 +513,67 @@ struct LiveProgramSheet: View {
         .accessibilityIdentifier("live-info")
     }
 
+    /// How far the art goes below the bar, and how much of that is only its end, where the text starts.
+    private static let artUnderBar: CGFloat = 200, artFade: CGFloat = 56
+
     private var content: some View {
         // beside the logo, very large text would break in the middle of words.
         let header = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.m))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.m))
         return VStack(alignment: .leading, spacing: Spacing.xl) {
-            VStack(alignment: .leading, spacing: Spacing.m) {
-                header {
-                    LiveChannelLogo(channel: info.channel, size: CGSize(width: 72, height: 48))
-                        // the bar already says the channel's name.
-                        .accessibilityHidden(true)
+            VStack(alignment: game == nil ? .leading : .center, spacing: Spacing.m) {
+                if game != nil {
                     airing
+                } else {
+                    header {
+                        LiveRowPicture(channel: info.channel, size: CGSize(width: 72, height: 48))
+                            // the bar already says the channel's name.
+                            .accessibilityHidden(true)
+                        airing
+                    }
                 }
                 about
             }
-            Button {
-                haptics.play(.impact)
-                dismiss()
-                playback.watch(info.channel, lineup: info.lineup)
-            } label: {
-                // the channel, not the program: a later program is not on yet.
-                PlayActionLabel(verb: "Watch channel")
-                    .frame(maxWidth: .infinity)
-            }
-            // it starts playback, so it is the title page's Play pill.
-            .pillButton(.action)
-            .accessibilityIdentifier("live-info-watch")
+            // the crests are in the middle, so their game's text is under them.
+            .multilineTextAlignment(game == nil ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: game == nil ? .leading : .center)
+            watch
             if let overview = info.program.overview {
                 Text(overview)
                     .navigatorFont(.synopsis)
                     .foregroundStyle(Palette.foreground)
+            }
+        }
+    }
+
+    // parity: browse.live-tv
+    /// Plays the program, or what its channel has on now when it has not started.
+    // the strong button under a game of tonight promises the game, and then something else plays. so that one is quiet
+    // and the line under it says what is on.
+    private var watch: some View {
+        let isOn = info.program.isAiring(at: .now), station = info.channel.station
+        let current = isOn ? nil : station.current.flatMap { $0.isAiring(at: .now) && $0.id != info.program.id ? $0 : nil }
+        return VStack(spacing: Spacing.s) {
+            Button {
+                haptics.play(.impact)
+                dismiss()
+                // a game that is not on yet is still only a channel.
+                playback.watch(isOn ? info.channel : station, lineup: info.lineup)
+            } label: {
+                PlayActionLabel(verb: !isOn ? "Watch what’s on now" : game == nil ? "Watch channel" : "Watch game")
+                    .frame(maxWidth: .infinity)
+            }
+            // it starts playback, so it is the title page's Play pill.
+            .pillButton(isOn ? .action : .secondary)
+            .accessibilityIdentifier("live-info-watch")
+            if let current {
+                Text("\(current.name) is on \(station.name) until \(LiveTime.clock(current.end))")
+                    .navigatorFont(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.glassMutedForeground)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
         }
     }
@@ -405,7 +583,7 @@ struct LiveProgramSheet: View {
     /// under it empty.
     private var airing: some View {
         // the line heights space the pair. the day is the description's size, not smaller than it.
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: game == nil ? .leading : .center, spacing: 0) {
             Text(LiveTime.day(info.program.start))
                 .navigatorFont(.bodyMedium)
             Text(LiveTime.range(info.program))
@@ -421,11 +599,16 @@ struct LiveProgramSheet: View {
 
     private var about: some View {
         let program = info.program
-        return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(program.name)
+        return VStack(alignment: game == nil ? .leading : .center, spacing: Spacing.xs) {
+            Text(info.channel.game?.title ?? program.name)
                 .navigatorFont(.sheetHeading)
                 .accessibilityAddTraits(.isHeader)
-            if let episode = program.episodeTitle {
+            if let game = info.channel.game {
+                // the bar says how many they are.
+                if game.isOnSeveral {
+                    Text(game.channels.map(\.feedName), format: .list(type: .and)).navigatorFont(.bodyMedium).lineLimit(3)
+                }
+            } else if let episode = program.episodeTitle {
                 Text(episode).navigatorFont(.bodyMedium)
             }
         }

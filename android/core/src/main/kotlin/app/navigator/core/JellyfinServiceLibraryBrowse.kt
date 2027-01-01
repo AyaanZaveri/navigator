@@ -75,6 +75,21 @@ public class JellyfinLibraryBrowseSource(private val service: JellyfinService) :
   override suspend fun libraryServerVersion(): String? = service.libraryServerVersion()
 
   override fun libraryImageURL(image: ImageRef, maxWidth: Int, quality: Int): String? = service.libraryImageURL(image, maxWidth, quality)
+
+  private val scope = StartupCache.Scope(service.session)
+
+  override suspend fun savedLibraryViews(): List<LibraryView>? = StartupCache.shared.libraryViews(scope)
+
+  override suspend fun saveLibraryViews(views: List<LibraryView>) {
+    // a failed save only means the next visit waits for the server again.
+    runCatchingCancellable { StartupCache.shared.saveLibraryViews(views, scope) }
+  }
+
+  override suspend fun savedLibraryPage(query: LibraryQuery): LibraryPage? = StartupCache.shared.libraryPage(query, scope)
+
+  override suspend fun saveLibraryPage(page: LibraryPage, query: LibraryQuery) {
+    runCatchingCancellable { StartupCache.shared.saveLibraryPage(page, query, scope) }
+  }
 }
 
 /**

@@ -128,6 +128,12 @@ final class ImagePipeline {
         return await PosterCrop.crop(backdrop)
     }
 
+    /// Puts a saved copy of `url` in memory, so what asks for it needs no network.
+    func adopt(_ file: URL, for url: URL) async {
+        guard cached(url) == nil, let loaded = await Self.fetch(file) else { return }
+        images.setObject(loaded.image, forKey: url as NSURL, cost: loaded.image.memoryCost)
+    }
+
     func image(for url: URL, urgent: Bool = false) async -> UIImage? {
         await load(url, urgent: urgent)?.image
     }
@@ -219,6 +225,25 @@ final class ImagePipeline {
         let output = input.clampedToExtent().applyingGaussianBlur(sigma: pixelSigma).cropped(to: extent)
         guard let blurred = context.createCGImage(output, from: extent) else { return nil }
         return UIImage(cgImage: blurred)
+    }
+
+    /// One picture that gets softer toward the bottom, for art that the app draws itself.
+    /// `size` is what it is drawn at, in points.
+    // the planes are in the picture, so a row that scrolls has no masks or blurs to work out.
+    nonisolated static func progressivelyBlurred(_ picture: CGImage, layers: [BlurLayer], size: CGSize) -> CGImage? {
+        let sharp = CIImage(cgImage: picture), extent = sharp.extent
+        guard size.width > 0, let clear = CIFilter(name: "CILinearGradient") else { return nil }
+        let result = layers.reduce(sharp) { below, layer in
+            let blurred = sharp.clampedToExtent().applyingGaussianBlur(sigma: layer.sigma * extent.width / size.width).cropped(to: extent)
+            // core image counts from the bottom.
+            clear.setValue(CIVector(x: 0, y: extent.height * (1 - layer.start)), forKey: "inputPoint0")
+            clear.setValue(CIVector(x: 0, y: extent.height * (1 - layer.end)), forKey: "inputPoint1")
+            clear.setValue(CIColor(red: 0, green: 0, blue: 0, alpha: 0), forKey: "inputColor0")
+            clear.setValue(CIColor(red: 0, green: 0, blue: 0, alpha: 1), forKey: "inputColor1")
+            guard let mask = clear.outputImage?.cropped(to: extent) else { return below }
+            return blurred.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: below, kCIInputMaskImageKey: mask])
+        }
+        return context.createCGImage(result, from: extent)
     }
 
     // MARK: Wordmarks

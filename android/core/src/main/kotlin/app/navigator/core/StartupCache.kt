@@ -227,23 +227,55 @@ public class StartupCache(private val directory: File) {
     file("$LIBRARY_TITLE_PREFIX${id.sha256Hex().take(24)}", scope, revision)
 
   /**
-   * Deletes the oldest pages past the limit, and the single file older
-   * versions kept every page in.
+   * What a tab showed first the last time, so it opens with that and not with
+   * a skeleton while the server answers. [name] says which list.
    */
+  // one place for every such list, so a new tab gets the age limit, the size limit and the sign-out for free.
+  public suspend fun <T> screen(name: String, serializer: KSerializer<T>, scope: Scope, now: Instant = Instant.now()): T? =
+    mutex.withLock {
+      read(screenFile(name, scope), ScreenRecord.serializer(serializer))
+        ?.takeIf { it.name == name && valid(it.updatedAt, now) }?.value
+    }
+
+  public suspend fun <T> saveScreen(value: T, name: String, serializer: KSerializer<T>, scope: Scope, now: Instant = Instant.now()): Unit =
+    mutex.withLock {
+      write(ScreenRecord(name = name, updatedAt = now, value = value), ScreenRecord.serializer(serializer), screenFile(name, scope))
+    }
+
+  public suspend fun removeScreen(name: String, scope: Scope): Unit = mutex.withLock {
+    withContext(Dispatchers.IO) { screenFile(name, scope)?.delete() }
+  }
+
+  private fun screenFile(name: String, scope: Scope): File? {
+    val hash = runCatching { key(scope) }.getOrNull() ?: return null
+    // the account first, so a sign-out finds every list of it.
+    return File(directory, "screen-$hash-${name.sha256Hex().take(24)}.json")
+  }
+
+  /**
+   * Deletes the oldest pages past the limit, the single file older versions
+   * kept every page in, and what is too old to use.
+   */
+  // the system never clears this folder, so an account or source nobody uses any more must not stay in it.
   private suspend fun pruneLibraryTitles(): Unit = withContext(Dispatchers.IO) {
-    val files = directory.listFiles().orEmpty()
-    files.filter { it.name.startsWith("library-titles-") }.forEach { it.delete() }
+    val oldest = System.currentTimeMillis() - (maxAge * 1_000).toLong()
+    val (expired, files) = directory.listFiles().orEmpty()
+      // card artwork stays usable for longer and drops its own old entries.
+      .partition { it.name.startsWith("library-titles-") || (it.name != CardArtworkCache.fileName && it.lastModified() < oldest) }
+    expired.forEach { it.delete() }
     files.filter { it.name.startsWith(LIBRARY_TITLE_PREFIX) }.map { it to it.lastModified() }
       .sortedByDescending { it.second }.drop(MAX_LIBRARY_TITLES).forEach { it.first.delete() }
   }
 
+  /** Removes the saved Home and the other tabs' first screens. */
   public suspend fun clearHome(scope: Scope): Unit = mutex.withLock {
-    val prefix = "home-${key(scope)}-"
+    val key = key(scope)
+    val prefixes = listOf("home-$key-", "screen-$key-")
     withContext(Dispatchers.IO) {
       if (!directory.exists()) return@withContext
       val files = directory.listFiles() ?: throw IOException("Could not list ${directory.path}")
       for (file in files) {
-        if (file.name.startsWith(prefix) && !file.delete()) throw IOException("Could not remove ${file.path}")
+        if (prefixes.any { file.name.startsWith(it) } && !file.delete()) throw IOException("Could not remove ${file.path}")
       }
     }
   }
@@ -284,6 +316,14 @@ public class StartupCache(private val directory: File) {
     @Serializable(with = InstantSerializer::class)
     val updatedAt: Instant,
     val snapshot: LibraryTitleSnapshot,
+  )
+
+  @Serializable
+  private class ScreenRecord<T>(
+    val name: String,
+    @Serializable(with = InstantSerializer::class)
+    val updatedAt: Instant,
+    val value: T,
   )
 
   private suspend fun titles(revision: Int, now: Instant): List<TitleRecord> {
@@ -349,19 +389,32 @@ public class StartupCache(private val directory: File) {
     @Volatile private var configured: StartupCache? = null
 
     /**
-     * The app-wide cache. Swift keeps it in Caches/Navigator/Startup; the
-     * app calls `configureShared` at launch with its cache directory.
+     * The app-wide cache. Swift keeps it in Application Support; the app
+     * calls `configureShared` at launch with its directory.
      */
     public val shared: StartupCache
       get() = configured ?: error(
         "StartupCache.shared is not configured. Call StartupCache.configureShared(directory) at app launch.",
       )
 
-    /** Sets the directory of `shared`, such as `File(context.cacheDir, "Navigator/Startup")`. */
-    public fun configureShared(directory: File) {
+    /**
+     * Sets the directory of `shared`, such as `File(context.noBackupFilesDir, "Navigator/Startup")`.
+     * [previous] is where older versions kept the files. They move once.
+     */
+    // not the cache folder: android empties that every minute while storage is low, and then each
+    // launch had no saved home to draw and showed the skeleton until the server had answered.
+    public fun configureShared(directory: File, previous: File? = null) {
+      if (previous != null) move(previous, directory)
       configured = StartupCache(directory)
       // card artwork keeps its own file beside the home records and starts loading now.
       CardArtworkCache.shared.configure(File(directory, CardArtworkCache.fileName))
+    }
+
+    /** Both folders are on the app's own volume, so this is a rename. A failure only means one slower launch. */
+    internal fun move(previous: File, directory: File) {
+      if (directory.exists() || !previous.isDirectory) return
+      directory.absoluteFile.parentFile?.mkdirs()
+      previous.renameTo(directory)
     }
 
     /** How long a saved entry stays usable, in seconds. */

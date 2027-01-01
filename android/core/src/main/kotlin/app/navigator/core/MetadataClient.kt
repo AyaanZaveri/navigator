@@ -227,21 +227,22 @@ public class MetadataClient(
     }.filterNotNull().filter { it.items.isNotEmpty() }
   }
 
-  public suspend fun searchDiscovery(index: JellyfinLibraryIndex? = null): CatalogSection? {
+  public suspend fun searchDiscovery(kind: CatalogKind = CatalogKind.movie, index: JellyfinLibraryIndex? = null): CatalogSection? {
     val selected = titleTMDB
     if (selected != null) {
-      val trending = runCatchingCancellable { selected.discovery(TMDBClient.Feed.trendingMovies) }.getOrNull()
+      val feed = if (kind == CatalogKind.series) TMDBClient.Feed.trendingSeries else TMDBClient.Feed.trendingMovies
+      val trending = runCatchingCancellable { selected.discovery(feed) }.getOrNull()
       currentCoroutineContext().ensureActive()
       if (trending != null && trending.items.isNotEmpty()) {
         return CatalogSection(id = trending.id, name = trending.name, items = mapToLibrary(trending.items, index = index).take(12))
       }
     }
-    val movies = cinemeta.catalog(kind = CatalogKind.movie, limit = 12)
-    if (movies.isEmpty()) return null
+    val titles = cinemeta.catalog(kind = kind, limit = 12)
+    if (titles.isEmpty()) return null
     return CatalogSection(
-      id = "cinemeta-movie",
-      name = "Popular movies",
-      items = movies.map { index?.entry(it) ?: CatalogEntry(title = it) },
+      id = "cinemeta-${kind.rawValue}",
+      name = if (kind == CatalogKind.series) "Popular TV shows" else "Popular movies",
+      items = titles.map { index?.entry(it) ?: CatalogEntry(title = it) },
     )
   }
 

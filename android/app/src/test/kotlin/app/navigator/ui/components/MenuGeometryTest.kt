@@ -37,6 +37,23 @@ class MenuGeometryTest {
   }
 
   @Test
+  fun `the wide filter picker stays under the trailing segment and inside both safe edges`() {
+    val wide = AnchoredMenuVariant.Wide
+    val anchor = MenuRect(290f, 160f, 100f, 36f)
+    val rows = AnchoredMenuGeometry.contentHeight(2, variant = wide)
+    val menu = AnchoredMenuGeometry.layout(411f, 915f, androidInsets, anchor, rows, variant = wide)
+    assertEquals(300f, menu.width)
+    assertEquals(390f, menu.left + menu.width)
+    assertEquals(200f, menu.top)
+    assertEquals(108f, menu.maxHeight)
+    val rtl = AnchoredMenuGeometry.layout(411f, 915f, androidInsets, anchor.copy(x = 21f), rows, rtl = true, variant = wide)
+    assertEquals(21f, rtl.left)
+    val narrow = AnchoredMenuGeometry.layout(320f, 640f, MenuInsets(left = 12f, right = 12f), anchor, rows, fontScale = 2f, variant = wide)
+    assertEquals(280f, narrow.width)
+    assertEquals(20f, narrow.left)
+  }
+
+  @Test
   fun `the menu opens above a trigger near the bottom of the window`() {
     val anchor = MenuRect(16f, 800f, 112f, 48f)
     val layout = AnchoredMenuGeometry.layout(411f, 915f, androidInsets, anchor, AnchoredMenuGeometry.contentHeight(6))

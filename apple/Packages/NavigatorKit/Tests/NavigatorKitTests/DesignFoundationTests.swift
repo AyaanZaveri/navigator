@@ -17,6 +17,7 @@ struct AppSettingsTests {
         #expect(settings.hapticsEnabled)
         #expect(settings.liquidGlassEnabled)
         #expect(settings.askNavigatorEnabled)
+        #expect(settings.showsLeagueGames)
         #expect(settings.checksLiveVersions)
     }
 
@@ -26,6 +27,7 @@ struct AppSettingsTests {
         settings.hapticsEnabled = false
         settings.liquidGlassEnabled = false
         settings.askNavigatorEnabled = false
+        settings.showsLeagueGames = false
         settings.checksLiveVersions = false
 
         let reloaded = AppSettings(defaults: defaults)
@@ -33,12 +35,53 @@ struct AppSettingsTests {
         #expect(!reloaded.hapticsEnabled)
         #expect(!reloaded.liquidGlassEnabled)
         #expect(!reloaded.askNavigatorEnabled)
+        #expect(!reloaded.showsLeagueGames)
         #expect(!reloaded.checksLiveVersions)
+    }
+
+    @Test func searchModePersistsPerAccountWithoutSavingTemporaryResults() throws {
+        let user = StoredSession(server: try #require(URL(string: "https://jellyfin.example")), serverName: nil,
+                                 userID: "one", userName: "viewer", accessToken: "token", deviceID: "device")
+        var other = user
+        other.userID = "two"
+        var anotherServer = user
+        anotherServer.server = try #require(URL(string: "https://other.example"))
+        var signedInAgain = user
+        signedInAgain.accessToken = "new"
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.searchMode(for: user) == SearchMode())
+        let sports = SearchMode(filter: .live, prefersSports: true)
+        settings.setSearchMode(sports, for: user)
+        settings.setSearchMode(SearchMode(filter: .movie), for: nil)
+        settings.showsLeagueGames = false
+        let reopened = AppSettings(defaults: defaults)
+        let saved = reopened.searchMode(for: signedInAgain)
+        #expect(saved == sports)
+        #expect(reopened.searchMode(for: nil) == SearchMode(filter: .movie))
+        #expect(reopened.searchMode(for: other) == SearchMode())
+        #expect(reopened.searchMode(for: anotherServer) == SearchMode())
+        #expect(saved.displayed(hasLiveTV: false, linked: false).filter == .all)
+        #expect(saved.displayed(hasLiveTV: true, linked: true) == SearchMode(filter: .live))
+        #expect(saved.displayed(hasLiveTV: true, linked: false) == sports)
+        #expect(reopened.searchMode(for: user) == sports)
+        for filter in SearchFilter.allCases {
+            let choice = SearchMode(filter: filter, prefersSports: filter != .live)
+            reopened.setSearchMode(choice, for: user)
+            #expect(AppSettings(defaults: defaults).searchMode(for: user) == choice)
+        }
     }
 
     @Test func unknownStoredAppearanceFallsBackToSystem() {
         defaults.set("sepia", forKey: AppSettings.Key.appearance)
         #expect(AppSettings(defaults: defaults).appearance == .system)
+    }
+
+    @Test @MainActor func theOldChoiceOfIPTVEPGIsAutomatic() throws {
+        let defaults = try #require(UserDefaults(suiteName: "source-\(UUID().uuidString)"))
+        defaults.set("iptv-epg", forKey: AppSettings.Key.channelLogoSource)
+        #expect(AppSettings(defaults: defaults).channelLogoSource == .automatic)
+        defaults.set("server", forKey: AppSettings.Key.channelLogoSource)
+        #expect(AppSettings(defaults: defaults).channelLogoSource == .server)
     }
 
     @Test func subtitleAppearanceDefaultsPersistsAndResets() {

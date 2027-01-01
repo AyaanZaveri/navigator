@@ -34,6 +34,8 @@ struct PreparedEpisode {
     /// A session asked for with AetherEngine's device profile.
     var session: PlaybackSession?
     var segments: [SkipSegment]?
+    /// The saved file to play in place of a stream.
+    var download: DownloadRecord?
 }
 
 /// What the Up Next card shows.

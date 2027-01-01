@@ -86,6 +86,19 @@ public struct ContinueWatchingEntry: Identifiable, Hashable, Codable, Sendable {
         let text = [caption, timeLeft?.label].compactMap { $0 }.joined(separator: " · ")
         return text.isEmpty ? nil : text
     }
+
+    func stopped(at progress: WatchProgress) -> Self {
+        Self(entry: entry, playableItem: playableItem, coordinates: coordinates, state: .resume,
+             positionSeconds: progress.positionSeconds, durationSeconds: progress.durationSeconds)
+    }
+}
+
+/// The parts of Home that load on their own.
+public enum HomePart: Hashable, Sendable {
+    /// The hero and the recently added rows.
+    case recent
+    case continueWatching
+    case catalogs
 }
 
 public struct LibraryHomeContent: Hashable, Codable, Sendable {
@@ -93,13 +106,22 @@ public struct LibraryHomeContent: Hashable, Codable, Sendable {
     public var sections: [CatalogSection]
     public var continueWatching: [ContinueWatchingEntry]
     public var index: JellyfinLibraryIndex?
+    /// What is still on its way in a first load, which shows each part as it
+    /// arrives. Home draws a loading shape in its place. Never saved.
+    public var pending: Set<HomePart> = []
+
+    private enum CodingKeys: String, CodingKey {
+        case featured, sections, continueWatching, index
+    }
 
     public init(featured: [CatalogEntry] = [], sections: [CatalogSection] = [],
-                continueWatching: [ContinueWatchingEntry] = [], index: JellyfinLibraryIndex? = nil) {
+                continueWatching: [ContinueWatchingEntry] = [], index: JellyfinLibraryIndex? = nil,
+                pending: Set<HomePart> = []) {
         self.featured = featured
         self.sections = sections
         self.continueWatching = continueWatching
         self.index = index
+        self.pending = pending
     }
 }
 
@@ -223,59 +245,125 @@ extension JellyfinService {
 
     public func loadContinueWatching(index: JellyfinLibraryIndex, includeNextUp: Bool = true,
                                      libraryArtwork useLibraryArtwork: Bool = false) async throws -> [ContinueWatchingEntry] {
-        async let resume = loadResumeItems()
-        async let next = includeNextUp ? (try? loadNextUpItems()) ?? [] : []
-        let items = try await Self.continueWatching(resume: resume, nextUp: next, index: index,
-                                                    libraryArtwork: useLibraryArtwork) { self.libraryArtwork($0) }
+        let (resume, next) = try await loadWatchingItems(includeNextUp: includeNextUp)
+        let items = Self.continueWatching(resume: resume, nextUp: next, index: index,
+                                          libraryArtwork: useLibraryArtwork) { self.libraryArtwork($0) }
         try Task.checkCancellation()
         return items
+    }
+
+    /// The titles in progress and the next episodes, as the server lists them.
+    private func loadWatchingItems(includeNextUp: Bool) async throws -> (resume: [BaseItemDto], next: [BaseItemDto]) {
+        async let resume = loadResumeItems()
+        async let next = includeNextUp ? (try? loadNextUpItems()) ?? [] : []
+        return try await (resume, next)
+    }
+
+    /// An answer Home waits for.
+    private enum HomeArrival: Sendable {
+        case recent(movies: [CatalogEntry], shows: [CatalogEntry])
+        case index(JellyfinLibraryIndex?)
+        case watching((resume: [BaseItemDto], next: [BaseItemDto])?)
+        case discovery([CatalogSection]?)
     }
 
     /// `libraryOnly` keeps a discovery row only where it has at least three
     /// library titles, as the mobile store build does. Without it, every
     /// discovery row shows in full, as Home does when signed out.
+    ///
+    /// `onPart` gets Home each time another part of it lands, until the last
+    /// one, which is in the returned content.
     public func loadLibraryHome(metadata: MetadataClient = .init(), cached: LibraryHomeContent? = nil,
-                                includeNextUp: Bool = true, libraryOnly: Bool = true) async throws -> LibraryHomeContent {
+                                includeNextUp: Bool = true, libraryOnly: Bool = true,
+                                onPart: (@MainActor @Sendable (LibraryHomeContent) -> Void)? = nil) async throws -> LibraryHomeContent {
         // With Jellyfin as the source, library cards show the server's
         // artwork, as the title pages they open do.
         let libraryArtwork = metadata.usesLibraryMetadata
-        async let recentMovies = loadRecentlyAdded(kind: .movie, libraryArtwork: libraryArtwork)
-        async let recentSeries = loadRecentlyAdded(kind: .series, libraryArtwork: libraryArtwork)
-        async let discovery = try? metadata.discoverySections()
-        let index = (try? await loadLibraryIndex()) ?? cached?.index
-        async let resume: [ContinueWatchingEntry]? = {
-            guard let index else { return nil }
-            return try? await loadContinueWatching(index: index, includeNextUp: includeNextUp, libraryArtwork: libraryArtwork)
-        }()
-        let (movies, shows) = try await (recentMovies, recentSeries)
-        let librarySections = [
-            CatalogSection(id: "jellyfin:recent-movies", name: "Recently added movies", items: movies),
-            CatalogSection(id: "jellyfin:recent-shows", name: "Recently added shows", items: shows),
-        ].filter { !$0.items.isEmpty }
-        let featured = Self.featuredEntries(movies: movies, shows: shows)
-        let discoverySections: [CatalogSection]
+        return try await withThrowingTaskGroup(of: HomeArrival.self) { group in
+            group.addTask {
+                async let movies = self.loadRecentlyAdded(kind: .movie, libraryArtwork: libraryArtwork)
+                async let shows = self.loadRecentlyAdded(kind: .series, libraryArtwork: libraryArtwork)
+                return try await .recent(movies: movies, shows: shows)
+            }
+            group.addTask { .index(try? await self.loadLibraryIndex()) }
+            // asked for with the rest. it needs the library list only to name its shows, and that list is the slowest answer.
+            group.addTask { .watching(try? await self.loadWatchingItems(includeNextUp: includeNextUp)) }
+            group.addTask { .discovery(try? await metadata.discoverySections()) }
+
+            var home = LibraryHomeContent(pending: [.recent, .continueWatching, .catalogs])
+            var librarySections: [CatalogSection] = []
+            // the outer nil is an answer still on its way, the inner one a failed request.
+            var index: JellyfinLibraryIndex??
+            var watching: (resume: [BaseItemDto], next: [BaseItemDto])??
+            var discovery: [CatalogSection]??
+            for try await arrival in group {
+                let waited = home.pending
+                switch arrival {
+                case let .recent(movies, shows):
+                    librarySections = [
+                        CatalogSection(id: "jellyfin:recent-movies", name: "Recently added movies", items: movies),
+                        CatalogSection(id: "jellyfin:recent-shows", name: "Recently added shows", items: shows),
+                    ].filter { !$0.items.isEmpty }
+                    home.featured = Self.featuredEntries(movies: movies, shows: shows)
+                    home.sections = librarySections
+                    home.pending.remove(.recent)
+                case let .index(loaded):
+                    index = .some(loaded ?? cached?.index)
+                    home.index = loaded ?? cached?.index
+                case let .watching(loaded): watching = .some(loaded)
+                case let .discovery(loaded): discovery = .some(loaded)
+                }
+                if home.pending.contains(.continueWatching), let watching {
+                    func entries(_ index: JellyfinLibraryIndex) -> [ContinueWatchingEntry] {
+                        Self.continueWatching(resume: watching?.resume ?? [], nextUp: watching?.next ?? [], index: index,
+                                              libraryArtwork: libraryArtwork) { self.libraryArtwork($0) }
+                    }
+                    if watching != nil, entries(.init()).isEmpty {
+                        // nobody is watching anything: the library list would not change that.
+                        home.pending.remove(.continueWatching)
+                    } else if let index {
+                        home.continueWatching = (watching == nil ? nil : index.map(entries)) ?? cached?.continueWatching ?? []
+                        home.pending.remove(.continueWatching)
+                    }
+                }
+                // under the recent rows, so they wait for those and never push them down.
+                if home.pending.contains(.catalogs), !home.pending.contains(.recent), let index, let discovery {
+                    home.sections = librarySections + catalogSections(discovery, index: index, cached: cached, shown: librarySections,
+                                                                      libraryOnly: libraryOnly)
+                    home.pending.remove(.catalogs)
+                }
+                if home.pending != waited, !home.pending.isEmpty, let onPart {
+                    try Task.checkCancellation()
+                    await onPart(home)
+                }
+            }
+            try Task.checkCancellation()
+            return home
+        }
+    }
+
+    /// The discovery rows. `discovery` is nil when they could not load.
+    private func catalogSections(_ discovery: [CatalogSection]?, index: JellyfinLibraryIndex?, cached: LibraryHomeContent?,
+                                 shown: [CatalogSection], libraryOnly: Bool) -> [CatalogSection] {
         if !libraryOnly {
             // Library titles open their library page; the rest open the
             // provider's title page. A failed fetch keeps the cached rows.
-            let rows = await discovery ?? (cached?.sections ?? []).compactMap { section in
+            let rows = discovery ?? (cached?.sections ?? []).compactMap { section in
                 section.id.hasPrefix("catalog:")
                     ? CatalogSection(id: String(section.id.dropFirst("catalog:".count)), name: section.name, items: section.items)
                     : nil
             }
-            discoverySections = rows.map {
+            return rows.map {
                 CatalogSection(id: "catalog:\($0.id)", name: $0.name, items: mapToLibrary($0.items, index: index))
             }
-        } else if let discovery = await discovery, let index {
-            discoverySections = Self.libraryDiscoverySections(discovery, index: index, shown: librarySections)
-        } else {
-            // Recheck cached matches against the refreshed index and recent rail.
-            let previous = (cached?.sections ?? []).filter { $0.id.hasPrefix("library:") }
-            let original = previous.map { CatalogSection(id: String($0.id.dropFirst("library:".count)), name: $0.name, items: $0.items) }
-            discoverySections = index.map { Self.libraryDiscoverySections(original, index: $0, shown: librarySections) } ?? []
         }
-        let resumeItems = await resume ?? cached?.continueWatching ?? []
-        try Task.checkCancellation()
-        return LibraryHomeContent(featured: featured, sections: librarySections + discoverySections, continueWatching: resumeItems, index: index)
+        if let discovery, let index {
+            return Self.libraryDiscoverySections(discovery, index: index, shown: shown)
+        }
+        // Recheck cached matches against the refreshed index and recent rail.
+        let previous = (cached?.sections ?? []).filter { $0.id.hasPrefix("library:") }
+        let original = previous.map { CatalogSection(id: String($0.id.dropFirst("library:".count)), name: $0.name, items: $0.items) }
+        return index.map { Self.libraryDiscoverySections(original, index: $0, shown: shown) } ?? []
     }
 
     /// The Home hero's titles. A slide is a full-width backdrop, so a title

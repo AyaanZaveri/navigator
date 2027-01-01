@@ -85,6 +85,12 @@ struct DataServiceTests {
         #expect(home.sections.last?.items.map(\.libraryItemID) == ["movie-41", "movie-42", "movie-43"])
         #expect(home.continueWatching.map(\.state) == [.resume, .nextUp])
         let next = try #require(home.continueWatching.last)
+        // the player closed on the next up episode: it leads the row at once, with its progress.
+        store.apply(WatchProgress(itemID: next.playableItem.id, positionSeconds: 300, durationSeconds: 1200, played: false))
+        let stopped = try #require(store.content?.continueWatching.first)
+        #expect(stopped.playableItem.id == next.playableItem.id)
+        #expect(stopped.progress == 0.25)
+        await store.refresh()
         try await store.removeFromContinueWatching(next)
         #expect(store.content?.continueWatching.map(\.state) == [.resume])
         let restored = HomeStore(library: library, metadata: metadata, cache: cache)
@@ -218,6 +224,34 @@ struct DataServiceTests {
         await #expect(throws: CatalogError.self) { try await metadata.title(kind: .movie, imdbID: "home") }
     }
 
+    @Test @MainActor func discoveryTracksTheSelectedTypeAndNeverShowsThePreviousKind() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SearchDiscoveryProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let catalog = MetadataClient(session: session)
+        let store = SearchStore()
+        try await store.loadDiscovery(metadata: catalog)
+        #expect(store.matchingDiscovery?.name == "Popular movies")
+        store.selectFilter(.series)
+        #expect(store.matchingDiscovery == nil)
+        #expect(store.items.isEmpty)
+        let index = JellyfinLibraryIndex(series: ["tt51": "show", "tt52": "other"])
+        let trending = MetadataClient(preferences: .init(provider: .tmdb, tmdbToken: "fixture-token"), session: session)
+        try await store.loadDiscovery(metadata: trending, kind: store.filter.discoveryKind, index: index)
+        #expect(store.matchingDiscovery?.name == "Trending TV shows")
+        #expect(store.items.map(\.libraryItemID) == ["show"])
+        #expect(store.items.map(\.title.kind) == [.series])
+        let fallback = MetadataClient(preferences: .init(provider: .tmdb, tmdbToken: "wrong-token"), session: session)
+        try await store.loadDiscovery(metadata: fallback, kind: .series, index: index)
+        #expect(store.matchingDiscovery?.name == "Popular TV shows")
+        #expect(store.items.map(\.libraryItemID) == ["other"])
+        for filter in [SearchFilter.movie, .all] {
+            store.selectFilter(filter)
+            #expect(store.filter.discoveryKind == .movie)
+            #expect(store.items.isEmpty)
+        }
+    }
+
     @Test func aTitleWithNoPosterPictureGoesLast() async throws {
         let results = try await MetadataClient(session: mockSession()).searchTitles(query: "posters")
         // only a clear "not there" counts; a server that fails keeps its poster.
@@ -252,12 +286,29 @@ struct DataServiceTests {
     }
 }
 
-private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
+private final class SearchDiscoveryProtocol: DataFixtureProtocol, @unchecked Sendable {
+    override func response() -> (Int, String) {
+        switch request.url?.path {
+        case "/3/trending/tv/week" where request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token":
+            return (200, #"{"results":[{"id":51,"name":"Series"}]}"#)
+        case "/3/tv/51":
+            return (200, #"{"id":51,"external_ids":{"imdb_id":"tt51"}}"#)
+        case "/catalog/series/top.json":
+            return (200, #"{"metas":[{"id":"tt52","type":"series","name":"Another series"}]}"#)
+        default: return super.response()
+        }
+    }
+}
+
+/// The server and providers these tests talk to. `HomeLoadTests` puts its own timing on it.
+class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    override func startLoading() {
-        let (status, payload) = response()
+    override func startLoading() { answer(response()) }
+
+    func answer(_ result: (status: Int, payload: String)) {
+        let (status, payload) = result
         guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: status,
                                                                    httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
@@ -270,7 +321,7 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 
-    private func response() -> (Int, String) {
+    func response() -> (Int, String) {
         guard let url = request.url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return (422, "{}") }
         let query = components.queryItems ?? []
         func value(_ key: String) -> String? { query.first { $0.name == key }?.value }

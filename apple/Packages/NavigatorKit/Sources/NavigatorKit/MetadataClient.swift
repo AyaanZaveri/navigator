@@ -280,17 +280,18 @@ public struct MetadataClient: Sendable {
         }.filter { !$0.items.isEmpty }
     }
 
-    public func searchDiscovery(index: JellyfinLibraryIndex? = nil) async throws -> CatalogSection? {
+    public func searchDiscovery(kind: CatalogKind = .movie, index: JellyfinLibraryIndex? = nil) async throws -> CatalogSection? {
         if let titleTMDB {
-            let trending = try? await titleTMDB.discovery(.trendingMovies)
+            let trending = try? await titleTMDB.discovery(kind == .series ? .trendingSeries : .trendingMovies)
             try Task.checkCancellation()
             if let trending, !trending.items.isEmpty {
                 return CatalogSection(id: trending.id, name: trending.name, items: Array(mapToLibrary(trending.items, index: index).prefix(12)))
             }
         }
-        let movies = try await cinemeta.catalog(kind: .movie, limit: 12)
-        guard !movies.isEmpty else { return nil }
-        return CatalogSection(id: "cinemeta-movie", name: "Popular movies", items: movies.map { index?.entry($0) ?? CatalogEntry(title: $0) })
+        let titles = try await cinemeta.catalog(kind: kind, limit: 12)
+        guard !titles.isEmpty else { return nil }
+        return CatalogSection(id: "cinemeta-\(kind.rawValue)", name: kind == .series ? "Popular TV shows" : "Popular movies",
+                              items: titles.map { index?.entry($0) ?? CatalogEntry(title: $0) })
     }
 
     public func loadPublicHome(today: Date = .now) async throws -> LibraryHomeContent {

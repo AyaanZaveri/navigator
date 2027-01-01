@@ -17,6 +17,10 @@ struct HeroCarousel: View {
     let items: [CatalogEntry]
     let metrics: LayoutMetrics
     let signIn: () -> Void
+    /// False while the pictures at the top of Home load. Nothing out of sight loads until then.
+    var loadsAhead = true
+    /// The backdrop on screen is drawn, or has no source that works.
+    var onArtwork: () -> Void = {}
 
     @State private var selectedID: String?
     @State private var frame: HeroFrame?
@@ -78,7 +82,9 @@ struct HeroCarousel: View {
                 refreshed.insert(entry.id)
             }
         }
-        .task(id: "\(current.id)|\(playback.request == nil)|\(model.watchProgressRevision)|\(model.service == nil)") {
+        .task(id: "\(current.id)|\(playback.request == nil)|\(model.watchProgressRevision)|\(model.service == nil)|\(loadsAhead)") {
+            // it ends with megabytes of the video, which must not share the connection with the pictures on screen.
+            guard loadsAhead else { return }
             await prefetchPlay()
         }
         .task(id: PlainLogoPrefetch(ids: items.map(\.id), light: colorScheme == .light)) {
@@ -126,10 +132,10 @@ struct HeroCarousel: View {
             .overlay(alignment: .top) {
                 ZStack {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                        if warmRail || isNeighbor(index) || isPending(index) || visible.weights[index] > 0 {
+                        if composes(index) || isPending(index) || visible.weights[index] > 0 {
                             // The provider's backdrop, as on the title page it opens.
                             HeroArtwork(entry: merged(entry), reveal: !warmRail && index == selected,
-                                        parallax: heroParallax) { artworkReady(entry.id) }
+                                        parallax: heroParallax, urgent: !warmRail && index == selected) { artworkReady(entry.id) }
                                 // as every card below does: the details, seasons and episodes, before the tap.
                                 .prefetchesTitle(entry.title, item: entry.libraryItemID == nil ? nil : entry.homeItem,
                                                  artwork: .catalog(merged(entry).title), glass: true)
@@ -170,10 +176,11 @@ struct HeroCarousel: View {
     private var copy: some View {
         ZStack(alignment: .bottomLeading) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                if warmRail || isNeighbor(index) || visible.copyWeights[index] > 0 {
+                if composes(index) || visible.copyWeights[index] > 0 {
                     // No text title while the provider's details may still bring a logo.
                     HeroCopy(entry: merged(entry), metrics: metrics,
-                             waitsForLogo: merged(entry).title.logo == nil && !refreshed.contains(entry.id))
+                             waitsForLogo: merged(entry).title.logo == nil && !refreshed.contains(entry.id),
+                             urgent: !warmRail && index == selected)
                         .opacity(pow(visible.copyWeights[index], 1.35))
                         .offset(x: reduceMotion ? 0 : visible.offsets[index] * offsetDirection * min(160, metrics.width * 0.32))
                         .accessibilityHidden(index != selected)
@@ -253,6 +260,13 @@ struct HeroCarousel: View {
         #endif
     }
 
+    /// The slide on screen alone while the top of Home loads: its neighbors' pictures took part of its
+    /// connection. Then the slides beside it, and all of them once its picture is drawn.
+    private func composes(_ index: Int) -> Bool {
+        guard loadsAhead else { return index == selected }
+        return warmRail || isNeighbor(index)
+    }
+
     private func isNeighbor(_ index: Int) -> Bool {
         [selected, wrapped(selected - 1), wrapped(selected + 1)].contains(index)
     }
@@ -263,7 +277,10 @@ struct HeroCarousel: View {
 
     private func artworkReady(_ id: String) {
         ready.insert(id)
-        if id == current.id { warmRail = true }
+        if id == current.id {
+            warmRail = true
+            onArtwork()
+        }
         #if os(iOS)
         if let pending, items.indices.contains(pending.index), items[pending.index].id == id {
             self.pending = nil
@@ -532,11 +549,13 @@ private struct HeroArtwork: View {
     let entry: CatalogEntry
     let reveal: Bool
     let parallax: ArtworkParallax?
+    let urgent: Bool
     let ready: () -> Void
 
     var body: some View {
         ProgressiveArtwork(sources: ArtworkURL.hero(entry.title),
-                           quality: .carousel, identity: entry.id, reveal: reveal, onReady: ready, parallax: parallax)
+                           quality: .carousel, identity: entry.id, reveal: reveal, onReady: ready, parallax: parallax,
+                           urgent: urgent)
     }
 }
 
@@ -544,6 +563,7 @@ private struct HeroCopy: View {
     let entry: CatalogEntry
     let metrics: LayoutMetrics
     var waitsForLogo = false
+    var urgent = false
 
     var body: some View {
         VStack(alignment: metrics.isWide ? .leading : .center, spacing: 0) {
@@ -552,6 +572,7 @@ private struct HeroCopy: View {
                 title: entry.title.name,
                 plainTitle: PlainLogoTitle(kind: entry.title.kind, imdbID: entry.title.id, tmdbID: entry.title.tmdbID),
                 waitsForLogo: waitsForLogo,
+                urgent: urgent,
                 slot: CGSize(width: metrics.logoSize.width, height: (metrics.logoSize.height * 0.92).rounded()),
                 alignment: metrics.isWide ? .bottomLeading : .bottom,
                 canvasWidth: metrics.heroCopyWidth

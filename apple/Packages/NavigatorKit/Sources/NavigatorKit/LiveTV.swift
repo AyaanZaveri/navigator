@@ -7,7 +7,7 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     public let id: String
     /// What the app calls it.
     public var name: String
-    /// The provider's own name for it, with its marks: "CA | Cable Pulse 24 (CP24) [HD]".
+    /// The provider's own name for it, with its marks: "CA | Maple Pulse 31 (MP31) [HD]".
     public let serverName: String
     /// The server's name without the marks.
     let plainName: String
@@ -24,10 +24,12 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     public var group: String?
     /// The server has guide data for it.
     var airs: Bool
-    /// The channel in IPTV-EPG's guide, when that is the source.
+    /// The channel in IPTV-EPG's guide, unless the server is the only source.
     public internal(set) var listing: EPGListing?
     /// The server's other channels that show the same thing.
     public internal(set) var copies: [LiveChannel] = []
+    /// The game that this one stands for, with every channel that has it.
+    public internal(set) var game: LiveGame?
 
     public init(id: String, name: String, number: String? = nil, logo: ImageRef? = nil, isFavorite: Bool = false, current: LiveProgram? = nil,
                 group: String? = nil) {
@@ -85,6 +87,34 @@ public struct LiveChannel: Identifiable, Hashable, Sendable {
     /// Whether anything knows what is on it, so a title without a program is only late.
     public var hasSchedule: Bool { listing != nil || versions.contains(where: \.airs) }
 
+    /// A feed for one event has both in its name: "NHL 11: 10pm Red Wings @ Kings".
+    public var event: (feed: String, name: String)? {
+        guard identity.hasPrefix("id:") || serverName.contains(#/(?i) vs\.? | @ |\d ?[ap]m .+ at /#),
+              let mark = name.firstRange(of: /\s*[|:]\s+/), mark.lowerBound > name.startIndex, mark.upperBound < name.endIndex else { return nil }
+        return (String(name[..<mark.lowerBound]), String(name[mark.upperBound...]))
+    }
+
+    /// The country in the server's name for it, as the viewer calls it. Nil for a channel from home.
+    public var country: String? { country(in: .current) }
+
+    /// Its name beside another channel with the same one: "VORN · Spain".
+    public var nameWithCountry: String { country.map { "\(name) · \($0)" } ?? name }
+
+    /// It is known to be another country's.
+    func isAbroad(from home: String?) -> Bool {
+        guard !identity.hasPrefix("id:"), let slash = identity.firstIndex(of: "/") else { return false }
+        return slash > identity.startIndex && Self.region(identity[..<slash]) != home
+    }
+
+    private static func region(_ code: Substring) -> String { ["uk": "GB", "car": "029", "lam": "419"][code] ?? code.uppercased() }
+
+    func country(in locale: Locale) -> String? {
+        guard !identity.hasPrefix("id:"), let slash = identity.firstIndex(of: "/") else { return nil }
+        let region = Self.region(identity[..<slash])
+        guard region != locale.region?.identifier else { return nil }
+        return locale.localizedString(forRegionCode: region)
+    }
+
     /// The server's channel to read the schedule of: some copies have none.
     var scheduleID: String { airs ? id : copies.first(where: \.airs)?.id ?? id }
 
@@ -114,7 +144,7 @@ struct LiveChannelMerger {
         for copy in channel.versions where ids.insert(copy.id).inserted {
             rows[place].copies.append(copy)
             rows[place].logo = rows[place].logo ?? copy.logo
-            // one provider writes "DISCOVERY LIFE" and the next "Discovery Life".
+            // one provider writes "HARBOR LIFE" and the next "Harbor Life".
             if rows[place].listing == nil, copy.listing != nil || (Self.shouts(rows[place].name) && !Self.shouts(copy.name)) {
                 rows[place].listing = copy.listing
                 rows[place].name = copy.name
@@ -139,36 +169,8 @@ struct LiveChannelMerger {
     }
 }
 
-extension [LiveChannel] {
-    /// Names that start with the search, then names with a word that does,
-    /// then the rest. Each part keeps its order.
-    // "tsn" is also inside "Sportsnet", which must not come before TSN.
-    func bestMatches(for term: String) -> [LiveChannel] {
-        func words(_ text: String) -> [String] {
-            text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-                .split { !$0.isLetter && !$0.isNumber }
-                .map(String.init)
-        }
-        // without the spaces: "cp24" is "CP 24".
-        let wanted = words(term).joined()
-        guard !wanted.isEmpty else { return self }
-        /// The first word the search starts at.
-        func place(in text: String) -> Int? {
-            let words = words(text)
-            return words.indices.first { words[$0...].joined().hasPrefix(wanted) }
-        }
-        var parts: [[LiveChannel]] = [[], [], []]
-        for channel in self {
-            // the provider's name counts too: "Cable Pulse 24" is there only.
-            let first = [place(in: channel.name), place(in: channel.plainName)].compactMap { $0 }.min()
-            parts[first.map { $0 == 0 ? 0 : 1 } ?? 2].append(channel)
-        }
-        return parts.flatMap { $0 }
-    }
-}
-
 /// One program in a channel's schedule.
-public struct LiveProgram: Identifiable, Hashable, Sendable {
+public struct LiveProgram: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public var channelID: String
     public var name: String
@@ -188,6 +190,7 @@ public struct LiveProgram: Identifiable, Hashable, Sendable {
     }
 
     public func isAiring(at date: Date) -> Bool { start <= date && date < end }
+    public func isOver(at date: Date) -> Bool { end <= date }
 
     static let listedPrefix = "epg:"
     /// It is from IPTV-EPG and not from the server.
@@ -334,8 +337,13 @@ public protocol LiveTVSource: Sendable {
     func named(_ channels: [LiveChannel]) async -> [LiveChannel]
     func setLiveFavorite(_ favorite: Bool, channelID: String) async throws
     func searchLiveChannels(_ term: String) async throws -> [LiveChannel]
+    /// The programs the server finds by name. Many servers find none.
+    func searchLivePrograms(_ term: String) async throws -> [LiveProgram]
     /// The provider behind a channel, when the server says.
     func liveOrigin(channelID: String) async throws -> LiveOrigin?
+    /// The first channels the group had the last time, to show until the server answers.
+    func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel]
+    func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async
 }
 
 extension LiveTVSource {
@@ -346,7 +354,51 @@ extension LiveTVSource {
 
     public func named(_ channels: [LiveChannel]) async -> [LiveChannel] { channels }
     public func searchLiveChannels(_ term: String) async throws -> [LiveChannel] { [] }
+    public func searchLivePrograms(_ term: String) async throws -> [LiveProgram] { [] }
     public func liveOrigin(channelID: String) async throws -> LiveOrigin? { nil }
+    public func savedLiveChannels(in group: LiveChannelGroup) async -> [LiveChannel] { [] }
+    public func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup) async {}
+}
+
+/// A channel as the server listed it, for the next launch.
+// the name is read again when it comes back, so a better reader of names needs no new file.
+private struct SavedLiveChannel: Codable, Sendable {
+    let id: String
+    let name: String
+    let number: String?
+    let logo: ImageRef?
+    let isFavorite: Bool
+    let group: String?
+    let airs: Bool
+    let current: LiveProgram?
+
+    init(_ channel: LiveChannel) {
+        id = channel.id
+        name = channel.serverName
+        number = channel.number
+        logo = channel.logo
+        isFavorite = channel.isFavorite
+        group = channel.group
+        airs = channel.airs
+        current = channel.current
+    }
+
+    var channel: LiveChannel {
+        var channel = LiveChannel(id: id, name: name, number: number, logo: logo, isFavorite: isFavorite, current: current, group: group)
+        channel.airs = airs
+        return channel
+    }
+}
+
+public extension StartupCache {
+    func liveChannels(in group: LiveChannelGroup, scope: Scope, now: Date = .now) -> [LiveChannel] {
+        let saved: [SavedLiveChannel]? = screen("live.\(group.id)", scope: scope, now: now)
+        return saved?.map(\.channel) ?? []
+    }
+
+    func saveLiveChannels(_ channels: [LiveChannel], in group: LiveChannelGroup, scope: Scope, now: Date = .now) throws {
+        try saveScreen(channels.map(SavedLiveChannel.init), "live.\(group.id)", scope: scope, now: now)
+    }
 }
 
 // MARK: Guide layout

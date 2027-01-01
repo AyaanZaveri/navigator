@@ -147,6 +147,18 @@ public enum ArtworkURL {
         return URL(string: "https://image.tmdb.org/t/p/w500/" + text.dropFirst(prefix.count)) ?? url
     }
 
+    /// The copy of a TMDB original that a download keeps: the smallest size at
+    /// least `width` wide. A server that redirects its images ignores the width
+    /// it was asked for, and an original can be several megabytes.
+    static func saved(_ url: URL, width: Int) -> URL {
+        let text = url.absoluteString
+        let original = "https://image.tmdb.org/t/p/original/"
+        // tmdb keeps an svg logo only as the original
+        guard text.hasPrefix(original), url.pathExtension.lowercased() != "svg",
+              let size = [500, 780, 1280].first(where: { $0 >= width }) else { return url }
+        return URL(string: "https://image.tmdb.org/t/p/w\(size)/" + text.dropFirst(original.count)) ?? url
+    }
+
     /// The widest logo a page loads. The largest slot, on an iPad, is about
     /// 1000 pixels wide.
     static let logoWidth = 1280

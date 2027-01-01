@@ -176,6 +176,10 @@ internal fun HeroCarousel(
   overscroll: ElasticOverscrollEffect? = null,
   heroBlur: BlurTarget = rememberBlurTarget(),
   onLongPress: ((CatalogEntry) -> Unit)? = null,
+  /** False while the pictures at the top of Home load. Nothing out of sight loads until then. */
+  loadsAhead: Boolean = true,
+  /** The backdrop on screen is drawn, or has no source that works. */
+  onArtwork: () -> Unit = {},
 ) {
   val inspection = LocalInspectionMode.current
   val container = if (inspection) null else LocalAppContainer.current
@@ -194,6 +198,7 @@ internal fun HeroCarousel(
   val count = items.size
   val ids = remember(items) { items.map { it.id } }
   val currentItems by rememberUpdatedState(items)
+  val currentOnArtwork by rememberUpdatedState(onArtwork)
 
   var details by remember(titleRevision) {
     mutableStateOf(
@@ -228,15 +233,17 @@ internal fun HeroCarousel(
   val selected = carousel.selected
   SideEffect { shown[0] = ids.getOrNull(selected) }
 
-  // once the first backdrop is ready (or the rail begins scrubbing), compose
+  // once the top of home has its pictures (or the rail begins scrubbing), compose
   // every slide so their artwork loads and reports ready for rail scrubbing.
-  val composed by remember(carousel, count) {
+  // until then only the slide on screen: its neighbors' pictures took part of its connection.
+  val composed by remember(carousel, count, loadsAhead) {
     derivedStateOf {
-      if (warmRail || carousel.isScrubbing) {
+      if ((warmRail && loadsAhead) || carousel.isScrubbing) {
         (0 until count).toList()
       } else {
         // a waiting dot tap or flick composes its slide so the artwork can load.
-        (HeroLoop.neighbors(carousel.selected, count) + carousel.frame.visibleSlides + listOfNotNull(carousel.pending?.index))
+        val near = if (loadsAhead) HeroLoop.neighbors(carousel.selected, count) else setOf(carousel.selected)
+        (near + carousel.frame.visibleSlides + listOfNotNull(carousel.pending?.index))
           .filter { it in 0 until count }
           .sorted()
       }
@@ -326,7 +333,9 @@ internal fun HeroCarousel(
   val playing = router?.playback?.request?.collectAsStateWithLifecycle()?.value
   val watchRevision = container?.appModel?.watchProgressRevision?.collectAsStateWithLifecycle()?.value ?: 0
   val lifecycle = LocalLifecycleOwner.current
-  LaunchedEffect(currentID, playing == null, watchRevision, service, lifecycle) {
+  LaunchedEffect(currentID, playing == null, watchRevision, service, lifecycle, loadsAhead) {
+    // it ends with megabytes of the video, which must not share the connection with the pictures on screen.
+    if (!loadsAhead) return@LaunchedEffect
     val model = container ?: return@LaunchedEffect
     val current = service ?: return@LaunchedEffect
     val prefetch = PlaybackPrefetch.shared ?: return@LaunchedEffect
@@ -401,8 +410,13 @@ internal fun HeroCarousel(
             parallax = parallax,
             onReady = {
               ready = ready + entry.id
-              if (entry.id == currentItems.getOrNull(carousel.selected)?.id) warmRail = true
+              if (entry.id == currentItems.getOrNull(carousel.selected)?.id) {
+                warmRail = true
+                currentOnArtwork()
+              }
             },
+            // kept as it began, since a change would start the picture again.
+            urgent = remember { !warmRail && index == selected },
             modifier = Modifier
               .fillMaxSize()
               // slides draw in index order, each over the ones before it; skip hidden slides to save GPU work.
@@ -473,6 +487,7 @@ internal fun HeroCarousel(
               metrics = metrics,
               // no text title while the provider's details may still bring a logo.
               waitsForLogo = entry.title.logo == null && source.id !in refreshed,
+              urgent = remember { !warmRail && index == selected },
               modifier = Modifier
                 .graphicsLayer {
                   val frame = carousel.frame
@@ -557,7 +572,13 @@ internal fun HeroCarousel(
 
 /** The wordmark, the facts and, on wide windows, the synopsis of one slide. */
 @Composable
-private fun HeroCopy(entry: CatalogEntry, metrics: LayoutMetrics, waitsForLogo: Boolean, modifier: Modifier = Modifier) {
+private fun HeroCopy(
+  entry: CatalogEntry,
+  metrics: LayoutMetrics,
+  waitsForLogo: Boolean,
+  modifier: Modifier = Modifier,
+  urgent: Boolean = false,
+) {
   val wide = metrics.isWide
   val palette = NavigatorTheme.palette
   val facts = remember(entry) { HeroPresentation.metadata(entry.homeItem).map { MetadataFact(it) } }
@@ -577,6 +598,7 @@ private fun HeroCopy(entry: CatalogEntry, metrics: LayoutMetrics, waitsForLogo: 
         slot = DpSize(metrics.logoSize.width, (metrics.logoSize.height.value * 0.92f).roundToInt().dp),
         plainTitle = PlainLogoTitle(kind = entry.title.kind, imdbID = entry.title.id, tmdbID = entry.title.tmdbID),
         waitsForLogo = waitsForLogo,
+        urgent = urgent,
         alignment = if (wide) Alignment.BottomStart else Alignment.BottomCenter,
         canvasWidth = metrics.heroCopyWidth,
       )

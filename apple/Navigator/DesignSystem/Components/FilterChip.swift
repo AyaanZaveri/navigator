@@ -105,19 +105,6 @@ private struct FilterChipRoom: ViewModifier {
     }
 }
 
-/// Holds the place of a compact chip that is on its way.
-struct FilterChipPlaceholder: View {
-    let title: String
-
-    var body: some View {
-        FilterChipText(title: title, ink: .clear)
-            .modifier(FilterChipRoom(compact: true))
-            .background(Palette.skeleton, in: Capsule())
-            .frame(minHeight: ControlMetrics.minHeight)
-            .accessibilityHidden(true)
-    }
-}
-
 extension View {
     /// The row of compact chips under a tab's title, a scroll view. It takes
     /// the room of what it draws, and the touch targets reach past that.

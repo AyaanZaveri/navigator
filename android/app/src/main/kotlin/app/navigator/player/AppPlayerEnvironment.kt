@@ -36,6 +36,8 @@ import app.navigator.core.setPlayed
 import app.navigator.core.trickplayTileURL
 import app.navigator.core.sharedTrackPreferences
 import app.navigator.core.playbackTrackPreferences
+import app.navigator.core.WatchProgress
+import app.navigator.ui.title.LibraryTitleMemory
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -233,6 +235,11 @@ class AppPlayerEnvironment(
   override suspend fun setPlayed(itemID: String) {
     val service = service ?: return
     withContext(Dispatchers.IO) { service.setPlayed(true, itemID) }
+  }
+
+  override fun playbackStopped(progress: WatchProgress) {
+    LibraryTitleMemory.apply(progress)
+    container.appModel.playbackStopped(progress)
   }
 
   override fun watchProgressChanged() {

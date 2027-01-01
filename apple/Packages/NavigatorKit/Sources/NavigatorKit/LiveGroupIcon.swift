@@ -3,8 +3,8 @@ import Foundation
 /// What stands beside a channel group in the list: a country's flag when
 /// the group names one, else a Lucide icon for its subject.
 ///
-/// Providers name groups as they like: "USA SPORTS", "CA TSN+ EVENTS",
-/// "ESPAÑA", "FILIPINO", "24/7 | A-D". A country wins over a subject, since
+/// Providers name groups as they like: "USA SPORTS", "CA MAPLE+ EVENTS",
+/// "ESPAÑA", "FILIPINO", "24/7 | E-H". A country wins over a subject, since
 /// the list sorts by country and a column of trophies says nothing.
 public enum LiveGroupIcon: Hashable, Sendable {
     /// The flag's file code, such as "us" or "gb-sct".
@@ -31,7 +31,7 @@ public enum LiveGroupIcon: Hashable, Sendable {
     private static func named(_ name: String) -> LiveGroupIcon {
         let plain = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
         let words = plain.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        // one provider's "IR| IRELAND" is not Iran.
+        // one provider's "IR| IRELAND UHD" is not Iran.
         if let first = words.first, let code = codes[first], !(first == "ir" && words.contains("ireland")) {
             // "GR | SPORTS" is a code, but "IT" or "NO" before a space can be a word.
             let rest = plain.trimmingCharacters(in: .whitespaces).dropFirst(first.count).drop { $0 == " " }

@@ -3,13 +3,11 @@ package app.navigator.ui.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.navigator.AppContainer
-import app.navigator.core.LiveChannel
 import app.navigator.core.LiveTVModel
 import app.navigator.core.SearchStore
 import app.navigator.core.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,8 +16,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
-/** What the channel rail in Search depends on. [live] is null where the server has no live TV, and nothing is asked then. */
-data class ChannelRequest(val term: String, val live: LiveTVModel?, val hidden: Set<String> = emptySet())
+/** What the live TV search depends on. [live] is null where the server has no live TV, and nothing is asked then. */
+data class LiveSearchRequest(val term: String, val live: LiveTVModel?, val hidden: Set<String> = emptySet(), val leagues: Boolean = false)
 
 /**
  * Runs Search's requests on [store], in place of the two `.task(id:)`
@@ -38,19 +36,14 @@ class SearchModel(
   scope: CoroutineScope,
   val store: SearchStore = SearchStore(),
   private val search: suspend SearchStore.(SearchRequest) -> Unit,
-  private val discover: suspend SearchStore.() -> Unit,
-  /** Finds the channels of a request, and may publish them more than once. Runs after the same 300ms wait. */
-  private val findChannels: suspend (ChannelRequest, publish: (List<LiveChannel>) -> Unit) -> Unit = { _, publish -> publish(emptyList()) },
+  private val discover: suspend SearchStore.(DiscoveryRequest) -> Unit,
+  /** Searches live TV for a request. Runs until the next one, as what the server finds comes later. */
+  private val searchLiveTV: suspend (LiveTVModel, LiveSearchRequest) -> Unit = { _, _ -> },
 ) {
   private val searchRequests = MutableStateFlow<SearchRequest?>(null)
   private val discoveryRequests = MutableStateFlow<DiscoveryRequest?>(null)
 
-  private val channelRequests = MutableStateFlow<ChannelRequest?>(null)
-
-  private val _channels = MutableStateFlow<List<LiveChannel>>(emptyList())
-
-  /** The live channels that match, empty without live TV. The last ones stay while a new term is typed. */
-  val channels: StateFlow<List<LiveChannel>> = _channels.asStateFlow()
+  private val liveRequests = MutableStateFlow<LiveSearchRequest?>(null)
 
   private val _lastSearch = MutableStateFlow<SearchRequest?>(null)
 
@@ -76,27 +69,24 @@ class SearchModel(
   init {
     scope.launch {
       searchRequests.filterNotNull().collectLatest { request ->
-        if (_lastSearch.value == request) return@collectLatest
+        if (_lastSearch.value == request && store.results.value.term == request.term) return@collectLatest
+        // A cancelled debounce can replace the store's results without finishing the request.
+        _lastSearch.value = null
         store.search(request)
         currentCoroutineContext().ensureActive()
         _lastSearch.value = request
       }
     }
-    // its own requests: channels must not wait for the catalogs.
+    // its own requests: live tv must not wait for the catalogs.
     scope.launch {
-      channelRequests.filterNotNull().collectLatest { request ->
-        if (request.term.isEmpty() || request.live == null) {
-          _channels.value = emptyList()
-          return@collectLatest
-        }
-        delay(300)
-        findChannels(request) { _channels.value = it }
+      liveRequests.filterNotNull().collectLatest { request ->
+        request.live?.let { searchLiveTV(it, request) }
       }
     }
     scope.launch {
       discoveryRequests.filterNotNull().collectLatest { request ->
         if (_finishedDiscovery.value == request) return@collectLatest
-        val loaded = runCatchingCancellable { store.discover() }
+        val loaded = runCatchingCancellable { store.discover(request) }
         currentCoroutineContext().ensureActive()
         _discoveryFailed.value = loaded.isFailure
         _finishedDiscovery.value = request
@@ -109,9 +99,9 @@ class SearchModel(
     searchRequests.value = request
   }
 
-  /** Asks for the channels of [request]. An equal request is not sent again. */
-  fun searchChannels(request: ChannelRequest) {
-    channelRequests.value = request
+  /** Searches live TV for [request]. An equal request is not sent again. */
+  fun searchLive(request: LiveSearchRequest) {
+    liveRequests.value = request
   }
 
   fun retrySearch() {
@@ -139,16 +129,12 @@ class SearchViewModel(container: AppContainer) : ViewModel() {
       // reads the client at send time: a provider change bumps the revision in the request.
       search(request.term, metadata = container.metadataSettings.client, library = request.service)
     },
-    discover = { loadDiscovery(metadata = container.metadataSettings.client) },
-    findChannels = { request, publish ->
-      val live = request.live
-      if (live == null) {
-        publish(emptyList())
-      } else {
-        val found = runCatchingCancellable { live.search(request.term) }.getOrDefault(emptyList())
-        publish(found)
-        // the names show first; what is on fills in under them.
-        if (found.isNotEmpty()) publish(live.withCurrentPrograms(found))
+    discover = { loadDiscovery(metadata = container.metadataSettings.client, kind = it.kind) },
+    searchLiveTV = { live, request ->
+      runCatchingCancellable {
+        // before the first letter, so the first letter has an answer.
+        live.prepareSearch(opened = true)
+        live.search(request.term, leagues = request.leagues)
       }
     },
   )

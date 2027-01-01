@@ -20,6 +20,7 @@ import app.navigator.core.SkipSegmentAction
 import app.navigator.core.SkipSegmentPlan
 import app.navigator.core.SkipSegmentState
 import app.navigator.core.StreamingQuality
+import app.navigator.core.WatchProgress
 import app.navigator.core.player.AutoChapters
 import app.navigator.core.player.PlayerContinuationMath
 import app.navigator.core.player.PlayerTextCue
@@ -639,6 +640,13 @@ class PlayerModel(
     val markPlayed = advancing && s != null &&
       SkipSegmentPlan.completesItem(position = if (s.ended) s.duration else s.position, duration = s.duration, creditsStart = creditsStart)
     closed = true
+    // first, so the page under the player shows it before its own reload.
+    val stopped = schedule.lastSample
+    if (stopped != null) {
+      val position = qualityResume?.position ?: stopped.position
+      WatchProgress.stopped(item.id, position, stopped.duration, ended = stopped.ended, markedPlayed = markPlayed)
+        ?.let(environment::playbackStopped)
+    }
     loop?.cancel()
     startTask?.cancel()
     segmentTask?.cancel()
