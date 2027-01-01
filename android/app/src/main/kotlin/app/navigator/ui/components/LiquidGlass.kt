@@ -7,7 +7,6 @@
 package app.navigator.ui.components
 
 import android.os.Build
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,24 +17,21 @@ import app.navigator.ui.theme.NavigatorTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.core.LiquidGlassPolicy
 import app.navigator.ui.components.backdrop.highlight.HighlightElement
-import app.navigator.ui.components.backdrop.highlight.HighlightStyle
 import app.navigator.ui.components.backdrop.internal.ShapeProvider
 import app.navigator.ui.components.backdrop.Backdrop
 import app.navigator.ui.components.backdrop.backdrops.LayerBackdrop
 import app.navigator.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import app.navigator.ui.components.backdrop.drawBackdrop
 import app.navigator.ui.components.backdrop.effects.blur
+import app.navigator.ui.components.backdrop.effects.colorControls
 import app.navigator.ui.components.backdrop.effects.lens
-import app.navigator.ui.components.backdrop.effects.liquidGlassTone
 import app.navigator.ui.components.backdrop.highlight.Highlight
 import app.navigator.ui.components.backdrop.shadow.Shadow
 
@@ -80,79 +76,35 @@ fun rememberGlassBackdrop(background: Color): LayerBackdrop {
   return rememberLayerBackdrop(onDraw = onDraw)
 }
 
-// Optical defaults calibrated against iOS 26/27 in-app Liquid Glass captures.
-private const val BlurRadiusDp = 11f
+// apple-matched values from echo's GlassEffectConfig: fixed, not settings.
+private const val Saturation = 1.5f
+private const val BlurRadiusDp = 8f
 
 /**
  * The blur under glass that holds a list of text (the menus): heavy enough
  * that what is behind reads as color, not shapes, as iOS menus do.
  */
 internal val MenuGlassBlur = 24.dp
-private const val LensHeightDp = 12f
-private const val LensAmountDp = 13f
+private const val LensHeightDp = 24f
+private const val LensAmountDp = 24f
 
 /**
- * The fraction of the surface's size the glass records and processes at. Half
- * resolution costs a quarter of the pixels through the blur, refraction and
- * tone shaders while keeping curved capsule rims crisp.
+ * The fraction of the surface's size the glass records and processes at. A
+ * third is nine times fewer pixels through the color matrix, the blur and the
+ * lens shader, and the blur hides the upscale.
  */
-private const val ResolutionScale = 0.5f
-
-private val DarkGlassShadow = Shadow(
-  radius = 18.dp,
-  offset = DpOffset(0.dp, 6.dp),
-  color = Color.Black.copy(alpha = 0.24f),
-)
-
-private val LightGlassShadow = Shadow(
-  radius = 16.dp,
-  offset = DpOffset(0.dp, 5.dp),
-  color = Color.Black.copy(alpha = 0.10f),
-)
-
-private val DarkGlassHighlight = Highlight(
-  width = 0.75.dp,
-  blurRadius = 0.25.dp,
-  style = HighlightStyle.Default(color = Color.White.copy(alpha = 0.34f), falloff = 1.6f),
-)
-
-private val LightGlassHighlight = Highlight(
-  width = 0.85.dp,
-  blurRadius = 0.25.dp,
-  style = HighlightStyle.Default(color = Color.White.copy(alpha = 0.78f), falloff = 1.5f),
-)
+private const val ResolutionScale = 0.33f
 
 /**
- * Evaluates the dark-mode adaptive glass tone curve for a single sRGB channel
- * triple, matching [app.navigator.ui.components.backdrop.internal.LiquidGlassToneShaderString].
- * Exposed for contrast unit tests.
- */
-internal fun liquidGlassDarkTone(backdrop: Color, tint: Color, adaptive: Float = 1f): Color {
-  val l = 0.2126f * backdrop.red + 0.7152f * backdrop.green + 0.0722f * backdrop.blue
-  val lOut = l / (1f + l * (0.72f * adaptive))
-  val lScale = if (l > 1e-4f) lOut / l else 1f
-  val satBoost = 1.28f + (1.16f - 1.28f) * l.coerceIn(0f, 1f)
-  val t = (l / 0.42f).coerceIn(0f, 1f)
-  val smooth = t * t * (3f - 2f * t)
-  val darkLift = 0.165f * adaptive * (1f - smooth)
-  fun map(v: Float, tv: Float): Float {
-    val mapped = (lOut + (v * lScale - lOut) * satBoost).coerceIn(0f, 1f)
-    return (mapped * (1f - tint.alpha) + tv * tint.alpha + darkLift).coerceIn(0f, 1f)
-  }
-  return Color(map(backdrop.red, tint.red), map(backdrop.green, tint.green), map(backdrop.blue, tint.blue))
-}
-
-/**
- * Liquid glass, calibrated to iOS 26/27: the page under the surface is blurred,
- * bent along a tight optical bevel at the rim, and tone-mapped adaptively so
- * dark glass lifts gently over pure black while keeping bright artwork deep
- * rather than washed out. [shape] must be a [CornerBasedShape], because the
- * lens shader only knows rounded rectangles. With [exported], the tone-mapped
- * glass (without its rim or shadow) is also recorded there, so a lens above it
- * (the tab bar's selection pill) bends the glass itself rather than the page.
+ * Liquid glass, as iOS 26 draws it: the page under the surface is saturated,
+ * blurred and bent at the rim like a lens, under a [tint] veil, with a light
+ * rim and a soft shadow. [shape] must be a [CornerBasedShape], because the
+ * lens shader only knows rounded rectangles. With [exported], the glass it
+ * draws (without its rim or shadow) is also recorded there, so a lens above
+ * it (the tab bar's selection pill) can bend the glass, not the page.
  * Pass [shadow] false for a surface that draws its own (the menus), and a
- * larger [blurRadius] where text sits on the glass (the menus again), so the
- * shapes behind it do not read through.
+ * larger [blurRadius] where text sits on the glass (the menus again), so
+ * the shapes behind it do not read through.
  *
  * Only call it where [liquidGlassAvailable] is true.
  */
@@ -164,48 +116,32 @@ fun Modifier.liquidGlass(
   exported: LayerBackdrop? = null,
   shadow: Boolean = true,
   blurRadius: Dp = BlurRadiusDp.dp,
-  adaptive: Float = 1f,
 ): Modifier {
-  val isDark = NavigatorTheme.palette.isDark
-  val darkSurface = isDark || (tint.luminance() < 0.25f && tint.alpha >= 0.4f)
   val density = LocalDensity.current
   val blurPx = with(density) { blurRadius.toPx() } * ResolutionScale
-  val maxLensHeightPx = with(density) { LensHeightDp.dp.toPx() } * ResolutionScale
-  val maxLensAmountPx = with(density) { LensAmountDp.dp.toPx() } * ResolutionScale
-  val outerContour = if (darkSurface) Color.Black.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.08f)
+  val lensHeightPx = with(density) { LensHeightDp.dp.toPx() } * ResolutionScale
+  val lensAmountPx = with(density) { LensAmountDp.dp.toPx() } * ResolutionScale
   return drawBackdrop(
     backdrop = backdrop,
     shape = { shape },
     effects = {
+      colorControls(saturation = Saturation)
       blur(blurPx)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val minDim = size.minDimension.coerceAtLeast(1f)
-        val band = minOf(maxLensHeightPx, minDim * 0.26f)
-        val amount = minOf(maxLensAmountPx, minDim * 0.28f)
         lens(
-          refractionHeight = band,
-          refractionAmount = amount,
+          refractionHeight = lensHeightPx,
+          refractionAmount = lensAmountPx,
           depthEffect = true,
           chromaticAberration = true,
-          dispersionStrength = 0.65f,
-        )
-        liquidGlassTone(
-          tint = tint,
-          isDark = darkSurface,
-          adaptive = adaptive,
         )
       }
     },
-    highlight = { if (darkSurface) DarkGlassHighlight else LightGlassHighlight },
-    shadow = { if (shadow) (if (darkSurface) DarkGlassShadow else LightGlassShadow) else null },
-    onDrawSurface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      null
-    } else {
-      { drawRect(color = tint, size = size) }
-    },
+    highlight = { Highlight.Default },
+    shadow = { if (shadow) Shadow.Default else null },
+    onDrawSurface = { drawRect(color = tint, size = size) },
     exportedBackdrop = exported,
     backdropScale = ResolutionScale,
-  ).border(0.5.dp, outerContour, shape)
+  )
 }
 
 /**
@@ -215,7 +151,7 @@ fun Modifier.liquidGlass(
  * reads as glass, and it costs a stroke, not a page recording.
  */
 fun Modifier.liquidGlassRim(shape: CornerBasedShape, alpha: Float = 1f): Modifier {
-  val highlight = if (alpha >= 1f) DarkGlassHighlight else DarkGlassHighlight.copy(alpha = alpha)
+  val highlight = if (alpha >= 1f) Highlight.Default else Highlight(alpha = alpha)
   return then(HighlightElement(shapeProvider = ShapeProvider { shape }, highlight = { highlight }))
 }
 

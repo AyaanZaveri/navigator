@@ -91,9 +91,9 @@ private object TabIconPaths {
     lineTo(14.2f, 20.2f)
   }
 
-  // Filled house silhouette with roof overhang and transparent doorway cutout.
+  // Filled house silhouette with roof overhang and a clean open bottom doorway
+  // carved directly into the single outer contour (no EvenOdd overlap seam).
   val homeFilled: Path = Path().apply {
-    fillType = PathFillType.EvenOdd
     moveTo(12f, 3.1f)
     lineTo(21.1f, 10.55f)
     quadraticTo(21.65f, 11.0f, 21.3f, 11.65f)
@@ -101,6 +101,12 @@ private object TabIconPaths {
     lineTo(19.2f, 11.1f)
     lineTo(19.2f, 18.5f)
     quadraticTo(19.2f, 20.5f, 17.2f, 20.5f)
+    lineTo(14.3f, 20.5f)
+    lineTo(14.3f, 14.7f)
+    quadraticTo(14.3f, 13.35f, 12.95f, 13.35f)
+    lineTo(11.05f, 13.35f)
+    quadraticTo(9.7f, 13.35f, 9.7f, 14.7f)
+    lineTo(9.7f, 20.5f)
     lineTo(6.8f, 20.5f)
     quadraticTo(4.8f, 20.5f, 4.8f, 18.5f)
     lineTo(4.8f, 11.1f)
@@ -108,17 +114,6 @@ private object TabIconPaths {
     quadraticTo(3.05f, 12.2f, 2.7f, 11.65f)
     quadraticTo(2.35f, 11.0f, 2.9f, 10.55f)
     close()
-    // Doorway cutout (extends slightly past bottom so bottom edge stays open).
-    addRoundRect(
-      RoundRect(
-        left = 9.75f,
-        top = 13.35f,
-        right = 14.25f,
-        bottom = 20.9f,
-        topLeftCornerRadius = CornerRadius(1.35f, 1.35f),
-        topRightCornerRadius = CornerRadius(1.35f, 1.35f),
-      ),
-    )
   }
 
   // Play triangle inside Live TV, optically shifted +0.45 right toward its tip.

@@ -44,7 +44,6 @@ import app.navigator.ui.components.backdrop.backdrops.LayerBackdrop
 import app.navigator.ui.components.backdrop.drawBackdrop
 import app.navigator.ui.components.backdrop.effects.lens
 import app.navigator.ui.components.backdrop.highlight.Highlight
-import app.navigator.ui.components.backdrop.highlight.HighlightStyle
 import app.navigator.ui.components.backdrop.shadow.InnerShadow
 import app.navigator.ui.components.backdrop.shadow.Shadow
 import kotlinx.coroutines.CoroutineScope
@@ -547,25 +546,13 @@ internal fun FlatSelectionPill(
     val r = size.minDimension / 2f
     val corner = CornerRadius(r, r)
     if (glass && isDark) {
-      // Soft frameless capsule (matching iOS 26/27 resting selection pill): lifts
-      // charcoal glass over black without adding milky haze over vivid posters.
       drawRoundRect(
-        color = Color.Black.copy(alpha = 0.10f),
-        cornerRadius = corner,
-      )
-      drawRoundRect(
-        brush = Brush.verticalGradient(
-          0f to Color.White.copy(alpha = 0.13f),
-          1f to Color.White.copy(alpha = 0.09f),
-        ),
+        color = color,
         cornerRadius = corner,
       )
     } else if (glass) {
       drawRoundRect(
-        brush = Brush.verticalGradient(
-          0f to Color.Black.copy(alpha = 0.09f),
-          1f to Color.Black.copy(alpha = 0.06f),
-        ),
+        color = color,
         cornerRadius = corner,
       )
     } else {
@@ -614,7 +601,6 @@ internal fun GlassSelectionPill(
             refractionHeight = LENS_HEIGHT.toPx() * motion.glassPresence,
             refractionAmount = LENS_AMOUNT.toPx() * motion.material,
             chromaticAberration = true,
-            dispersionStrength = 1.15f,
           )
         }
       },
@@ -655,11 +641,7 @@ private fun rimOf(presence: Float): Float = ((presence - 0.45f) / 0.55f).coerceI
 private val LENS_HEIGHT = 11.dp
 private val LENS_AMOUNT = 15.dp
 
-private val PILL_HIGHLIGHT = Highlight(
-  width = 0.9.dp,
-  blurRadius = 0.3.dp,
-  style = HighlightStyle.Default(color = Color.White.copy(alpha = 0.55f), falloff = 1.45f),
-)
+private val PILL_HIGHLIGHT = Highlight.Default
 
 private val PILL_SHADOW = Shadow(
   radius = 14.dp,
@@ -701,12 +683,7 @@ private class SelectionPillBackdrop(
     if (restShare > 0.005f) {
       val topLeft = Offset(-size.width, -size.height)
       val bigSize = Size(size.width * 3f, size.height * 3f)
-      if (isDark) {
-        drawRect(Color.Black.copy(alpha = 0.14f * restShare), topLeft = topLeft, size = bigSize)
-        drawRect(Color.White.copy(alpha = 0.11f * restShare), topLeft = topLeft, size = bigSize)
-      } else {
-        drawRect(fillColor.copy(alpha = fillColor.alpha * restShare), topLeft = topLeft, size = bigSize)
-      }
+      drawRect(fillColor.copy(alpha = fillColor.alpha * restShare), topLeft = topLeft, size = bigSize)
     }
     val zoom = magnification()
     if (zoom > 1.001f) {

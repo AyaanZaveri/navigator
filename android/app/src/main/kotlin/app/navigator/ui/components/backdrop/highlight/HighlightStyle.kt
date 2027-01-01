@@ -53,10 +53,10 @@ interface HighlightStyle {
 
     @Immutable
     data class Default(
-        override val color: Color = Color.White.copy(alpha = 0.36f),
+        override val color: Color = Color.White.copy(alpha = 0.5f),
         override val blendMode: BlendMode = BlendMode.Plus,
         val angle: Float = 45f,
-        @param:FloatRange(from = 0.0) val falloff: Float = 1.6f
+        @param:FloatRange(from = 0.0) val falloff: Float = 1f
     ) : HighlightStyle {
 
         override fun DrawScope.createShader(

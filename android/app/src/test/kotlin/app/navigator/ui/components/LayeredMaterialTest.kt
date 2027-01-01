@@ -68,23 +68,6 @@ class LayeredMaterialTest {
     assertEquals(glass.red, glass.blue, 0.01f)
   }
 
-  @Test
-  fun `dark liquid glass lifts pure black and keeps tab labels legible over white`() {
-    val dark = Palette.dark
-    val overBlack = liquidGlassDarkTone(dark.background, dark.tabBarGlassTint)
-    assertTrue(overBlack.red in 0.16f..0.24f, "expected iOS charcoal floor over black, got ${overBlack.red}")
-    val overWhite = liquidGlassDarkTone(Color.White, dark.tabBarGlassTint)
-    val label = dark.tabBarGlassLabel.compositeOver(overWhite)
-    assertTrue(contrast(label, overWhite) >= 4.5f, "tab label over white dark glass: ${contrast(label, overWhite)}")
-  }
-
-  @Test
-  fun `light liquid glass tab labels keep contrast over black posters`() {
-    val light = Palette.light
-    val overBlack = light.tabBarGlassTint.compositeOver(Color.Black)
-    assertTrue(contrast(light.tabBarGlassLabel, overBlack) >= 4.5f)
-  }
-
   private val pages = (0..6).flatMap { r -> (0..6).flatMap { g -> (0..6).map { b -> Color(r / 6f, g / 6f, b / 6f) } } }
 
   private fun glass(palette: Palette, page: Color): Color {

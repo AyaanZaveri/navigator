@@ -144,8 +144,8 @@ data class Palette(
       tabBarBorder = Color.Black.copy(alpha = 0.08f),
       tabBarIndicator = Color.Black.copy(alpha = 0.08f),
       // 72% white and crisp dark ink labels keep 4.5:1 even over a black poster.
-      tabBarGlassTint = Color(0xB8FAFAFA),
-      tabBarGlassLabel = Color(0xFF2C2C2E),
+      tabBarGlassTint = Color(0xB3FAFAFA),
+      tabBarGlassLabel = Color(0xFF404040),
     )
 
     val dark: Palette = Palette(
@@ -192,10 +192,8 @@ data class Palette(
       tabBarTint = Color(0xA6161616),
       tabBarSolid = Color(0xF2171717),
       tabBarBorder = Color.White.copy(alpha = 0.14f),
-      tabBarIndicator = Color.White.copy(alpha = 0.13f),
-      // Adaptive dark glass veil: pure black lifts to iOS's charcoal floor while bright posters stay rich.
-      tabBarGlassTint = Color(0x52121212),
-      // iOS 26/27 dark glass uses crisp near-white labels and icons for unselected tabs too.
+      tabBarIndicator = Color.White.copy(alpha = 0.14f),
+      tabBarGlassTint = Color(0x66121212),
       tabBarGlassLabel = Color(0xEBFFFFFF),
     )
   }
