@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.Dp
 import app.navigator.core.EpisodeGlass
 import app.navigator.core.runCatchingCancellable
 import app.navigator.ui.components.ImagePipeline
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -36,10 +38,9 @@ class EpisodeGlassMaterial(val image: ImageBitmap, val veil: EpisodeGlass.Veil)
 
 /**
  * Rendered glass by still and card size. Concurrent requests share work.
- * Swift uses Core Image; the masks here are vertical gradients, so the
- * passes blend whole rows of a software bitmap, and the blur is the shared
- * three-pass box blur ([ImagePipeline.boxBlur]). All calls run on the main
- * thread; rendering runs on [Dispatchers.Default].
+ * Swift uses Core Image; [EpisodeGlassRenderer] blurs plain pixels here with
+ * the shared three-pass box blur ([ImagePipeline.boxBlur]). All calls run on
+ * the main thread; rendering runs on [Dispatchers.Default].
  */
 object EpisodeGlassCache {
   /**
@@ -122,64 +123,14 @@ object EpisodeGlassCache {
     val stillPixels = IntArray(width * stillHeight)
     still.getPixels(stillPixels, 0, width, 0, 0, width, stillHeight)
 
-    // repeating the still's last row down the card, as clamping to extent does.
-    var composite = IntArray(width * height)
-    System.arraycopy(stillPixels, 0, composite, 0, stillPixels.size)
-    val lastRow = (stillHeight - 1) * width
-    for (y in stillHeight until height) System.arraycopy(stillPixels, lastRow, composite, y * width, width)
-
+    val composite = EpisodeGlassRenderer.composite(stillPixels, width = width, stillHeight = stillHeight, height = height)
     val imageEnd = stillHeight.toDouble() / height
-    for (layer in EpisodeGlass.layers) {
-      val blurred = composite.copyOf()
-      ImagePipeline.boxBlur(blurred, width, height, (layer.sigma * width / EpisodeGlass.referenceWidth).toFloat())
-      saturate(blurred, layer.saturation)
-      val start = EpisodeGlass.position(layer.start, imageEnd = imageEnd)
-      val end = EpisodeGlass.position(layer.end, imageEnd = imageEnd)
-      // clear above start, opaque below end, linear between.
-      val next = composite.copyOf()
-      for (y in 0 until height) {
-        val position = (y + 0.5) / height
-        val mask = ((position - start) / max(1e-6, end - start)).coerceIn(0.0, 1.0)
-        if (mask <= 0.0) continue
-        val row = y * width
-        if (mask >= 1.0) {
-          System.arraycopy(blurred, row, next, row, width)
-        } else {
-          for (x in row until row + width) next[x] = mix(composite[x], blurred[x], mask)
-        }
-      }
-      composite = next
-    }
-
     val output = Bitmap.createBitmap(composite, width, height, Bitmap.Config.ARGB_8888)
     val rows = brightnessRows(still)
     val start = contentStart.coerceIn(0.12, 0.70)
     val stillStart = min(1.0, start / max(0.12, imageEnd))
     val veil = EpisodeGlass.veil(lowerPeak = EpisodeGlass.lowerPeak(rows = rows, contentStart = stillStart))
     return EpisodeGlassMaterial(output.asImageBitmap(), veil)
-  }
-
-  /** Core Image's `CIColorControls` saturation, with its luma weights. */
-  private fun saturate(pixels: IntArray, saturation: Double) {
-    if (saturation == 1.0) return
-    for (i in pixels.indices) {
-      val c = pixels[i]
-      val r = c shr 16 and 0xFF
-      val g = c shr 8 and 0xFF
-      val b = c and 0xFF
-      val luma = 0.2125 * r + 0.7154 * g + 0.0721 * b
-      fun channel(v: Int): Int = (luma + (v - luma) * saturation).roundToInt().coerceIn(0, 255)
-      pixels[i] = (c and 0xFF000000.toInt()) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
-    }
-  }
-
-  private fun mix(a: Int, b: Int, t: Double): Int {
-    fun lerp(shift: Int): Int {
-      val x = a shr shift and 0xFF
-      val y = b shr shift and 0xFF
-      return (x + (y - x) * t).roundToInt().coerceIn(0, 255) shl shift
-    }
-    return lerp(24) or lerp(16) or lerp(8) or lerp(0)
   }
 
   /** Sixteen averaged RGB rows of the still, top to bottom, each channel from 0 to 1. */
@@ -198,6 +149,156 @@ object EpisodeGlassCache {
       sums.map { it / 8 / 255 }
     }
   }
+}
+
+/**
+ * The six blur passes on plain pixels. Core Image runs them on the GPU in a
+ * few milliseconds; on the CPU they were most of a card's wait, so each pass
+ * here does only the work that shows:
+ *
+ * - A pass changes nothing above its mask, so it reads and writes only the
+ *   rows from there down.
+ * - A wide blur has no fine detail, so it runs on a copy 2 to 16 times
+ *   smaller and is scaled back up smoothly.
+ */
+internal object EpisodeGlassRenderer {
+  /** The still's pixels, its last row repeated down the card, then the passes. */
+  fun composite(still: IntArray, width: Int, stillHeight: Int, height: Int): IntArray {
+    // repeating the still's last row down the card, as clamping to extent does.
+    val composite = IntArray(width * height)
+    System.arraycopy(still, 0, composite, 0, width * stillHeight)
+    val lastRow = (stillHeight - 1) * width
+    for (y in stillHeight until height) System.arraycopy(still, lastRow, composite, y * width, width)
+    val imageEnd = stillHeight.toDouble() / height
+    for (layer in EpisodeGlass.layers) {
+      blend(
+        composite,
+        width = width,
+        height = height,
+        sigma = layer.sigma * width / EpisodeGlass.referenceWidth,
+        saturation = layer.saturation,
+        start = EpisodeGlass.position(layer.start, imageEnd = imageEnd) * height,
+        end = EpisodeGlass.position(layer.end, imageEnd = imageEnd) * height,
+      )
+    }
+    return composite
+  }
+
+  /** How many times smaller a blur of [sigma] pixels runs. The small blur keeps at least 4 pixels of sigma, so it stays smooth. */
+  fun shrink(sigma: Double): Int {
+    var factor = 1
+    while (factor < 16 && sigma / (factor * 2) >= 4) factor *= 2
+    return factor
+  }
+
+  /** Blurs [pixels] and draws the result over them: clear above row [start], opaque below row [end], linear between. */
+  private fun blend(pixels: IntArray, width: Int, height: Int, sigma: Double, saturation: Double, start: Double, end: Double) {
+    val firstRow = floor(start - 0.5).toInt().coerceIn(0, height)
+    if (firstRow >= height) return
+    val factor = shrink(sigma)
+    // the blur reaches three sigma above the first row it draws.
+    val top = max(0, firstRow - ceil(sigma * 3).toInt())
+    val smallWidth = (width + factor - 1) / factor
+    val smallHeight = (height - top + factor - 1) / factor
+    val small = shrunk(pixels, width, height, top, factor, smallWidth, smallHeight)
+    ImagePipeline.boxBlur(small, smallWidth, smallHeight, (sigma / factor).toFloat())
+    saturate(small, saturation)
+
+    val upper = IntArray(width * 3)
+    val lower = IntArray(width * 3)
+    var upperRow = -1
+    for (y in firstRow until height) {
+      val mask = ((y + 0.5 - start) / max(1e-6, end - start)).coerceIn(0.0, 1.0)
+      if (mask <= 0.0) continue
+      // the pixel's center in the small copy's rows.
+      val position = ((y - top + 0.5) / factor - 0.5).coerceIn(0.0, smallHeight - 1.0)
+      val row = position.toInt()
+      if (row != upperRow) {
+        widen(small, smallWidth, row, factor, upper, width)
+        widen(small, smallWidth, min(row + 1, smallHeight - 1), factor, lower, width)
+        upperRow = row
+      }
+      val down = ((position - row) * ONE).roundToInt()
+      val weight = (mask * ONE).roundToInt()
+      val offset = y * width
+      for (x in 0 until width) {
+        val at = x * 3
+        val old = pixels[offset + x]
+        val r = channel(old shr 16 and 0xFF, upper[at], lower[at], down, weight)
+        val g = channel(old shr 8 and 0xFF, upper[at + 1], lower[at + 1], down, weight)
+        val b = channel(old and 0xFF, upper[at + 2], lower[at + 2], down, weight)
+        pixels[offset + x] = OPAQUE or (r shl 16) or (g shl 8) or b
+      }
+    }
+  }
+
+  /** One channel: the blur between two widened rows, then mixed over [old] by [weight]. Rows carry 8 bits of fraction. */
+  private fun channel(old: Int, upper: Int, lower: Int, down: Int, weight: Int): Int {
+    val blurred = upper + ((lower - upper) * down shr 8)
+    val base = old shl 8
+    return base + ((blurred - base) * weight shr 8) + 128 shr 8
+  }
+
+  /** The rows of [pixels] from [top] down, averaged in blocks of [factor]. */
+  private fun shrunk(pixels: IntArray, width: Int, height: Int, top: Int, factor: Int, smallWidth: Int, smallHeight: Int): IntArray {
+    if (factor == 1) return pixels.copyOfRange(top * width, height * width)
+    val small = IntArray(smallWidth * smallHeight)
+    for (sy in 0 until smallHeight) {
+      val y0 = top + sy * factor
+      val y1 = min(y0 + factor, height)
+      for (sx in 0 until smallWidth) {
+        val x0 = sx * factor
+        val x1 = min(x0 + factor, width)
+        var r = 0
+        var g = 0
+        var b = 0
+        for (y in y0 until y1) {
+          for (i in y * width + x0 until y * width + x1) {
+            val c = pixels[i]
+            r += c shr 16 and 0xFF
+            g += c shr 8 and 0xFF
+            b += c and 0xFF
+          }
+        }
+        val count = (y1 - y0) * (x1 - x0)
+        val half = count / 2
+        small[sy * smallWidth + sx] = OPAQUE or ((r + half) / count shl 16) or ((g + half) / count shl 8) or ((b + half) / count)
+      }
+    }
+    return small
+  }
+
+  /** Row [row] of the small copy at the full [width], three channels per pixel with 8 bits of fraction. */
+  private fun widen(small: IntArray, smallWidth: Int, row: Int, factor: Int, into: IntArray, width: Int) {
+    val offset = row * smallWidth
+    for (x in 0 until width) {
+      val position = ((x + 0.5f) / factor - 0.5f).coerceIn(0f, smallWidth - 1f)
+      val left = position.toInt()
+      val across = ((position - left) * ONE).roundToInt()
+      val a = small[offset + left]
+      val b = small[offset + min(left + 1, smallWidth - 1)]
+      into[x * 3] = (a shr 16 and 0xFF) * (ONE - across) + (b shr 16 and 0xFF) * across
+      into[x * 3 + 1] = (a shr 8 and 0xFF) * (ONE - across) + (b shr 8 and 0xFF) * across
+      into[x * 3 + 2] = (a and 0xFF) * (ONE - across) + (b and 0xFF) * across
+    }
+  }
+
+  /** Core Image's `CIColorControls` saturation, with its luma weights. */
+  private fun saturate(pixels: IntArray, saturation: Double) {
+    if (saturation == 1.0) return
+    for (i in pixels.indices) {
+      val c = pixels[i]
+      val r = c shr 16 and 0xFF
+      val g = c shr 8 and 0xFF
+      val b = c and 0xFF
+      val luma = 0.2125 * r + 0.7154 * g + 0.0721 * b
+      fun channel(v: Int): Int = (luma + (v - luma) * saturation).roundToInt().coerceIn(0, 255)
+      pixels[i] = (c and OPAQUE) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
+    }
+  }
+
+  private const val ONE = 256
+  private const val OPAQUE = 0xFF shl 24
 }
 
 /**

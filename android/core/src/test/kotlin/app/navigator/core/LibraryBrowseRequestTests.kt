@@ -444,9 +444,13 @@ class LibraryBrowseRequestTests {
 
   @Test
   fun `a letter index asks for the touched letter first`() = runTest {
+    // no answer before the first three are in: a fast one lets a later request pass a slow thread on a busy machine.
+    val leaders = CountDownLatch(3)
     val http = StubHttp { request ->
       if (request.path != "/Items") return@StubHttp null
       val bound = request.query("nameLessThan")
+      if (bound == null || bound == "m" || bound == "n") leaders.countDown()
+      leaders.await(5, TimeUnit.SECONDS)
       val count = if (bound == null) 100 else ((bound[0] - 'a') * 10).coerceAtMost(100)
       StubResponse(200, """{"TotalRecordCount":$count,"Items":[],"StartIndex":0}""")
     }

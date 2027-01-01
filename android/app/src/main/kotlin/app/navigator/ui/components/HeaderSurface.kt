@@ -39,9 +39,7 @@ enum class HeaderEdge {
   /**
    * iOS `.hard`, the title and stream pages: an even blur and dim over the
    * whole header (status bar, controls and the padding under them), then a
-   * clean edge with a hairline. It fades in over 200ms once progress is
-   * full (the large title has slid under the header), not with the scroll
-   * offset.
+   * clean edge with a hairline.
    */
   hard,
 
@@ -84,6 +82,10 @@ internal enum class HeaderFrost(val radius: Dp, val controlsAlpha: Float) {
  * at all, so a header over the top of the artwork costs no GPU time. Once
  * the surface is mostly shown, the part above [fade] takes taps, so taps
  * meant for the header do not reach the content scrolled under it.
+ *
+ * [overArtwork] is for a page whose artwork sits under the header at rest
+ * (title and stream pages). There the hard edge waits for full progress,
+ * then fades in over up to 200ms. Everywhere else it follows the scroll.
  */
 @Composable
 fun HeaderSurface(
@@ -93,26 +95,37 @@ fun HeaderSurface(
   fade: Dp = 24.dp,
   target: BlurTarget? = null,
   edge: HeaderEdge = HeaderEdge.hard,
+  overArtwork: Boolean = false,
 ) {
   val current by rememberUpdatedState(progress)
   val frosted = target != null && blurAvailable
   val frost = HeaderFrost.of(NavigatorTheme.palette.isDark, edge)
   val hard = frosted && frost != HeaderFrost.lightPinned
-  // the hard edge switches on whole, so it waits for full progress: the large title has slid
-  // under the header and the compact one is coming in. earlier it showed an empty, blurred band
-  // over the artwork. the solid and soft paths fade in from the first scroll, as before.
-  val shown by remember(hard) { derivedStateOf { if (hard) current() >= 0.999f else current() > 0.001f } }
+  // over artwork the hard edge switches on whole, so it waits for full progress: the large title has
+  // slid under the header and the compact one is coming in. earlier it showed an empty, blurred band
+  // over the artwork. other pages have nothing under the header at rest, so there it follows the
+  // scroll: a timed fade let a fast fling carry sharp rows under the title before the blur was whole.
+  val timed = hard && overArtwork
+  val started by remember { derivedStateOf { current() > 0.001f } }
+  val shown by remember(timed) { derivedStateOf { if (timed) current() >= 0.999f else current() > 0.001f } }
   val blocking by remember { derivedStateOf { current() > 0.5f } }
   // ios animates its edge effect in and out over 0.2s once content reaches the header.
   val reveal = remember { Animatable(if (shown) 1f else 0f) }
-  LaunchedEffect(shown, hard) {
-    if (hard) reveal.animateTo(if (shown) 1f else 0f, Motion.systemEaseOut(200)) else reveal.snapTo(if (shown) 1f else 0f)
+  val startedAt = remember { longArrayOf(0L) }
+  LaunchedEffect(started) { if (started) startedAt[0] = System.nanoTime() }
+  LaunchedEffect(shown, timed) {
+    // no slower than the scroll that brought it: in a fling the buttons and text are under it at once.
+    val scrolled = ((System.nanoTime() - startedAt[0]) / 1_000_000).coerceIn(0L, 200L).toInt()
+    when {
+      !timed || (shown && scrolled < 48) -> reveal.snapTo(if (shown) 1f else 0f)
+      else -> reveal.animateTo(if (shown) 1f else 0f, Motion.systemEaseOut(if (shown) scrolled else 200))
+    }
   }
-  if (!shown && !(hard && reveal.value > 0f)) return
+  if (!shown && !(timed && reveal.value > 0f)) return
   val separator = NavigatorTheme.palette.border
   BoxWithConstraints(
     modifier
-      .graphicsLayer { alpha = if (hard) reveal.value else current().coerceIn(0f, 1f) }
+      .graphicsLayer { alpha = if (timed) reveal.value else current().coerceIn(0f, 1f) }
       .clearAndSetSemantics { },
   ) {
     val height = maxHeight

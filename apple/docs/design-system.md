@@ -487,8 +487,8 @@ Live TV is a fourth tab after Library, shown only when the server has a live TV
 library (`LiveTVModel.isAvailable`). It is not a chip in Library: a viewer
 finds a title by name and a channel by the clock. A server without live TV
 keeps the three tabs. The answer is saved per account, so the bar does not
-change shape at launch. The Home hero never features a program. Home shows
-the viewer's favorite channels in one rail after Continue Watching.
+change shape at launch. Home has no channels: the hero never features a
+program, and favorites are one tap away in this tab.
 
 In the guide a logo and its programs are one strip: 3:2 tiles as in the
 player, no gap between a tile and its programs, and 4 points between programs

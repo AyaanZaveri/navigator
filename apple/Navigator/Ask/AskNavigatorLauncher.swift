@@ -13,6 +13,15 @@ extension EnvironmentValues {
 /// account pill the tab roots show (Ask and the profile picture, or the
 /// picture alone), so the account is one tap away from a title too.
 struct TitleAccountControl: View {
+    /// How wide it draws, so the compact title keeps clear of it.
+    static func width(asks: Bool) -> CGFloat {
+        #if os(iOS)
+        AccountPill.width(asks: asks)
+        #else
+        AccountButton.size
+        #endif
+    }
+
     var body: some View {
         #if os(iOS)
         AccountPill()

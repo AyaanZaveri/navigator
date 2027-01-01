@@ -111,6 +111,7 @@ import app.navigator.ui.live.LiveLogoTiles
 import app.navigator.ui.live.rememberLiveChannelLogo
 import app.navigator.ui.live.rememberLiveTime
 import app.navigator.ui.components.RefreshGlyph
+import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.player.components.LocalPlayerBackdrop
 import app.navigator.ui.player.components.PlayerAdjustKind
 import app.navigator.ui.player.components.PlayerBackdropCopier
@@ -651,7 +652,7 @@ private fun LiveIdentity(
           } else {
             stringResource(R.string.live_player_connecting_spoken)
           },
-          announces = quality == null,
+          connecting = quality == null,
           joins = namesProgram,
           modifier = Modifier.alignByBaseline(),
         )
@@ -706,35 +707,43 @@ private fun LiveTitle(words: LiveTitleWords, style: TextStyle, maxLines: Int, mo
  * The end of the line over the title: the picture's size and frame rate, or
  * that a slow channel is still coming. Until there is a [text], a space holds
  * the line's height, so the tile does not move. [joins] is true after a
- * channel's name, and [announces] when TalkBack should say it by itself.
+ * channel's name. [connecting] text shimmers, and TalkBack says it by itself.
  */
 @Composable
-private fun LiveStatusText(text: String?, spoken: String, announces: Boolean, joins: Boolean, modifier: Modifier = Modifier) {
+private fun LiveStatusText(text: String?, spoken: String, connecting: Boolean, joins: Boolean, modifier: Modifier = Modifier) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val shown by animateFloatAsState(
     if (text != null) 1f else 0f,
     if (reduceMotion) snap() else PlayerMotion.ease(PlayerMotion.secondaryIn),
     label = "live status",
   )
-  Text(
-    when {
-      text == null -> " "
-      joins -> " · $text"
-      else -> text
-    },
+  Row(
     modifier
       .graphicsLayer { alpha = shown }
       .clearAndSetSemantics {
         if (text != null) contentDescription = spoken
-        if (announces) liveRegion = LiveRegionMode.Polite
+        if (connecting) liveRegion = LiveRegionMode.Polite
       }
       .testTag("live-player-quality"),
-    style = PlayerType.metadata,
-    color = PlayerColors.metadata,
-    // a long channel name gets shorter, this never does.
-    maxLines = 1,
-    softWrap = false,
-  )
+  ) {
+    // a long channel name gets shorter, these never do.
+    if (joins && text != null) Text(" · ", style = PlayerType.metadata, color = PlayerColors.metadata, maxLines = 1, softWrap = false)
+    if (text != null && connecting) {
+      // the glint says that it is still trying. the words alone looked stuck.
+      ShimmerText(
+        text,
+        style = PlayerType.metadata,
+        color = Color.White.copy(alpha = 0.58f),
+        highlight = Color.White,
+        maxLines = 1,
+        softWrap = false,
+        // the row says it.
+        announcePolite = false,
+      )
+    } else {
+      Text(text ?: " ", style = PlayerType.metadata, color = PlayerColors.metadata, maxLines = 1, softWrap = false)
+    }
+  }
 }
 
 private val IDENTITY_GAP = 3.dp

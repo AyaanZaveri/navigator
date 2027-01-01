@@ -131,8 +131,8 @@ The native Jellyfin app for iPhone and iPad is in beta. The Android app is in de
 <p>
   <a href="https://altstore.io/source/raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json?app=app.navigator.apple.prototype"><img src="docs/media/badges/altstore.svg" height="48" alt="Add to AltStore"></a>&nbsp;
   <a href="https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://raw.githubusercontent.com/AyaanZaveri/navigator/main/apple/altstore/source.json"><img src="docs/media/badges/sidestore.svg" height="48" alt="Add to SideStore"></a>&nbsp;
-  <a href="https://intradeus.github.io/http-protocol-redirector?r=livecontainer://install?url=https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-iOS-0.4.0-unsigned.ipa"><img src="docs/media/badges/livecontainer.svg" height="48" alt="Install in LiveContainer"></a>&nbsp;
-  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-iOS-0.4.0-unsigned.ipa"><img src="docs/media/badges/ipa.svg" height="48" alt="Download .ipa"></a>
+  <a href="https://intradeus.github.io/http-protocol-redirector?r=livecontainer://install?url=https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.0/Navigator-iOS-0.5.0-unsigned.ipa"><img src="docs/media/badges/livecontainer.svg" height="48" alt="Install in LiveContainer"></a>&nbsp;
+  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.0/Navigator-iOS-0.5.0-unsigned.ipa"><img src="docs/media/badges/ipa.svg" height="48" alt="Download .ipa"></a>
 </p>
 
 The beta needs iOS or iPadOS 18 or later. Add the source to AltStore or SideStore to get updates. You can also install the IPA in LiveContainer or with Sideloadly, but these do not update the app. The app is not on the App Store or TestFlight yet.
@@ -147,7 +147,7 @@ On iOS and iPadOS 26 or later, Ask Navigator runs on your device when Apple Inte
 
 <p>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.navigator.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAyaanZaveri%2Fnavigator%22%2C%22author%22%3A%22AyaanZaveri%22%2C%22name%22%3A%22Navigator%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5ENavigator-Android-%5B0-9.%5D%2B%5B.%5Dapk%24%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5B0-9%5D%2B%28%5B.%5D%5B0-9%5D%2B%29%2B%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%220%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%7D%22%7D"><img src="docs/media/badges/obtainium.svg" height="48" alt="Add to Obtainium"></a>&nbsp;
-  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.4.0/Navigator-Android-0.4.0.apk"><img src="docs/media/badges/apk.svg" height="48" alt="Download .apk"></a>
+  <a href="https://github.com/AyaanZaveri/navigator/releases/download/mobile-v0.5.0/Navigator-Android-0.5.0.apk"><img src="docs/media/badges/apk.svg" height="48" alt="Download .apk"></a>
 </p>
 
 [Obtainium](https://github.com/ImranR98/Obtainium) is a free app that installs Navigator from this page and tells you about new versions. Install Obtainium first, then tap the button on your phone.

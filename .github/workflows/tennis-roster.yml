@@ -1,0 +1,24 @@
+name: Tennis roster
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: tennis-roster
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.repository == 'AyaanZaveri/navigator' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Refresh public player countries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-tennis-roster.sh --actions

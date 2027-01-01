@@ -85,10 +85,14 @@ struct EpisodeRail: View {
                 }
             }
         }
-        // the next season's stills reach the disk only. its cards decode them when it is picked.
+        // the next season's stills reach the disk. its cards decode them when it is picked.
+        // the first of them get their glass too, so the season opens with it.
         .task(id: nextStills) {
             guard !NetworkConditions.shared.isConstrained else { return }
             await CardArtWarmer.warm(images: nextStills, memory: 0)
+            guard !Task.isCancelled else { return }
+            await Self.warmGlass(Array(nextStills.prefix(layout.visibleCards(availableWidth: metrics.width))), focus: 0,
+                                 layout: layout, scale: displayScale)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("episode-carousel")
@@ -160,15 +164,46 @@ struct EpisodeRail: View {
     private func stills(_ episodes: [SeriesEpisode], layout: EpisodeCardLayout) -> [URL?] {
         episodes.map { episode in
             EpisodeCard.stillSources(episode: episode, catalog: model.catalogEpisode(episode), fallback: fallback,
-                                     layout: layout, app: app, scale: displayScale).first
+                                     layout: layout, service: app.service, scale: displayScale).first
         }
+    }
+
+    /// The show's own picture, for an episode without a still.
+    static func fallbackStill(_ model: TitleModel, service: JellyfinService?, scale: CGFloat) -> URL? {
+        service?.artworkURL(model.item.backdrop, points: 272, scale: scale)
+    }
+
+    /// Gets the cards a show's page opens with ready before it opens: their
+    /// stills on the disk, and with `renders` their glass in memory too. It
+    /// needs the page's saved first load (`TitleModel.warm`), and does
+    /// nothing without one.
+    static func warmOpening(_ item: MediaItem, service: JellyfinService, revision: Int, scale: CGFloat, renders: Bool) async {
+        guard item.kind == .series, TitleModel.isSaved(id: item.id, revision: revision),
+              let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+        let width = window.bounds.width - window.safeAreaInsets.left - window.safeAreaInsets.right
+        let size = DynamicTypeSize(window.traitCollection.preferredContentSizeCategory) ?? .large
+        let layout = EpisodeCardLayout(availableWidth: width, fontScale: TypeRole.body.fontScale(at: size))
+        let model = TitleModel(summary: item)
+        let fallback = fallbackStill(model, service: service, scale: scale)
+        let stills = model.seasonEpisodes.prefix(layout.visibleCards(availableWidth: width)).compactMap {
+            EpisodeCard.stillSources(episode: $0, catalog: model.catalogEpisode($0), fallback: fallback,
+                                     layout: layout, service: service, scale: scale).first
+        }
+        if renders {
+            await warmGlass(stills, focus: 0, layout: layout, scale: scale)
+        } else {
+            await CardArtWarmer.warm(images: stills, memory: 0)
+        }
+    }
+
+    private static func warmGlass(_ stills: [URL?], focus: Int, layout: EpisodeCardLayout, scale: CGFloat) async {
+        await EpisodeGlassWarmer.warm(stills, focus: focus, size: CGSize(width: layout.width, height: layout.height),
+                                      imageHeight: layout.imageHeight, contentStart: layout.artworkHeight / layout.height, scale: scale)
     }
 
     private func warm(_ episodes: [SeriesEpisode], layout: EpisodeCardLayout) async {
         let focus = model.railFocus.flatMap { target in episodes.firstIndex { $0.coordinates == target } } ?? 0
-        await EpisodeGlassWarmer.warm(stills(episodes, layout: layout), focus: focus,
-                                      size: CGSize(width: layout.width, height: layout.height), imageHeight: layout.imageHeight,
-                                      contentStart: layout.artworkHeight / layout.height, scale: displayScale)
+        await Self.warmGlass(stills(episodes, layout: layout), focus: focus, layout: layout, scale: displayScale)
     }
 
     private func focus(_ episodes: [SeriesEpisode]) {
@@ -401,19 +436,21 @@ struct EpisodeCard: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var material: EpisodeGlassMaterial?
+    /// No source gave a picture to make glass from.
+    @State private var glassFailed = false
 
     private var size: CGSize { CGSize(width: layout.width, height: layout.height) }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card, style: .continuous) }
 
     private var stillSources: [URL] {
-        Self.stillSources(episode: episode, catalog: catalog, fallback: fallback, layout: layout, app: model, scale: displayScale)
+        Self.stillSources(episode: episode, catalog: catalog, fallback: fallback, layout: layout, service: model.service, scale: displayScale)
     }
 
     /// The stills a card tries in order: the server's image, then the
     /// catalog's, then the show's. `EpisodeGlassWarmer` warms the first.
     static func stillSources(episode: SeriesEpisode, catalog: CatalogEpisode?, fallback: URL?, layout: EpisodeCardLayout,
-                             app: AppModel, scale: CGFloat) -> [URL] {
-        let primary = episode.image.flatMap { app.artworkURL($0, points: layout.width, scale: scale) }
+                             service: JellyfinService?, scale: CGFloat) -> [URL] {
+        let primary = service?.artworkURL(episode.image, points: layout.width, scale: scale)
         var sources: [URL] = []
         for url in [primary, catalog?.thumbnail, fallback].compactMap({ $0 }) where !sources.contains(url) {
             sources.append(url)
@@ -474,7 +511,8 @@ struct EpisodeCard: View {
     private var background: some View {
         let imageEnd = EpisodeGlass.imageEnd(imageHeight: layout.imageHeight, cardHeight: layout.height)
         Color(hex: 0x171717)
-        if let material {
+        // glass made ahead is read here, so it draws on the card's first frame, before its task runs.
+        if let material = material ?? readyMaterial {
             Image(uiImage: material.image)
                 .resizable()
                 .frame(width: size.width, height: size.height)
@@ -487,11 +525,18 @@ struct EpisodeCard: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-        } else if !stillSources.isEmpty {
+        } else if stillSources.isEmpty {
+            LucideIcon(.film, size: 28)
+                .foregroundStyle(Color(hex: 0xA3A3A3))
+                .frame(width: size.width, height: layout.artworkHeight)
+        } else if glassFailed {
+            // the still waits for its glass, which takes a few milliseconds, and the two arrive as one
+            // picture. on its own first, the glass came over it half a second later. the still draws
+            // alone only when there is no glass to come, and then keeps trying to load.
             ArtworkImage(sources: stillSources, placeholder: Color(hex: 0x171717), identity: episode.id, symbol: false)
                 .frame(width: size.width, height: layout.imageHeight)
                 .frame(maxHeight: .infinity, alignment: .top)
-            // Feathers the still into the card while the glass renders.
+            // Feathers the still into the card in place of the glass.
             LinearGradient(stops: [
                 .init(color: .clear, location: 0),
                 .init(color: .clear, location: imageEnd * 0.60),
@@ -500,10 +545,6 @@ struct EpisodeCard: View {
                 .init(color: Color(hex: 0x171717), location: imageEnd),
                 .init(color: Color(hex: 0x171717), location: 1),
             ], startPoint: .top, endPoint: .bottom)
-        } else {
-            LucideIcon(.film, size: 28)
-                .foregroundStyle(Color(hex: 0xA3A3A3))
-                .frame(width: size.width, height: layout.artworkHeight)
         }
     }
 
@@ -579,9 +620,14 @@ struct EpisodeCard: View {
             + [download].compactMap { $0 } + facts.map(\.spoken) + [overview].compactMap { $0 }).joined(separator: ", ")
     }
 
+    private var readyMaterial: EpisodeGlassMaterial? {
+        stillSources.lazy.compactMap { EpisodeGlassCache.shared.cached($0, size: size, imageHeight: layout.imageHeight) }.first
+    }
+
     private func loadMaterial() async {
         guard !stillSources.isEmpty else { return }
         let contentStart = layout.artworkHeight / layout.height
+        let asked = ContinuousClock.now
         for stillURL in stillSources {
             if let cached = EpisodeGlassCache.shared.cached(stillURL, size: size, imageHeight: layout.imageHeight) {
                 material = cached
@@ -590,11 +636,14 @@ struct EpisodeCard: View {
             if let rendered = await EpisodeGlassCache.shared.material(stillURL, size: size, imageHeight: layout.imageHeight,
                                                                       contentStart: contentStart, scale: displayScale) {
                 guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion ? nil : Motion.revealGentle) { material = rendered }
+                // a still from the disk draws at once, as other artwork does. one from the network fades in.
+                let animate = !reduceMotion && material == nil && ContinuousClock.now - asked > .milliseconds(100)
+                withAnimation(animate ? Motion.reveal : nil) { material = rendered }
                 return
             }
             guard !Task.isCancelled else { return }
         }
+        glassFailed = true
     }
 }
 

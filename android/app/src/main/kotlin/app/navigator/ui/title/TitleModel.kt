@@ -4,6 +4,10 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.navigator.ui.components.CardArtWarmer
+import app.navigator.core.ImageRef
+import app.navigator.core.EpisodeCardLayout
+import app.navigator.core.ArtworkSize
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogTitle
@@ -584,6 +588,29 @@ class TitlePageRules(private val settings: SettingsStore) : TitlePageWarmer {
 
   override fun logoSources(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?): List<String> =
     TitleArtworkRules.logoSources(artwork, details, item, service)
+
+  override suspend fun warmEpisodes(
+    item: MediaItem,
+    service: JellyfinService,
+    revision: Int,
+    window: DpSize,
+    density: Float,
+    fontScale: Float,
+    renders: Boolean,
+  ) {
+    if (item.kind != MediaKind.series) return
+    val snapshot = LibraryTitleMemory.saved(item.id)?.takeIf { it.first == revision }?.second ?: return
+    val state = TitleState.initial(item, episode = null, catalog = null, liked = false).restoring(snapshot)
+    val width = window.width.value.toDouble()
+    val layout = EpisodeCardLayout(availableWidth = width, fontScale = fontScale.toDouble())
+    // the same addresses as the page's (`TitleScreen`), so its cards find them.
+    fun sized(image: ImageRef?, points: Double): String? =
+      image?.let { service.imageURL(it, maxWidth = ArtworkSize.tier(points * density)) }
+    val fallback = sized(state.item.backdrop, points = 272.0)
+    val stills = state.seasonEpisodes.take(layout.visibleCards(availableWidth = width))
+      .mapNotNull { episodeStill(sized(it.image, layout.width), state.catalogEpisode(it), fallback) }
+    if (renders) warmGlass(stills, focus = 0, layout, density) else CardArtWarmer.warmImages(stills, memory = 0)
+  }
 
   override fun estimatedBackdropSize(window: DpSize): DpSize {
     val width = window.width.value.toDouble()

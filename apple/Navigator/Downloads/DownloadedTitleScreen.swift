@@ -19,6 +19,8 @@ struct DownloadedTitleScreen: View {
     @Environment(\.dismiss) private var dismiss
     // a regular width ipad shows the floating tab bar, whose row back joins, as on title pages.
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Whether the account pill holds Ask, which makes it wider.
+    @Environment(\.openAskNavigator) private var openAsk
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -150,7 +152,8 @@ struct DownloadedTitleScreen: View {
             let metrics = LayoutMetrics(container: proxy)
             let page = TitlePageGeometry(metrics: metrics, topInset: proxy.safeAreaInsets.top,
                                          windowTopInset: TitleScreen.windowTopInset,
-                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis)
+                                         tabBarOnTop: sizeClass == .regular, logo: logoAnalysis,
+                                         trailingControl: TitleAccountControl.width(asks: openAsk != nil))
             let name = displayName(title)
             let logo = logoURL(title)
             let plain = plainLogoTitle(title)

@@ -47,6 +47,21 @@ class TitleLayoutTests {
     val square = TitleLayout.compactWordmark(safeWidth = 402.0, gutter = 16.0, roomy = false, aspect = 1.1, bounds = null, leadingTablet = false)
     assertEquals(44.0, square.height)
   }
+
+  @Test
+  fun compactWordmarkClearsAWideTrailingControl() {
+    // ask and the picture in one 80dp pill, on a 448dp window.
+    val slot = TitleLayout.compactWordmark(safeWidth = 448.0, gutter = 16.0, roomy = false, aspect = 10.0, bounds = null, leadingTablet = false, trailingControl = 80.0)
+    assertEquals(108.0, slot.inset)
+    assertEquals(232.0, slot.width)
+    // a control smaller than back leaves the slot as it was.
+    val lone = TitleLayout.compactWordmark(safeWidth = 402.0, gutter = 16.0, roomy = false, aspect = 4.0, bounds = null, leadingTablet = false, trailingControl = 40.0)
+    assertEquals(76.0, lone.inset)
+    // a leading title clears back only.
+    val tablet = TitleLayout.compactWordmark(safeWidth = 1032.0, gutter = 32.0, roomy = true, aspect = 2.0, bounds = null, leadingTablet = true, trailingControl = 88.0)
+    assertEquals(92.0, tablet.inset)
+    assertEquals(280.0, tablet.width)
+  }
 }
 
 class ArtworkToolbarTests {
@@ -146,6 +161,13 @@ class CardLayoutTests {
 }
 
 class EpisodeGlassTests {
+  @Test
+  fun countsTheCardsOnScreen() {
+    // one card and part of the next on phones, five on a big tablet.
+    assertEquals(2, EpisodeCardLayout(availableWidth = 402.0, fontScale = 1.0).visibleCards(availableWidth = 402.0))
+    assertEquals(5, EpisodeCardLayout(availableWidth = 1032.0, fontScale = 1.0).visibleCards(availableWidth = 1032.0))
+  }
+
   @Test
   fun `positions map onto the card`() {
     val end = 0.55

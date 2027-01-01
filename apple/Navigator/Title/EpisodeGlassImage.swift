@@ -43,10 +43,11 @@ final class EpisodeGlassCache {
         let key = Self.key(url, size: size, imageHeight: imageHeight)
         if let box = materials.object(forKey: key as NSString) { return box.material }
         if let task = inFlight[key] { return await task.value }
-        guard let source = await ImagePipeline.shared.image(for: url) else { return nil }
-        let task = Task {
-            await Self.render(LoadedImage(image: source, fromCache: true), size: size, imageHeight: imageHeight,
-                              contentStart: contentStart, scale: scale)
+        // the download is part of the shared task, or a card and the warmer would both render.
+        let task = Task { () -> EpisodeGlassMaterial? in
+            guard let source = await ImagePipeline.shared.image(for: url) else { return nil }
+            return await Self.render(LoadedImage(image: source, fromCache: true), size: size, imageHeight: imageHeight,
+                                     contentStart: contentStart, scale: scale)
         }
         inFlight[key] = task
         let material = await task.value

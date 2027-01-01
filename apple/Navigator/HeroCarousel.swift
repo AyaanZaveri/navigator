@@ -130,6 +130,9 @@ struct HeroCarousel: View {
                             // The provider's backdrop, as on the title page it opens.
                             HeroArtwork(entry: merged(entry), reveal: !warmRail && index == selected,
                                         parallax: heroParallax) { artworkReady(entry.id) }
+                                // as every card below does: the details, seasons and episodes, before the tap.
+                                .prefetchesTitle(entry.title, item: entry.libraryItemID == nil ? nil : entry.homeItem,
+                                                 artwork: .catalog(merged(entry).title), glass: true)
                                 .compositingGroup()
                                 .opacity(visible.artworkOpacity(at: index))
                         }
