@@ -19,7 +19,7 @@ android {
     // android 10: the oldest release with the media codec and inset apis the player needs.
     minSdk = 29
     targetSdk = 37
-    versionCode = 14
+    versionCode = 15
     versionName = "0.5.0"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

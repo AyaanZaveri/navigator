@@ -118,13 +118,13 @@ public data class LiveMatchup(
       if (reader.isAbout(before = year)) return null
       // the surest mark first: "Quarterfinal at the Harvest Bowl: Memphis vs. Minnesota" has both.
       for (mark in marks) {
-        for (segment in reader.segments) {
+        for ((index, segment) in reader.segments.withIndex()) {
           val found = reader.sides(segment, mark, isFeed, teams) ?: continue
           return LiveMatchup(
             found.first, found.second, isAt = found.isAt, sport = found.sport,
             isWomen = reader.isWomen || found.first.team?.isWomen == true, clock = reader.clock,
             tennisTour = reader.tennisTour, tennisSingles = reader.tennisSingles,
-            athleteSport = reader.athleteSport?.takeUnless { found.isAt || found.first.team != null || found.second.team != null ||
+            athleteSport = reader.athleteSport(index)?.takeUnless { found.isAt || found.first.team != null || found.second.team != null ||
               (mark == MatchupReader.Mark.dash && (found.first.words.size < 2 || found.second.words.size < 2)) },
           )
         }
@@ -245,8 +245,21 @@ private class Token(val text: String) {
 private class MatchupReader(text: String) {
   var tennisTour: String? = null
     private set
-  var athleteSport: String? = null
-    private set
+  private var roster: String? = null
+
+  // Only a separate, unambiguous opening bout can supply portraits for a fight card.
+  fun athleteSport(index: Int): String? {
+    val discipline = roster ?: return null
+    fun versus(token: Token) = token.plain == "vs" || token.plain == "versus" || token.plain == "v"
+    val all = segments.flatten() + notes
+    if (all.count(::versus) <= 1) return discipline.takeUnless { all.any { it.plain == "and" } }
+    if (sport != LiveSport.fight || segments[index].count(::versus) != 1 ||
+      segments.take(index).any { it.any(::versus) } ||
+      segments.take(index + 1).any { part -> part.any { it.plain == "and" } } ||
+      segments.drop(index + 1).none { it.any(::versus) }) return null
+    return discipline
+  }
+
   var tennisSingles = false
     private set
   /** The parts between "|", ":", "," and ";". */
@@ -407,7 +420,6 @@ private class MatchupReader(text: String) {
           !(discipline == LiveSport.tableTennis && token.plain == "tennis" && tableTennis || discipline == LiveSport.darts && token.plain == "premier")
       }
       if (!conflicts && !isCollege && (mixedMartialArts || tokens.none { it.plain == "mixed" }) &&
-        tokens.count { it.plain == "vs" || it.plain == "versus" || it.plain == "v" } <= 1 &&
         tokens.none { it.plain in excludesSingles } && !partner
       ) {
         if (discipline == LiveSport.fight) {
@@ -417,9 +429,9 @@ private class MatchupReader(text: String) {
             tags.remove("BOXING")
             tags.add("KICKBOXING")
           }
-          if ("boxing day" !in pairs) athleteSport = tags.singleOrNull()
+          if ("boxing day" !in pairs) roster = tags.singleOrNull()
         } else {
-          athleteSport = discipline.name.uppercase(Locale.ROOT)
+          roster = discipline.name.uppercase(Locale.ROOT)
         }
       }
     }
@@ -643,7 +655,7 @@ private class MatchupReader(text: String) {
       "wrestling" to "WRESTLING", "wwe" to "WRESTLING", "aew" to "WRESTLING", "judo" to "JUDO",
       "taekwondo" to "TAEKWONDO", "karate" to "KARATE",
     )
-    val excludesSingles = words("atp wta doubles double doppel pairs team teams tag relay and football softball lacrosse futsal")
+    val excludesSingles = words("atp wta doubles double doppel pairs team teams tag relay football softball lacrosse futsal")
     val tennisCups = setOf("davis cup", "united cup", "roland garros", "australian open", "french open")
     val tableWords = words("table ping pong")
     val tournamentSchedule = words("day court courts wimbledon singles doubles round session tour qualifying")

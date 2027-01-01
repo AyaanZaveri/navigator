@@ -50,6 +50,24 @@ class TennisPortraitTests {
     assertNull(tile("Boxing: Norwood vs Truro"))
   }
 
+  @Test fun fightCardUsesOnlyTheDisplayedBout() {
+    val sample = "# navigator-athletes-v1\nQ1\tBOXING\tUSA\tEvan Dale\nQ2\tBOXING\tARG\tAlex Green\n"
+    val index = header + "Q1\t$first\t0\nQ2\t$second\t0\n"
+    val portraits = assertNotNull(TennisPortrait.index(index.encodeToByteArray()))
+    val roster = assertNotNull(TennisUpdates.bundled).withPortraits(portraits, assertNotNull(TennisRoster.parse(sample, individual = true)))
+    val card = "Evan Dale vs. Alex Green, Cam Truro vs. Marco Dell and Ben Hart vs. Carl Vale."
+    val game = assertNotNull(LiveMatchup.about("Boxing", card, year = 2027))
+    assertEquals("Evan Dale vs Alex Green", game.title)
+    val tile = assertNotNull(MatchupTile.from(LiveGame(game, channels = emptyList())) { roster })
+    assertEquals(portraits["Q1"], tile.leading.portrait)
+    assertEquals(portraits["Q2"], tile.trailing.portrait)
+    assertEquals("MMA", LiveMatchup("UFC: $card", year = 2027)?.athleteSport)
+    for (text in listOf("Evan Dale vs Alex Green vs Cam Truro", "Evan Dale and Cam Truro vs Alex Green, Ben Hart vs Carl Vale",
+      "Evan Dale vs Alex Green, UFC: Ben Hart vs Carl Vale", "Evan Dale vs Alex Green, tag team")) {
+      assertNull(LiveMatchup("Boxing: $text", year = 2027)?.athleteSport)
+    }
+  }
+
   @Test fun sportAliasesAndSharedSurnamesStaySeparate() {
     val text = "# navigator-athletes-v1\nQ1\tMMA\t---\tCam Green\nQ2\tMMA\tUSA\tAlan Reed\nQ3\tMMA\tUSA\tAlex Reed\nQ1\tBOXING\t---\tCam Green\nQ4\tBOXING\tGBR\tAmy Reed\n"
     val extra = assertNotNull(TennisRoster.parse(text, individual = true))
