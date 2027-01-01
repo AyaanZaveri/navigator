@@ -5,6 +5,7 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -68,17 +69,98 @@ internal object LiveGameDrawing {
 
   /** The finished art. [crests] has the first side's and the second side's, and a side without one is only its colors. [grain] is how many pixels wide one grain is, and [lift] is in pixels. */
   fun image(
-    tile: MatchupTile, shape: MatchupGround.Shape, isDark: Boolean, crests: List<Crest?>, width: Int, height: Int, grain: Int, lift: Float = 0f,
+    tile: MatchupTile, shape: MatchupGround.Shape, isDark: Boolean, crests: List<Crest?>, width: Int, height: Int, grain: Int, lift: Float,
+    portraits: List<Bitmap>?, soften: (Bitmap) -> Unit,
   ): Bitmap {
     val ground = MatchupGround(tile, shape, isDark)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawBitmap(ground(ground), null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
     grain(bitmap, if (isDark) 20 else 13, grain)
-    listOf(tile.leading, tile.trailing).forEachIndexed { side, half ->
-      crests[side]?.let { sign(canvas, it, half, ground, spot(side, shape, width.toFloat(), height.toFloat(), lift), width.toFloat(), height.toFloat()) }
+    val halves = listOf(tile.leading, tile.trailing)
+    if (portraits == null) {
+      halves.forEachIndexed { side, half ->
+        crests[side]?.let { sign(canvas, it, half, ground, spot(side, shape, width.toFloat(), height.toFloat(), lift), width.toFloat(), height.toFloat()) }
+      }
+      soften(bitmap)
+    } else {
+      val layout = Shoulders(width, height)
+      portraits.forEachIndexed { side, photo ->
+        val mirror = halves[side].portrait?.mirrored(leading = side == 0) == true
+        portrait(canvas, photo, layout, side, mirror)
+      }
+      if (shape == MatchupGround.Shape.Tile) {
+        canvas.drawPaint(Paint().apply {
+          shader = LinearGradient(0f, height * 0.6f, 0f, height.toFloat(), 0x00060515, 0x8A020311.toInt(), Shader.TileMode.CLAMP)
+        })
+      }
+      soften(bitmap)
+      crests.forEachIndexed { side, flag -> if (flag != null) shoulderFlag(canvas, flag, layout, side) }
     }
     return bitmap
+  }
+
+  // parity: search.tennis-portraits
+  /** Keep the same centered 16:9 composition on the larger program sheet. */
+  class Shoulders(width: Int, height: Int) {
+    private val unit = min(width / 112f, height / 63f)
+    private val center = width / 2f
+    val centerY = height / 2f
+    val size = 63f * unit
+    val flagWidth = 16f * unit
+    val flagHeight = flagWidth * 2f / 3f
+    val flagY = centerY + 10.5f * unit
+    fun portraitX(side: Int): Float = center + (if (side == 0) -22.4f else 22.4f) * unit
+    fun flagX(side: Int): Float = center + (if (side == 0) -40f else 40f) * unit
+  }
+
+  /** An empty, opaque or differently cropped response cannot use the normalized placement. */
+  fun isPortrait(image: Bitmap): Boolean =
+    image.width == 252 && image.height == 252 && image.hasAlpha() &&
+      Color.alpha(image.getPixel(126, 100)) > 120 && Color.alpha(image.getPixel(126, 249)) < 20
+
+  private fun portrait(canvas: Canvas, image: Bitmap, layout: Shoulders, side: Int, mirror: Boolean) {
+    // The transparent margins encode the face size, eye position and room for hair or a hat.
+    val half = layout.size / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+      setShadowLayer(layout.size * 0.03f, 0f, layout.size * 0.02f, 0x600A0219)
+    }
+    val save = canvas.save()
+    canvas.translate(layout.portraitX(side), layout.centerY)
+    if (mirror) canvas.scale(-1f, 1f)
+    canvas.drawBitmap(image, null, RectF(-half, -half, half, half), paint)
+    canvas.restoreToCount(save)
+  }
+
+  private fun shoulderFlag(canvas: Canvas, crest: Crest, layout: Shoulders, side: Int) {
+    val w = layout.flagWidth
+    val x = layout.flagX(side)
+    val y = layout.flagY
+    val bounds = RectF(x - w / 2, y - layout.flagHeight / 2, x + w / 2, y + layout.flagHeight / 2)
+    val radius = w * 0.085f
+    // Flags have different heights. Trim the outer keyline relative to each measured flag.
+    val edge = (w / crest.read.width).roundToInt().coerceIn(1, crest.bitmap.width)
+    val image = crest.bitmap.scaled(edge, max(1, (edge * crest.bitmap.height.toFloat() / crest.bitmap.width).roundToInt()))
+    val source = with(crest.read) {
+      RectF(
+        left.toFloat() * image.width, top.toFloat() * image.height,
+        (left + width).toFloat() * image.width, (top + height).toFloat() * image.height,
+      ).apply { inset(image.width * 0.022f, image.height * 0.023f) }
+    }
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+      shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+        setLocalMatrix(Matrix().apply { setRectToRect(source, bounds, Matrix.ScaleToFit.FILL) })
+      }
+      setShadowLayer(w * 0.15f, 0f, w * 0.055f, 0x99090818.toInt())
+    }
+    canvas.drawRoundRect(bounds, radius, radius, paint)
+    paint.clearShadowLayer()
+    paint.shader = null
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = w * 0.038f
+    paint.color = Color.argb(74, 255, 255, 255)
+    bounds.inset(paint.strokeWidth / 2, paint.strokeWidth / 2)
+    canvas.drawRoundRect(bounds, radius, radius, paint)
   }
 
   private fun grain(bitmap: Bitmap, amount: Int, size: Int) {
@@ -173,4 +255,5 @@ internal object LiveGameDrawing {
     var small = this
     while (small.width > width * 2) small = Bitmap.createScaledBitmap(small, max(1, small.width / 2), max(1, small.height / 2), true)
     return if (small.width == width && small.height == height) small else Bitmap.createScaledBitmap(small, width, height, true)
-  }}
+  }
+}

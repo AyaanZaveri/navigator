@@ -63,6 +63,7 @@ import app.navigator.core.LiveSearchHit
 import app.navigator.core.LiveTVModel
 import app.navigator.core.LogoTile
 import app.navigator.core.Lucide
+import app.navigator.core.SportsLeague
 import app.navigator.core.TimeLeftLabel
 import app.navigator.core.runCatchingCancellable
 import app.navigator.core.station
@@ -350,7 +351,7 @@ internal fun LiveSearchRow(
   actions: LiveChannelActions,
   showInfo: (LiveProgramInfo) -> Unit,
   modifier: Modifier = Modifier,
-  sectionIcon: Lucide? = null,
+  section: SportsLeague? = null,
   onOpen: () -> Unit = {},
 ) {
   val palette = NavigatorTheme.palette
@@ -428,7 +429,9 @@ internal fun LiveSearchRow(
     horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    LiveRowPicture(channel, liveSearchTile, progress = airing?.progress(now)?.toFloat(), searchIcon = sectionIcon ?: remember(hit) { hit.sportIcon ?: Lucide.tv })
+    LiveRowPicture(channel, liveSearchTile, progress = airing?.progress(now)?.toFloat(),
+      searchIcon = section?.fallbackIcon ?: remember(hit) { hit.sportIcon ?: Lucide.tv }, competition = section?.darkIcon,
+    )
     Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
       Text(name, style = TypeRole.cardTitle.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
       if (detail != null) {

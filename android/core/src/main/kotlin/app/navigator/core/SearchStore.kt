@@ -32,8 +32,25 @@ public enum class SearchFilter(public val rawValue: String) {
   live("live"),
   ;
 
+  /** All keeps the default movie suggestions. TV shows has its own feed. */
+  public val discoveryKind: CatalogKind get() = if (this == series) CatalogKind.series else CatalogKind.movie
+
   public companion object {
     public fun fromRawValue(raw: String): SearchFilter? = entries.firstOrNull { it.rawValue == raw }
+  }
+}
+
+/** Keep the last Live TV menu choice when the viewer switches to a title filter. */
+@Serializable
+public data class SearchMode(
+  val filter: SearchFilter = SearchFilter.all,
+  val prefersSports: Boolean = false,
+) {
+  /** A guide link or unavailable source can change the screen without changing the preference. */
+  public fun displayed(hasLiveTV: Boolean, linked: Boolean): SearchMode = when {
+    linked && hasLiveTV -> SearchMode(SearchFilter.live)
+    filter == SearchFilter.live && !hasLiveTV -> copy(filter = SearchFilter.all)
+    else -> this
   }
 }
 
@@ -263,8 +280,12 @@ public class SearchStore {
   private val _discovery = MutableStateFlow<CatalogSection?>(null)
   public val discovery: StateFlow<CatalogSection?> = _discovery.asStateFlow()
 
+  /** A request for the next filter can still be in flight or have failed. */
+  public val matchingDiscovery: CatalogSection?
+    get() = _discovery.value?.takeIf { it.items.firstOrNull()?.title?.kind == _filter.value.discoveryKind }
+
   public val items: List<CatalogEntry>
-    get() = if (_phase.value == Phase.idle) _discovery.value?.items ?: emptyList() else _results.value.items(_filter.value)
+    get() = if (_phase.value == Phase.idle) matchingDiscovery?.items ?: emptyList() else _results.value.items(_filter.value)
 
   private var generation = 0
   private var partial: Map<CatalogKind, List<CatalogEntry>> = emptyMap()
@@ -272,8 +293,12 @@ public class SearchStore {
   private val _isSearching = MutableStateFlow(false)
   public val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
-  public suspend fun loadDiscovery(metadata: MetadataClient = MetadataClient(), index: JellyfinLibraryIndex? = null) {
-    val section = metadata.searchDiscovery(index = index)
+  public suspend fun loadDiscovery(
+    metadata: MetadataClient = MetadataClient(),
+    kind: CatalogKind = CatalogKind.movie,
+    index: JellyfinLibraryIndex? = null,
+  ) {
+    val section = metadata.searchDiscovery(kind = kind, index = index)
     currentCoroutineContext().ensureActive()
     _discovery.value = section
   }
@@ -301,8 +326,6 @@ public class SearchStore {
     _error.value = null
     partial = emptyMap()
     val term = query.nonBlank ?: ""
-    // Clearing Live TV returns to the channel list. Title filters return to discovery.
-    if (term.isEmpty() && _filter.value != SearchFilter.live) _filter.value = SearchFilter.all
     _results.value = SearchResults(term = term)
     _isSearching.value = term.isNotEmpty()
     _phase.value = if (term.isEmpty()) Phase.idle else Phase.loading

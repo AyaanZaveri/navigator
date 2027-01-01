@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.Json
 
 /**
  * Typed key-value storage that stands in for `UserDefaults`. The app module
@@ -220,6 +221,18 @@ public class AppSettings(private val defaults: SettingsStore) {
   public fun setChannelLogoSource(value: ChannelLogoSource) {
     _channelLogoSource.value = value
     defaults.setString(Key.channelLogoSource, value.rawValue)
+  }
+
+  private fun searchModeKey(session: StoredSession?): String =
+    if (session == null) "navigator.search.mode.guest" else "navigator.search.mode.${session.server}|${session.userID}"
+
+  public fun searchMode(session: StoredSession?): SearchMode {
+    val saved = defaults.getString(searchModeKey(session)) ?: return SearchMode()
+    return runCatching { Json.decodeFromString(SearchMode.serializer(), saved) }.getOrDefault(SearchMode())
+  }
+
+  public fun setSearchMode(mode: SearchMode, session: StoredSession?) {
+    defaults.setString(searchModeKey(session), Json.encodeToString(SearchMode.serializer(), mode))
   }
 
   // parity: settings.version-checks

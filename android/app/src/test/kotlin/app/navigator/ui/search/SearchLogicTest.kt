@@ -9,6 +9,7 @@ import app.navigator.core.LiveProgram
 import app.navigator.R
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
+import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
@@ -24,6 +25,21 @@ class SearchLogicTest {
   private fun entry(id: String, kind: CatalogKind, name: String = id) = CatalogEntry(CatalogTitle(id = id, kind = kind, name = name))
 
   private fun request(term: String, attempt: Int = 0) = SearchRequest(term = term, discoveryRevision = 0, service = null, attempt = attempt)
+
+  @Test
+  fun `switching to TV shows hides the previous movie heading cards and completion`() {
+    val movies = DiscoveryRequest(1, 0, SearchFilter.movie.discoveryKind)
+    val shows = DiscoveryRequest(1, 0, SearchFilter.series.discoveryKind)
+    val old = CatalogSection("movie", "movies", listOf(entry("a", CatalogKind.movie)))
+    val new = CatalogSection("series", "shows", listOf(entry("b", CatalogKind.series)))
+    assertEquals(CatalogKind.movie, SearchFilter.all.discoveryKind)
+    assertFalse(shows.isReady(movies))
+    assertFalse(shows.isReady(shows.copy(revision = 0)))
+    assertTrue(shows.isReady(shows.copy(attempt = 1)))
+    assertEquals(null, shows.visibleSection(old))
+    assertEquals(null, movies.visibleSection(new))
+    assertEquals(new, shows.visibleSection(new))
+  }
 
   @Test
   fun `the term drops surrounding spaces`() {
@@ -61,6 +77,10 @@ class SearchLogicTest {
     val labels = FilterLabel.all(SearchResults(term = ""), LiveShown(sports = SportsShown(schedule = null)))
     assertEquals(listOf(SearchFilter.all, SearchFilter.movie, SearchFilter.series, SearchFilter.live), labels.map { it.filter })
     assertEquals(R.string.search_filter_sports, labels.last().label)
+    val inactive = LiveShown(prefersSports = true)
+    assertEquals(R.string.search_filter_sports, FilterLabel.all(SearchResults(term = ""), inactive).last().label)
+    assertFalse(inactive.isAlone("nba", SearchFilter.all))
+    assertEquals(null, inactive.sports)
     assertEquals(R.string.search_sports_guide_hint, SearchEmptyState.sports(browsing = true).hint)
     assertEquals(R.string.search_sports_empty_hint, SearchEmptyState.sports(browsing = false).hint)
   }

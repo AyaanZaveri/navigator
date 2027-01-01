@@ -118,6 +118,7 @@ import app.navigator.core.SportsLeague
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AccountPill
 import app.navigator.ui.components.AnchoredMenu
+import app.navigator.ui.components.AnchoredMenuVariant
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.FilterChip
 import app.navigator.ui.components.FlowLayout
@@ -134,6 +135,7 @@ import app.navigator.ui.components.NavigatorTextField
 import app.navigator.ui.components.PosterCardSkeleton
 import app.navigator.ui.components.PrefetchCardArtwork
 import app.navigator.ui.components.Segment
+import app.navigator.ui.components.SegmentMenu
 import app.navigator.ui.components.SegmentedControl
 import app.navigator.ui.components.SegmentedControlMetrics
 import app.navigator.ui.components.SectionHeader
@@ -199,28 +201,25 @@ fun SearchScreen() {
   val discoveryFailed by model.discoveryFailed.collectAsStateWithLifecycle()
   val results by store.results.collectAsStateWithLifecycle()
   val storePhase by store.phase.collectAsStateWithLifecycle()
-  val selectedFilter by store.filter.collectAsStateWithLifecycle()
   val isSearching by store.isSearching.collectAsStateWithLifecycle()
-  val discovery by store.discovery.collectAsStateWithLifecycle()
-
-  val discoveryRequest = DiscoveryRequest(revision = titleRevision, attempt = discoveryAttempt)
-  LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
+  val storedDiscovery by store.discovery.collectAsStateWithLifecycle()
 
   // parity: search.live-tv
   val liveModel by container.appModel.liveTV.collectAsStateWithLifecycle()
   val hasLiveTV = liveModel?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
   val live = liveModel.takeIf { hasLiveTV }
   val hiddenGroups = live?.let { it.hiddenGroups.collectAsStateWithLifecycle().value }.orEmpty()
-  // parity: search.sports
-  var sportsMode by rememberSaveable { mutableStateOf(false) }
-  val showsSports = sportsMode && hasLiveTV
-  val filter = if (showsSports) SearchFilter.live else selectedFilter
-  LaunchedEffect(hasLiveTV) {
-    if (!hasLiveTV) {
-      sportsMode = false
-      if (selectedFilter == SearchFilter.live) store.selectFilter(SearchFilter.all)
-    }
-  }
+  // parity: search.sports, search.saved-mode
+  var savedMode by remember(service) { mutableStateOf(container.appSettings.searchMode(service?.session)) }
+  var linkedLiveResults by rememberSaveable(service) { mutableStateOf(false) }
+  val displayedMode = savedMode.displayed(hasLiveTV, linked = linkedLiveResults)
+  val filter = displayedMode.filter
+  val discoveryRequest = DiscoveryRequest(revision = titleRevision, attempt = discoveryAttempt, kind = filter.discoveryKind)
+  LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
+  val discovery = discoveryRequest.visibleSection(storedDiscovery)
+  val trending = preferences.provider == MetadataProvider.tmdb
+  val showsSports = filter == SearchFilter.live && displayedMode.prefersSports
+  LaunchedEffect(store, filter) { store.selectFilter(filter) }
   // Keep the field intact. An empty request cancels any outstanding title work without sending a search.
   val request = SearchRequest(term = if (showsSports) "" else term, discoveryRevision = titleRevision, service = service, attempt = searchAttempt)
   LaunchedEffect(request) { model.search(request) }
@@ -241,7 +240,9 @@ fun SearchScreen() {
     val waiting by finder.isWaiting.collectAsStateWithLifecycle()
     val late by finder.isLate.collectAsStateWithLifecycle()
     val games by finder.games.collectAsStateWithLifecycle()
-    remember(found, waiting, late, games, term) { LiveShown(found, isWaiting = finder.isWaiting(forTerm = term), isLate = late, games = games) }
+    remember(found, waiting, late, games, term, displayedMode.prefersSports) {
+      LiveShown(found, isWaiting = finder.isWaiting(forTerm = term), isLate = late, games = games, prefersSports = displayedMode.prefersSports)
+    }
   }
   val channelActions = rememberLiveChannelActions()
   var programInfo by remember { mutableStateOf<LiveProgramInfo?>(null) }
@@ -252,8 +253,7 @@ fun SearchScreen() {
   val handed by router.liveSearch.collectAsStateWithLifecycle()
   LaunchedEffect(handed) {
     val search = handed ?: return@LaunchedEffect
-    sportsMode = false
-    store.selectFilter(SearchFilter.live)
+    linkedLiveResults = true
     query.setTextAndPlaceCursorAtEnd(search)
     laterFirst = search
     leagueFirst = null
@@ -282,13 +282,16 @@ fun SearchScreen() {
   // the tab leaves composition when another is selected; take the keyboard with it.
   DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
 
-  fun selectFilter(selected: SearchFilter, league: String? = null, sports: Boolean = false) {
-    if (selected != filter || showsSports != sports) {
-      sportsMode = sports
+  fun selectFilter(selected: SearchFilter, league: String? = null, sports: Boolean = false, linked: Boolean = false) {
+    linkedLiveResults = linked
+    if (!linked) {
+      savedMode = savedMode.copy(filter = selected, prefersSports = if (selected == SearchFilter.live) sports else savedMode.prefersSports)
+      container.appSettings.setSearchMode(savedMode, service?.session)
+    }
+    if (selected != filter || showsSports != sports || linked) {
       laterFirst = null
       leagueFirst = league
     }
-    store.selectFilter(selected)
     scope.launch { gridState.scrollToItem(0) }
   }
 
@@ -301,11 +304,13 @@ fun SearchScreen() {
     filter = filter,
     isSearching = isSearching,
     discovery = discovery,
-    discoveryTitle = discovery?.name ?: stringResource(
-      if (preferences.provider == MetadataProvider.tmdb) R.string.search_discovery_trending else R.string.search_discovery_popular,
-    ),
-    discoveryReady = finishedDiscovery?.revision == discoveryRequest.revision,
-    discoveryFailed = discoveryFailed,
+    discoveryTitle = discovery?.name ?: stringResource(when {
+      discoveryRequest.kind == CatalogKind.series -> if (trending) R.string.search_discovery_series_trending else R.string.search_discovery_series_popular
+      trending -> R.string.search_discovery_trending
+      else -> R.string.search_discovery_popular
+    }),
+    discoveryReady = discoveryRequest.isReady(finishedDiscovery),
+    discoveryFailed = discoveryFailed && finishedDiscovery == discoveryRequest,
     gridState = gridState,
     onFilter = { selectFilter(it) },
     onSports = { selectFilter(SearchFilter.live, sports = true) },
@@ -332,12 +337,12 @@ fun SearchScreen() {
     hasHidden = hiddenGroups.isNotEmpty(),
     laterFirst = laterFirst == term,
     leagueFirst = leagueFirst,
-    onShowLeague = { selectFilter(SearchFilter.live, it) },
+    onShowLeague = { selectFilter(SearchFilter.live, it, linked = true) },
     liveRow = { hit, names, lineup, section ->
       LiveSearchRow(
         hit,
         isNameShared = hit.channel.name in names,
-        sectionIcon = section?.fallbackIcon,
+        section = section,
         lineup = lineup,
         actions = channelActions,
         showInfo = { programInfo = it },
@@ -381,7 +386,7 @@ internal fun SearchContent(
   onGuide: () -> Unit = {},
   laterFirst: Boolean = false,
   leagueFirst: String? = null,
-  onShowLeague: (String) -> Unit = { onFilter(SearchFilter.live) },
+  onShowLeague: (String?) -> Unit = { onFilter(SearchFilter.live) },
   liveRow: LiveRowContent = { _, _, _, _ -> },
 ) {
   val palette = NavigatorTheme.palette
@@ -479,7 +484,8 @@ internal fun SearchContent(
       contentPadding = PaddingValues(
         start = layout.gutter,
         end = layout.gutter,
-        top = headerHeight + Spacing.l,
+        // The 48dp Browse sports action already centers the Channels label with space above it.
+        top = if (channels != null) headerHeight else headerHeight + Spacing.l,
         bottom = max(clearance, keyboardInset),
       ),
       horizontalArrangement = Arrangement.spacedBy(layout.gap),
@@ -560,7 +566,7 @@ internal fun SearchContent(
       }
       val showsAllLive = {
         focusManager.clearFocus()
-        onFilter(SearchFilter.live)
+        onShowLeague(null)
       }
       if (games != null) leagueGames(games.sections, metrics, layout, liveRow) { league ->
         focusManager.clearFocus()
@@ -578,16 +584,21 @@ internal fun SearchContent(
         when (shownPhase) {
           SearchStore.Phase.idle -> {
             val items = discovery?.items.orEmpty()
+            val series = filter.discoveryKind == CatalogKind.series
             when {
-              !discoveryReady -> skeletons(layout, R.string.search_loading_discovery, "search-loading-discovery")
+              !discoveryReady -> skeletons(layout, if (series) R.string.search_loading_discovery_series else R.string.search_loading_discovery, "search-loading-discovery")
               items.isNotEmpty() -> {
                 cards(items, layout, onOpen)
-                if (discoveryFailed) discoveryRetry(R.string.search_discovery_refresh_failed, onRetryDiscovery)
+                if (discoveryFailed) discoveryRetry(
+                  if (series) R.string.search_discovery_series_refresh_failed else R.string.search_discovery_refresh_failed, onRetryDiscovery,
+                )
               }
-              discoveryFailed -> discoveryRetry(R.string.search_discovery_unavailable, onRetryDiscovery)
+              discoveryFailed -> discoveryRetry(
+                if (series) R.string.search_discovery_series_unavailable else R.string.search_discovery_unavailable, onRetryDiscovery,
+              )
               else -> fullRow("discovery-empty") {
                 Text(
-                  stringResource(R.string.search_discovery_empty),
+                  stringResource(if (series) R.string.search_discovery_series_empty else R.string.search_discovery_empty),
                   style = TypeRole.caption.style,
                   color = palette.mutedForeground,
                 )
@@ -629,6 +640,7 @@ internal fun SearchContent(
     )
     SearchHeader(
       layout = layout,
+      bottomPadding = if (channels != null) Spacing.xs else Spacing.s,
       placeholder = stringResource(when {
         sports != null -> R.string.search_field_placeholder_sports
         live != null -> R.string.search_field_placeholder_live
@@ -669,6 +681,7 @@ internal fun SearchContent(
 @Composable
 private fun SearchHeader(
   layout: SearchLayout,
+  bottomPadding: Dp,
   placeholder: String,
   query: TextFieldState,
   slot: FilterSlot,
@@ -681,7 +694,7 @@ private fun SearchHeader(
   onFocusChanged: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(modifier.fillMaxWidth().statusBarsPadding().padding(bottom = Spacing.s)) {
+  Column(modifier.fillMaxWidth().statusBarsPadding().padding(bottom = bottomPadding)) {
     Row(
       Modifier
         .fillMaxWidth()
@@ -742,13 +755,14 @@ private fun TypeFilter(
   height: Dp = ControlMetrics.railHeight,
 ) {
   if (slot == FilterSlot.none) return
-  var expanded by remember(selected, live != null) { mutableStateOf(false) }
+  val menu = remember(selected, live != null) { SegmentMenu() }
   val sports = live?.sports != null
   val menuTitle = stringResource(R.string.search_live_scope)
   val segments = FilterLabel.all(results, live).map { label ->
     val text = stringResource(label.label)
     val plural = if (label.filter == SearchFilter.live) R.plurals.search_filter_live_spoken else R.plurals.search_filter_spoken
-    val counted = if (sports || slot == FilterSlot.loading) text else pluralStringResource(plural, label.count, text, label.count)
+    val sportsLabel = label.filter == SearchFilter.live && live?.prefersSports == true
+    val counted = if (sports || sportsLabel || slot == FilterSlot.loading) text else pluralStringResource(plural, label.count, text, label.count)
     val opensMenu = label.filter == SearchFilter.live && selected == label.filter
     Segment(
       id = label.filter,
@@ -756,15 +770,20 @@ private fun TypeFilter(
       // the counts are the last search's until this one has an answer.
       spoken = if (opensMenu) "$counted. $menuTitle" else counted,
       tag = "search-filter-${label.filter.rawValue}",
+      picker = menu.takeIf { label.filter == SearchFilter.live },
       menu = if (label.filter != SearchFilter.live) null else {
         {
-          AnchoredMenu(expanded = expanded, onDismissRequest = { expanded = false }, title = menuTitle) {
+          AnchoredMenu(
+            expanded = menu.expanded, onDismissRequest = menu::dismiss, title = menuTitle,
+            variant = AnchoredMenuVariant.Wide, drag = menu.drag,
+          ) {
+            menu.FinishPendingSlide()
             MenuChoice(
-              stringResource(R.string.search_filter_live), selected = !sports, icon = Lucide.tv, highlightSelection = true,
-              modifier = Modifier.testTag("search-scope-live"), onClick = { if (sports) onSelect(SearchFilter.live) },
+              stringResource(R.string.search_filter_live), selected = !sportsLabel, icon = Lucide.tv, highlightSelection = true,
+              modifier = Modifier.testTag("search-scope-live"), onClick = { onSelect(SearchFilter.live) },
             )
             MenuChoice(
-              stringResource(R.string.search_filter_sports), selected = sports, icon = Lucide.trophy, highlightSelection = true,
+              stringResource(R.string.search_filter_sports), selected = sportsLabel, icon = Lucide.trophy, highlightSelection = true,
               modifier = Modifier.testTag("search-scope-sports"), onClick = { if (!sports) onSports() },
             )
           }
@@ -784,7 +803,13 @@ private fun TypeFilter(
   SegmentedControl(
     segments = segments,
     selected = selected,
-    onSelect = { if (it == SearchFilter.live && it == selected) expanded = true else onSelect(it) },
+    onSelect = {
+      when {
+        it == SearchFilter.live && it == selected -> menu.expanded = true
+        it == SearchFilter.live && live?.prefersSports == true -> onSports()
+        else -> onSelect(it)
+      }
+    },
     accessibilityLabel = stringResource(R.string.search_filters_label),
     modifier = modifier,
     tag = "search-filters",

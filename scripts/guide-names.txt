@@ -53,7 +53,7 @@ versions visit vo vs we with you your um aus und gegen der del de den van la le 
 # app itself knows it (its logo list, or its rules for names, groups and colors)
 # and the test or the comment is about that rule. The number says how many texts
 # of the file have such a name, so one more text does not go unseen.
-[real ChannelIdentity.swift=26 ChannelIdentity.kt=26 ChannelLogoCatalog.swift=22 ChannelLogoCatalog.kt=22 EPGDirectory.swift=1 EPGDirectory.kt=1 LiveTVModel.swift=1 LiveTVModel.kt=1]
+[real ChannelIdentity.swift=25 ChannelIdentity.kt=25 ChannelLogoCatalog.swift=21 ChannelLogoCatalog.kt=21 EPGDirectory.swift=1 EPGDirectory.kt=1 LiveTVModel.swift=1 LiveTVModel.kt=1]
 ABC, CBS, CBS Sports, CBSSN, CW, FOX, NBC, NBCSN, WABC, KABC, ESPN, Disney, MTV, WWE, A&E
 Chicago Sports Network, CHSN, Bally Sports, NBA TV, TSN, Sportsnet, City TV, CTV
 BBC One, ITV2, STV, Sky Sports, Bee n Sport, RTL, Canal, Mediaset Italia, Premiere, Next TV, Fe, Alice, Live 2

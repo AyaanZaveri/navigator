@@ -127,6 +127,8 @@
     <string name="settings_league_games_footer">Search for a sport or league, such as cricket or the NBA, to see live and upcoming games</string>
 
     <!-- credits, as LicensesView.swift -->
+    <string name="licenses_use_athlete_portraits">Athlete portraits</string>
+    <string name="licenses_note_athlete_portraits">Navigator crops the photos, removes their backgrounds and softens the edges. Some portraits are mirrored. See the photo credits for each creator, source and license.</string>
     <string name="licenses_use_channel_logos">Channel logos</string>
     <string name="licenses_note_iptv_epg">Navigator gets channel names, logos and guide data from iptv-epg.org, unless you choose Jellyfin as the source in Settings. Channel logos are trademarks of their owners.</string>
     <string name="licenses_note_tv_logos">Navigator gets a sharper logo from this collection when your server\'s channel logo is small or missing. Channel logos are trademarks of their owners.</string>

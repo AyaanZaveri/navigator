@@ -48,7 +48,7 @@ public class AppModel(
   private val liveSearchNetwork: () -> LiveSearchIndex.Network = { LiveSearchIndex.Network.free },
   tennisDirectory: File? = null,
 ) {
-  private val tennis = tennisDirectory?.let { TennisUpdates(it) }
+  private val tennis = tennisDirectory?.let { TennisUpdates.live(it) }
 
   public enum class Phase {
     launching,

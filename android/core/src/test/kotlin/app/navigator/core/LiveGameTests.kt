@@ -51,7 +51,7 @@ class LiveMatchupTests {
     val cup = matchup("United Cup R. Delvaro v T. Ostrand Group A")
     assertEquals(LiveSport.tennis, cup?.sport)
     assertEquals("R. Delvaro vs T. Ostrand", cup?.title)
-    assertNull(matchup("Table Tennis: R. Delvaro v T. Ostrand")?.sport)
+    assertEquals(LiveSport.tableTennis, matchup("Table Tennis: R. Delvaro v T. Ostrand")?.sport)
     assertEquals(LiveSport.basketball, matchup("BBL Basketball: Norwood v Truro")?.sport)
   }
 
@@ -61,7 +61,8 @@ class LiveMatchupTests {
     assertNull(title(session))
     assertEquals(LiveSport.tennis, LiveMatchup.broadcastSport(session, year = 2027))
     assertEquals(LiveSport.cricket, LiveMatchup.broadcastSport("Live Big Bash League", year = 2027))
-    for (name in listOf("Live Big Bash", "Table Tennis", "Wimbledon Hls", "ICC 2011")) {
+    assertEquals(LiveSport.tableTennis, LiveMatchup.broadcastSport("Table Tennis", year = 2027))
+    for (name in listOf("Live Big Bash", "Wimbledon Hls", "ICC 2011")) {
       assertNull(LiveMatchup.broadcastSport(name, year = 2027), name)
     }
   }
@@ -136,7 +137,7 @@ class LiveMatchupTests {
     assertEquals(listOf("EPL BRE", "EPL EVE"), teams("Next | Brentford vs. Everton | all | 15-01-2027 | 20:14 (GMT) | 8K SPECIAL | ES: SOCCER PPV 4"))
     assertEquals(listOf<String?>(null, null), teams("NRL 07: Sharks vs. Raiders"))
     // a cricket team and a club of rugby with the name of a known team.
-    assertEquals(listOf<String?>(null, null), teams("BBL : Thunder v Hurricanes"))
+    assertEquals(listOf<String?>("BBL SYT", "BBL HBH"), teams("BBL : Thunder v Hurricanes"))
     assertEquals(listOf<String?>(null, null), teams("NRL : R9 Cowboys v Titans"))
     assertEquals(listOf<String?>(null, null), teams("Euroleague: Partizan - Barcelona"))
   }

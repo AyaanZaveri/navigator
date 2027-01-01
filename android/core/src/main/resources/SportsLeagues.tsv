@@ -48,8 +48,13 @@ CEVCL	CEV Champions League	volleyball	-	cev champions league	https://championsle
 EHFCL	EHF Champions League	handball	-	ehf champions league	https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/EHF_Champions_League_Logo_2020.svg/250px-EHF_Champions_League_Logo_2020.svg.png	https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/EHF_Champions_League_Logo_2020.svg/250px-EHF_Champions_League_Logo_2020.svg.png	71x100	71x100 mono
 UFC	UFC	fight	-	ufc|ultimate fighting championship	https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png	https://a.espncdn.com/i/teamlogos/leagues/500/ufc.png	93x32	93x32
 PFL	PFL	fight	-	pfl|professional fighters league	https://a.espncdn.com/i/teamlogos/leagues/500/pfl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/pfl.png	93x36	93x36
-BELLATOR	Bellator	fight	-	bellator	https://upload.wikimedia.org/wikipedia/en/a/a9/Bellator_MMA_Logo.png	https://upload.wikimedia.org/wikipedia/en/a/a9/Bellator_MMA_Logo.png	98x86	98x86 mono
+BELLATOR	Bellator	fight	-	bellator|bellator mma	https://upload.wikimedia.org/wikipedia/en/a/a9/Bellator_MMA_Logo.png	https://upload.wikimedia.org/wikipedia/en/a/a9/Bellator_MMA_Logo.png	98x86	98x86 mono
 BKFC	BKFC	fight	-	bkfc	https://r2.thesportsdb.com/images/media/league/badge/7pngwh1564344078.png	https://r2.thesportsdb.com/images/media/league/badge/7pngwh1564344078.png	89x91 mono	89x91
+KICKBOXING	Kickboxing	fight	-	kickboxing|kick boxing	boxing-glove
+WRESTLING	Wrestling	fight	-	wrestling|wwe|aew	hand-fist
+JUDO	Judo	fight	-	judo	hand-fist
+KARATE	Karate	fight	-	karate	hand-fist
+TAEKWONDO	Taekwondo	fight	-	taekwondo	hand-fist
 BOXING	Boxing	fight	-	boxing|boxen	boxing-glove
 MMA	MMA	fight	-	mma|mixed martial arts	hand-fist
 # Whole sports have a Lucide icon name in place of the four logo fields.
@@ -64,3 +69,13 @@ BASEBALL	Baseball	baseball	*	baseball	baseball
 HOCKEY	Hockey	hockey	*	hockey|ice hockey	hockey-stick
 GRIDIRON	American football	gridiron	*	american football|gridiron	football-helmet
 FIGHT	Combat sports	fight	*	combat sports|fights	boxing-glove
+FENCING	Fencing	fencing	*	fencing	swords
+BADMINTON	Badminton	badminton	*	badminton|bwf	lab-tennis-racket
+TABLETENNIS	Table tennis	tableTennis	*	table tennis|ping pong|ittf|wtt	trophy
+SQUASH	Squash	squash	*	squash	lab-tennis-racket
+DARTS	Darts	darts	*	darts|pdc	trophy
+SNOOKER	Snooker	snooker	*	snooker	trophy
+POOL	Pool	pool	*	pool|billiards	trophy
+CHESS	Chess	chess	*	chess|fide	crown
+GOLF	Golf	golf	*	golf|pga|lpga	trophy
+SURFING	Surfing	surfing	*	surfing	trophy

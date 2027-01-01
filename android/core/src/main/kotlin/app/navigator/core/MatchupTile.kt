@@ -28,6 +28,7 @@ public data class MatchupTile(val leading: Half, val trailing: Half) {
     val icon: String?,
     /** A flag is a full picture with corners, and not a sign on a clear ground. */
     val isFlag: Boolean,
+    val portrait: TennisPortrait? = null,
   )
 
   public companion object {
@@ -38,9 +39,24 @@ public data class MatchupTile(val leading: Half, val trailing: Half) {
     internal fun from(game: LiveGame, players: () -> TennisRoster?): MatchupTile? {
       val (one, other) = game.sides.takeIf { it.size == 2 } ?: return null
       if (one.team != null && other.team != null) return MatchupTile(one.team, other.team)
-      if (one.team != null || other.team != null || game.matchup?.tennisSingles != true) return null
-      val (first, second) = players()?.countries(one.name, other.name, game.matchup.tennisTour) ?: return null
-      return MatchupTile(SportsTeams.shared.country(first) ?: return null, SportsTeams.shared.country(second) ?: return null)
+      val matchup = game.matchup ?: return null
+      val sport = matchup.athleteSport
+      if (one.team != null || other.team != null || (!matchup.tennisSingles && sport == null)) return null
+      val roster = players() ?: return null
+      val (first, second) = roster.pair(one.name, other.name, sport ?: matchup.tennisTour) ?: return null
+      val left = roster.portraits[first.id]
+      val right = roster.portraits[second.id]
+      val photos = left != null && right != null && left.url != right.url
+      fun side(player: TennisRoster.Player, name: String): SportsTeam? {
+        SportsTeams.shared.country(player.country)?.let { return it }
+        // A fighter may have a licensed photo without a confirmed country for sport.
+        if (sport == null || !photos) return null
+        val initials = name.split(' ').take(2).mapNotNull { it.firstOrNull() }.joinToString("").uppercase()
+        return SportsTeam(player.id, "ATHLETE", initials, name, name, listOf(0x374151, 0x64748B), sport = null)
+      }
+      val tile = MatchupTile(side(first, one.name) ?: return null, side(second, other.name) ?: return null) ?: return null
+      if (!photos) return tile
+      return MatchupTile(tile.leading.copy(portrait = left), tile.trailing.copy(portrait = right))
     }
 
     internal operator fun invoke(one: SportsTeam, other: SportsTeam): MatchupTile? {

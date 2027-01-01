@@ -252,6 +252,41 @@ class DataServiceTests {
   }
 
   @Test
+  fun `discovery tracks the selected type and never shows the previous kind`() = runBlocking {
+    val http = StubHttp { request ->
+      when {
+        request.path == "/3/trending/tv/week" && request.headers["Authorization"] == "Bearer fixture-token" ->
+          StubResponse(200, """{"results":[{"id":51,"name":"Series"}]}""")
+        request.path == "/3/tv/51" -> StubResponse(200, """{"id":51,"external_ids":{"imdb_id":"tt51"}}""")
+        request.path == "/catalog/series/top.json" -> StubResponse(200, """{"metas":[{"id":"tt52","type":"series","name":"Another series"}]}""")
+        else -> DataFixture.response(request)
+      }
+    }
+    val store = SearchStore()
+    store.loadDiscovery(metadata = MetadataClient(session = http.client))
+    assertEquals("Popular movies", store.matchingDiscovery?.name)
+    store.selectFilter(SearchFilter.series)
+    assertNull(store.matchingDiscovery)
+    assertTrue(store.items.isEmpty())
+    val index = JellyfinLibraryIndex(series = mapOf("tt51" to "show", "tt52" to "other"))
+    fun metadata(token: String) = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.tmdb, tmdbToken = token), session = http.client,
+    )
+    store.loadDiscovery(metadata("fixture-token"), kind = store.filter.value.discoveryKind, index = index)
+    assertEquals("Trending TV shows", store.matchingDiscovery?.name)
+    assertEquals(listOf<String?>("show"), store.items.map { it.libraryItemID })
+    assertEquals(listOf(CatalogKind.series), store.items.map { it.title.kind })
+    store.loadDiscovery(metadata("wrong-token"), kind = CatalogKind.series, index = index)
+    assertEquals("Popular TV shows", store.matchingDiscovery?.name)
+    assertEquals(listOf<String?>("other"), store.items.map { it.libraryItemID })
+    for (filter in listOf(SearchFilter.movie, SearchFilter.all)) {
+      store.selectFilter(filter)
+      assertEquals(CatalogKind.movie, store.filter.value.discoveryKind)
+      assertTrue(store.items.isEmpty())
+    }
+  }
+
+  @Test
   fun `a title with no poster picture goes last`() = runBlocking {
     val results = MetadataClient(session = DataFixture.http.client).searchTitles(query = "posters")
     // only a clear "not there" counts; a server that fails keeps its poster.

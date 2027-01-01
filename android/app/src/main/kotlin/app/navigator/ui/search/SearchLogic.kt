@@ -6,6 +6,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import app.navigator.R
 import app.navigator.core.CatalogEntry
+import app.navigator.core.CatalogKind
+import app.navigator.core.CatalogSection
 import app.navigator.core.JellyfinService
 import app.navigator.core.LiveChannel
 import app.navigator.core.LiveLeagueGames
@@ -34,8 +36,13 @@ data class SearchRequest(
   val attempt: Int,
 )
 
-/** One load of the suggested movies shown before a search. */
-data class DiscoveryRequest(val revision: Int, val attempt: Int)
+// parity: search.titles
+/** A retry can keep the same suggestions visible. Switching media type cannot. */
+data class DiscoveryRequest(val revision: Int, val attempt: Int, val kind: CatalogKind = CatalogKind.movie) {
+  fun isReady(finished: DiscoveryRequest?): Boolean = finished?.revision == revision && finished.kind == kind
+
+  fun visibleSection(section: CatalogSection?): CatalogSection? = section?.takeIf { it.items.firstOrNull()?.title?.kind == kind }
+}
 
 /** The query rules and the phase the screen shows, kept apart from Compose so the JVM tests reach them. */
 object SearchQuery {
@@ -107,7 +114,7 @@ data class FilterLabel(val filter: SearchFilter, @StringRes val label: Int, val 
     fun all(results: SearchResults, live: LiveShown? = null): List<FilterLabel> = SearchFilter.entries.mapNotNull {
       when {
         it != SearchFilter.live -> of(it, results)
-        live?.sports != null -> FilterLabel(it, R.string.search_filter_sports, 0)
+        live?.prefersSports == true -> FilterLabel(it, R.string.search_filter_sports, 0)
         live != null -> FilterLabel(it, R.string.search_filter_live, live.results.count + (live.games?.hits?.size ?: 0))
         else -> null
       }
@@ -162,6 +169,8 @@ data class LiveShown(
   /** The games of the league that the viewer typed. [results] has the rest. */
   val games: LiveLeagueGames? = null,
   val sports: SportsShown? = null,
+  /** The live segment keeps its name when a different filter is active. */
+  val prefersSports: Boolean = sports != null,
 ) {
   /** The games to show beside the titles. */
   fun gamesBesideTitles(term: String, filter: SearchFilter): LiveLeagueGames? = games.takeIf { term.isNotEmpty() && filter == SearchFilter.all }

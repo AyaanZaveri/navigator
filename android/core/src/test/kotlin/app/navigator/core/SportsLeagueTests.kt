@@ -67,8 +67,11 @@ class SportsLeagueTests {
 
   @Test
   fun `league teams and logos are consistent`() {
-    assertEquals(50, SportsLeague.all.count { !it.first.wholeSport })
-    val local = mapOf("ASHES" to Lucide.amphora, "BOXING" to Lucide.boxingGlove, "MMA" to Lucide.handFist)
+    assertEquals(55, SportsLeague.all.count { !it.first.wholeSport })
+    val local = mapOf(
+      "ASHES" to Lucide.amphora, "BOXING" to Lucide.boxingGlove, "MMA" to Lucide.handFist, "KICKBOXING" to Lucide.boxingGlove,
+      "WRESTLING" to Lucide.handFist, "JUDO" to Lucide.handFist, "KARATE" to Lucide.handFist, "TAEKWONDO" to Lucide.handFist,
+    )
     for ((league, _) in SportsLeague.all) {
       if (league.teams != null) assertNotNull(SportsTeams.shared.starts[league.teams], league.id)
       val sport = SportsLeague.all.first { it.first.wholeSport && it.first.sport == league.sport }.first
@@ -96,7 +99,7 @@ class SportsLeagueTests {
       assertEquals(symbol, section.sportIcon, term)
       assertTrue(section.wholeSport && section.icon == null && section.darkIcon == null, term)
     }
-    for (term in listOf("tennis channel", "cricket news", "table tennis", "football")) assertNull(SportsLeague.named(term))
+    for (term in listOf("tennis channel", "cricket news", "tennis court", "football")) assertNull(SportsLeague.named(term))
   }
 
   @Test
@@ -154,6 +157,55 @@ class LiveLeagueGamesTests {
     index.prepare(forSearch = true, now = now)
     index.waitForFill()
     return LiveSports(index.games(null, setOf("Hidden"), emptySet(), now), now)
+  }
+
+  @Test
+  fun `individual matchups keep their names and use only their own roster`() {
+    val labels = mapOf(
+      "UFC" to "MMA", "PFL" to "MMA", "Bellator MMA" to "MMA", "Mixed Martial Arts" to "MMA",
+      "Professional Fighters League" to "MMA", "Ultimate Fighting Championship" to "MMA",
+      "Boxing" to "BOXING", "BKFC" to "BOXING", "Kickboxing" to "KICKBOXING", "Wrestling" to "WRESTLING",
+      "Judo" to "JUDO", "Taekwondo" to "TAEKWONDO", "Karate" to "KARATE", "Fencing" to "FENCING",
+      "Badminton" to "BADMINTON", "Table Tennis" to "TABLETENNIS", "Squash" to "SQUASH", "Darts" to "DARTS",
+      "Snooker" to "SNOOKER", "Pool" to "POOL", "Chess" to "CHESS", "Golf" to "GOLF", "Surfing" to "SURFING",
+    )
+    for ((label, roster) in labels) {
+      val game = assertNotNull(LiveMatchup("Live $label: Marco Dell vs Anton Ruzic", year = 2027))
+      assertEquals(roster, game.athleteSport, label)
+      assertFalse(game.tennisSingles, label)
+      assertEquals("Marco Dell vs Anton Ruzic", game.title)
+      assertTrue(SportsLeague.named(label)?.has(game) == true, label)
+    }
+    for (label in listOf("ATP Tennis", "Mixed Doubles Badminton", "UFC Boxing", "Golf Chess", "UFC Tennis", "WWE Tag Team", "Rugby Pool A")) {
+      val game = assertNotNull(LiveMatchup("Live $label: Marco Dell vs Anton Ruzic", year = 2027))
+      assertNull(game.athleteSport, label)
+    }
+    assertNull(LiveMatchup("Live Badminton: Vale / Dell vs Hart / Ruzic", year = 2027)?.athleteSport)
+    assertNull(LiveMatchup("Live Wrestling: Vale vs Hart vs Ruzic", year = 2027)?.athleteSport)
+    assertNull(LiveMatchup("Live Golf: Open at Norwood", year = 2027))
+    assertNull(LiveMatchup("Live Table Tennis: Court One - Day Two", year = 2027))
+    assertEquals("TABLETENNIS", LiveMatchup.about("Table Tennis", "Marco Dell vs Anton Ruzic", year = 2027)?.athleteSport)
+    for (event in listOf("UFC 321", "UFC Fight Night")) {
+      val game = assertNotNull(LiveMatchup("$event Marco Dell vs Anton Ruzic", year = 2027))
+      assertEquals("Marco Dell vs Anton Ruzic", game.title)
+      assertEquals("MMA", game.athleteSport)
+    }
+  }
+
+  @Test
+  fun `individual sports appear in browse and search`() = runBlocking {
+    val rows = listOf(
+      program("Live Table Tennis: Dell v Ruzic", 1.0, 3.0, "1"),
+      program("Live Tennis: Delvaro v Ostrand", 1.0, 3.0, "2"),
+      program("Live Premier League Darts: Hart v Vale", 1.0, 3.0, "3"),
+      program("Live UFC: Norwood v Truro", 1.0, 3.0, "4"),
+      program("Live Judo: Dale v Bell", 1.0, 3.0, "5"),
+    )
+    val found = sports(rows)
+    assertEquals(setOf("TENNIS", "TABLETENNIS", "DARTS", "UFC", "JUDO"), found.sections(now = now).map { it.id }.toSet())
+    assertEquals(listOf("TABLETENNIS"), found.sections("ping pong", now = now).map { it.id })
+    assertEquals(listOf("1"), games("table tennis", rows)?.hits?.map { it.channel.id })
+    assertEquals(listOf("2"), games("tennis", rows)?.hits?.map { it.channel.id })
   }
 
   @Test
@@ -234,15 +286,15 @@ class LiveLeagueGamesTests {
     val all = SportsLeague.all.map { it.first }
     for (sport in all.filter { it.wholeSport }) {
       val competitions = all.filter { !it.wholeSport && it.sport == sport.sport }
-      assertTrue(competitions.isNotEmpty(), sport.id)
-      for (league in competitions) {
-        val text = examples[league.id] ?: "${league.name}: Norwood v Truro"
+      for (league in competitions.ifEmpty { listOf(sport) }) {
+        val text = if (league.wholeSport) "${sport.name}: Marco Dell v Anton Ruzic" else examples[league.id] ?: "${league.name}: Norwood v Truro"
         val rows = listOf(program("Live $text", 1.0, 3.0, "1"))
         val schedule = runBlocking { sports(rows) }
-        for (term in listOf(sport.name, league.name)) {
+        for (term in setOf(sport.name, league.name)) {
           assertEquals(listOf(league.id), schedule.sections(term, now = now).map { it.id }, "$term / $text")
           val result = games(term, rows)
           assertEquals(listOf(league.id), result?.sections?.map { it.id }, "$term / $text")
+          if (league.wholeSport) assertEquals(sport.id, result?.hits?.firstOrNull()?.channel?.game?.matchup?.athleteSport, text)
         }
       }
     }

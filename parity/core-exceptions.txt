@@ -15,6 +15,7 @@ apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
 android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
 android/core/src/main/kotlin/app/navigator/core/HomeTitleCaches.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/SportsLeague.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/TennisPortrait.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/TennisRoster.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/TennisUpdates.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
@@ -33,9 +34,11 @@ android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::prefet
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::refresh fills card artwork for the first cards of each row before it publishes  # todo
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::the cache keeps the newest 4000 entries  # todo
 android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::this launch's finds win over the file  # todo
+android/core/src/test/kotlin/app/navigator/core/DataServiceTests.kt::discovery tracks the selected type and never shows the previous kind  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleChoicesMatchTheWebValues  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleOpacityClampsAndSnapsToTens  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleSettingsDefaultPersistAndReset  # todo
+android/core/src/test/kotlin/app/navigator/core/DesignFoundationTests.kt::search mode persists per account without saving temporary results  # todo
 android/core/src/test/kotlin/app/navigator/core/DesignFoundationTests.kt::the old choice of IPTV-EPG is automatic  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadActivityContentTests.swift  # skip: rules for the iOS Live Activity
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadArtworkTests.swift::anotherSourceReplacesAllPicturesOrNone  # todo
@@ -88,6 +91,8 @@ android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # 
 android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
 android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
 android/core/src/test/kotlin/app/navigator/core/SportsLeagueTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/SportsTeamsTests.kt  # todo
+android/core/src/test/kotlin/app/navigator/core/TennisPortraitTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/TennisRosterTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/TennisUpdatesTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo

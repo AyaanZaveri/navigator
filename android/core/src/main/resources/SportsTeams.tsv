@@ -324,6 +324,24 @@ UEFA	SLP	Slavia Prague	Slavia Prague	D4001A 6E6E73	Slavia Praha|Slavia Prag|SK S
 UEFA	SLB	Slovan Bratislava	Slovan	009FE3 1C3F94	ŠK Slovan Bratislava	https://a.espncdn.com/i/teamlogos/soccer/500/521.png
 UEFA	SCP	Sporting CP	Sporting	008057 FFD100	Sporting|Sporting Lisbon|Sporting Lissabon	https://a.espncdn.com/i/teamlogos/soccer/500/2250.png
 UEFA	VIK	Viking	Viking	0C1D4F 8FA3D4	Viking FK|Viking Stavanger	https://a.espncdn.com/i/teamlogos/soccer/500/510.png
+AUS	ADL	Adelaide United FC	Adelaide United	EA413C 00305F	Adelaide Utd|Adelaide	https://a.espncdn.com/i/teamlogos/soccer/500/5321.png
+AUS	AUC	Auckland FC	Auckland	0900FF 1C1C1E	Auckland Football Club	https://a.espncdn.com/i/teamlogos/soccer/500/22344.png
+AUS	BRI	Brisbane Roar FC	Brisbane Roar	F26622 231F20	Brisbane|Roar	https://a.espncdn.com/i/teamlogos/soccer/500/5326.png
+AUS	CCM	Central Coast Mariners FC	Central Coast	FFDA00 00305F	Central Coast Mariners|Central Coast M	https://a.espncdn.com/i/teamlogos/soccer/500/5325.png
+AUS	MAC	Macarthur FC	Macarthur FC	1C1C1E D2B12A	Macarthur|Macarthur Bulls	https://a.espncdn.com/i/teamlogos/soccer/500/19340.png
+AUS	MCY	Melbourne City FC	Melbourne City	6DAAD9 1E3666	Melbourne City Football Club|MBC	https://a.espncdn.com/i/teamlogos/soccer/500/11143.png
+AUS	MVC	Melbourne Victory	Melbourne Victory	002D62 D3D3D3	Melbourne Victory FC|Melb Victory|MBV	https://a.espncdn.com/i/teamlogos/soccer/500/5328.png
+AUS	NEW	Newcastle Jets	Newcastle Jets	004E95 B92234	Newcastle Jets FC|Newcastle United Jets|Newcastle United Jets FC	https://a.espncdn.com/i/teamlogos/soccer/500/5323.png
+AUS	PGL	Perth Glory FC	Perth Glory	5D2881 F26622	Perth	https://a.espncdn.com/i/teamlogos/soccer/500/5322.png
+AUS	SYD	Sydney FC	Sydney FC	83B4E2 162D4D	Sydney	https://a.espncdn.com/i/teamlogos/soccer/500/5327.png
+AUS	WEL	Wellington Phoenix	Wellington	FFDE00 231F20	Wellington Phoenix FC|Wellington Phx	https://a.espncdn.com/i/teamlogos/soccer/500/8352.png
+AUS	WSW	Western Sydney Wanderers FC	Wanderers	D01F3D 21201E	Western Sydney Wanderers|Western Sydney|WS Wanderers|W Sydney Wanderers	https://a.espncdn.com/i/teamlogos/soccer/500/13696.png
+SLE	MBP	Mighty Blackpool FC	Mighty Blackpool	FF7500 1C1C1E	Mighty Blackpool Freetown|Mighty Blackpool F.C.	https://tmssl.akamaized.net/images/wappen/head/18944.png
+SLE	DIA	Diamond Stars FC	Diamond Stars FC	EDC436 1C1C1E	Diamond Stars|Diamond Stars FC of Kono|Diamond Stars of Kono|Diamond Stars Kono	https://tmssl.akamaized.net/images/wappen/head/38685.png
+MTN	GEN	ASC Gendrim	Gendrim	293970 E0E150	ASC Gendrim Nouakchott|AS Gendrim	https://ffrim.org/storage/teams/370/370.png
+MTN	SNIM	ASC SNIM	SNIM	20539F F1E405	SNIM Nouadhibou|ASC SNIM Nouadhibou	https://ffrim.org/storage/teams/9/9.png
+MTN	NAF	Nouakchott Académie	Nouakchott Académie	D0B75C 151515	Nouakchott Academy|Nouakchott AF|Nouakchott Académie Football	https://ffrim.org/storage/teams/375/375.png
+MTN	DOU	AS Douanes	Douanes	225E34 FBAE42	AS Douanes Nouakchott|AS Douane	https://ffrim.org/storage/teams/92/92.png
 IPL	CSK	Chennai Super Kings	Chennai	FDB913 0B4EA2	Chennai	https://a.espncdn.com/i/teamlogos/cricket/500/335974.png
 IPL	DC	Delhi Capitals	Delhi	17479E EF1B23	Delhi	https://a.espncdn.com/i/teamlogos/cricket/500/335975.png
 IPL	GT	Gujarat Titans	Gujarat	1B2133 B9975B	Gujarat	https://a.espncdn.com/i/teamlogos/cricket/500/1298769.png
@@ -334,6 +352,47 @@ IPL	PBKS	Punjab Kings	Punjab	DD1F2D A7A9AC	Punjab	https://a.espncdn.com/i/teamlo
 IPL	RR	Rajasthan Royals	Rajasthan	EA1A85 254AA5	Rajasthan	https://a.espncdn.com/i/teamlogos/cricket/500/335977.png
 IPL	RCB	Royal Challengers Bengaluru	Bengaluru	D1171B 2B2A29	Royal Challengers Bangalore|Bengaluru	https://a.espncdn.com/i/teamlogos/cricket/500/335970.png
 IPL	SRH	Sunrisers Hyderabad	Hyderabad	F26522 1C1C1E	Hyderabad	https://a.espncdn.com/i/teamlogos/cricket/500/628333.png
+BBL	ADS	Adelaide Strikers	Strikers	0099D8 005F9E	Adelaide Strikers Women|Adelaide Strikers W|AS	https://a.espncdn.com/i/teamlogos/cricket/500/509667.png
+BBL	BRH	Brisbane Heat	Heat	1CB2BB 112F46	Brisbane Heat Women|Brisbane Heat W|BH	https://a.espncdn.com/i/teamlogos/cricket/500/509668.png
+BBL	HBH	Hobart Hurricanes	Hurricanes	674297 35325A	Hobart Hurricanes Women|Hobart Hurricanes W|HH	https://a.espncdn.com/i/teamlogos/cricket/500/509669.png
+BBL	MLR	Melbourne Renegades	Renegades	EF434C 1C1C1E	Melbourne Renegades Women|Melbourne Renegades W|MR	https://a.espncdn.com/i/teamlogos/cricket/500/509671.png
+BBL	MLS	Melbourne Stars	Stars	229852 7CC14E	Melbourne Stars Women|Melbourne Stars W|MS	https://a.espncdn.com/i/teamlogos/cricket/500/509672.png
+BBL	PRS	Perth Scorchers	Scorchers	F26B21 F2CD00	Perth Scorchers Women|Perth Scorchers W|PS	https://a.espncdn.com/i/teamlogos/cricket/500/509670.png
+BBL	SYS	Sydney Sixers	Sixers	EC008C 231F20	Sydney Sixers Women|Sydney Sixers W|SS	https://a.espncdn.com/i/teamlogos/cricket/500/509673.png
+BBL	SYT	Sydney Thunder	Thunder	B8D656 202426	Sydney Thunder Women|Sydney Thunder W|ST	https://a.espncdn.com/i/teamlogos/cricket/500/509674.png
+NZC	AUC	Auckland Aces	Auckland Aces	6EA6D9 1E2052	Auckland Men|Auckland Aces Men	https://r2.thesportsdb.com/images/media/team/badge/gmbyx01705392031.png
+NZC	CAN	Canterbury Kings	Canterbury Kings	202023 DC2C27	Canterbury Men|Canterbury Kings Men	https://r2.thesportsdb.com/images/media/team/badge/uex7eq1705391931.png
+NZC	CDS	Central Stags	Central Stags	F6E308 127B5B	Central Districts|Central Districts Stags	https://r2.thesportsdb.com/images/media/team/badge/34lmqg1705391924.png
+NZC	NBR	Northern Brave Men	Northern Brave Men	28232D F05223	Northern Brave|Northern Districts Men|Northern Brave M	https://r2.thesportsdb.com/images/media/team/badge/7lnb4g1705391916.png
+NZC	OTA	Otago Volts	Otago Volts	0059AE FDD33A	Otago|Otago Men|Otago Volts Men	https://r2.thesportsdb.com/images/media/team/badge/am7ce21705391910.png
+NZC	WEL	Wellington Firebirds	Firebirds	1C1C1E FDC43C	Wellington Men|Wellington Firebirds Men	https://r2.thesportsdb.com/images/media/team/badge/ep5kr31705391899.png
+NZW	AKH	Auckland Hearts	Auckland Hearts	6EA6D9 003868	Auckland Women|Auckland Hearts Women	https://upload.wikimedia.org/wikipedia/en/a/a7/Auckland_Hearts_Women%27s_logo.png
+NZW	CMG	Canterbury Magicians	Magicians	E31817 201B1B	Canterbury Women|Canterbury Magicians Women	https://upload.wikimedia.org/wikipedia/en/6/6b/Canterbury_Magicians_logo.png
+NZW	CDH	Central Hinds	Central Hinds	216331 F6E308	Central Districts Women|Central Districts Hinds	https://upload.wikimedia.org/wikipedia/en/d/da/Central_Districts_Hinds_logo.png
+NZW	NBW	Northern Brave Women	Northern Brave Women	28232D F15323	Northern Districts Women|Northern Brave W	https://upload.wikimedia.org/wikipedia/en/d/d6/Northern_Brave_women%27s_cricket_logo.png
+NZW	OTS	Otago Sparks	Otago Sparks	354597 F5CD2B	Otago Women|Otago Sparks Women|Zestt Otago Sparks	https://upload.wikimedia.org/wikipedia/en/c/ce/Otago_Sparks_logo.png
+NZW	WBL	Wellington Blaze	Blaze	252123 E9A51D	Wellington Women|Wellington Blaze Women	https://upload.wikimedia.org/wikipedia/en/0/03/Wellington_Blaze.png
+PREMR	BAT	Bath Rugby	Bath	06529D C7A363	Bath RFC	https://media-cdn.incrowdsports.com/f4d9a293-9086-41bf-aa1b-c98d1c62fe3b.png
+PREMR	BRI	Bristol Bears	Bristol Bears	182C68 E6EFF8	Bristol Rugby|Bristol RFC	https://media-cdn.incrowdsports.com/7952282c-a8b0-4e70-af53-906f215035c2.png
+PREMR	EXE	Exeter Chiefs	Exeter Chiefs	25212A FECD00	Exeter Rugby	https://media-cdn.incrowdsports.com/434b059d-21e6-49ba-8d26-9af27fb98f19.png
+PREMR	GLO	Gloucester Rugby	Gloucester	DD1A32 313C43	Gloucester RFC	https://media-cdn.incrowdsports.com/57109498-ebce-4d81-949a-c0bd84420813.png
+PREMR	HAR	Harlequins	Harlequins	7AC4D8 AA2B4D	Harlequins RFC|Harlequin FC|Quins	https://media-cdn.incrowdsports.com/af0358f8-9fb4-415b-a13e-03f955d1bcc8.png
+PREMR	LEI	Leicester Tigers	Leicester Tigers	014637 A8102B	Leicester Rugby|Leicester RFC	https://a.espncdn.com/i/teamlogos/rugby/teams/500/25903.png
+PREMR	NEW	Newcastle Red Bulls	Newcastle Red Bulls	04224A D6184D	Newcastle Falcons|Newcastle Rugby	https://media-cdn.cortextech.io/16fafbdc-a308-43b3-80bd-c4b1e8077290.png
+PREMR	NOR	Northampton Saints	Northampton Saints	006342 F0B126	Northampton RFC|Northampton Rugby	https://media-cdn.incrowdsports.com/f8cf95ed-e223-43ab-bae1-1b708d811c58.png
+PREMR	SAL	Sale Sharks	Sale Sharks	003366 83B4E2	Sale Rugby|Sale RFC	https://media-cdn.incrowdsports.com/ebb6895c-51ae-4403-9a82-470bb8eed534.png
+PREMR	SAR	Saracens	Saracens	231F20 F64038	Saracens FC|Saracens Rugby|Sarries	https://media-cdn.cortextech.io/00ac0c8c-7562-4d0c-9d4e-dba7b72672b0.png
+VBL	AAC	Ladies in Black Aachen	Ladies in Black	1C1C1E A4BD43	LB Aachen|Ladies in Black Aachen eV	https://www.schweriner-sc.com/wp-content/uploads/2025/09/LB-Aachen.png
+VBL	SSC	SSC Palmberg Schwerin	Schwerin	21569C FCD25D	SSC Schwerin|Schweriner SC|Palmberg Schwerin	https://www.schweriner-sc.com/wp-content/uploads/2025/09/SSC-Palmberg-Schwerin.png
+VBL	DSC	Dresdner SC	Dresdner SC	BF1223 171717	Dresdner Sportclub|Dresdner SC Volleyball	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Dresdner-SC.png
+VBL	FLA	Binder Blaubären TSV Flacht	TSV Flacht	13365D 5EA1CE	Binder Blaubaeren TSV Flacht|Blaubären TSV Flacht	https://www.schweriner-sc.com/wp-content/uploads/2025/09/TSV-Flacht-Binder-Blaubaeren.png
+VBL	SWE	Schwarz-Weiß Erfurt	SW Erfurt	222222 D11153	Schwarz Weiss Erfurt|Schwarz-Weiß Erfurt Volley	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Schwarz-Weiss-Erfurt.png
+VBL	SUH	VfB Suhl LOTTO Thüringen	VfB Suhl	1C1D3E ECC925	VfB Suhl Lotto Thueringen|VfB 91 Suhl|Suhl	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Vfb-Suhl-Lotto-Thueringen.png
+VBL	USC	USC Münster	USC Münster	009C43 89C645	USC Muenster	https://www.schweriner-sc.com/wp-content/uploads/2025/09/USC-Muenster.png
+VBL	VCW	VC Wiesbaden	VC Wiesbaden	0077AE 10AEE6	Volleyball Club Wiesbaden	https://www.schweriner-sc.com/wp-content/uploads/2025/09/VC-Wiesbaden.png
+VBL	MTV	Allianz MTV Stuttgart	MTV Stuttgart	005CAC E20D2B	Allianz Stuttgart	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Allianz-MTV-Stuttgart.png
+VBL	BOR	Skurios Volleys Borken	Skurios Volleys	065A9B 91BD18	Skurios Borken|Volleys Borken	https://www.schweriner-sc.com/wp-content/uploads/2025/09/Skuios-Volleys-Borken.png
+VBL	ETV	ETV Hamburger Volksbank Volleys	ETV Hamburg	ED2738 004D95	Hamburger Volksbank Volleys|ETV Volleys Hamburg	https://www.schweriner-sc.com/wp-content/uploads/2025/09/ETV-Hamburger-Volksbank-Volleys.png
 INT	AFG	Afghanistan	Afghanistan	0066B2 D32011		https://a.espncdn.com/i/teamlogos/countries/500/afg.png
 INT	ALG	Algeria	Algeria	006233 D21034	Algérie|Algerien	https://a.espncdn.com/i/teamlogos/countries/500/alg.png
 INT	ARG	Argentina	Argentina	6CACE4 F6B40E	Argentine|Argentinien	https://a.espncdn.com/i/teamlogos/countries/500/arg.png
@@ -835,3 +894,15 @@ NCAA	WYO	Wyoming Cowboys	Wyoming	492F24 FFC425		https://a.espncdn.com/i/teamlogo
 NCAA	XAV	Xavier Musketeers	Xavier	21304E A5A7A8		https://a.espncdn.com/i/teamlogos/ncaa/500/2752.png
 NCAA	YALE	Yale Bulldogs	Yale	004A81 286DC0		https://a.espncdn.com/i/teamlogos/ncaa/500/43.png
 NCAA	YSU	Youngstown State Penguins	Youngstown State	E51935 690717	Youngstown St|Youngstown St Penguins	https://a.espncdn.com/i/teamlogos/ncaa/500/2754.png
+PWHL	OTTC	Ottawa Charge	Ottawa Charge	A51B2F FDB81E		https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1727724322/PWHL_Ottawa_Charge_Emblem_Primary_bnbixd.png
+PWHL	BOSF	Boston Fleet	Boston Fleet	153F36 B3E2D8		https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1727726467/PWHL-BostonFleet-Primary-Logo-cropped_wcz9xj.png
+PWHL	NYS	New York Sirens	New York Sirens	00B9B3 011E42	NY Sirens	https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1727724085/PWHL_New_York_Sirens_Emblem_Primary_h60l54.png
+PWHL	VANG	Vancouver Goldeneyes	Vancouver Goldeneyes	10457F E8E6D7		https://res.cloudinary.com/pwhl-low/image/upload/w_360,f_png/v1762302566/VAN-GE-11.4.25-Primary-logo.png
+AHL	IAW	Iowa Wild	Iowa Wild	154734 A6192E		https://theahl.com/wp-content/uploads/sites/3/2019/09/iowa_word64-1.png
+AHL	CHW	Chicago Wolves	Chicago Wolves	692F36 C8B28B		https://theahl.com/wp-content/uploads/sites/3/2019/09/chicago64-1.png
+SLB	LEI	Leicester Riders	Leicester Riders	E4022E 030405	Riders	https://riders.basketball/wp-content/uploads/2025/03/Leicester-riders-crest.png
+SLB	LIV	Liverpool Basketball	Liverpool	061532 55A2D8		https://riders.basketball/wp-content/uploads/2026/08/Liverpool_Basketball_150x150.png
+SLB	LON	London Lions	London Lions	202020 FF0000		https://riders.basketball/wp-content/uploads/2025/08/London-Lions-2.png
+SLB	SHE	Sheffield Sharks	Sheffield Sharks	14194B FFFF00	B. Braun Sheffield Sharks	https://riders.basketball/wp-content/uploads/2025/03/Shefiield-Sharks.png
+TBL	KRF	Körfez Basket	Körfez	0D1424 E5BC6E	Korfez|Korfez Basket|Biotekno Körfez Basket|Biotekno Korfez Basket	https://basketbolligi.com/takim/kor.webp
+TBL	BND	Bordo Bandırma	Bandırma	590F26 101012	Bandirma|Bordo Bandirma|Pizzabulls Bordo Bandırma|Pizzabulls Bordo Bandirma	https://basketbolligi.com/takim/ban.webp

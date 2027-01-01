@@ -43,6 +43,13 @@
     <string name="search_discovery_unavailable">Movies are unavailable.</string>
     <string name="search_discovery_empty">No movies to show. Search for a title.</string>
 
+    <string name="search_discovery_series_trending">Trending TV shows</string>
+    <string name="search_discovery_series_popular">Popular TV shows</string>
+    <string name="search_loading_discovery_series">Loading TV shows</string>
+    <string name="search_discovery_series_refresh_failed">Could not refresh TV shows.</string>
+    <string name="search_discovery_series_unavailable">TV shows are unavailable.</string>
+    <string name="search_discovery_series_empty">No TV shows available. Search for a title.</string>
+
     <string name="search_loading">Searching titles</string>
     <string name="search_loading_more">Finding more titles</string>
 

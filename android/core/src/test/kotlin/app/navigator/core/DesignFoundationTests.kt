@@ -31,6 +31,31 @@ class AppSettingsTests {
     assertTrue(settings.checksLiveVersions.value)
   }
 
+  @Test fun `search mode persists per account without saving temporary results`() {
+    val user = StoredSession("https://jellyfin.example", null, "one", "viewer", "token", "device")
+    val settings = AppSettings(defaults)
+    assertEquals(SearchMode(), settings.searchMode(user))
+    val sports = SearchMode(SearchFilter.live, prefersSports = true)
+    settings.setSearchMode(sports, user)
+    settings.setSearchMode(SearchMode(SearchFilter.movie), null)
+    settings.setShowsLeagueGames(false)
+    val reopened = AppSettings(defaults)
+    val saved = reopened.searchMode(user.copy(accessToken = "new"))
+    assertEquals(sports, saved)
+    assertEquals(SearchMode(SearchFilter.movie), reopened.searchMode(null))
+    assertEquals(SearchMode(), reopened.searchMode(user.copy(userID = "two")))
+    assertEquals(SearchMode(), reopened.searchMode(user.copy(server = "https://other.example")))
+    assertEquals(SearchFilter.all, saved.displayed(hasLiveTV = false, linked = false).filter)
+    assertEquals(SearchMode(SearchFilter.live), saved.displayed(hasLiveTV = true, linked = true))
+    assertEquals(sports, saved.displayed(hasLiveTV = true, linked = false))
+    assertEquals(sports, reopened.searchMode(user))
+    for (filter in SearchFilter.entries) {
+      val choice = SearchMode(filter, prefersSports = filter != SearchFilter.live)
+      reopened.setSearchMode(choice, user)
+      assertEquals(choice, AppSettings(defaults).searchMode(user))
+    }
+  }
+
   @Test fun `changes persist across instances`() {
     val settings = AppSettings(defaults = defaults)
     settings.setAppearance(AppearancePreference.dark)

@@ -99,13 +99,18 @@ public class SportsLeague internal constructor(
       return all.map { it.first }.filter { it.id in ids }
     }
 
+  // Both Big Bash competitions share franchise marks. A grouped broadcast
+  // can be represented by a channel that omitted the name of the league.
+  private fun bigBash(game: LiveMatchup): Boolean =
+    id == (if (game.isWomen) "WBBL" else "BBL") && game.first.team?.league == "BBL" && game.second.team?.league == "BBL"
+
   /** A named tournament takes precedence over the teams' usual league. */
   internal fun competition(hit: LiveSearchHit, leagues: List<SportsLeague>): SportsLeague {
     val game = hit.channel.game?.matchup
     val text = hit.program?.let { listOfNotNull(it.name, it.episodeTitle).joinToString(": ") } ?: hit.channel.serverName
     leagues.firstOrNull { league -> (game?.let(league::has) ?: league.hasSessions) && league.isNamed(text) }?.let { return it }
     if (game == null || sport == LiveSport.soccer && isCup(text)) return this
-    return leagues.firstOrNull { it.teams != null && it.has(game) } ?: this
+    return leagues.firstOrNull { it.bigBash(game) || (it.teams != null && it.has(game)) } ?: this
   }
 
   /** A quick look at a text that can stand between two sides, before the slow reading of both. */
@@ -127,7 +132,7 @@ public class SportsLeague internal constructor(
     for ((text, game) in among) {
       if (!has(game)) continue
       all.add(game.key)
-      if (isNamed(text) || included.any { it.isNamed(text) }) named.add(game.key) else if (sport == LiveSport.soccer && isCup(text)) others.add(game.key)
+      if (bigBash(game) || isNamed(text) || included.any { it.isNamed(text) }) named.add(game.key) else if (sport == LiveSport.soccer && isCup(text)) others.add(game.key)
     }
     return if (teams == null) named else all - (others - named)
   }

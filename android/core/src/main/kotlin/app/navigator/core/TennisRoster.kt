@@ -5,20 +5,32 @@ import java.text.Normalizer
 // parity: search.tennis-flags
 /** Offline singles artwork. Each name belongs to a player, even when several players share a flag. */
 internal class TennisRoster private constructor(
-  private val countriesByPlayer: List<String>,
+  private val players: List<Player>,
   private val names: Map<String, Map<String, Int>>,
+  val portraits: Map<String, TennisPortrait> = emptyMap(),
+  private val athletes: TennisRoster? = null,
 ) {
-  val count: Int get() = countriesByPlayer.size
+  data class Player(val id: String, val country: String)
+  val count: Int get() = players.size
+
+  fun withPortraits(index: Map<String, TennisPortrait>, individual: TennisRoster? = athletes) =
+    TennisRoster(players, names, index, individual)
 
   fun country(player: String, tour: String? = null): String? =
-    match(player, tour)?.let { countriesByPlayer[it.second] }
+    match(player, tour)?.let { players[it.second].country }
 
   /** Both sides must be distinct singles players on the same tour. */
   fun countries(first: String, second: String, tour: String? = null): Pair<String, String>? {
-    val one = match(first, tour) ?: return null
-    val other = match(second, tour) ?: return null
+    return pair(first, second, tour)?.let { it.first.country to it.second.country }
+  }
+
+  fun pair(first: String, second: String, tour: String?): Pair<Player, Player>? {
+    // parity: search.athlete-portraits
+    val scope = if (tour == null || tour == "ATP" || tour == "WTA") this else athletes ?: return null
+    val one = scope.match(first, tour) ?: return null
+    val other = scope.match(second, tour) ?: return null
     if (one.first != other.first || one.second == other.second) return null
-    return countriesByPlayer[one.second] to countriesByPlayer[other.second]
+    return scope.players[one.second] to scope.players[other.second]
   }
 
   private fun match(player: String, tour: String?): Pair<String, Int>? {
@@ -40,25 +52,29 @@ internal class TennisRoster private constructor(
     const val maxBytes = 4 * 1024 * 1024
     private const val maxPlayers = 30_000
     private val playerID = Regex("Q[1-9][0-9]{0,11}")
+    private val sportCode = Regex("[A-Z]{2,20}")
     private val countryCode = Regex("[A-Z]{3}")
     private val nameWord = Regex("""\p{L}[\p{L}\p{M}'’ʻʼ‐‑-]*\.?""")
 
     /** Reject the entire update if any row is invalid. The previous roster stays usable. */
-    fun parse(text: String): TennisRoster? {
+    fun parse(text: String, individual: Boolean = false): TennisRoster? {
       if (text.length > maxBytes || text.encodeToByteArray().size > maxBytes) return null
       val lines = text.removeSuffix("\n").split('\n', limit = maxPlayers + 2)
-      if (lines.first() != "# navigator-tennis-v1" || lines.size - 1 !in 1..maxPlayers) return null
+      val header = if (individual) "# navigator-athletes-v1" else "# navigator-tennis-v1"
+      if (lines.first() != header || lines.size - 1 !in 1..maxPlayers) return null
       val ids = HashSet<String>()
-      val countries = ArrayList<String>()
+      val players = ArrayList<Player>()
       val names = HashMap<String, MutableMap<String, Int>>()
       for (line in lines.drop(1)) {
         val fields = line.split('\t', limit = 6)
-        if (fields.size !in 4..5 || !playerID.matches(fields[0]) || !ids.add(fields[0])) return null
+        if (fields.size !in 4..5 || !playerID.matches(fields[0]) || !ids.add(if (individual) fields[0] + ":" + fields[1] else fields[0])) return null
         val tour = fields[1]
         val country = fields[2]
-        if ((tour != "ATP" && tour != "WTA") || !countryCode.matches(country)) return null
-        val player = countries.size
-        countries.add(country)
+        val tennis = tour == "ATP" || tour == "WTA"
+        if (tennis == individual || !sportCode.matches(tour)) return null
+        if (!countryCode.matches(country) && !(individual && country == "---")) return null
+        val player = players.size
+        players.add(Player(fields[0], country))
         val table = names.getOrPut(tour) { HashMap() }
         fun record(key: String) {
           // A collision stays ambiguous even if a later alias repeats one of the names.
@@ -82,7 +98,7 @@ internal class TennisRoster private constructor(
           record("$family $initial")
         }
       }
-      return TennisRoster(countries, names)
+      return TennisRoster(players, names)
     }
 
     /** Keep word boundaries, reject doubles separators and use the same folding as team search. */

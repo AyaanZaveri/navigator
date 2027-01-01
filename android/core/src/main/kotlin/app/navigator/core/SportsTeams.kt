@@ -4,7 +4,7 @@ import java.util.Locale
 
 // parity: search.live-games
 /** A sport that a guide can name, so that two games of the same cities stay apart. */
-public enum class LiveSport { basketball, gridiron, soccer, hockey, baseball, cricket, rugby, volleyball, handball, tennis, fight }
+public enum class LiveSport { basketball, gridiron, soccer, hockey, baseball, cricket, rugby, volleyball, handball, tennis, fight, fencing, badminton, tableTennis, squash, darts, snooker, pool, chess, golf, surfing }
 
 /** A team of one of the big leagues or a country, with what its art is made of. */
 public class SportsTeam internal constructor(
@@ -23,7 +23,7 @@ public class SportsTeam internal constructor(
   /** Where a picture of its crest is, or of its flag, on a clear ground. */
   public val icon: String? = null,
 ) {
-  internal val isWomen: Boolean get() = league == "WNBA"
+  internal val isWomen: Boolean get() = league == "WNBA" || league == "NZW" || league == "PWHL" || league == "VBL"
   internal val isCollege: Boolean get() = league == "NCAA"
 
   override fun equals(other: Any?): Boolean = other is SportsTeam && other.id == id
@@ -213,9 +213,12 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
   }
 
   private fun pros(one: String, other: String, sport: LiveSport?, isWomen: Boolean): Pair<SportsTeam, SportsTeam>? {
-    val first = teams(one, sport, isWomen)
+    var first = teams(one, sport, isWomen)
     if (first.isEmpty()) return null
-    val second = teams(other, sport, isWomen)
+    var second = teams(other, sport, isWomen)
+    // "Newcastle" alone means United. Against another Australian club it means the Jets.
+    if (first.any { it.league == "AUS" } && key(other) == "newcastle") second = owners["newcastlejets"].orEmpty()
+    if (second.any { it.league == "AUS" } && key(one) == "newcastle") first = owners["newcastlejets"].orEmpty()
     val pairs = first.flatMap { a -> second.filter { it != a && it.sport == a.sport }.map { a to it } }
     // clubs of two leagues meet in a cup, but in the same league is the better guess.
     return pairs.filter { it.first.league == it.second.league }.ifEmpty { pairs }.singleOrNull()
@@ -237,7 +240,11 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
 
   private fun teams(name: String, sport: LiveSport?, isWomen: Boolean, hasCodes: Boolean = true): List<SportsTeam> {
     val key = key(name)
-    fun fits(team: SportsTeam) = (sport == null || team.sport == null || team.sport == sport) && !(isWomen && team.league in mens)
+    if (sport == LiveSport.tennis && key in listOf("greatbritain", "grandebretagne", "gbr")) return listOfNotNull(countries["GBR"])
+    fun fits(team: SportsTeam): Boolean {
+      if (team.league == "BBL" && sport == null && key != key(team.name)) return false
+      return (sport == null || team.sport == null || team.sport == sport) && !(isWomen && team.league in mens)
+    }
     var found = owners[key].orEmpty().filter(::fits)
     if (found.isEmpty()) found = turned(name)?.let { owners[key(it)] }.orEmpty().filter(::fits)
     if (found.isNotEmpty() || sport == null || !hasCodes) return found
@@ -251,11 +258,13 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     private val american = setOf("NBA", "WNBA", "NFL", "NHL", "MLB", "MLS")
 
     /** The leagues that only men play in. */
-    private val mens = setOf("NBA", "GLEAGUE", "NFL", "NHL", "MLB", "IPL")
+    private val mens = setOf("NBA", "GLEAGUE", "NFL", "NHL", "MLB", "IPL", "NZC")
 
     private val sports = mapOf(
       "NBA" to LiveSport.basketball, "GLEAGUE" to LiveSport.basketball, "WNBA" to LiveSport.basketball, "NFL" to LiveSport.gridiron, "NHL" to LiveSport.hockey,
-      "MLB" to LiveSport.baseball, "IPL" to LiveSport.cricket,
+      "MLB" to LiveSport.baseball, "IPL" to LiveSport.cricket, "BBL" to LiveSport.cricket,
+      "NZC" to LiveSport.cricket, "NZW" to LiveSport.cricket, "PREMR" to LiveSport.rugby, "VBL" to LiveSport.volleyball,
+      "PWHL" to LiveSport.hockey, "AHL" to LiveSport.hockey, "SLB" to LiveSport.basketball, "TBL" to LiveSport.basketball,
     )
     private val french = Regex("(.+?) (?:de la |de l['’]|de |du |d['’])(.+)")
 

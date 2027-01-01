@@ -152,7 +152,7 @@ fun MenuChoice(
       .heightIn(min = rowMinHeight(subtitle = false, anchored = true))
       .menuDragRow(context?.drag) { context?.select?.invoke(onClick) ?: onClick() }
       .clip(RoundedCornerShape(context?.rowRadius ?: MenuRowRadius))
-      .then(if (selected && highlightSelection && context?.drag == null) Modifier.background(menuSelectedFill(palette.isDark)) else Modifier)
+      .then(if (selected && highlightSelection && context?.drag?.isTracking != true) Modifier.background(menuSelectedFill(palette.isDark)) else Modifier)
       .selectable(
         selected = selected,
         role = Role.RadioButton,

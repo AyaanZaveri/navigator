@@ -22,9 +22,12 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,6 +51,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -80,9 +85,48 @@ internal data class Segment<T>(
   val label: String,
   val spoken: String,
   val tag: String,
-  /** A second tap opens this segment's menu. Keep the anchor on the actual tab as it scrolls. */
+  /** A selected segment opens its menu on touch. A slide can reach it from any selection. */
+  val picker: SegmentMenu? = null,
   val menu: (@Composable () -> Unit)? = null,
 )
+
+// parity: search.sports
+/** The trigger holds the pointer while its menu is drawn in the overlay. */
+internal class SegmentMenu {
+  val drag = MenuDrag()
+  var expanded by mutableStateOf(false)
+  private var pending by mutableStateOf<Offset?>(null)
+
+  fun open() {
+    pending = null
+    drag.isTracking = true
+    expanded = true
+  }
+
+  fun dismiss() {
+    drag.cancel()
+    pending = null
+    expanded = false
+  }
+
+  fun release(position: Offset) {
+    if (!expanded || !drag.isTracking) return
+    if (drag.hasTargets) drag.release(position) else pending = position
+  }
+
+  /** A quick swipe can end before the overlay has measured its rows. Hit-test after placement. */
+  @Composable
+  fun FinishPendingSlide() {
+    val position = pending ?: return
+    LaunchedEffect(position) {
+      withFrameNanos { }
+      if (expanded && pending == position) {
+        pending = null
+        drag.release(position)
+      }
+    }
+  }
+}
 
 /** The track is the touch target: 48dp. */
 internal object SegmentedControlMetrics {
@@ -255,12 +299,18 @@ internal fun <T> SegmentedControl(
         Unit
       }
       val track by rememberUpdatedState(PillTrack(segments.size, step, scrolls))
+      val currentSegments by rememberUpdatedState(segments)
+      val trackArea = remember { arrayOfNulls<LayoutCoordinates>(1) }
       Row(
         Modifier
           .fillMaxHeight()
           .selectableGroup()
-          .pointerInput(rtl) {
-            carryPill(pill, { track }, rtl, { shown }, { haptics.play(HapticFeedback.selection) }, { choose(it) })
+          .onPlaced { trackArea[0] = it }
+          .pointerInput(rtl, segments.size) {
+            carryPill(
+              pill, { track }, rtl, { shown }, { haptics.play(HapticFeedback.selection) }, { choose(it) },
+              picker = { currentSegments.getOrNull(it)?.picker }, area = { trackArea[0] },
+            )
           },
       ) {
         segments.forEachIndexed { at, item ->
@@ -343,6 +393,8 @@ private suspend fun PointerInputScope.carryPill(
   selected: () -> Int,
   onCross: () -> Unit,
   onSettle: (Int) -> Unit,
+  picker: (Int) -> SegmentMenu?,
+  area: () -> LayoutCoordinates?,
 ) = awaitEachGesture {
   // before the segments see it, so a carried thumb is not also a tap.
   val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -351,11 +403,13 @@ private suspend fun PointerInputScope.carryPill(
   fun along(x: Float) = if (rtl) step * count - x else x
   val from = (along(down.position.x) / step).toInt().coerceIn(0, count - 1)
   val onThumb = from == selected()
+  val menu = picker(from)
+  if (menu != null && !slidesAlongTrack(down, menu, onThumb, area, slides = onThumb || !scrolls)) return@awaitEachGesture
   var up = onThumb
   // also when the gesture is cut off, or the thumb would stay in the air.
   try {
     if (onThumb) pill.startDrag()
-    if (!keeps(down, slides = onThumb || !scrolls)) return@awaitEachGesture
+    if (menu == null && !keeps(down, slides = onThumb || !scrolls)) return@awaitEachGesture
     if (!onThumb) {
       up = true
       pill.startDrag()
@@ -371,8 +425,9 @@ private suspend fun PointerInputScope.carryPill(
       change.consume()
       if (!change.pressed) {
         up = false
-        pill.release(over)
-        onSettle(over)
+        val destination = if (menu == null) over else position.roundToInt()
+        pill.release(destination)
+        onSettle(destination)
         return@awaitEachGesture
       }
       pill.dragTo(position)
@@ -383,6 +438,66 @@ private suspend fun PointerInputScope.carryPill(
     }
   } finally {
     if (up) pill.release(selected())
+  }
+}
+
+/** Lock direction once, so a diagonal move between menu rows cannot move the tab. */
+internal enum class SegmentSlide { Pending, Horizontal, Vertical }
+
+internal fun segmentSlide(delta: Offset, slop: Float): SegmentSlide = when {
+  abs(delta.x) <= slop && abs(delta.y) <= slop -> SegmentSlide.Pending
+  abs(delta.x) > abs(delta.y) -> SegmentSlide.Horizontal
+  else -> SegmentSlide.Vertical
+}
+
+/** Return true only when the ordinary horizontal thumb drag should take over. */
+private suspend fun AwaitPointerEventScope.slidesAlongTrack(
+  down: PointerInputChange,
+  menu: SegmentMenu,
+  selected: Boolean,
+  area: () -> LayoutCoordinates?,
+  slides: Boolean,
+): Boolean {
+  if (selected) {
+    menu.open()
+    down.consume()
+  }
+  var vertical = false
+  var finished = false
+  try {
+    while (true) {
+      val event = awaitPointerEvent(PointerEventPass.Initial)
+      val change = event.changes.firstOrNull { it.id == down.id } ?: return false
+      if (change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) return false
+      if (!vertical) {
+        when (segmentSlide(change.position - down.position, viewConfiguration.touchSlop)) {
+          SegmentSlide.Pending -> Unit
+          SegmentSlide.Horizontal -> {
+            if (slides) change.consume()
+            return slides && change.pressed
+          }
+          SegmentSlide.Vertical -> {
+            vertical = true
+            if (!selected) menu.open()
+          }
+        }
+      }
+      if (selected || vertical) change.consume()
+      if (vertical) {
+        val position = area()?.takeIf { it.isAttached }?.localToScreen(change.position) ?: return false
+        if (!position.isValid()) return false
+        if (change.pressed) menu.drag.move(position) else menu.release(position)
+      }
+      if (!change.pressed) {
+        // A stationary tap leaves the open menu available for a second tap.
+        // On an inactive tab the unconsumed tap still goes to selectable.
+        if (!vertical) menu.drag.cancel()
+        finished = true
+        return false
+      }
+    }
+  } finally {
+    if (!finished) menu.dismiss()
   }
 }
 

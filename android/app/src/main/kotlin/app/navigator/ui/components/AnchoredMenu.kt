@@ -212,7 +212,7 @@ private fun AnchoredMenuOverlay(
             scaleX = scale
             scaleY = scale
             val originX = when {
-              variant == AnchoredMenuVariant.Compact -> layout.anchorCenterX / layout.width
+              variant != AnchoredMenuVariant.Standard -> layout.anchorCenterX / layout.width
               rtl -> 1f
               else -> 0f
             }

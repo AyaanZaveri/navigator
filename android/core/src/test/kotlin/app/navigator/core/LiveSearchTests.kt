@@ -575,7 +575,7 @@ class LiveSearchStoreTests {
   @Test
   fun `the filter stays while the viewer types`(): Unit = runBlocking {
     val titles = SearchStore()
-    for (filter in listOf(SearchFilter.live, SearchFilter.movie)) {
+    for (filter in SearchFilter.entries) {
       titles.selectFilter(filter)
       // ends before anything is asked.
       val task = launch { titles.search("lake") }
@@ -583,7 +583,7 @@ class LiveSearchStoreTests {
       assertEquals(filter, titles.filter.value)
       task.cancelAndJoin()
       titles.search("")
-      assertEquals(if (filter == SearchFilter.live) SearchFilter.live else SearchFilter.all, titles.filter.value)
+      assertEquals(filter, titles.filter.value)
     }
   }
 

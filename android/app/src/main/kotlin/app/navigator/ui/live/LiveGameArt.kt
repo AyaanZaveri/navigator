@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
@@ -44,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.R
 import app.navigator.core.LiveChannel
+import app.navigator.core.SportsLeague
+import app.navigator.ui.components.ArtworkImage
 import app.navigator.core.LiveGame
 import app.navigator.core.LogoTile
 import app.navigator.core.Lucide
@@ -51,6 +55,7 @@ import app.navigator.core.MatchupGround
 import app.navigator.core.MatchupTile
 import app.navigator.core.TennisArtwork
 import app.navigator.core.feedName
+import app.navigator.core.runCatchingCancellable
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ArtworkScrim
 import app.navigator.ui.components.ImagePipeline
@@ -73,6 +78,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 /** A roster change only invalidates rows that can show player flags. */
 @Composable
@@ -96,6 +102,7 @@ internal fun LiveRowPicture(
   progress: Float? = null,
   /** Search names the channel beside the tile and can identify individual sports. */
   searchIcon: Lucide? = null,
+  competition: SportsLeague.Logo? = null,
 ) {
   val tile = rememberMatchupTile(channel.game)
   if (tile != null) {
@@ -109,7 +116,19 @@ internal fun LiveRowPicture(
       contentAlignment = Alignment.Center,
     ) {
       val lift = if (progress == null) 0.dp else LiveTileBarLift
-      LucideIcon(searchIcon, Modifier.offset(y = -lift), size = size.height * 0.5f, tint = Color.White)
+      var displayed by remember(competition) { mutableStateOf(false) }
+      if (competition != null) {
+        val mark = competition.size(tallest = size.height.value * 0.62)
+        val tint = if (competition.monochrome) ColorFilter.tint(Color.White) else null
+        ArtworkImage(
+          sources = remember(competition) { listOf(competition.url) },
+          modifier = Modifier.offset(y = -lift).size(mark.side.dp)
+            .then(if (tint == null) Modifier else Modifier.graphicsLayer { colorFilter = tint }),
+          contentScale = ContentScale.Fit, placeholder = Color.Transparent, symbol = false, outline = false,
+          onDisplay = { displayed = it != null },
+        )
+      }
+      if (!displayed) LucideIcon(searchIcon, Modifier.offset(y = -lift), size = size.height * 0.5f, tint = Color.White)
       if (progress != null) LiveTileBar(progress, size.width, Modifier.align(Alignment.BottomCenter))
     }
   } else {
@@ -240,13 +259,22 @@ private fun rememberLiveGameArt(key: LiveGameArtStore.Key): LiveGameArtState {
   val state = remember(key) { LiveGameArtState(LiveGameArtStore.cached(key)) }
   LaunchedEffect(state) {
     if (state.art != null) return@LaunchedEffect
+    // Keep a complete pair of flags visible if the photos load slowly.
+    if (key.ground.tile.leading.portrait != null) launch {
+      delay(180)
+      if (state.art == null) {
+        val flags = LiveGameArtStore.art(key.copy(flagsOnly = true))
+        if (state.art == null) state.art = flags
+      }
+    }
     // the codes stand in after the first try, as a channel's name does for its logo.
     for (wait in longArrayOf(4_000, 15_000, 0)) {
       val art = LiveGameArtStore.art(key)
-      if (art.isWhole || state.art == null) {
-        if (!reduceMotion) state.reveal.snapTo(0f)
+      val current = state.art
+      if (current == null || art.isWhole || art.missing.count { it } < current.missing.count { it }) {
+        if (!reduceMotion && current == null) state.reveal.snapTo(0f)
         state.art = art
-        if (!reduceMotion) state.reveal.animateTo(1f, Motion.revealTile())
+        if (!reduceMotion && current == null) state.reveal.animateTo(1f, Motion.revealTile())
       }
       if (art.isWhole || wait == 0L) return@LaunchedEffect
       delay(wait)
@@ -264,14 +292,15 @@ internal object LiveGameArtStore {
   data class Ground(val tile: MatchupTile, val shape: MatchupGround.Shape, val isDark: Boolean)
 
   /** With [bar], the screen's density, the art gets softer under a progress bar. */
-  data class Key(val ground: Ground, val width: Int, val height: Int, val grain: Int, val bar: Density? = null)
+  data class Key(val ground: Ground, val width: Int, val height: Int, val grain: Int, val bar: Density? = null, val flagsOnly: Boolean = false)
 
   class Art(
     val image: ImageBitmap,
     /** The sides without a crest. */
     val missing: List<Boolean>,
+    private val waitingForPhotos: Boolean,
   ) {
-    val isWhole: Boolean get() = true !in missing
+    val isWhole: Boolean get() = true !in missing && !waitingForPhotos
   }
 
   private const val MEMORY = 24 shl 20
@@ -295,24 +324,37 @@ internal object LiveGameArtStore {
     val task = inFlight.getOrPut(key) { scope.async { make(key) } }
     val art = task.await()
     inFlight.remove(key)
-    // without a crest it is not kept, so the next look asks the web again.
+    // A temporary failure must not leave a flag-only result in the portrait cache.
     if (art.isWhole) cache.put(key, art)
     return art
   }
 
   private suspend fun make(key: Key): Art = coroutineScope {
-    val halves = listOf(key.ground.tile.leading, key.ground.tile.trailing)
-    // the decoded files do not stay: only the finished art is on screen.
-    val pictures = halves.map { half -> async { half.icon?.let { LiveLogoTiles.shared?.load(it) } } }.awaitAll()
+    val (tile, shape, isDark) = key.ground
+    val halves = listOf(tile.leading, tile.trailing)
+    // The same disk cache holds flags and normalized WebPs. Only request a complete portrait pair.
+    val flags = halves.map { half -> async { half.icon?.let { LiveLogoTiles.shared?.load(it) } } }
+    val sources = halves.mapNotNull { it.portrait }.takeIf { !key.flagsOnly && it.size == 2 }
+    val photos = sources?.map { source ->
+      async { runCatchingCancellable { LiveLogoTiles.shared?.load(source.url) }.getOrNull() }
+    }
+    val pictures = flags.awaitAll()
+    val players = photos?.awaitAll()
     withContext(Dispatchers.Default) {
       val crests = pictures.map { it?.let(LiveGameDrawing.Crest::of) }
-      val (tile, shape, isDark) = key.ground
+      val portraits = players?.filterNotNull()?.takeIf { images ->
+        images.size == 2 && halves.indices.all { !halves[it].isFlag || crests[it] != null } &&
+          images.all(LiveGameDrawing::isPortrait)
+      }
       val lift = key.bar?.run { LiveTileBarLift.toPx() } ?: 0f
-      val image = LiveGameDrawing.image(tile, shape, isDark, crests, key.width.coerceAtLeast(1), key.height.coerceAtLeast(1), key.grain, lift)
-      // the blur of a continue watching card, which has the same bar. it is in the picture, so a row that scrolls has none to work out.
-      key.bar?.let { ImagePipeline.blurProgressively(image, ArtworkQuality.resume.layers, it.density) }
+      val image = LiveGameDrawing.image(
+        tile, shape, isDark, crests, key.width.coerceAtLeast(1), key.height.coerceAtLeast(1), key.grain, lift, portraits,
+      ) { bitmap ->
+        // Bake the progressive blur into scrolling artwork, below the small shoulder flags.
+        key.bar?.let { ImagePipeline.blurProgressively(bitmap, ArtworkQuality.resume.layers, it.density) }
+      }
       image.prepareToDraw()
-      Art(image.asImageBitmap(), missing = crests.map { it == null })
+      Art(image.asImageBitmap(), missing = crests.map { portraits == null && it == null }, waitingForPhotos = sources != null && portraits == null)
     }
   }
 }

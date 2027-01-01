@@ -1,5 +1,6 @@
 package app.navigator.ui.search
 
+import app.navigator.core.CatalogKind
 import app.navigator.core.InMemorySettingsStore
 import app.navigator.core.LiveChannelGroup
 import app.navigator.core.LiveChannelPage
@@ -119,6 +120,30 @@ class SearchModelTest {
     assertEquals("", model.store.results.value.term)
     assertEquals(SearchStore.Phase.idle, model.store.phase.value)
     assertEquals(request(""), model.lastSearch.value)
+  }
+
+  @Test
+  fun `switching discovery kinds cancels an unfinished movie request and returns to movies`() = runTest {
+    val calls = mutableListOf<CatalogKind>()
+    val model = SearchModel(
+      scope = backgroundScope,
+      search = {},
+      discover = {
+        calls += it.kind
+        if (calls.size == 1) kotlinx.coroutines.awaitCancellation()
+      },
+    )
+    val movies = DiscoveryRequest(0, 0, CatalogKind.movie)
+    val series = movies.copy(kind = CatalogKind.series)
+    model.loadDiscovery(movies)
+    runCurrent()
+    model.loadDiscovery(series)
+    runCurrent()
+    assertEquals(series, model.finishedDiscovery.value)
+    model.loadDiscovery(movies)
+    runCurrent()
+    assertEquals(movies, model.finishedDiscovery.value)
+    assertEquals(listOf(CatalogKind.movie, CatalogKind.series, CatalogKind.movie), calls)
   }
 
   @Test

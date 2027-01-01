@@ -36,7 +36,7 @@ class SearchModel(
   scope: CoroutineScope,
   val store: SearchStore = SearchStore(),
   private val search: suspend SearchStore.(SearchRequest) -> Unit,
-  private val discover: suspend SearchStore.() -> Unit,
+  private val discover: suspend SearchStore.(DiscoveryRequest) -> Unit,
   /** Searches live TV for a request. Runs until the next one, as what the server finds comes later. */
   private val searchLiveTV: suspend (LiveTVModel, LiveSearchRequest) -> Unit = { _, _ -> },
 ) {
@@ -86,7 +86,7 @@ class SearchModel(
     scope.launch {
       discoveryRequests.filterNotNull().collectLatest { request ->
         if (_finishedDiscovery.value == request) return@collectLatest
-        val loaded = runCatchingCancellable { store.discover() }
+        val loaded = runCatchingCancellable { store.discover(request) }
         currentCoroutineContext().ensureActive()
         _discoveryFailed.value = loaded.isFailure
         _finishedDiscovery.value = request
@@ -129,7 +129,7 @@ class SearchViewModel(container: AppContainer) : ViewModel() {
       // reads the client at send time: a provider change bumps the revision in the request.
       search(request.term, metadata = container.metadataSettings.client, library = request.service)
     },
-    discover = { loadDiscovery(metadata = container.metadataSettings.client) },
+    discover = { loadDiscovery(metadata = container.metadataSettings.client, kind = it.kind) },
     searchLiveTV = { live, request ->
       runCatchingCancellable {
         // before the first letter, so the first letter has an answer.
