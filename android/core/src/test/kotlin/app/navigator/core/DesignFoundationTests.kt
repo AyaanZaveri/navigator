@@ -27,6 +27,7 @@ class AppSettingsTests {
     assertTrue(settings.hapticsEnabled.value)
     assertTrue(settings.liquidGlassEnabled.value)
     assertTrue(settings.askNavigatorEnabled.value)
+    assertTrue(settings.showsLeagueGames.value)
     assertTrue(settings.checksLiveVersions.value)
   }
 
@@ -36,6 +37,7 @@ class AppSettingsTests {
     settings.setHapticsEnabled(false)
     settings.setLiquidGlassEnabled(false)
     settings.setAskNavigatorEnabled(false)
+    settings.setShowsLeagueGames(false)
     settings.setChecksLiveVersions(false)
 
     val reloaded = AppSettings(defaults = defaults)
@@ -43,12 +45,20 @@ class AppSettingsTests {
     assertFalse(reloaded.hapticsEnabled.value)
     assertFalse(reloaded.liquidGlassEnabled.value)
     assertFalse(reloaded.askNavigatorEnabled.value)
+    assertFalse(reloaded.showsLeagueGames.value)
     assertFalse(reloaded.checksLiveVersions.value)
   }
 
   @Test fun `unknown stored appearance falls back to system`() {
     defaults.setString(AppSettings.Key.appearance, "sepia")
     assertEquals(AppearancePreference.system, AppSettings(defaults = defaults).appearance.value)
+  }
+
+  @Test fun `the old choice of IPTV-EPG is automatic`() {
+    defaults.setString(AppSettings.Key.channelLogoSource, "iptv-epg")
+    assertEquals(ChannelLogoSource.automatic, AppSettings(defaults = defaults).channelLogoSource.value)
+    defaults.setString(AppSettings.Key.channelLogoSource, "server")
+    assertEquals(ChannelLogoSource.server, AppSettings(defaults = defaults).channelLogoSource.value)
   }
 
   @Test fun `subtitle appearance defaults persists and resets`() {

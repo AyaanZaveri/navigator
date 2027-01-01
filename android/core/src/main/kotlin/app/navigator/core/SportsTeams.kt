@@ -33,6 +33,80 @@ public class SportsTeam internal constructor(
   override fun toString(): String = id
 }
 
+/** How some names start, to pass over most texts without reading them. */
+internal class WordStarts {
+  /** One for each three letters or digits that a word can start with. */
+  private val known = BooleanArray(37 * 37 * 37)
+
+  fun add(name: String) {
+    // "D.C. United" is also "DC United".
+    for (text in listOf(name, SportsTeams.key(name))) {
+      val bytes = text.encodeToByteArray()
+      each(bytes, 0, bytes.size) { start ->
+        if (start >= 0) known[start] = true
+        true
+      }
+    }
+  }
+
+  /** A title may name a sport whose game is in the description. */
+  fun fitOne(text: ByteArray, from: Int, to: Int): Boolean {
+    each(text, from, to) { start ->
+      if (start < 0 || known[start]) return true
+      true
+    }
+    return false
+  }
+
+  /** Two words of a text can be from these names. A word with other letters than a to z always can. */
+  fun fitTwo(text: ByteArray, from: Int, to: Int): Boolean {
+    var count = 0
+    each(text, from, to) { start ->
+      if (start < 0 || known[start]) count += 1
+      count < 2
+    }
+    return count > 1
+  }
+
+  /** Calls `body` with the start of each word, or -1, until it says no. */
+  private inline fun each(text: ByteArray, from: Int, to: Int, body: (Int) -> Boolean) {
+    var at = from
+    while (at < to) {
+      if (letter(text[at]) == 0) {
+        at += 1
+        continue
+      }
+      var start = 0
+      var length = 0
+      while (at < to) {
+        val value = letter(text[at])
+        if (value <= 0) break
+        if (length < 3) start = start * 37 + value
+        length += 1
+        at += 1
+      }
+      // a letter with an accent, somewhere in the word.
+      if (at < to && letter(text[at]) < 0) {
+        while (at < to && letter(text[at]) != 0) at += 1
+        if (length < 3) start = -1
+      }
+      if (start >= 0) while (length < 3) {
+        start *= 37
+        length += 1
+      }
+      if (!body(start)) return
+    }
+  }
+
+  /** 0 for what is between two words, and -1 for a part of a letter that is not from a to z. */
+  private fun letter(byte: Byte): Int = when (val value = byte.toInt()) {
+    in 97..122 -> value - 96
+    in 65..90 -> value - 64
+    in 48..57 -> value - 21
+    else -> if (value < 0) -1 else 0
+  }
+}
+
 /** The teams that the app knows by every name that guides use for them. */
 // a small list on the device: no sports service is asked, and none may be shipped in an app like this for free.
 internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.tsv")) {
@@ -48,6 +122,9 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
   private val colleges = HashMap<String, MutableList<SportsTeam>>()
   private val collegeCodes = HashMap<String, SportsTeam>()
 
+  /** How the words in the names of each league's teams start. */
+  val starts = HashMap<String, WordStarts>()
+
   /** Whose names a text can have in it. */
   enum class Kind { pros, colleges, any }
 
@@ -61,6 +138,7 @@ internal class SportsTeams(rows: String = NavigatorResources.text("SportsTeams.t
     }
     for (fields in lines) {
       val (league, code, name, short, colors) = fields
+      for (known in listOf(code, name, short) + fields[5].split('|')) starts.getOrPut(league) { WordStarts() }.add(known)
       val team = SportsTeam(
         id = "$league $code", league = league, code = code, name = name, short = short,
         colors = colors.split(' ').mapNotNull { it.toIntOrNull(16) }, sport = if (league == "INT" || league == "NCAA") null else sports[league] ?: LiveSport.soccer,

@@ -50,6 +50,7 @@ import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ArtworkScrim
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.ProgressCapsule
+import app.navigator.ui.components.ProgressCapsuleHeight
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
@@ -100,13 +101,18 @@ internal fun LiveTileBar(progress: Float, width: Dp, modifier: Modifier = Modifi
     progress,
     fill = brand ?: if (isLight) FixedPalette.Resume.fillOnLight else FixedPalette.Resume.fill,
     track = if (isLight) brand?.copy(alpha = 0.2f) ?: FixedPalette.Resume.trackOnLight else FixedPalette.Resume.track,
-    modifier = modifier.padding(bottom = 6.dp),
+    modifier = modifier.padding(bottom = LiveTileBarBottom),
     width = width - 16.dp,
   )
 }
 
+private val LiveTileBarBottom = 6.dp
+
 /** How much higher the logo or the crests are, so they are in the middle of the room over the bar. */
-internal val LiveTileBarLift = 3.dp
+internal val LiveTileBarLift = (LiveTileBarBottom + ProgressCapsuleHeight) / 2
+
+/** How high they can be over a bar that lifts them by [lift], so a tall one is as far from the bar as from the top edge. */
+internal fun liveTileTallest(height: Float, lift: Float): Float = (height - 2 * lift) * 0.7f
 
 /** Where a game is: "7 channels", or the one channel that has it. Null without a game. */
 @Composable

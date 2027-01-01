@@ -1,6 +1,9 @@
 package app.navigator.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,11 +57,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -96,19 +103,26 @@ import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.HapticFeedback
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveLeagueGames
 import app.navigator.core.LiveSearchHit
+import app.navigator.core.LiveSports
 import app.navigator.core.Lucide
 import app.navigator.core.MetadataProvider
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore
+import app.navigator.core.SportsLeague
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AccountPill
+import app.navigator.ui.components.AnchoredMenu
+import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.components.FilterChip
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.HeaderAction
 import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.MenuChoice
 import app.navigator.ui.components.MediaCard
 import app.navigator.ui.components.NavigatorButton
 import app.navigator.ui.components.NavigatorButtonStyle
@@ -118,11 +132,13 @@ import app.navigator.ui.components.PosterCardSkeleton
 import app.navigator.ui.components.PrefetchCardArtwork
 import app.navigator.ui.components.Segment
 import app.navigator.ui.components.SegmentedControl
+import app.navigator.ui.components.SegmentedControlMetrics
 import app.navigator.ui.components.SectionHeader
 import app.navigator.ui.components.TabRootHeader
 import app.navigator.ui.components.TabRootTitle
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardButton
+import app.navigator.ui.components.filterChipRow
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.live.LiveChannelActionsHost
@@ -144,7 +160,7 @@ import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlinx.coroutines.launch
 
-// parity: search.titles, search.live-tv
+// parity: search.titles, search.live-tv, search.leagues
 /**
  * The Search tab root, ported from `SearchView.swift`.
  *
@@ -179,40 +195,64 @@ fun SearchScreen() {
   val discoveryFailed by model.discoveryFailed.collectAsStateWithLifecycle()
   val results by store.results.collectAsStateWithLifecycle()
   val storePhase by store.phase.collectAsStateWithLifecycle()
-  val filter by store.filter.collectAsStateWithLifecycle()
+  val selectedFilter by store.filter.collectAsStateWithLifecycle()
   val isSearching by store.isSearching.collectAsStateWithLifecycle()
   val discovery by store.discovery.collectAsStateWithLifecycle()
 
   val discoveryRequest = DiscoveryRequest(revision = titleRevision, attempt = discoveryAttempt)
-  val request = SearchRequest(term = term, discoveryRevision = titleRevision, service = service, attempt = searchAttempt)
   LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
-  LaunchedEffect(request) { model.search(request) }
 
   // parity: search.live-tv
   val liveModel by container.appModel.liveTV.collectAsStateWithLifecycle()
   val hasLiveTV = liveModel?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
   val live = liveModel.takeIf { hasLiveTV }
   val hiddenGroups = live?.let { it.hiddenGroups.collectAsStateWithLifecycle().value }.orEmpty()
+  // parity: search.sports
+  var sportsMode by rememberSaveable { mutableStateOf(false) }
+  val showsSports = sportsMode && hasLiveTV
+  val filter = if (showsSports) SearchFilter.live else selectedFilter
+  LaunchedEffect(hasLiveTV) {
+    if (!hasLiveTV) {
+      sportsMode = false
+      if (selectedFilter == SearchFilter.live) store.selectFilter(SearchFilter.all)
+    }
+  }
+  // Keep the field intact. An empty request cancels any outstanding title work without sending a search.
+  val request = SearchRequest(term = if (showsSports) "" else term, discoveryRevision = titleRevision, service = service, attempt = searchAttempt)
+  LaunchedEffect(request) { model.search(request) }
+
   // its own request: live tv must not wait for the catalogs, and a server without it is never asked.
-  val liveRequest = LiveSearchRequest(term = term, live = live, hidden = hiddenGroups)
+  val showsLeagues by container.appSettings.showsLeagueGames.collectAsStateWithLifecycle()
+  val liveRequest = if (showsSports) LiveSearchRequest("", null) else LiveSearchRequest(term, live, hiddenGroups, showsLeagues)
   LaunchedEffect(liveRequest) { model.searchLive(liveRequest) }
-  val liveShown = live?.finder?.let { finder ->
+  val liveShown = if (showsSports && live != null) {
+    // A change of account or hidden groups must discard even the last displayed snapshot.
+    key(live, hiddenGroups) {
+      val schedule by remember { live.searchSports() }.collectAsStateWithLifecycle(initialValue = null)
+      LiveShown(sports = SportsShown(schedule))
+    }
+  } else live?.finder?.let { finder ->
     val found by finder.results.collectAsStateWithLifecycle()
     // read so that the skeleton goes when the first answer is empty.
     val waiting by finder.isWaiting.collectAsStateWithLifecycle()
     val late by finder.isLate.collectAsStateWithLifecycle()
-    remember(found, waiting, late, term) { LiveShown(found, isWaiting = finder.isWaiting(forTerm = term), isLate = late) }
+    val games by finder.games.collectAsStateWithLifecycle()
+    remember(found, waiting, late, games, term) { LiveShown(found, isWaiting = finder.isWaiting(forTerm = term), isLate = late, games = games) }
   }
   val channelActions = rememberLiveChannelActions()
   var programInfo by remember { mutableStateOf<LiveProgramInfo?>(null) }
   // a search that came for its later programs.
   var laterFirst by rememberSaveable { mutableStateOf<String?>(null) }
+  // Keep the selected competition first as more guide rows arrive.
+  var leagueFirst by rememberSaveable(term) { mutableStateOf<String?>(null) }
   val handed by router.liveSearch.collectAsStateWithLifecycle()
   LaunchedEffect(handed) {
     val search = handed ?: return@LaunchedEffect
+    sportsMode = false
     store.selectFilter(SearchFilter.live)
     query.setTextAndPlaceCursorAtEnd(search)
     laterFirst = search
+    leagueFirst = null
     router.tookLiveSearch()
   }
   programInfo?.let { LiveProgramSheet(it, channelActions) { programInfo = null } }
@@ -238,6 +278,16 @@ fun SearchScreen() {
   // the tab leaves composition when another is selected; take the keyboard with it.
   DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
 
+  fun selectFilter(selected: SearchFilter, league: String? = null, sports: Boolean = false) {
+    if (selected != filter || showsSports != sports) {
+      sportsMode = sports
+      laterFirst = null
+      leagueFirst = league
+    }
+    store.selectFilter(selected)
+    scope.launch { gridState.scrollToItem(0) }
+  }
+
   SearchContent(
     query = query,
     term = term,
@@ -253,10 +303,11 @@ fun SearchScreen() {
     discoveryReady = finishedDiscovery?.revision == discoveryRequest.revision,
     discoveryFailed = discoveryFailed,
     gridState = gridState,
-    onFilter = { selected ->
-      if (selected != filter) laterFirst = null
-      store.selectFilter(selected)
-      scope.launch { gridState.scrollToItem(0) }
+    onFilter = { selectFilter(it) },
+    onSports = { selectFilter(SearchFilter.live, sports = true) },
+    onGuide = {
+      focusManager.clearFocus()
+      router.select(AppTab.liveTV)
     },
     onSubmit = {
       focusManager.clearFocus()
@@ -272,6 +323,8 @@ fun SearchScreen() {
     onOpen = { focusManager.clearFocus() },
     live = liveShown,
     laterFirst = laterFirst == term,
+    leagueFirst = leagueFirst,
+    onShowLeague = { selectFilter(SearchFilter.live, it) },
     liveRow = { hit, names, lineup ->
       LiveSearchRow(
         hit,
@@ -313,16 +366,27 @@ internal fun SearchContent(
   onBrowse: () -> Unit,
   onOpen: () -> Unit,
   live: LiveShown? = null,
+  onSports: () -> Unit = {},
+  onGuide: () -> Unit = {},
   laterFirst: Boolean = false,
+  leagueFirst: String? = null,
+  onShowLeague: (String) -> Unit = { onFilter(SearchFilter.live) },
   liveRow: LiveRowContent = { _, _, _ -> },
 ) {
   val palette = NavigatorTheme.palette
+  val sports = live?.sports
+  val livePrompt = live != null && filter == SearchFilter.live && term.isEmpty()
   val showsLiveOnly = live?.isAlone(term, filter) == true
   val livePlace = live?.place(term, filter, results, storePhase) ?: LivePlace.none
+  val games = live?.gamesBesideTitles(term, filter)
   // the grid holds its first visible item in place, so live tv rows that
   // came after the titles landed above the top, where nobody saw them. the
   // same for a part, such as Later, that a new answer puts before the others.
-  val top: Any = if (showsLiveOnly) live.results to laterFirst else livePlace == LivePlace.first
+  val top: Any = if (showsLiveOnly) {
+    Triple(live.results, live.games, laterFirst)
+  } else {
+    (livePlace == LivePlace.first) to games?.sections?.firstOrNull()?.id
+  }
   val shownTop = remember { mutableStateOf(top) }
   SideEffect {
     if (shownTop.value != top) {
@@ -339,7 +403,7 @@ internal fun SearchContent(
   val cardTitles = remember(term.isEmpty(), results, discovery) {
     (if (term.isEmpty()) discovery?.items.orEmpty() else results.all).map { it.title }
   }
-  PrefetchCardArtwork(cardTitles, cardWidth = layout.cardWidth, memory = SEARCH_WARM_MEMORY)
+  if (sports == null && !livePrompt) PrefetchCardArtwork(cardTitles, cardWidth = layout.cardWidth, memory = SEARCH_WARM_MEMORY)
   val clearance = LocalTabBarClearance.current
   val keyboardInset = with(density) { WindowInsets.ime.getBottom(this).toDp() }
   var fieldFocused by remember { mutableStateOf(false) }
@@ -352,9 +416,15 @@ internal fun SearchContent(
       }
     }
   }
-  val titlesSlot = SearchQuery.filterSlot(term, results.term, storePhase, shownPhase)
+  val titlesSlot = SearchQuery.filterSlot(term, results.term, storePhase, shownPhase, hasLiveTV = live != null)
   // live tv has its answer before the titles do.
-  val slot = if (showsLiveOnly && titlesSlot == FilterSlot.loading) FilterSlot.filter else titlesSlot
+  val slot = if (sports == null && showsLiveOnly && titlesSlot == FilterSlot.loading) FilterSlot.filter else titlesSlot
+  var sportID by rememberSaveable(term, sports != null) { mutableStateOf<String?>(null) }
+  var day by rememberSaveable(term, sports != null) { mutableStateOf(LiveSports.Day.all) }
+  var expanded by rememberSaveable(term, sports != null, sportID, day) { mutableStateOf(listOf<String>()) }
+  val schedule = sports?.schedule
+  val selectedSport = schedule?.sports?.firstOrNull { it.id == sportID }
+  val sections = remember(schedule, term, selectedSport, day) { schedule?.sections(term, selectedSport, day).orEmpty() }
 
   // the grid runs under the pinned title, field and filter and blurs there as it scrolls, as on library and
   // downloads. before, it stopped at a hard line under the field.
@@ -395,6 +465,34 @@ internal fun SearchContent(
       ),
       horizontalArrangement = Arrangement.spacedBy(layout.gap),
     ) {
+      if (sports != null) {
+        if (schedule == null) {
+          liveSkeletons(layout, R.string.search_loading_sports, "search-loading-sports")
+          return@LazyVerticalGrid
+        }
+        val browsing = term.isEmpty()
+        if (!browsing || schedule.sports.isNotEmpty()) fullRow("sports-filters-$browsing") {
+          SportsFilters(schedule.sports, browsing, selectedSport, day, onSport = { sportID = it?.id }, onDay = { day = it })
+        }
+        if (sections.isEmpty()) fullRow("empty-state") {
+          SearchEmptyStateView(
+            SearchEmptyState.sports(browsing),
+            onBrowse = if (browsing) onGuide else { { query.clearText() } },
+            action = if (browsing) R.string.search_sports_guide else R.string.search_clear,
+            tag = if (browsing) "search-sports-guide" else "search-sports-clear",
+          )
+        }
+        leagueGames(sections, metrics, layout, liveRow, expanded) { id ->
+          expanded = if (id in expanded) expanded - id else expanded + id
+        }
+        return@LazyVerticalGrid
+      }
+      if (livePrompt) {
+        fullRow("live-prompt") {
+          SearchEmptyStateView(SearchEmptyState.livePrompt, onBrowse = onSports, action = R.string.search_browse_sports, tag = "search-browse-sports")
+        }
+        return@LazyVerticalGrid
+      }
       if (term.isEmpty()) {
         fullRow("discovery-heading") {
           Text(
@@ -412,14 +510,18 @@ internal fun SearchContent(
         focusManager.clearFocus()
         onFilter(SearchFilter.live)
       }
-      if (live != null && livePlace == LivePlace.first) {
-        liveRows(live, metrics, layout, liveRow, showsAllLive)
+      if (games != null) leagueGames(games.sections, metrics, layout, liveRow) { league ->
+        focusManager.clearFocus()
+        onShowLeague(league)
+      }
+      if (live != null && livePlace == LivePlace.first) liveRows(live, metrics, layout, liveRow, showsAllLive)
+      if (games != null || livePlace == LivePlace.first) {
         if (results.term != term || storePhase == SearchStore.Phase.results || storePhase == SearchStore.Phase.loading) {
           fullRow("titles-heading") { SectionHeader(stringResource(R.string.search_live_titles), metrics, Modifier.padding(bottom = Spacing.m)) }
         }
       }
       if (live != null && showsLiveOnly) {
-        liveResults(live, laterFirst, metrics, layout, liveRow, onShowAll = { onFilter(SearchFilter.all) }, onRetry, onBrowse)
+        liveResults(live, laterFirst, leagueFirst, metrics, layout, liveRow, onShowAll = { onFilter(SearchFilter.all) }, onRetry, onBrowse)
       } else {
         when (shownPhase) {
           SearchStore.Phase.idle -> {
@@ -453,7 +555,7 @@ internal fun SearchContent(
           SearchStore.Phase.loading -> skeletons(layout, R.string.search_loading, "search-loading")
           SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty ->
             // live tv above is an answer; "No titles found" under it reads as a failure.
-            if (shownPhase != SearchStore.Phase.empty || livePlace == LivePlace.none) fullRow("empty-state") {
+            if (shownPhase != SearchStore.Phase.empty || (livePlace == LivePlace.none && games == null)) fullRow("empty-state") {
               SearchEmptyStateView(
                 state = SearchEmptyState.of(shownPhase, hasLiveTV = live != null),
                 onRetry = onRetry,
@@ -475,13 +577,18 @@ internal fun SearchContent(
     )
     SearchHeader(
       layout = layout,
-      placeholder = stringResource(if (live != null) R.string.search_field_placeholder_live else R.string.search_field_placeholder),
+      placeholder = stringResource(when {
+        sports != null -> R.string.search_field_placeholder_sports
+        live != null -> R.string.search_field_placeholder_live
+        else -> R.string.search_field_placeholder
+      }),
       query = query,
       slot = slot,
       results = results,
       live = live,
       filter = filter,
       onFilter = onFilter,
+      onSports = onSports,
       onSubmit = onSubmit,
       onFocusChanged = { fieldFocused = it },
       modifier = Modifier
@@ -517,6 +624,7 @@ private fun SearchHeader(
   live: LiveShown?,
   filter: SearchFilter,
   onFilter: (SearchFilter) -> Unit,
+  onSports: () -> Unit,
   onSubmit: () -> Unit,
   onFocusChanged: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
@@ -541,7 +649,7 @@ private fun SearchHeader(
       ) {
         SearchField(query, placeholder, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
         // side by side, two capsules of different heights look like a mistake.
-        TypeFilter(slot, results, live, filter, onFilter, Modifier.width(layout.filterWidth), height = ControlMetrics.fieldHeight)
+        TypeFilter(slot, results, live, filter, onFilter, onSports, Modifier.width(layout.filterWidth), height = ControlMetrics.fieldHeight)
       }
     } else {
       SearchField(
@@ -557,6 +665,7 @@ private fun SearchHeader(
         live,
         filter,
         onFilter,
+        onSports,
         Modifier.padding(horizontal = layout.gutter).padding(top = Spacing.m).width(layout.fieldWidth),
       )
     }
@@ -576,32 +685,58 @@ private fun TypeFilter(
   live: LiveShown?,
   selected: SearchFilter,
   onSelect: (SearchFilter) -> Unit,
+  onSports: () -> Unit,
   modifier: Modifier = Modifier,
   height: Dp = ControlMetrics.railHeight,
 ) {
   if (slot == FilterSlot.none) return
-  val segments = FilterLabel.all(results, live?.results).map { label ->
+  var expanded by remember(selected, live != null) { mutableStateOf(false) }
+  val sports = live?.sports != null
+  val menuTitle = stringResource(R.string.search_live_scope)
+  val segments = FilterLabel.all(results, live).map { label ->
     val text = stringResource(label.label)
     val plural = if (label.filter == SearchFilter.live) R.plurals.search_filter_live_spoken else R.plurals.search_filter_spoken
+    val counted = if (sports || slot == FilterSlot.loading) text else pluralStringResource(plural, label.count, text, label.count)
+    val opensMenu = label.filter == SearchFilter.live && selected == label.filter
     Segment(
       id = label.filter,
       label = text,
       // the counts are the last search's until this one has an answer.
-      spoken = if (slot == FilterSlot.loading) text else pluralStringResource(plural, label.count, text, label.count),
+      spoken = if (opensMenu) "$counted. $menuTitle" else counted,
       tag = "search-filter-${label.filter.rawValue}",
+      menu = if (label.filter != SearchFilter.live) null else {
+        {
+          AnchoredMenu(expanded = expanded, onDismissRequest = { expanded = false }, title = menuTitle) {
+            MenuChoice(
+              stringResource(R.string.search_filter_live), selected = !sports, icon = Lucide.tv, highlightSelection = true,
+              modifier = Modifier.testTag("search-scope-live"), onClick = { if (sports) onSelect(SearchFilter.live) },
+            )
+            MenuChoice(
+              stringResource(R.string.search_filter_sports), selected = sports, icon = Lucide.trophy, highlightSelection = true,
+              modifier = Modifier.testTag("search-scope-sports"), onClick = { if (!sports) onSports() },
+            )
+          }
+        }
+      },
     )
   }
   val measurer = rememberTextMeasurer()
   val style = TypeRole.control.face(NavigatorFace.semibold).style
-  val widest = with(LocalDensity.current) { segments.maxOf { measurer.measure(it.label, style, maxLines = 1).size.width }.toDp() }
+  val minSegment = with(LocalDensity.current) {
+    segments.maxOf {
+      val width = measurer.measure(it.label, style, maxLines = 1).size.width.toDp()
+      val extra = if (it.menu == null) 0.dp else SegmentedControlMetrics.chevron + Spacing.xxs
+      width + extra + SegmentedControlMetrics.labelInset(live != null) * 2
+    }
+  }
   SegmentedControl(
     segments = segments,
     selected = selected,
-    onSelect = onSelect,
+    onSelect = { if (it == SearchFilter.live && it == selected) expanded = true else onSelect(it) },
     accessibilityLabel = stringResource(R.string.search_filters_label),
     modifier = modifier,
     tag = "search-filters",
-    minSegment = widest + Spacing.s * 2,
+    minSegment = minSegment,
     filter = true,
     filterHeight = height,
   )
@@ -738,7 +873,14 @@ private fun LazyGridScope.discoveryRetry(message: Int, onRetry: () -> Unit) {
 
 /** The failed, empty and filtered-empty message with its next steps. */
 @Composable
-private fun SearchEmptyStateView(state: SearchEmptyState, onRetry: () -> Unit, onShowAll: () -> Unit, onBrowse: () -> Unit) {
+private fun SearchEmptyStateView(
+  state: SearchEmptyState,
+  onRetry: () -> Unit = {},
+  onShowAll: () -> Unit = {},
+  onBrowse: () -> Unit,
+  action: Int = R.string.search_browse,
+  tag: String = "search-browse",
+) {
   val palette = NavigatorTheme.palette
   Column(
     Modifier
@@ -783,8 +925,8 @@ private fun SearchEmptyStateView(state: SearchEmptyState, onRetry: () -> Unit, o
           Text(stringResource(R.string.search_show_all))
         }
       }
-      NavigatorButton(onClick = onBrowse, variant = NavigatorButtonStyle.Variant.secondary, modifier = Modifier.testTag("search-browse")) {
-        Text(stringResource(R.string.search_browse))
+      NavigatorButton(onClick = onBrowse, variant = NavigatorButtonStyle.Variant.secondary, modifier = Modifier.testTag(tag)) {
+        Text(stringResource(action))
       }
     }
   }
@@ -795,34 +937,159 @@ private fun SearchEmptyStateView(state: SearchEmptyState, onRetry: () -> Unit, o
 /** The place of each row of the full list that has not arrived. */
 private const val LIVE_SKELETONS = 12
 
+// parity: search.sports
+@Composable
+private fun SportsFilters(
+  sports: List<SportsLeague>,
+  browsing: Boolean,
+  selected: SportsLeague?,
+  day: LiveSports.Day,
+  onSport: (SportsLeague?) -> Unit,
+  onDay: (LiveSports.Day) -> Unit,
+) {
+  val title = stringResource(if (browsing) R.string.search_sports_sport else R.string.search_sports_time)
+  Row(
+    Modifier.padding(bottom = Spacing.l).filterChipRow().horizontalScroll(rememberScrollState())
+      .selectableGroup().semantics { contentDescription = title },
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+  ) {
+    if (browsing) {
+      SportsChip(stringResource(R.string.search_filter_all), "sport-all", selected == null) { onSport(null) }
+      sports.forEach { sport ->
+        SportsChip(sport.name, "sport-${sport.id}", sport == selected, sport.sportIcon) { onSport(sport) }
+      }
+    } else {
+      LiveSports.Day.entries.forEach { choice ->
+        val label = when (choice) {
+          LiveSports.Day.all -> R.string.search_filter_all
+          LiveSports.Day.live -> R.string.search_sports_live
+          LiveSports.Day.today -> R.string.live_today
+          LiveSports.Day.tomorrow -> R.string.live_tomorrow
+        }
+        SportsChip(stringResource(label), "day-$choice", day == choice) { onDay(choice) }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SportsChip(label: String, id: String, selected: Boolean, icon: Lucide? = null, onClick: () -> Unit) {
+  FilterChip(
+    selected = selected, onToggle = onClick, compact = true, checks = false,
+    modifier = Modifier.testTag("search-sports-$id"),
+    mark = if (icon == null) null else { { ink -> LucideIcon(icon, size = 18.dp, tint = ink) } },
+  ) { ink -> Text(label, style = TypeRole.control.style, color = ink, maxLines = 1) }
+}
+
+// parity: search.leagues
+/** A preview beside titles opens Live TV. In Sports, expand only the chosen competition. */
+private fun LazyGridScope.leagueGames(
+  sections: List<LiveLeagueGames.Section>,
+  metrics: LayoutMetrics,
+  layout: SearchLayout,
+  row: LiveRowContent,
+  expanded: List<String>? = null,
+  onShowAll: (String) -> Unit,
+) {
+  val sports = expanded != null
+  val limit = when {
+    sections.size > 1 -> layout.liveRows
+    sports -> Int.MAX_VALUE
+    else -> layout.gameRows
+  }
+  sections.forEachIndexed { index, section ->
+    val count = section.hits.size
+    val open = expanded?.contains(section.id) == true
+    val hits = if (open || count <= limit) section.hits else section.hits.take(limit)
+    val lineup = liveLineup(hits)
+    fullRow("league-games-${section.id}") {
+      val suffix = if (index == 0) "" else "-${section.id}"
+      val tag = if (sports) "search-sports-section-${section.id}" else "search-league$suffix"
+      Row(
+        Modifier.fillMaxWidth().padding(bottom = Spacing.m).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        LeagueHeader(section.league, metrics, Modifier.weight(1f))
+        if (count > limit) {
+          val label = if (open) stringResource(R.string.search_sports_less_label, section.league.name)
+            else stringResource(R.string.search_league_all_label, count, section.league.name)
+          val action = if (sports) "search-sports-all-${section.id}" else "search-league-all$suffix"
+          ShowAllLive(count, label, action, open) { onShowAll(section.id) }
+        }
+      }
+    }
+    hits.chunked(layout.liveColumns).forEachIndexed { at, line ->
+      fullRow("league-games-${section.id}-$at") {
+        val bottom = if ((at + 1) * layout.liveColumns >= hits.size) Spacing.xxl else Spacing.m
+        LiveLine(line, layout, Modifier.padding(bottom = bottom)) { row(it, emptySet(), lineup) }
+      }
+    }
+  }
+}
+
+// parity: search.leagues
+/** A sport's outline icon or a league's logo beside the section name. */
+@Composable
+private fun LeagueHeader(league: SportsLeague, metrics: LayoutMetrics, modifier: Modifier = Modifier) {
+  val titleSize = with(LocalDensity.current) { metrics.sectionTitleRole.style.fontSize.toDp() }
+  val sportIcon = league.sportIcon
+  val icon = if (NavigatorTheme.palette.isDark) league.darkIcon else league.icon
+  var isMissing by remember(icon) { mutableStateOf(false) }
+  Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+    if (sportIcon != null) {
+      LucideIcon(sportIcon, size = titleSize * 1.15f, tint = NavigatorTheme.palette.foreground)
+    } else if (icon != null && !isMissing) {
+      // Reserve the logo's width while it loads so the name stays in place.
+      val size = icon.size(tallest = titleSize.value * 1.2)
+      ArtworkImage(
+        sources = remember(icon) { listOf(icon.url) },
+        // the clear margin of the picture hangs outside, so the logo starts where the rows do.
+        modifier = Modifier.size(size.width.dp, size.height.dp).requiredSize(size.side.dp).clearAndSetSemantics { },
+        contentScale = ContentScale.Fit,
+        placeholder = Color.Transparent,
+        symbol = false,
+        outline = false,
+        onDisplay = { isMissing = it == null },
+      )
+    }
+    SectionHeader(league.name, metrics)
+  }
+}
+
+/** Opens Live TV, or expands and collapses one league in Sports. */
+@Composable
+private fun ShowAllLive(count: Int, label: String, tag: String, expanded: Boolean = false, onShowAll: () -> Unit) {
+  val haptics = LocalHaptics.current
+  HeaderAction(
+    onClick = {
+      haptics.play(HapticFeedback.selection)
+      onShowAll()
+    },
+    label = label,
+    // a full touch target in a header that is only as high as its text.
+    modifier = Modifier.overflowHeight().testTag(tag),
+  ) { ink ->
+    val text = if (expanded) stringResource(R.string.search_sports_less) else stringResource(R.string.search_live_all, count)
+    Text(text, style = TypeRole.control.style.copy(fontFeatureSettings = "tnum"), color = ink, maxLines = 1)
+    LucideIcon(Lucide.chevronRight, Modifier.rotate(if (expanded) -90f else 0f), size = 16.dp, strokeWidth = 2f, tint = ink)
+  }
+}
+
 /** The best of live TV beside the titles: a few rows, however many match, so the titles stay on the first screen. */
 private fun LazyGridScope.liveRows(live: LiveShown, metrics: LayoutMetrics, layout: SearchLayout, row: LiveRowContent, onShowAll: () -> Unit) {
   fullRow("live-rows") {
-    val hits = remember(live.results, layout.liveRows) { live.results.best(layout.liveRows) }
+    val hits = remember(live.results, live.games, layout.liveRows) { live.results.best(layout.liveRows, besides = live.games?.league) }
     val lineup = remember(hits) { liveLineup(hits) }
     val names = remember(live.results) { live.results.sharedNames }
     val count = live.results.count
-    val haptics = LocalHaptics.current
     Column(
       Modifier.padding(bottom = Spacing.xxl).testTag(if (live.isWaiting) "search-live-loading" else "search-live"),
       verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         SectionHeader(stringResource(R.string.search_live_rows), metrics)
-        if (!live.isWaiting && count > hits.size) {
-          HeaderAction(
-            onClick = {
-              haptics.play(HapticFeedback.selection)
-              onShowAll()
-            },
-            label = stringResource(R.string.search_live_all_label, count),
-            // a full touch target in a header that is only as high as its text.
-            modifier = Modifier.overflowHeight().testTag("search-live-all"),
-          ) { ink ->
-            Text(stringResource(R.string.search_live_all, count), style = TypeRole.control.style.copy(fontFeatureSettings = "tnum"), color = ink, maxLines = 1)
-            LucideIcon(Lucide.chevronRight, size = 16.dp, strokeWidth = 2f, tint = ink)
-          }
-        }
+        if (!live.isWaiting && count > hits.size) ShowAllLive(count, stringResource(R.string.search_live_all_label, count), "search-live-all", onShowAll = onShowAll)
       }
       if (live.isWaiting) {
         (0 until layout.liveRows).chunked(layout.liveColumns).forEach { line -> LiveLine(line, layout) { LiveSearchRowSkeleton() } }
@@ -840,10 +1107,18 @@ private fun Modifier.overflowHeight(): Modifier = layout { measurable, constrain
   layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
 }
 
+private fun LazyGridScope.liveSkeletons(layout: SearchLayout, label: Int, tag: String) {
+  fullRow("skeleton-label") { StatusLabel(stringResource(label), tag) }
+  (0 until LIVE_SKELETONS).chunked(layout.liveColumns).forEach { line ->
+    fullRow("live-skeletons-${line.first()}") { LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { LiveSearchRowSkeleton() } }
+  }
+}
+
 /** Everything live TV has for the search, in the parts a viewer thinks in. */
 private fun LazyGridScope.liveResults(
   live: LiveShown,
   laterFirst: Boolean,
+  leagueFirst: String?,
   metrics: LayoutMetrics,
   layout: SearchLayout,
   row: LiveRowContent,
@@ -853,14 +1128,9 @@ private fun LazyGridScope.liveResults(
 ) {
   val results = live.results
   when {
-    live.isWaiting -> {
-      fullRow("skeleton-label") { StatusLabel(stringResource(R.string.search_loading_live), "search-loading-live") }
-      (0 until LIVE_SKELETONS).chunked(layout.liveColumns).forEach { line ->
-        fullRow("live-skeletons-${line.first()}") { LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { LiveSearchRowSkeleton() } }
-      }
-    }
+    live.isWaiting -> liveSkeletons(layout, R.string.search_loading_live, "search-loading-live")
     // the last answer stays until the next one is here, so typing on does not flash this.
-    results.isEmpty -> fullRow("empty-state") {
+    results.isEmpty && live.games == null -> fullRow("empty-state") {
       SearchEmptyStateView(SearchEmptyState.live, onRetry = onRetry, onShowAll = onShowAll, onBrowse = onBrowse)
     }
     else -> {
@@ -875,15 +1145,24 @@ private fun LazyGridScope.liveResults(
         airing.takeUnless { results.startsWithPrograms },
         later.takeUnless { laterFirst },
       ).filter { it.second.isNotEmpty() }
-      parts.forEachIndexed { index, (title, hits) ->
+      fun heading(index: Int) = Modifier
+        .padding(top = if (index == 0) 0.dp else Spacing.xxl - Spacing.m, bottom = Spacing.m)
+        .then(if (index == 0) Modifier.testTag("search-live-results") else Modifier)
+
+      val sections = live.games?.sections.orEmpty()
+      val ordered = if (leagueFirst == null) sections else sections.sortedByDescending { it.id == leagueFirst }
+      ordered.forEachIndexed { index, section ->
+        fullRow("live-heading-league-${section.id}") { LeagueHeader(section.league, metrics, heading(index)) }
+        val lineup = liveLineup(section.hits)
+        section.hits.chunked(layout.liveColumns).forEach { line ->
+          fullRow("live-league-${section.id}-${line.first().id}") {
+            LiveLine(line, layout, Modifier.padding(bottom = Spacing.m)) { row(it, emptySet(), lineup) }
+          }
+        }
+      }
+      parts.forEachIndexed { part, (title, hits) ->
         fullRow("live-heading-$title") {
-          SectionHeader(
-            stringResource(title),
-            metrics,
-            Modifier
-              .padding(top = if (index == 0) 0.dp else Spacing.xxl - Spacing.m, bottom = Spacing.m)
-              .then(if (index == 0) Modifier.testTag("search-live-results") else Modifier),
-          )
+          SectionHeader(stringResource(title), metrics, heading(sections.size + part))
         }
         val lineup = liveLineup(hits)
         hits.chunked(layout.liveColumns).forEach { line ->

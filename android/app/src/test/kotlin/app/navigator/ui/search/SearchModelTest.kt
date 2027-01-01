@@ -107,6 +107,21 @@ class SearchModelTest {
   }
 
   @Test
+  fun `entering sports cancels a pending title and restores an idle search`() = runTest {
+    val model = SearchModel(scope = backgroundScope, search = { search(it.term) }, discover = {})
+    model.search(request(""))
+    runCurrent()
+    model.search(request("nba"))
+    runCurrent()
+    assertEquals("nba", model.store.results.value.term)
+    model.search(request(""))
+    runCurrent()
+    assertEquals("", model.store.results.value.term)
+    assertEquals(SearchStore.Phase.idle, model.store.phase.value)
+    assertEquals(request(""), model.lastSearch.value)
+  }
+
+  @Test
   fun `a failed discovery says so and a retry clears it`() = runTest {
     var fail = true
     val model = SearchModel(
@@ -132,7 +147,7 @@ class SearchModelTest {
   fun `live TV is searched with each term, and not without live TV`() = runTest {
     val live = LiveTVModel(source = EmptyLiveTV(), accountKey = "test", defaults = InMemorySettingsStore(), scope = backgroundScope)
     val asked = mutableListOf<String>()
-    val model = SearchModel(scope = backgroundScope, search = {}, discover = {}, searchLiveTV = { _, term -> asked += term })
+    val model = SearchModel(scope = backgroundScope, search = {}, discover = {}, searchLiveTV = { _, request -> asked += request.term + if (request.leagues) " with leagues" else "" })
     model.searchLive(LiveSearchRequest("t", live))
     runCurrent()
     model.searchLive(LiveSearchRequest("tsn", live))
@@ -143,6 +158,10 @@ class SearchModelTest {
     model.searchLive(LiveSearchRequest("tsn", live = null))
     runCurrent()
     assertEquals(listOf("t", "tsn"), asked)
+    // the setting asks again.
+    model.searchLive(LiveSearchRequest("tsn", live, leagues = true))
+    runCurrent()
+    assertEquals(listOf("t", "tsn", "tsn with leagues"), asked)
   }
 }
 

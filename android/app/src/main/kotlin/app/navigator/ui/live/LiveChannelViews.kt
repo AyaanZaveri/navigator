@@ -149,7 +149,8 @@ internal fun LiveChannelLogo(
 ) {
   val logo = state.logo
   val isPicture = logo?.tile?.isPicture == true
-  val ink = if (progress == null || isPicture) ink else ink.offset(y = -LiveTileBarLift)
+  val lift = if (progress == null || isPicture) 0.dp else LiveTileBarLift
+  val ink = if (lift > 0.dp) ink.offset(y = -lift) else ink
   val reveal = state.reveal
   val shape = RoundedCornerShape(cornerRadius)
   Box(
@@ -164,7 +165,7 @@ internal fun LiveChannelLogo(
     contentAlignment = Alignment.Center,
   ) {
     if (logo != null) {
-      LogoArtwork(logo, ink, alpha = { reveal.value })
+      LogoArtwork(logo, ink, lift, alpha = { reveal.value })
     } else if (state.missed) {
       Text(
         channel.name,
@@ -189,11 +190,11 @@ internal fun LiveChannelLogo(
  * get more air than the top, or a wide wordmark towers over a square mark.
  */
 @Composable
-private fun LogoArtwork(logo: LiveLogoTile, modifier: Modifier, alpha: () -> Float) {
+private fun LogoArtwork(logo: LiveLogoTile, modifier: Modifier, lift: Dp, alpha: () -> Float) {
   val corners = remember { Path() }
   Canvas(modifier.fillMaxSize()) {
     val boxWidth = size.width * 0.72f
-    val boxHeight = size.height * 0.66f
+    val boxHeight = if (lift > 0.dp) liveTileTallest(size.height, lift.toPx()) else size.height * 0.66f
     val place = logo.tile.placement(boxWidth.toDouble(), boxHeight.toDouble())
     val left = (size.width - boxWidth) / 2 + place.x.toFloat()
     val top = (size.height - boxHeight) / 2 + place.y.toFloat()

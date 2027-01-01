@@ -123,7 +123,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
 
   private fun resolved(logo: LiveLogoTile, channel: LiveChannel, source: ChannelLogoSource): LiveLogoTile {
     val known = colors.count
-    val tile = colors.resolve(logo.tile, channel, source, logo.url)
+    val tile = colors.resolve(logo.tile, channel, source)
     if (colors.count > known) saveColors()
     return if (tile === logo.tile) logo else LiveLogoTile(tile, logo.bitmap, logo.url)
   }
@@ -179,7 +179,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
    */
   suspend fun stock(channels: List<LiveChannel>, source: ChannelLogoSource, service: JellyfinService?) {
     // iptv-epg.org asks robots to leave its pictures alone, and a server has to ask each provider for one.
-    if (source != ChannelLogoSource.automatic || network.isExpensive || network.isConstrained) return
+    if (source == ChannelLogoSource.server || network.isExpensive || network.isConstrained) return
     silent.values.removeAll { it < SystemClock.elapsedRealtime() - SILENCE_MILLIS }
     val (onCDN, elsewhere) = missing(channels, source, besides = silent.keys.toSet())
     coroutineScope {
@@ -219,9 +219,12 @@ class LiveLogoTiles private constructor(private val context: Context) {
     besides: Set<String>,
   ): Pair<List<LiveChannel>, List<LiveChannel>> =
     withContext(Dispatchers.IO) {
-      val found = channels.mapNotNull { channel ->
+      val new = channels.filterNot { files.has(key(it, source)) }
+      // what iptv-epg has is better, and its picture comes when a row asks for it.
+      val open = if (new.isEmpty()) emptySet() else EPGDirectory.shared.withoutLogo(new.map { it.identity }.toSet())
+      val found = new.mapNotNull { channel ->
         ensureActive()
-        if (files.has(key(channel, source))) return@mapNotNull null
+        if (channel.identity !in open) return@mapNotNull null
         ChannelLogoCatalog.shared.match(channel)?.takeUnless { it.isSeries || it.url in besides }?.let { channel to it.url }
       }
       val (onCDN, elsewhere) = found.partition { (_, url) -> url.startsWith("https://cdn.jsdelivr.net/") }
@@ -287,7 +290,7 @@ class LiveLogoTiles private constructor(private val context: Context) {
     // an address that did not answer may have had a better logo.
     var isSure = true
     var listing: EPGListing? = null
-    if (source == ChannelLogoSource.iptvEPG) {
+    if (source != ChannelLogoSource.server) {
       // the list of a country comes from the network once a week, and the site can be down.
       val asked = scope.async { runCatchingCancellable { EPGDirectory.shared.listing(channel.identity) } }
       val known = withTimeoutOrNull(LIST_WAIT_MILLIS) { asked.await() }

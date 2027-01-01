@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** What the live TV search depends on. [live] is null where the server has no live TV, and nothing is asked then. */
-data class LiveSearchRequest(val term: String, val live: LiveTVModel?, val hidden: Set<String> = emptySet())
+data class LiveSearchRequest(val term: String, val live: LiveTVModel?, val hidden: Set<String> = emptySet(), val leagues: Boolean = false)
 
 /**
  * Runs Search's requests on [store], in place of the two `.task(id:)`
@@ -38,7 +38,7 @@ class SearchModel(
   private val search: suspend SearchStore.(SearchRequest) -> Unit,
   private val discover: suspend SearchStore.() -> Unit,
   /** Searches live TV for a request. Runs until the next one, as what the server finds comes later. */
-  private val searchLiveTV: suspend (LiveTVModel, String) -> Unit = { _, _ -> },
+  private val searchLiveTV: suspend (LiveTVModel, LiveSearchRequest) -> Unit = { _, _ -> },
 ) {
   private val searchRequests = MutableStateFlow<SearchRequest?>(null)
   private val discoveryRequests = MutableStateFlow<DiscoveryRequest?>(null)
@@ -69,7 +69,9 @@ class SearchModel(
   init {
     scope.launch {
       searchRequests.filterNotNull().collectLatest { request ->
-        if (_lastSearch.value == request) return@collectLatest
+        if (_lastSearch.value == request && store.results.value.term == request.term) return@collectLatest
+        // A cancelled debounce can replace the store's results without finishing the request.
+        _lastSearch.value = null
         store.search(request)
         currentCoroutineContext().ensureActive()
         _lastSearch.value = request
@@ -78,7 +80,7 @@ class SearchModel(
     // its own requests: live tv must not wait for the catalogs.
     scope.launch {
       liveRequests.filterNotNull().collectLatest { request ->
-        request.live?.let { searchLiveTV(it, request.term) }
+        request.live?.let { searchLiveTV(it, request) }
       }
     }
     scope.launch {
@@ -128,11 +130,11 @@ class SearchViewModel(container: AppContainer) : ViewModel() {
       search(request.term, metadata = container.metadataSettings.client, library = request.service)
     },
     discover = { loadDiscovery(metadata = container.metadataSettings.client) },
-    searchLiveTV = { live, term ->
+    searchLiveTV = { live, request ->
       runCatchingCancellable {
         // before the first letter, so the first letter has an answer.
         live.prepareSearch(opened = true)
-        live.search(term)
+        live.search(request.term, leagues = request.leagues)
       }
     },
   )

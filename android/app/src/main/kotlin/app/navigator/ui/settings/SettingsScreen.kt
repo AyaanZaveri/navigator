@@ -167,6 +167,7 @@ private fun SettingsContent(
   val live by appModel.liveTV.collectAsStateWithLifecycle()
   val hasLiveTV = live?.let { it.isAvailable.collectAsStateWithLifecycle().value } == true
   val checksLiveVersions by appSettings.checksLiveVersions.collectAsStateWithLifecycle()
+  val showsLeagueGames by appSettings.showsLeagueGames.collectAsStateWithLifecycle()
   val channelLogoSource by appSettings.channelLogoSource.collectAsStateWithLifecycle()
   val playback = collectPlaybackValues(playbackPreferences)
   val providerReorder = remember { ProviderReorder() }
@@ -340,6 +341,15 @@ private fun SettingsContent(
           appSettings.setChannelLogoSource(source)
           // names and guide data follow the choice too.
           appModel.channelSource = source
+        }
+        // parity: settings.league-games
+        groupedSection(key = "league-games", footer = resources.getString(R.string.settings_league_games_footer)) {
+          toggleRow(
+            key = "league-games",
+            label = resources.getString(R.string.settings_league_games),
+            checked = showsLeagueGames,
+            onChange = appSettings::setShowsLeagueGames,
+          )
         }
         // parity: settings.version-checks
         groupedSection(key = "version-checks", footer = resources.getString(R.string.settings_version_checks_footer)) {

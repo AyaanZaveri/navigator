@@ -37,6 +37,36 @@ class LiveMatchupTests {
   }
 
   @Test
+  fun `a tournament can name the sport`() {
+    for (name in listOf("Big Bash League", "BBL", "WBBL", "T20I", "ICC")) {
+      val game = matchup("$name: Norwood v Truro")
+      assertEquals(LiveSport.cricket, game?.sport, name)
+      assertEquals(name == "WBBL", game?.isWomen)
+    }
+    for (name in listOf("Wimbledon", "Davis Cup", "ATP Tour", "WTA")) {
+      val game = matchup("$name: R. Delvaro v T. Ostrand")
+      assertEquals(LiveSport.tennis, game?.sport, name)
+      assertEquals("R. Delvaro vs T. Ostrand", game?.title)
+    }
+    val cup = matchup("United Cup R. Delvaro v T. Ostrand Group A")
+    assertEquals(LiveSport.tennis, cup?.sport)
+    assertEquals("R. Delvaro vs T. Ostrand", cup?.title)
+    assertNull(matchup("Table Tennis: R. Delvaro v T. Ostrand")?.sport)
+    assertEquals(LiveSport.basketball, matchup("BBL Basketball: Norwood v Truro")?.sport)
+  }
+
+  @Test
+  fun `a court is not a player`() {
+    val session = "Live Wimbledon: Centre Court - Day One"
+    assertNull(title(session))
+    assertEquals(LiveSport.tennis, LiveMatchup.broadcastSport(session, year = 2027))
+    assertEquals(LiveSport.cricket, LiveMatchup.broadcastSport("Live Big Bash League", year = 2027))
+    for (name in listOf("Live Big Bash", "Table Tennis", "Wimbledon Hls", "ICC 2011")) {
+      assertNull(LiveMatchup.broadcastSport(name, year = 2027), name)
+    }
+  }
+
+  @Test
   fun `a guide in french has the city last`() {
     assertEquals("Kings vs Spurs", title("Basketball NBA : Kings de Sacramento c. Spurs de San Antonio"))
     assertEquals("Ducks vs Avalanche", title("Hockey LNH : Ducks d'Anaheim c. Avalanche du Colorado"))
@@ -269,6 +299,8 @@ class LiveGameTests {
     assertEquals(24.5, away("USA | NBA 06: Brooklyn Nets at Miami Heat | Sat 16th Jan 12:30AM PT"))
     assertEquals(16.5, away("US (VORN+ 288) | Football: Vanderbilt vs. Tulane (2027-01-15 19:30:00)"))
     assertEquals(16.5, away("(UK) (Oval 061) | NCAA Football | Harvest Bowl: Vanderbilt vs. Tulane (2027-01-16 00:30:00)"))
+    // it says gmt and means paris.
+    assertEquals(16.0, away("Next | Pistons vs. Lakers | all | 16-01-2027 | 01:00 (GMT)"))
     // it does not say of which country its clock is.
     assertNull(away("NCAAB04: 12:00 pm Toledo vs Iowa"))
     assertNull(away("(NBA 23) | Jazz vs Magic (Magic In_Arena) (2027-01-15 21:00:15)"))

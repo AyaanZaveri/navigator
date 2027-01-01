@@ -43,7 +43,8 @@ public data class LiveMatchup(
     get() = "${first.name} ${if (isAt) "at" else "vs"} ${second.name}${if (isWomen && first.team?.isWomen != true) " (W)" else ""}"
 
   /** The same for each text about one game, as long as the sides have the same names. */
-  internal val key: String get() = listOf(first, second).map { it.team?.id ?: it.words.sorted().joinToString("") }.sorted().joinToString("-")
+  internal val key: String
+    get() = listOf(first, second).map { it.team?.id ?: it.words.sorted().joinToString("") }.sorted().joinToString("-", postfix = if (isWomen) "-w" else "")
 
   /** One of its sides is this team. */
   internal fun has(team: SportsTeam): Boolean = first.team == team || second.team == team
@@ -65,6 +66,40 @@ public data class LiveMatchup(
       return reader(name, false)
         ?: program.episodeTitle?.let { reader("${program.name}: $it", false) }
         ?: program.overview?.let { about(program.name, it, year) }
+    }
+
+    /** Whether something in a title can stand between two sides. Quick, and wrong for many titles that are no game. */
+    internal fun canBeGame(text: ByteArray, from: Int = 0, to: Int = text.size): Boolean {
+      fun small(at: Int): Int = if (at < to) text[at].toInt() or 0x20 else 0
+      var before = ' '.code
+      for (at in from until to) {
+        val letter = text[at].toInt()
+        val isStart = before == ' '.code
+        before = letter
+        if (letter == '@'.code || (letter == '-'.code && isStart)) return true
+        // "–" and "—" are three bytes.
+        if (letter == 0xE2.toByte().toInt() && at + 1 < to && text[at + 1] == 0x80.toByte()) return true
+        if (!isStart || at + 1 >= to) continue
+        val next = text[at + 1].toInt()
+        // " v ", " vs ", " v. ", " x ", " c. ", " at ", " contre ", " gegen ".
+        when (letter or 0x20) {
+          'v'.code -> if (next == ' '.code || next == '.'.code || small(at + 1) == 's'.code || small(at + 1) == 'e'.code) return true
+          'x'.code -> if (next == ' '.code) return true
+          'c'.code -> if (next == '.'.code || small(at + 1) == 'o'.code) return true
+          'g'.code -> if (small(at + 1) == 'e'.code) return true
+          'a'.code -> if (small(at + 1) == 't'.code && at + 2 < to && text[at + 2].toInt() == ' '.code) return true
+        }
+      }
+      return false
+    }
+
+    /** A generic title such as "NBA Basketball" can name the teams only in its description. */
+    internal fun canBeSport(text: ByteArray, from: Int, to: Int): Boolean = MatchupReader.sportStarts.fitOne(text, from, to)
+
+    /** A live session can name the tournament or the sport without naming either side. */
+    internal fun broadcastSport(text: String, year: Int): LiveSport? {
+      val reader = MatchupReader(text)
+      return reader.sport?.takeUnless { reader.isGuess || reader.isAbout(before = year) }
     }
 
     /** `isFeed` is for a channel that carries one event, so any two sides in its name play each other. */
@@ -221,7 +256,7 @@ private class MatchupReader(text: String) {
   private var hasLeague = false
 
   /** The sport is only in the name of a provider's channel for any event: "Pistons vs. Warriors | ES: SOCCER PPV 4". */
-  private val isGuess: Boolean
+  val isGuess: Boolean
 
   /** What brackets have in them, which is a note and not a name. */
   private val notes = ArrayList<Token>()
@@ -292,6 +327,38 @@ private class MatchupReader(text: String) {
     if (pairs.any { it in gridiron }) {
       hasSport = true
       sport = LiveSport.gridiron
+    }
+    // A tournament can be the only clue. Wimbledon can also be a soccer club.
+    if ("indian premier" in pairs && "premier league" in pairs) sport = LiveSport.cricket
+    val isBigBash = tokens.any { it.plain == "bbl" || it.plain == "wbbl" } || ("big bash" in pairs && "bash league" in pairs)
+    // MLS can also be the cricket code for the Melbourne Stars.
+    if (isBigBash && sport == LiveSport.soccer && tokens.any { it.plain == "mls" }) sport = LiveSport.cricket
+    if (sport == null) {
+      if ("six nations" in pairs) {
+        hasSport = true
+        sport = LiveSport.rugby
+      } else if ("mixed martial" in pairs && "martial arts" in pairs || "ultimate fighting" in pairs || "fighters league" in pairs) {
+        hasSport = true
+        sport = LiveSport.fight
+      } else if ("united football" in pairs && "football league" in pairs) {
+        hasSport = true
+        sport = LiveSport.gridiron
+      } else if (isBigBash || "the ashes" in pairs || "pakistan super" in pairs && "super league" in pairs) {
+        hasSport = true
+        sport = LiveSport.cricket
+      } else if (pairs.any { it in tennisCups } || segments.any { part ->
+          part.firstOrNull { it.plain != "live" }?.plain == "wimbledon" && part.takeWhile { !it.isDash }.none(Mark.versus::fits)
+        }) {
+        hasSport = true
+        sport = LiveSport.tennis
+      }
+    }
+    if (isBigBash && sport == LiveSport.cricket) {
+      for (part in parts) part.replaceAll { bigBash[it.plain]?.let(::Token) ?: it }
+    }
+    if (sport == LiveSport.tennis && "table tennis" in pairs) {
+      isOther = true
+      sport = null
     }
     // the "Harvest Bowl", and not the Super Bowl.
     if (tokens.any { it.plain == "bowl" } && pairs.none { it == "super bowl" || it == "pro bowl" }) {
@@ -379,6 +446,8 @@ private class MatchupReader(text: String) {
     val one = front(segment.subList(0, dash), isFirst = true)
     val other = back(segment.subList(dash + 1, segment.size))
     if (!isName(one, 4) || !isName(other, 4)) return null
+    // A tournament lists days and courts with a dash, just like two players.
+    if (sport == LiveSport.tennis && (one + other).any { it.plain in tennisSchedule }) return null
     // "Georgia - Florida" can be a trip.
     return found(one, other, isAt = false, isSure = hasSport, kind = if (hasSport || kind != SportsTeams.Kind.any) kind else SportsTeams.Kind.pros, teams = teams)
   }
@@ -399,6 +468,9 @@ private class MatchupReader(text: String) {
     // one team of a cup game is in the list and the other is not.
     val isLoud = (one + other).all { it.text == it.text.uppercase(Locale.ROOT) }
     val (first, second) = listOf(one, other).map { tokens ->
+      if (sport == LiveSport.tennis && tokens.singleOrNull()?.plain == "grandebretagne") {
+        return@map side(listOf(Token("Great"), Token("Britain")), false)
+      }
       val isCollege = kind == SportsTeams.Kind.colleges
       val team = if (kind == null || (sport == null && !isCollege)) {
         null
@@ -464,16 +536,24 @@ private class MatchupReader(text: String) {
 
   // MARK: Words
 
-  private companion object {
+  companion object {
+    val sportStarts by lazy { WordStarts().apply { sports.keys.forEach(::add); add("ncaa") } }
+
     fun words(text: String): Set<String> = text.split(' ').toSet()
 
     val same = mapOf("utd" to "united", "st" to "state")
     val common = words("fc cf afc sc ac sv cd ud club the de")
+    val bigBash = mapOf(
+      "ads" to "Strikers", "brh" to "Heat", "hbh" to "Hurricanes", "mlr" to "Renegades",
+      "mls" to "Stars", "prs" to "Scorchers", "sys" to "Sixers", "syt" to "Thunder",
+    )
+    val tennisCups = setOf("davis cup", "united cup", "roland garros", "australian open", "french open")
+    val tennisSchedule = words("day court courts wimbledon singles doubles round session tour qualifying")
     val counted = words("no event game match round week day matchday matchweek part")
     val notTeams = words("quarterfinal quarterfinals semifinal semifinals final finals finale halftime episode news tbd tba tbc winner loser")
     val women = words("women womens ladies frauen dames femenina femenino feminina feminino feminine wnba nwsl wsl pwhl wbbl nrlw aflw")
     val leading = words("live mens men ice field big am pm et uk gmt cet jnr junior international en espanol")
-    val trailing = words("live hd fhd uhd 4k en et uk gmt am pm undercard backup")
+    val trailing = words("live hd fhd uhd 4k en et uk gmt am pm undercard backup group")
     val gridiron = setOf("college football", "futbol americano", "american football", "football playoff")
 
     /** The other leagues with the names of known teams. */
@@ -512,10 +592,10 @@ private class MatchupReader(text: String) {
       )
       add(LiveSport.hockey, "hockey nhl iihf ahl pwhl khl eishockey hokej")
       add(LiveSport.baseball, "baseball mlb beisbol npb kbo")
-      add(LiveSport.cricket, "cricket ipl wbbl t20 odi psl")
+      add(LiveSport.cricket, "cricket ipl wbbl t20 t20i odi psl icc")
       add(LiveSport.rugby, "rugby nrl nrlw npc")
-      add(LiveSport.volleyball, "volleyball odbojka voleibol volley")
-      add(LiveSport.handball, "handball rukomet balonmano")
+      add(LiveSport.volleyball, "volleyball odbojka voleibol volley vnl cev")
+      add(LiveSport.handball, "handball rukomet balonmano ehf")
       add(LiveSport.tennis, "tennis atp wta tenis")
       add(LiveSport.fight, "ufc mma boxing boxen bkfc pfl bellator")
       // football is two sports, and a cup or a league can be of any.

@@ -41,7 +41,8 @@ private val stationID = Regex("""_[KW][A-Z]{2,3}\.us$""")
 /** Keep existing tiles except when a station could have supplied a network's logo
  * or another copy supplies a new picture for the tile's color. */
 public fun ChannelLogoSource.tileKey(channel: LiveChannel): String {
-  val source = if (this == ChannelLogoSource.iptvEPG && channel.identity in networks) "iptv-epg-network" else rawValue
+  // tiles from before this used iptv-epg are made again, and those of the old choice stay.
+  val source = if (this == ChannelLogoSource.server) rawValue else if (channel.identity in networks) "iptv-epg-network" else "iptv-epg"
   val key = "$source ${channel.id} ${channel.logo?.tag.orEmpty()}"
   if (channel.copies.isEmpty()) return key
   val logos = channel.logos
@@ -58,14 +59,15 @@ public fun ChannelLogoSource.tileKey(channel: LiveChannel): String {
  */
 public fun ChannelLogoSource.logos(server: List<String>, match: ChannelLogoCatalog.Match?, listing: EPGListing?, identity: String): List<String> {
   if (this == ChannelLogoSource.server) return server
-  // A network can share a schedule with a station such as WABC without carrying its logo.
-  val own = listing?.takeIf { this == ChannelLogoSource.iptvEPG }
-    ?.takeUnless { identity in networks && stationID.containsMatchIn(it.id) }
+  val own = listing?.takeUnless { it.isOnlyStation(identity) }
   // the last ones are a guess: a machine picked the logo, or many channels share it.
   val sure = listOfNotNull(own?.takeIf { it.isCurated }?.logo, match?.takeUnless { it.isSeries }?.url)
   val rest = listOfNotNull(own?.takeUnless { it.isCurated }?.logo, match?.takeIf { it.isSeries }?.url)
   return sure + server + rest
 }
+
+/** A network can share a schedule with a station such as WABC without carrying its logo. */
+private fun EPGListing.isOnlyStation(identity: String): Boolean = identity in networks && stationID.containsMatchIn(id)
 
 /** A channel in one of IPTV-EPG's guides. */
 public data class EPGListing(
@@ -93,6 +95,10 @@ public data class EPGListing(
 class EPGDirectory internal constructor(
   private val folder: File,
   private val session: OkHttpClient = NavigatorHttp.default,
+  /** The data saver is on, so nothing loads. The app knows. */
+  private val isConstrained: () -> Boolean = { false },
+  /** The network is metered, so only the lists that a row needs load. */
+  private val isMetered: () -> Boolean = { false },
 ) {
   private val mutex = Mutex()
   // a download outlives the row that asked for it, so another row can use it.
@@ -117,14 +123,36 @@ class EPGDirectory internal constructor(
   }
 
   /**
+   * The channels whose logo is not here, so another source can have the best
+   * one. Waits for the lists. A channel of a list that does not come is left
+   * out, since nobody knows.
+   */
+  public suspend fun withoutLogo(identities: Set<String>): Set<String> {
+    val found = HashSet<String>()
+    for ((country, names) in identities.groupBy { identity -> split(identity)?.let { file(it.first) } }) {
+      if (country == null) {
+        found += names
+        continue
+      }
+      val guide = list(country) ?: continue
+      found += names.filter { identity ->
+        val listing = split(identity)?.let { guide[country + it.second] }
+        listing == null || !listing.isCurated || listing.logo == null || listing.isOnlyStation(identity)
+      }
+    }
+    return found
+  }
+
+  /**
    * The channels the lists know, by identity. Does not wait for a list
    * that must come from the network: [changes] says when it is in.
+   * `isWhole` is for all channels of a server, which can need every list.
    */
-  internal suspend fun listings(identities: List<String>): Map<String, EPGListing> {
+  internal suspend fun listings(identities: List<String>, isWhole: Boolean = false): Map<String, EPGListing> {
     val found = mutableMapOf<String, EPGListing>()
     for ((country, names) in identities.mapNotNull { split(it) }.groupBy { it.first }) {
       val code = file(country) ?: continue
-      if (mutex.withLock { ready[code] } == null) prepare(code)
+      if (mutex.withLock { ready[code] } == null) prepare(code, loads = !isWhole || !isMetered())
       val guide = mutex.withLock { ready[code] } ?: continue
       for ((_, name) in names) guide[code + name]?.let { found[country + name] = it }
     }
@@ -145,13 +173,13 @@ class EPGDirectory internal constructor(
   internal fun changes(): Flow<Unit> = arrivals
 
   /** Uses the saved list at once, also an old one, and leaves a download for later. */
-  private suspend fun prepare(code: String) {
+  private suspend fun prepare(code: String, loads: Boolean) {
     val file = File(folder, "$code.tsv")
     if (mutex.withLock { lists[code] } == null) {
       val saved = withContext(Dispatchers.IO) { read(file, code) }
       if (saved != null) mutex.withLock { if (ready[code] == null) ready[code] = saved }
     }
-    if (mutex.withLock { lists[code] } == null) scope.launch { list(code) }
+    if (loads && mutex.withLock { lists[code] } == null) scope.launch { list(code) }
   }
 
   private suspend fun list(country: String): Map<String, EPGListing>? {
@@ -208,6 +236,7 @@ class EPGDirectory internal constructor(
   }
 
   private suspend fun download(country: String): ByteArray? {
+    if (isConstrained()) return null
     for (address in addresses(country)) runCatchingCancellable { head(address) }.getOrNull()?.let { return it }
     return null
   }
@@ -279,9 +308,9 @@ class EPGDirectory internal constructor(
         "EPGDirectory.shared is not configured. Call EPGDirectory.configureShared(folder) at app launch.",
       )
 
-    /** Sets the folder of `shared`, such as `File(context.cacheDir, "EPGChannels")`. */
-    fun configureShared(folder: File) {
-      configured = EPGDirectory(folder)
+    /** Sets the folder of `shared`, such as `File(context.cacheDir, "EPGChannels")`, and what the network is good for. */
+    fun configureShared(folder: File, isConstrained: () -> Boolean = { false }, isMetered: () -> Boolean = { false }) {
+      configured = EPGDirectory(folder, isConstrained = isConstrained, isMetered = isMetered)
     }
 
     /** The guide file for a country as `ChannelIdentity` writes it. */

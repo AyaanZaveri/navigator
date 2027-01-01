@@ -130,9 +130,8 @@ fun MenuItem(
 
 /**
  * A single-choice row in an [AnchoredMenu]: the label and a 16dp check on
- * the selected row, as an iOS menu marks its choice. The row has no fill of
- * its own: the only fill is the highlight under the finger, so a drag never
- * stacks a second pill on the chosen row. A selection haptic plays as it closes.
+ * the selected row. A drag menu uses only the highlight under the finger.
+ * A selection haptic plays as it closes.
  */
 @Composable
 fun MenuChoice(
@@ -140,6 +139,8 @@ fun MenuChoice(
   selected: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  icon: Lucide? = null,
+  highlightSelection: Boolean = false,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
@@ -151,6 +152,7 @@ fun MenuChoice(
       .heightIn(min = rowMinHeight(subtitle = false, anchored = true))
       .menuDragRow(context?.drag) { context?.select?.invoke(onClick) ?: onClick() }
       .clip(RoundedCornerShape(context?.rowRadius ?: MenuRowRadius))
+      .then(if (selected && highlightSelection && context?.drag == null) Modifier.background(menuSelectedFill(palette.isDark)) else Modifier)
       .selectable(
         selected = selected,
         role = Role.RadioButton,
@@ -167,6 +169,7 @@ fun MenuChoice(
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
+    if (icon != null) LucideIcon(icon, size = ControlMetrics.iconSize, tint = palette.foreground)
     Text(text, Modifier.weight(1f), style = TypeRole.notice.style, color = palette.foreground)
     Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
       if (selected) LucideIcon(Lucide.check, size = 16.dp, tint = palette.foreground)

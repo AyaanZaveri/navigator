@@ -973,19 +973,22 @@ class LogoTileTests {
     val white = assertNotNull(logo { x, y -> if (inside(x, y, 8)) color(255, 255, 255) else clear })
     val red = white.copy(color = LogoTile.RGB(200, 1, 2))
     val source = ChannelLogoSource.automatic
-    assertEquals(white, colors.resolve(white, canada, source, url))
-    assertEquals(red, colors.resolve(red, favorite, source, url))
-    val reused = colors.resolve(white, canada, source, url)
+    assertEquals(white, colors.resolve(white, canada, source))
+    assertEquals(red, colors.resolve(red, favorite, source))
+    val reused = colors.resolve(white, canada, source)
     assertEquals(red, reused)
     assertEquals(red.guideTint(true), reused.guideTint(true))
-    assertEquals(red, colors.resolve(white.copy(color = LogoTile.RGB(0, 90, 170)), canada, source, url))
-    assertEquals(white, colors.resolve(white, canada, ChannelLogoSource.iptvEPG, url))
-    assertEquals(white, colors.resolve(white, canada, source, "$url?v=2"))
-    assertEquals(white, colors.resolve(white, LiveChannel(id = "cnn", name = "US: DNW"), source, url))
+    assertEquals(red, colors.resolve(white.copy(color = LogoTile.RGB(0, 90, 170)), canada, source))
+    assertEquals(white, colors.resolve(white, canada, ChannelLogoSource.server))
+    assertEquals(white, colors.resolve(white, LiveChannel(id = "cnn", name = "US: DNW"), source))
     // the next launch starts with search, before the guide has shown the channel.
     val next = LogoTile.SharedColors()
     next.add(colors.saved)
-    assertEquals(red, next.resolve(white, canada, source, url))
+    assertEquals(red, next.resolve(white, canada, source))
+    // colors from when each address of a logo had its own.
+    val updated = LogoTile.SharedColors()
+    updated.add(mapOf("automatic\nca/cp24\nhttps://example.com/a.png" to LogoTile.RGB(200, 1, 2)))
+    assertEquals(red, updated.resolve(white, canada, source))
   }
 
   private fun pixel(tile: LogoTile, x: Int, y: Int): List<Int>? =
@@ -1962,16 +1965,26 @@ class LiveListingsTests {
   @Test
   fun `the chosen source names the channels`() = runTest {
     val server = FakeLiveTV()
-    assertEquals(listOf("MP 31", "QLTV"), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.name })
-    assertEquals(listOf("MP31", "QLTV"), listings(ChannelLogoSource.automatic, server).named(channels).map { it.name })
+    assertEquals(listOf("MP 31", "QLTV"), listings(ChannelLogoSource.automatic, server).named(channels).map { it.name })
     assertEquals(listOf("CA | Maple Pulse 31 (MP31)", "CA: QLTV HD"), listings(ChannelLogoSource.server, server).named(channels).map { it.name })
+  }
+
+  @Test
+  fun `only what the list lacks takes a logo from elsewhere`() = runTest {
+    val folder = java.nio.file.Files.createTempDirectory("listings").toFile()
+    java.io.File(folder, "ca.tsv").writeText("ca/mp31\tMP31.ca\tMP 31\thttps://e.org/a\nca/qltv\tqltvcanada.ca\tCANADA QLTV\thttps://e.org/b\nca/bare\tBare.ca\tBare\t\n")
+    // a machine picked the second logo, and the third has none. a feed is in no list.
+    assertEquals(
+      setOf("ca/qltv", "ca/bare", "ca/new", "id:7"),
+      EPGDirectory(folder).withoutLogo(setOf("ca/mp31", "ca/qltv", "ca/bare", "ca/new", "id:7")),
+    )
   }
 
   @Test
   fun `a listing is a schedule`() = runTest {
     val server = FakeLiveTV()
-    assertEquals(listOf(true, true), listings(ChannelLogoSource.iptvEPG, server).named(channels).map { it.hasSchedule })
-    assertEquals(listOf(false, false), listings(ChannelLogoSource.automatic, server).named(channels).map { it.hasSchedule })
+    assertEquals(listOf(true, true), listings(ChannelLogoSource.automatic, server).named(channels).map { it.hasSchedule })
+    assertEquals(listOf(false, false), listings(ChannelLogoSource.server, server).named(channels).map { it.hasSchedule })
   }
 
   @Test
@@ -1983,20 +1996,20 @@ class LiveListingsTests {
       return listings(choice, FakeLiveTV(), start = start).named(known).map { it.current?.name }
     }
     // the second channel is in the list, but the guide has no programs for it.
-    assertEquals(listOf("MP31 Breakfast", "Server"), named(ChannelLogoSource.iptvEPG))
-    assertEquals(listOf("Server", "Server"), named(ChannelLogoSource.automatic))
+    assertEquals(listOf("MP31 Breakfast", "Server"), named(ChannelLogoSource.automatic))
+    assertEquals(listOf("Server", "Server"), named(ChannelLogoSource.server))
   }
 
   @Test
   fun `the server has the guide for what the listing lacks`() = runTest {
     val server = FakeLiveTV()
-    val listings = listings(ChannelLogoSource.iptvEPG, server)
+    val listings = listings(ChannelLogoSource.automatic, server)
     val programs = listings.liveProgramsFor(listings.named(channels), from = at(0.0), to = at(1.0))
     assertEquals(listOf("MP31 Breakfast", "Show"), programs.map { it.name })
     assertEquals(listOf("1", "2"), programs.map { it.channelID })
     assertEquals(listOf(listOf("2")), server.scheduleRequests)
     // another choice brings the server's guide back.
-    listings.follow(ChannelLogoSource.automatic)
+    listings.follow(ChannelLogoSource.server)
     assertEquals(listOf("Show", "Show"), listings.liveProgramsFor(listings.named(channels), from = at(0.0), to = at(1.0)).map { it.name })
   }
 
@@ -2101,11 +2114,11 @@ class EPGDirectoryTests {
       source.logos(listOf(url("one"), url("two")), ChannelLogoCatalog.Match(url("public"), isSeries), listing, identity = "ca/mp31").map { it.substringAfterLast('/') }
     assertEquals(listOf("public", "one", "two"), order(ChannelLogoSource.automatic))
     assertEquals(listOf("one", "two", "public"), order(ChannelLogoSource.automatic, isSeries = true))
-    assertEquals(listOf("one", "two"), order(ChannelLogoSource.server))
-    assertEquals(listOf("guide", "public", "one", "two"), order(ChannelLogoSource.iptvEPG, listing = listing("MP31.ca")))
+    assertEquals(listOf("one", "two"), order(ChannelLogoSource.server, listing = listing("MP31.ca")))
+    assertEquals(listOf("guide", "public", "one", "two"), order(ChannelLogoSource.automatic, listing = listing("MP31.ca")))
     // a machine gave this one the logo of a channel called pulse.
-    assertEquals(listOf("public", "one", "two", "guide"), order(ChannelLogoSource.iptvEPG, listing = listing("maplepulse31(mp31).ca")))
-    assertTrue(ChannelLogoSource.iptvEPG.logos(emptyList(), match = null, listing = null, identity = "ca/mp31").isEmpty())
+    assertEquals(listOf("public", "one", "two", "guide"), order(ChannelLogoSource.automatic, listing = listing("maplepulse31(mp31).ca")))
+    assertTrue(ChannelLogoSource.automatic.logos(emptyList(), match = null, listing = null, identity = "ca/mp31").isEmpty())
   }
 
   @Test fun `a network keeps the stations schedule without its logo`() {
@@ -2119,17 +2132,17 @@ class EPGDirectoryTests {
         val listing = assertNotNull(guide[channel.identity])
         assertEquals(id, listing.id)
         val match = assertNotNull(ChannelLogoCatalog.shared.match(channel))
-        val source = ChannelLogoSource.iptvEPG
+        val source = ChannelLogoSource.automatic
         assertEquals(listOf(match.url, server), source.logos(listOf(server), match, listing, channel.identity))
         assertEquals(listOf(server), source.logos(listOf(server), null, listing, channel.identity))
         val local = ChannelIdentity.stationKey(sign, network)
         assertEquals(listOf(station, server), source.logos(listOf(server), null, guide[local], local))
         assertNotEquals("iptv-epg 1 ", source.tileKey(channel))
-        assertEquals("automatic 1 ", ChannelLogoSource.automatic.tileKey(channel))
+        assertEquals("server 1 ", ChannelLogoSource.server.tileKey(channel))
       }
     }
     val network = EPGListing(country = "us", id = "ABCEast.us", name = "ABC East", logo = station)
-    assertEquals(listOf(station), ChannelLogoSource.iptvEPG.logos(emptyList(), null, network, "us/abc"))
+    assertEquals(listOf(station), ChannelLogoSource.automatic.logos(emptyList(), null, network, "us/abc"))
   }
 
   @Test fun `a copy can have the logo`() {
@@ -2141,7 +2154,7 @@ class EPGDirectoryTests {
       merger.add(channel(id, tag))
       keys += ChannelLogoSource.automatic.tileKey(merger.rows.first())
     }
-    assertEquals("automatic 1 a", keys[1])
+    assertEquals("iptv-epg 1 a", keys[1])
     assertEquals(keys[1], keys[2])
     assertNotEquals(keys[2], keys[3])
     assertNotEquals(keys[3], keys[4])

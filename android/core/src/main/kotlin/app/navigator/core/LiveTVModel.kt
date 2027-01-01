@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -270,9 +271,13 @@ public class LiveTVModel(
 
   // MARK: Search and versions
 
-  /** Finds channels and programs until it is cancelled. */
-  public suspend fun search(term: String) {
-    finder.search(term, hidden = _hiddenGroups.value, favorites = _favorites.value.map { it.identity }.toSet())
+  /** Sports uses the same visible channels and favorites as ordinary live TV search. */
+  public fun searchSports(): Flow<LiveSports> =
+    finder.searchSports(hidden = _hiddenGroups.value, favorites = _favorites.value.map { it.identity }.toSet())
+
+  /** Finds channels and programs until it is cancelled. `leagues` puts the games of a league apart. */
+  public suspend fun search(term: String, leagues: Boolean = false) {
+    finder.search(term, hidden = _hiddenGroups.value, favorites = _favorites.value.map { it.identity }.toSet(), leagues = leagues)
   }
 
   /**

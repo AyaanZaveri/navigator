@@ -1,0 +1,63 @@
+# The leagues that Search has a part of its own for. The logos are only addresses: no picture of a league belongs in this repository or in the app. One that is not seen on black has none for dark mode.
+# id	name	sport	team list, - for a named competition, * for a whole sport	what people type	logo	logo for dark mode	how much of each logo's picture it fills, in percent	the same for dark mode
+NBA	NBA	basketball	NBA	nba|nba basketball|national basketball association	https://a.espncdn.com/i/teamlogos/leagues/500/nba.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nba.png	41x92	41x92
+WNBA	WNBA	basketball	WNBA	wnba|wnba basketball	https://a.espncdn.com/i/teamlogos/leagues/500/wnba.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/wnba.png	36x91	36x91
+NFL	NFL	gridiron	NFL	nfl|nfl football|national football league	https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nfl.png	70x96	70x96
+NHL	NHL	hockey	NHL	nhl|nhl hockey|national hockey league	https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/nhl.png	83x94	84x96
+MLB	MLB	baseball	MLB	mlb|mlb baseball|major league baseball	https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png	https://a.espncdn.com/i/teamlogos/leagues/500-dark/mlb.png	92x48	92x48
+MLS	MLS	soccer	MLS	mls|mls soccer|major league soccer	https://a.espncdn.com/i/teamlogos/leagues/500/mls.png	https://a.espncdn.com/i/teamlogos/leagues/500/mls.png	87x93	87x93
+EPL	Premier League	soccer	EPL	premier league|epl|english premier league	https://a.espncdn.com/i/leaguelogos/soccer/500/23.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/23.png	55x92	78x95
+LALIGA	LaLiga	soccer	LALIGA	la liga|spanish league	https://a.espncdn.com/i/leaguelogos/soccer/500/15.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/15.png	92x86	92x86
+SERIEA	Serie A	soccer	SERIEA	serie a|italian league	https://a.espncdn.com/i/leaguelogos/soccer/500/12.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/12.png	55x92	55x92
+BUNDESLIGA	Bundesliga	soccer	BUNDESLIGA	bundesliga|german league	https://a.espncdn.com/i/leaguelogos/soccer/500/10.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/10.png	90x90	93x93
+LIGUE1	Ligue 1	soccer	LIGUE1	ligue 1|french league	https://a.espncdn.com/i/leaguelogos/soccer/500/9.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/9.png	62x96	62x96
+UCL	Champions League	soccer	-	champions league|ucl|uefa champions league	https://a.espncdn.com/i/leaguelogos/soccer/500/2.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2.png	96x93	96x93
+UEL	Europa League	soccer	-	europa league|uel|uefa europa league	https://a.espncdn.com/i/leaguelogos/soccer/500/2310.png	https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2310.png	62x89	65x92
+IPL	IPL	cricket	IPL	ipl|ipl cricket|indian premier league	https://a.espncdn.com/i/leaguelogos/cricket/500/8048.png		92x47	
+NCAAF	College football	gridiron	NCAA	college football|ncaaf|ncaa football|cfb				
+NCAAB	College basketball	basketball	NCAA	college basketball|ncaab|ncaa basketball|cbb|march madness				
+# Competitions that the guide must name. Five fields means a text heading.
+EUROLEAGUE	EuroLeague	basketball	-	euroleague|euroliga
+UFL	UFL	gridiron	-	ufl|united football league
+AHL	AHL	hockey	-	ahl|american hockey league
+KHL	KHL	hockey	-	khl|kontinental hockey league
+PWHL	PWHL	hockey	-	pwhl|professional women's hockey league
+NPB	NPB	baseball	-	npb|nippon professional baseball
+KBO	KBO	baseball	-	kbo|kbo league
+NWSL	NWSL	soccer	-	nwsl|national women's soccer league
+WBBL	Women’s Big Bash League	cricket	-	wbbl|women's big bash league|womens big bash league
+BBL	Big Bash League	cricket	-	bbl|big bash league
+PSL	Pakistan Super League	cricket	-	psl|pakistan super league
+ASHES	The Ashes	cricket	-	the ashes
+WIMBLEDON	Wimbledon	tennis	-	wimbledon
+AO	Australian Open	tennis	-	australian open
+RG	French Open	tennis	-	french open|roland garros
+USOPEN	US Open	tennis	-	us open|us open tennis
+DAVIS	Davis Cup	tennis	-	davis cup
+UNITED	United Cup	tennis	-	united cup
+ATP	ATP	tennis	-	atp|atp tour
+WTA	WTA	tennis	-	wta|wta tour
+NRL	NRL	rugby	-	nrl|national rugby league
+NRLW	NRLW	rugby	-	nrlw|nrl women's premiership
+SIXNATIONS	Six Nations	rugby	-	six nations
+VNL	Volleyball Nations League	volleyball	-	vnl|volleyball nations league
+CEVCL	CEV Champions League	volleyball	-	cev champions league
+EHFCL	EHF Champions League	handball	-	ehf champions league
+UFC	UFC	fight	-	ufc|ultimate fighting championship
+PFL	PFL	fight	-	pfl|professional fighters league
+BELLATOR	Bellator	fight	-	bellator
+BKFC	BKFC	fight	-	bkfc
+BOXING	Boxing	fight	-	boxing|boxen
+MMA	MMA	fight	-	mma|mixed martial arts
+# Whole sports have a Lucide icon name in place of the four logo fields.
+CRICKET	Cricket	cricket	*	cricket	lab-cricket-wicket
+TENNIS	Tennis	tennis	*	tennis|tenis	lab-tennis-racket
+RUGBY	Rugby	rugby	*	rugby	rugby-ball
+VOLLEYBALL	Volleyball	volleyball	*	volleyball	volleyball
+HANDBALL	Handball	handball	*	handball	lab-goal-net
+SOCCER	Soccer	soccer	*	soccer|futbol	football
+BASKETBALL	Basketball	basketball	*	basketball	basketball
+BASEBALL	Baseball	baseball	*	baseball	baseball
+HOCKEY	Hockey	hockey	*	hockey|ice hockey	hockey-stick
+GRIDIRON	American football	gridiron	*	american football|gridiron	football-helmet
+FIGHT	Combat sports	fight	*	combat sports|fights	boxing-glove

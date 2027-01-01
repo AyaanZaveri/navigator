@@ -93,6 +93,15 @@ class EPGSchedules internal constructor(
       }
     }
 
+  // parity: search.leagues
+  /** The games of a league, with their listing's ID as the key. */
+  internal suspend fun games(league: SportsLeague?, listings: List<EPGListing>, now: Instant, until: Instant, year: Int): List<LiveProgramBook.Game> =
+    withContext(Dispatchers.Default) {
+      listings.groupBy { it.country }.flatMap { (country, found) ->
+        book(country)?.games(league, found.map { it.id }, prefix = LiveProgram.listedPrefix, now = now, until = until, year = year).orEmpty()
+      }
+    }
+
   /** Says when a country's programs arrive. */
   internal fun changes(): Flow<Unit> = arrivals
 

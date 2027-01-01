@@ -113,6 +113,8 @@ public data class LiveSearchResults(
   val later: List<LiveSearchHit> = emptyList(),
   /** A game of the team whose whole name the viewer typed: "florida gators". A name of one word can be a film's: "heat". */
   val hasTeamGame: Boolean = false,
+  /** The games that a provider's feed says are over, so another showing of one is a replay. */
+  internal val overGames: Set<String> = emptySet(),
   /** Where the viewer is, since channels from there come first. */
   internal val home: Locale = Locale.getDefault(),
   /** Every row by its score. The screen draws again and again, so this is made once, with the games. */
@@ -138,9 +140,11 @@ public data class LiveSearchResults(
 
   /** The few rows beside the titles, the best score first. */
   // a viewer who looks for a team wants its next game, and not the one that a guide happens to describe better.
-  public fun best(count: Int, now: Instant = Instant.now()): List<LiveSearchHit> {
+  // `besides` has its games in a part of their own, and then their replays would fill these rows.
+  public fun best(count: Int, now: Instant = Instant.now(), besides: SportsLeague? = null): List<LiveSearchHit> {
     val query = LiveQuery(term)
-    val ranking = ranking ?: ranked(now)
+    val whole = ranking ?: ranked(now)
+    val ranking = if (besides == null) whole else whole.copy(hits = whole.hits.filter { hit -> hit.channel.game?.matchup?.let(besides::has) != true })
     val rows = ranking.hits.take(count).toMutableList()
     if (rows.isEmpty()) return rows
     // a team's game has a place, or three shows with "magic" in their names hide it. three letters can be the start of anything.
@@ -313,6 +317,9 @@ public class LiveSearchIndex internal constructor(
   /** It has every channel, so what it does not find is not there. */
   public suspend fun isComplete(): Boolean = lock.withLock { list.isWhole }
 
+  /** The list or the guide is still loading. */
+  internal suspend fun isFilling(): Boolean = lock.withLock { filling != null && bookDate == null }
+
   /** It knows what is on. */
   internal suspend fun hasPrograms(): Boolean = lock.withLock { bookDate != null }
 
@@ -333,6 +340,7 @@ public class LiveSearchIndex internal constructor(
       if (filling != null || now < restsUntil || isClosed) return
       val network = network()
       if (network != Network.free && !(network == Network.metered && forSearch)) return
+      val firstGuide = bookDate == null
       filling = scope.launch {
         try {
           // a full disk or an odd file must not take the app down.
@@ -350,6 +358,8 @@ public class LiveSearchIndex internal constructor(
                 loading = null
               }
             }
+            // A sports search can now distinguish an empty guide from one still loading.
+            if (firstGuide) tell()
           }
         }
       }
@@ -690,11 +700,79 @@ public class LiveSearchIndex internal constructor(
     named(pick(query, term, found, matches, hidden, favorites, now, answered), term, now)
   }
 
+  // parity: search.leagues
+  /** Games through tomorrow, with one hit per channel. A null league includes all sports. */
+  internal suspend fun games(league: SportsLeague?, hidden: Set<String>, favorites: Set<String>, now: Instant = Instant.now()): LiveSearchResults =
+    withContext(Dispatchers.Default) {
+      val held = heldChannels()
+      val until = end(now)
+      val year = now.atZone(ZoneId.systemDefault()).year
+      var games = lock.withLock { book.games(league, book.places.keys.filter { it !in held }, now = now, until = until, year = year) }
+      val text = (source as? LiveListings)?.guideText
+      if (held.isNotEmpty() && text != null) {
+        val owners = held.keys.groupBy { held[it]?.id.orEmpty() }
+        games = games + text.games(league, held.values.distinct(), now, until, year).flatMap { game -> owners[game.key].orEmpty().map { game.copy(key = it) } }
+      }
+      val picks = lock.withLock { pick(league, list, games, hidden, favorites, now, year) }
+      named(picks, league?.name.orEmpty(), now).copy(overGames = picks.over)
+    }
+
+  private suspend fun pick(
+    league: SportsLeague?, list: LiveChannelList, games: List<LiveProgramBook.Game>, hidden: Set<String>, favorites: Set<String>, now: Instant, year: Int,
+  ): Picks {
+    val events = LiveEventName(now)
+    // a provider's feeds for one game each: "NHL 11: 10pm Red Wings @ Kings".
+    val (ended, feeds) = sideBySide(list.channels) { channels ->
+      channels.mapNotNull { channel ->
+        if ((!channel.identity.startsWith("id:") && " vs" !in channel.serverName) || channel.isIn(hidden)) return@mapNotNull null
+        val bytes = channel.serverName.encodeToByteArray()
+        if (!(league?.canBe(bytes) ?: LiveMatchup.canBeGame(bytes))) return@mapNotNull null
+        val end = endedFeed.find(channel.serverName)
+        val name = if (end == null) channel.serverName else channel.serverName.substring(end.range.last + 1)
+        // the names of old events stay in the list, and those have a date.
+        if (LiveEventName.isFree(name)) return@mapNotNull null
+        val away = events.away(name) ?: if (end == null) 0 else return@mapNotNull null
+        if (away !in (if (end == null) 0 else -1)..1) return@mapNotNull null
+        LiveMatchup(name, isFeed = true, year = year)?.takeIf { league?.has(it) ?: (it.sport != null) }?.let { Triple(channel, it, end != null) }
+      }
+    }.partition { it.third }
+    currentCoroutineContext().ensureActive()
+    val keys = league?.games(
+      games.mapNotNull { row ->
+        row.game?.let { listOfNotNull(row.program.name, row.program.episodeTitle).joinToString(": ") to it }
+      } + feeds.map { it.first.serverName to it.second },
+    )
+    // the viewer's own channels first, then those from home, then the server's order.
+    fun place(channel: LiveChannel) = Place(fit = 0, isOther = channel.identity !in favorites, isAbroad = channel.isAbroad(home), row = list.row(channel.identity) ?: 0)
+    val picks = Picks(over = ended.map { it.second.key }.toSet())
+    val room = HashMap<String, Int>()
+    // whether one more channel of a game has a place.
+    fun takes(key: String): Boolean = room.merge(key, 1, Int::plus)!! <= channelsOfGame
+    val shown = games.filter { keys == null || it.game == null || it.game.key in keys }.mapNotNull { game ->
+      val versions = list.versions(game.key).filter { !it.isIn(hidden) }
+      versions.firstOrNull()?.let { Triple(place(it), versions, game) }
+    }.sortedWith(compareBy<Triple<Place, List<LiveChannel>, LiveProgramBook.Game>> { it.first }.thenBy { it.third.program.start })
+    for ((_, versions, game) in shown) {
+      val isLater = game.program.start > now
+      if (LiveEventName.notice(game.program.name) != null || LiveEventName.isFree(game.program.name)) continue
+      if (game.game != null && !takes("${game.game.key} $isLater")) continue
+      val rank = if (game.game == null) LiveProgramBook.Match.Rank.episode else LiveProgramBook.Match.Rank.title
+      (if (isLater) picks.later else picks.airing).add(versions to LiveProgramBook.Match(game.key, game.program, rank))
+    }
+    val names = HashSet<String>()
+    for ((channel, game) in feeds.filter { keys == null || it.second.key in keys }.sortedBy { place(it.first) }) {
+      if (names.add(channel.serverName) && takes("${game.key} feed")) picks.channels.add(list.versions(channel.identity).filter { !it.isIn(hidden) } to false)
+    }
+    return picks
+  }
+
   private class Picks(
     /** Every copy of each channel, and whether it is called what the viewer typed. */
     val channels: MutableList<Pair<List<LiveChannel>, Boolean>> = ArrayList(),
     val airing: MutableList<Pair<List<LiveChannel>, LiveProgramBook.Match>> = ArrayList(),
     val later: MutableList<Pair<List<LiveChannel>, LiveProgramBook.Match>> = ArrayList(),
+    /** The games that a feed says are over. */
+    val over: Set<String> = emptySet(),
   )
 
   /** What is on these days comes first, then the best fit, a favorite, a channel before a feed for one event, one from home, and the server's order. */
@@ -867,6 +945,10 @@ public class LiveSearchIndex internal constructor(
   internal companion object {
     const val pageSize = 500
     const val scheduleBatch = 40
+
+    /** How many channels one game takes. A big one is on a hundred. */
+    private const val channelsOfGame = 40
+    private val endedFeed = Regex("^end ?\\| ?", RegexOption.IGNORE_CASE)
 
     /** How far ahead a search looks: to the end of tomorrow. */
     // 24 hours from the last time it loaded did not have tomorrow night's game yet.

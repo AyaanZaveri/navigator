@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 internal val ProgressCapsuleGap = 6.dp
 
 private val CAPSULE_WIDTH = 36.dp
-private val CAPSULE_HEIGHT = 4.dp
+internal val ProgressCapsuleHeight = 4.dp
 
 /**
  * The one progress bar: a 36 by 4 dp capsule that fills from the start.
@@ -34,7 +34,7 @@ internal fun ProgressCapsule(
   modifier: Modifier = Modifier,
   // larger only in a tablet's player drawer, to stay with its text.
   width: Dp = CAPSULE_WIDTH,
-  height: Dp = CAPSULE_HEIGHT,
+  height: Dp = ProgressCapsuleHeight,
 ) {
   Box(
     modifier

@@ -1,6 +1,7 @@
 package app.navigator.ui.search
 
 import androidx.compose.ui.unit.dp
+import app.navigator.core.LiveLeagueGames
 import app.navigator.core.LiveSearchResults
 import app.navigator.core.LiveSearchHit
 import app.navigator.core.LiveChannel
@@ -12,6 +13,7 @@ import app.navigator.core.CatalogTitle
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore.Phase
+import app.navigator.core.SportsLeague
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -53,6 +55,17 @@ class SearchLogicTest {
   }
 
   @Test
+  fun `sports shares the fourth segment before typing and after a title failure`() {
+    assertEquals(FilterSlot.loading, SearchQuery.filterSlot("", "", Phase.idle, Phase.idle, hasLiveTV = true))
+    assertEquals(FilterSlot.loading, SearchQuery.filterSlot("nba", "nba", Phase.failed, Phase.failed, hasLiveTV = true))
+    val labels = FilterLabel.all(SearchResults(term = ""), LiveShown(sports = SportsShown(schedule = null)))
+    assertEquals(listOf(SearchFilter.all, SearchFilter.movie, SearchFilter.series, SearchFilter.live), labels.map { it.filter })
+    assertEquals(R.string.search_filter_sports, labels.last().label)
+    assertEquals(R.string.search_sports_guide_hint, SearchEmptyState.sports(browsing = true).hint)
+    assertEquals(R.string.search_sports_empty_hint, SearchEmptyState.sports(browsing = false).hint)
+  }
+
+  @Test
   fun `placeholders finish the last row and add one more while searching`() {
     assertEquals(0, SearchQuery.trailingPlaceholders(count = 4, columns = 3, searching = false))
     assertEquals(5, SearchQuery.trailingPlaceholders(count = 4, columns = 3, searching = true))
@@ -91,7 +104,7 @@ class SearchLogicTest {
     val hit = LiveSearchHit(LiveChannel(id = "1", name = "VORN"))
     assertEquals(
       FilterLabel(SearchFilter.live, R.string.search_filter_live, 1),
-      FilterLabel.all(results, LiveSearchResults(term = "vorn", channels = listOf(hit))).last(),
+      FilterLabel.all(results, LiveShown(LiveSearchResults(term = "vorn", channels = listOf(hit)))).last(),
     )
     assertEquals(R.string.search_nothing_title, SearchEmptyState.of(Phase.empty, hasLiveTV = true).title)
   }
@@ -133,9 +146,25 @@ class SearchLogicTest {
   }
 
   @Test
+  fun `a league's games keep live TV over the titles`() {
+    val league = checkNotNull(SportsLeague.named("nba"))
+    val game = LiveSearchHit(LiveChannel(id = "1", name = "VORN"))
+    val shown = LiveShown(isLate = true, games = LiveLeagueGames(league, listOf(game, game)))
+    val titles = SearchResults(term = "nba")
+    assertEquals(league, shown.gamesBesideTitles("nba", SearchFilter.all)?.league)
+    assertEquals(null, shown.gamesBesideTitles("nba", SearchFilter.movie))
+    // the channels come late or only have the word in a description, and still stay with the games.
+    val rest = shown.copy(results = LiveSearchResults(term = "nba", later = listOf(game)))
+    assertEquals(LivePlace.first, rest.place("nba", SearchFilter.all, titles, Phase.results))
+    assertEquals(LivePlace.none, shown.place("nba", SearchFilter.all, titles, Phase.results))
+    assertEquals(3, FilterLabel.all(titles, rest).last().count)
+  }
+
+  @Test
   fun `live TV is one list on a phone and has columns on a wide window`() {
     val phone = SearchLayout(390.dp, 844.dp)
     assertEquals(1 to 3, phone.liveColumns to phone.liveRows)
+    assertEquals(6, phone.gameRows)
     val tablet = SearchLayout(1194.dp, 834.dp)
     assertEquals(3 to 6, tablet.liveColumns to tablet.liveRows)
   }

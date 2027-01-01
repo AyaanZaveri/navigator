@@ -194,6 +194,67 @@ internal class LiveProgramBook(
     return found
   }
 
+  // parity: search.leagues
+  /** A program with a game of a league. */
+  data class Game(val key: String, val program: LiveProgram, val game: LiveMatchup?)
+
+  /** Games still on or ahead. A null league reads all sports in one pass. */
+  // most guides leave the league out ("Pistons at Lakers"), so a search for its name does not find them.
+  suspend fun games(league: SportsLeague?, keys: List<String>, prefix: String = "", now: Instant, until: Instant, year: Int): List<Game> {
+    val job = currentCoroutineContext()
+    return sideBySide(keys) { some -> games(league, some, prefix, now.epochSecond, until.epochSecond, year) { job.ensureActive() } }
+  }
+
+  private fun games(league: SportsLeague?, keys: List<String>, prefix: String, now: Long, until: Long, year: Int, checkCancelled: () -> Unit): List<Game> {
+    val found = ArrayList<Game>()
+    val known = HashMap<String, LiveMatchup?>()
+    val live = if (league?.hasSessions != false) LiveQuery("live") else null
+    val scratch = Scratch()
+    for ((count, key) in keys.withIndex()) {
+      if (count % 64 == 0) checkCancelled()
+      val place = places[key] ?: continue
+      val length = read(place, scratch)
+      val bytes = scratch.bytes
+      var from = 0
+      while (from < length) {
+        val to = next('\n', bytes, from, length)
+        val line = from
+        from = to + 1
+        val end = number(bytes, line + 11, to)
+        if (end <= now) continue
+        val start = number(bytes, line, to)
+        if (start < 0 || start >= until) continue
+        val name = next('\t', bytes, line + 11, to) + 1
+        if (name >= to) continue
+        val title = next('\t', bytes, name, to)
+        val episode = next('\t', bytes, minOf(title + 1, to), to)
+        // reading the two sides of a game takes far longer than this look, and most programs are no game.
+        // A session may only name the day or court. Raised live marks start with 0xE1.
+        val session = live != null && end - start >= 90 * 60
+        val candidate = if (league == null) {
+          LiveMatchup.canBeGame(bytes, name, episode) || (episode + 1 < to && LiveMatchup.canBeSport(bytes, name, title))
+        } else {
+          league.canBe(bytes, name, episode) || league.names.any { it.fit(bytes, name, title) != null }
+        }
+        if (!candidate &&
+          !(session && ((name until episode).any { bytes[it] == 0xE1.toByte() } || live.fit(bytes, name, episode) != null))
+        ) continue
+        // the start and the end change nothing about who plays.
+        val text = bytes.decodeToString(name, to)
+        if (!session && text in known && known[text] == null) continue
+        val program = program(bytes.decodeToString(line, to), key, prefix) ?: continue
+        val game = if (text in known) known[text] else {
+          LiveMatchup.read(program, year) { words, isFeed -> LiveMatchup(words, isFeed = isFeed, year = year) }?.takeIf {
+            league?.has(it) ?: (it.sport != null)
+          }.also { known[text] = it }
+        }
+        if (game == null && !(session && (league?.isSession(program, year) ?: (program.sessionSport(year) != null)))) continue
+        found.add(Game(key, program, game))
+      }
+    }
+    return found
+  }
+
   /** Where the search is in "title, sub-title, overview", with a tab between them. */
   private fun rank(query: LiveQuery, text: ByteArray, from: Int, to: Int): Match.Rank? {
     val title = next('\t', text, from, to)

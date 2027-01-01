@@ -169,6 +169,9 @@ internal fun LiveSearchResults.grouped(now: Instant = Instant.now(), home: Local
     .let { it.copy(ranking = it.ranked(now)) }
 }
 
+internal val LiveProgram.isMarkedLive: Boolean
+  get() = liveMark.containsMatchIn(name) || episodeTitle?.let(liveMark::containsMatchIn) == true
+
 private val liveMark = Regex("ᴸᶦᵛᵉ|\\blive\\b", RegexOption.IGNORE_CASE)
 
 /** The hits that are one row. */
@@ -240,7 +243,7 @@ private class GameEntry(
       clock = if (program == null) matchup.clock else null,
       day = day?.let { LocalDate.ofEpochDay(it.toLong()) }?.takeIf { it > today },
       start = if (program == null) start(null, dates) else null,
-      isLive = hits.any { hit -> hit.program?.name?.let(liveMark::containsMatchIn) == true },
+      isLive = hits.any { hit -> hit.program?.isMarkedLive == true },
     )
     // "florida gators" is only in the description of "Florida vs Arkansas", and still that game is what the viewer wants.
     val isNamed = query != null && (query.fit(game.title) != null || game.hasTeam(query))
@@ -290,6 +293,9 @@ private val zoneLast = Regex(
 // the feeds of one country have its clock. canada's sports channels go by toronto's.
 private val zoneCountry = Regex("^\\W*(USA?|CA|UK)\\b.*20[0-9]{2}-[0-9]{2}-[0-9]{2} ([0-9]{2}):([0-9]{2}):[0-9]{2}")
 
+// "Hawks vs. Spurs | 30-12-2026 | 01:00 (GMT)" says gmt and has the clock of paris: the game is at seven in new york.
+private val zoneWrong = Regex("\\b[0-9]{2}-[0-9]{2}-20[0-9]{2} \\| ([0-9]{2}):([0-9]{2}) \\(GMT\\)")
+
 /**
  * When a feed starts, if its name says of which country its clock is: "Dec 28 6:30PM ET", "// UK Thu 14 Jan 7:45pm // ET Thu 14 Jan 2:45pm",
  * "US (VORN+ 288) | Vanderbilt vs. Tulane (2026-12-31 19:30:00)".
@@ -299,10 +305,12 @@ internal fun LiveEventName.start(name: String): Instant? {
   val first = zoneFirst.find(name)?.groupValues
   val last = if (first == null) zoneLast.find(name)?.groupValues else null
   if (first == null && last == null) {
-    val (country, hour, minute) = zoneCountry.find(name)?.destructured ?: return null
+    val (country, hour, minute) = zoneCountry.find(name)?.destructured?.toList()
+      ?: zoneWrong.find(name)?.destructured?.toList()?.let { listOf("") + it }
+      ?: return null
     val day = date(name)?.takeIf { hour.toInt() < 24 } ?: return null
     val time = LocalDate.ofEpochDay(day.toLong()).atTime(hour.toInt(), minute.toInt().coerceAtMost(59))
-    return time.atZone(ZoneId.of(if (country == "UK") "Europe/London" else "America/New_York")).toInstant()
+    return time.atZone(ZoneId.of(if (country.isEmpty()) "Europe/Paris" else if (country == "UK") "Europe/London" else "America/New_York")).toInstant()
   }
   val day = (if (first != null) date(first[2]) else date(name) ?: today) ?: return null
   val (hour, minute, half) = first?.drop(3) ?: last!!.drop(1)

@@ -14,11 +14,11 @@ apple/Packages/NavigatorKit/Sources/NavigatorKit/TaskDeadline.swift  # todo
 apple/Packages/NavigatorKit/Sources/NavigatorKit/TrickplaySource.swift  # todo
 android/core/src/main/kotlin/app/navigator/core/Foundation.kt  # skip: kotlin helpers that Foundation and URLSession give Swift
 android/core/src/main/kotlin/app/navigator/core/HomeTitleCaches.kt  # todo
+android/core/src/main/kotlin/app/navigator/core/SportsLeague.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/MatroskaChapters.kt  # skip: Media3 does not read Matroska chapters; AetherEngine does
-apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift::aProvidersWholeList  # skip: a speed check that runs by hand on a saved channel list
 android/core/src/test/kotlin/app/navigator/core/ArtworkURLTests.kt::card logos load tmdb originals at 500 pixels and keep other hosts  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::aFailedLookupIsNotKeptAndOneLookupServesEveryCaller  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::foundArtworkSurvivesARestart  # todo
@@ -34,6 +34,7 @@ android/core/src/test/kotlin/app/navigator/core/CardArtworkCacheTests.kt::this l
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleChoicesMatchTheWebValues  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleOpacityClampsAndSnapsToTens  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DesignFoundationTests.swift::secondarySubtitleSettingsDefaultPersistAndReset  # todo
+android/core/src/test/kotlin/app/navigator/core/DesignFoundationTests.kt::the old choice of IPTV-EPG is automatic  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadActivityContentTests.swift  # skip: rules for the iOS Live Activity
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadArtworkTests.swift::anotherSourceReplacesAllPicturesOrNone  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/DownloadArtworkTests.swift::aPictureThatDidNotArriveIsAskedForAgain  # todo
@@ -51,6 +52,10 @@ apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::aP
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourcePassesAServerThatSortsAndCountsNames  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresNameBounds  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LibraryBrowseTests.swift::theLetterSourceRefusesAServerThatIgnoresTheTitleSort  # skip: Kotlin has it in LibraryBrowseRequestTests.kt, which Swift has no file for
+android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::a court is not a player  # todo
+android/core/src/test/kotlin/app/navigator/core/LiveGameTests.kt::a tournament can name the sport  # todo
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift::aProvidersWholeList  # skip: a speed check that runs by hand on a saved channel list
+android/core/src/test/kotlin/app/navigator/core/LiveTVTests.kt::only what the list lacks takes a logo from elsewhere  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/NavigatorBeamGeometryTests.swift  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::downloadedSubtitleFilesAreKeyedByStreamIndex  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/SecondarySubtitleTests.swift::optionsLeaveOutPictureTracksAndTheMainTrack  # todo
@@ -74,6 +79,7 @@ android/core/src/test/kotlin/app/navigator/core/HomeStartupDetailsTests.kt  # to
 android/core/src/test/kotlin/app/navigator/core/LibraryBrowseRequestTests.kt  # skip: Kotlin tests of the Jellyfin requests and extra store cases that Swift covers with no stub server
 android/core/src/test/kotlin/app/navigator/core/LibraryPageStoreLoadTests.kt  # skip: Kotlin tests of retries, reload and the load limit that Swift has not added yet
 android/core/src/test/kotlin/app/navigator/core/NavigatorHttpTests.kt  # skip: Kotlin tests of the User-Agent that URLSession sets for Swift
+android/core/src/test/kotlin/app/navigator/core/SportsLeagueTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/TrickplayTests.kt  # todo
 android/core/src/test/kotlin/app/navigator/core/player/AutoChaptersTests.kt::ranks whole and rare phrases above small talk  # skip: ranking helps Gemini Nano; the Apple model scored no better with it
 apple/Packages/NavigatorPlayer/Tests/NavigatorPlayerCoreTests/PlayerContinuationTests.swift::iPadAnchorsLowAboveTheChrome  # todo

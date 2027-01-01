@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.navigator.core.HapticFeedback
+import app.navigator.core.Lucide
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.backdrop.backdrops.layerBackdrop
 import app.navigator.ui.components.backdrop.backdrops.rememberCanvasBackdrop
@@ -73,7 +75,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** One choice in a [SegmentedControl]. [spoken] is what TalkBack reads for the segment. */
-internal data class Segment<T>(val id: T, val label: String, val spoken: String, val tag: String)
+internal data class Segment<T>(
+  val id: T,
+  val label: String,
+  val spoken: String,
+  val tag: String,
+  /** A second tap opens this segment's menu. Keep the anchor on the actual tab as it scrolls. */
+  val menu: (@Composable () -> Unit)? = null,
+)
 
 /** The track is the touch target: 48dp. */
 internal object SegmentedControlMetrics {
@@ -84,6 +93,10 @@ internal object SegmentedControlMetrics {
 
   /** Room between the track and the thumb. */
   val inset = 4.dp
+  val chevron = 14.dp
+
+  // Leave room for the arrow on narrow phones. At larger text sizes the track still scrolls.
+  fun labelInset(hasMenu: Boolean): Dp = if (hasMenu) Spacing.xs else Spacing.s
 
   /** How long a finger rests on another segment before the thumb comes to it. A tap is over sooner. */
   const val holdMillis = 150L
@@ -263,11 +276,13 @@ internal fun <T> SegmentedControl(
                   haptics.play(HapticFeedback.selection)
                   pill.animateTo(at)
                   onSelect(item.id)
+                } else if (item.menu != null) {
+                  onSelect(item.id)
                 }
               }
               .semantics { contentDescription = item.spoken }
               .testTag(item.tag),
-          )
+          ) { item.menu?.invoke() }
         }
       }
     }
@@ -401,6 +416,7 @@ private fun <T> SegmentLabels(
   modifier: Modifier,
 ) {
   val style = if (filter) TypeRole.control.face(NavigatorFace.semibold).style else TypeRole.control.style
+  val inset = SegmentedControlMetrics.labelInset(segments.any { it.menu != null })
   Row(modifier.fillMaxHeight().clearAndSetSemantics { }) {
     segments.forEachIndexed { index, segment ->
       val pressed by touches[index].collectIsPressedAsState()
@@ -409,7 +425,14 @@ private fun <T> SegmentLabels(
         Modifier.width(width).fillMaxHeight().alpha(if (pressed && index != selected && pill.isFlat) Motion.pressedOpacity else 1f),
         contentAlignment = Alignment.Center,
       ) {
-        BasicText(segment.label, Modifier.padding(horizontal = Spacing.s), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink)
+        if (segment.menu == null) {
+          BasicText(segment.label, Modifier.padding(horizontal = inset), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink)
+        } else {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            BasicText(segment.label, style = style, maxLines = 1, color = ink)
+            LucideIcon(Lucide.chevronDown, size = SegmentedControlMetrics.chevron, tint = ink())
+          }
+        }
       }
     }
   }

@@ -52,13 +52,13 @@ internal object LiveGameDrawing {
   /** Where a side's crest is, or its letters, and how high. */
   class Spot(val x: Float, val y: Float, val tall: Float)
 
-  /** With [lift], a tile's crests are that much higher, over a progress bar. */
+  /** With [lift], a tile's crests are that much higher and a little smaller, over a progress bar. */
   fun spot(side: Int, shape: MatchupGround.Shape, width: Float, height: Float, lift: Float = 0f): Spot {
     val turn = if (side == 0) -1 else 1
     // the crests of a wide sheet stay together in its middle.
     val wide = min(width, height * 1.45f)
     return when (shape) {
-      MatchupGround.Shape.Tile -> Spot(width * (0.5f + 0.245f * turn), height / 2 - lift, min(height * 0.68f, width * 0.38f))
+      MatchupGround.Shape.Tile -> Spot(width * (0.5f + 0.245f * turn), height / 2 - lift, min(if (lift > 0) liveTileTallest(height, lift) else height * 0.68f, width * 0.38f))
       MatchupGround.Shape.Sheet -> Spot(width / 2 + wide * 0.193f * turn, height * 0.485f, wide * 0.296f)
     }
   }

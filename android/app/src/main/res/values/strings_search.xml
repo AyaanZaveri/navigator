@@ -3,6 +3,22 @@
 <resources>
     <string name="search_field_placeholder">Search titles</string>
     <string name="search_field_placeholder_live">Search titles and live TV</string>
+    <string name="search_field_placeholder_sports">Search teams, leagues and sports</string>
+    <string name="search_filter_sports">Sports</string>
+    <string name="search_live_scope">Choose Live TV or Sports</string>
+    <string name="search_live_prompt">Search live TV</string>
+    <string name="search_live_prompt_hint">Enter a channel, show or team.</string>
+    <string name="search_browse_sports">Browse sports</string>
+    <string name="search_sports_sport">Sport</string>
+    <string name="search_sports_time">Game time</string>
+    <string name="search_sports_live">Live now</string>
+    <string name="search_loading_sports">Finding games</string>
+    <string name="search_sports_empty">No games found</string>
+    <string name="search_sports_empty_hint">Try another team, league or sport.</string>
+    <string name="search_sports_guide_hint">Check the guide for upcoming games.</string>
+    <string name="search_sports_guide">View guide</string>
+    <string name="search_sports_less">Show less</string>
+    <string name="search_sports_less_label">Show fewer %1$s games</string>
     <string name="search_clear">Clear search</string>
 
     <string name="search_filters_label">Result type</string>
@@ -42,6 +58,7 @@
     <string name="search_live_rows">Live TV</string>
     <string name="search_live_all">Show all %1$d</string>
     <string name="search_live_all_label">Show all %1$d live TV results</string>
+    <string name="search_league_all_label">Show all %1$d %2$s games</string>
     <string name="search_live_channels">Channels</string>
     <string name="search_live_airing">On now</string>
     <string name="search_live_later">Later</string>

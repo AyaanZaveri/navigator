@@ -125,14 +125,12 @@ public enum class AppearancePreference(public val rawValue: String) {
   }
 }
 
-/** Where channel logos come from. */
-// swift keeps this in EPGLogoDirectory.swift. it is here because the setting needs it.
+/** Where channel names, logos and guide data come from. */
+// swift keeps this in EPGDirectory.swift. it is here because the setting needs it.
 public enum class ChannelLogoSource(public val rawValue: String) {
-  /** The server's guide, and the channel's own logo from public collections before the server's. */
+  /** iptv-epg.org first, then public collections for a logo, and then the server. */
+  // iptv-epg was a choice of its own before, and who saved it gets this one, which is the same.
   automatic("automatic"),
-
-  /** iptv-epg.org first, then as `automatic`. */
-  iptvEPG("iptv-epg"),
 
   /** Only what the server has. */
   server("server"),
@@ -154,6 +152,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     public const val liquidGlassEnabled: String = "navigator.liquidGlass.enabled"
     public const val askNavigatorEnabled: String = "navigator.askNavigator.enabled"
     public const val channelLogoSource: String = "navigator.liveTV.channelLogos"
+    public const val showsLeagueGames: String = "navigator.search.leagueGames"
     public const val checksLiveVersions: String = "navigator.liveTV.checkVersions"
     public const val liveSubtitlesEnabled: String = "navigator.liveTV.subtitles"
     public const val subtitleSize: String = "navigator.subtitles.size"
@@ -215,7 +214,7 @@ public class AppSettings(private val defaults: SettingsStore) {
     defaults.getString(Key.channelLogoSource)?.let { ChannelLogoSource.fromRawValue(it) } ?: ChannelLogoSource.automatic,
   )
 
-  /** Where channel logos come from. Automatic by default: it needs no download. */
+  /** Where channel names, logos and guide data come from. Automatic by default. */
   public val channelLogoSource: StateFlow<ChannelLogoSource> = _channelLogoSource.asStateFlow()
 
   public fun setChannelLogoSource(value: ChannelLogoSource) {
@@ -224,6 +223,17 @@ public class AppSettings(private val defaults: SettingsStore) {
   }
 
   // parity: settings.version-checks
+  private val _showsLeagueGames = MutableStateFlow(defaults.getBoolean(Key.showsLeagueGames) ?: true)
+
+  // parity: settings.league-games
+  /** Whether a search for a sport or league shows its games first. On by default. */
+  public val showsLeagueGames: StateFlow<Boolean> = _showsLeagueGames.asStateFlow()
+
+  public fun setShowsLeagueGames(value: Boolean) {
+    _showsLeagueGames.value = value
+    defaults.setBoolean(Key.showsLeagueGames, value)
+  }
+
   private val _checksLiveVersions = MutableStateFlow(defaults.getBoolean(Key.checksLiveVersions) ?: true)
 
   /** Whether Live TV opens a channel's other versions by itself to learn their pictures. On by default. */

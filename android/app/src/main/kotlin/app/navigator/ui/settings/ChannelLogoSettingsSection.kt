@@ -47,23 +47,20 @@ internal fun LazyListScope.channelLogoSettingsSection(
   }
 }
 
-// the two services keep their own names in every language.
+// a service keeps its own name in every language.
 private fun ChannelLogoSource.title(resources: Resources): String = when (this) {
   ChannelLogoSource.automatic -> resources.getString(R.string.settings_channel_logos_automatic)
-  ChannelLogoSource.iptvEPG -> "IPTV-EPG"
   ChannelLogoSource.server -> "Jellyfin"
 }
 
 private val ChannelLogoSource.logo: CreditLogo
   get() = when (this) {
     ChannelLogoSource.automatic -> CreditLogo.Navigator
-    ChannelLogoSource.iptvEPG -> CreditLogo.Color(R.drawable.credit_iptv_epg)
     ChannelLogoSource.server -> CreditLogo.Drawn(DrawnMark.jellyfin)
   }
 
 private val ChannelLogoSource.message: Int
   get() = when (this) {
     ChannelLogoSource.automatic -> R.string.settings_channel_logos_automatic_message
-    ChannelLogoSource.iptvEPG -> R.string.settings_channel_logos_epg_message
     ChannelLogoSource.server -> R.string.settings_channel_logos_server_message
   }

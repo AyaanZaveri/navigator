@@ -152,9 +152,9 @@ class AppContainer(
       val pageImages = imageClient(http).newBuilder().connectionPool(ConnectionPool()).build()
       ImagePipeline.install(ImagePipeline(app, imageLoader, artworkFetcher(pageImages)))
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
-      EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"))
-      // the big guide files come only on an unmetered network with the data saver off.
       val prefetchNetwork = AndroidPrefetchNetwork(app)
+      EPGDirectory.configureShared(File(app.cacheDir, "Navigator/EPGChannels"), isConstrained = { prefetchNetwork.isConstrained }, isMetered = { prefetchNetwork.isExpensive })
+      // the big guide files come only on an unmetered network with the data saver off.
       EPGSchedules.configureShared(File(app.cacheDir, "Navigator/EPGSchedules")) { !prefetchNetwork.isExpensive && !prefetchNetwork.isConstrained }
       LiveLogoTiles.install(app)
       // title prefetch warms pages with the title page's own loading and artwork rules.

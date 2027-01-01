@@ -8,8 +8,10 @@ import app.navigator.R
 import app.navigator.core.CatalogEntry
 import app.navigator.core.JellyfinService
 import app.navigator.core.LiveChannel
+import app.navigator.core.LiveLeagueGames
 import app.navigator.core.LiveSearchHit
 import app.navigator.core.LiveSearchResults
+import app.navigator.core.LiveSports
 import app.navigator.core.SearchFilter
 import app.navigator.core.SearchResults
 import app.navigator.core.SearchStore
@@ -66,9 +68,11 @@ object SearchQuery {
     resultsTerm: String,
     storePhase: SearchStore.Phase,
     shownPhase: SearchStore.Phase,
+    hasLiveTV: Boolean = false,
   ): FilterSlot = when {
     term.isNotEmpty() && resultsTerm == term && storePhase in filterPhases -> FilterSlot.filter
-    shownPhase == SearchStore.Phase.loading -> FilterSlot.loading
+    // The fourth segment opens Sports even before typing, and if the title search fails.
+    hasLiveTV || shownPhase == SearchStore.Phase.loading -> FilterSlot.loading
     else -> FilterSlot.none
   }
 
@@ -100,10 +104,11 @@ data class FilterLabel(val filter: SearchFilter, @StringRes val label: Int, val 
     }
 
     /** The types to show. [live] is null on a server without live TV, which has no Live TV type. */
-    fun all(results: SearchResults, live: LiveSearchResults? = null): List<FilterLabel> = SearchFilter.entries.mapNotNull {
+    fun all(results: SearchResults, live: LiveShown? = null): List<FilterLabel> = SearchFilter.entries.mapNotNull {
       when {
         it != SearchFilter.live -> of(it, results)
-        live != null -> FilterLabel(it, R.string.search_filter_live, live.count)
+        live?.sports != null -> FilterLabel(it, R.string.search_filter_sports, 0)
+        live != null -> FilterLabel(it, R.string.search_filter_live, live.results.count + (live.games?.hits?.size ?: 0))
         else -> null
       }
     }
@@ -118,6 +123,15 @@ data class SearchEmptyState(
   val showAll: Boolean,
 ) {
   companion object {
+    val livePrompt = SearchEmptyState(R.string.search_live_prompt, R.string.search_live_prompt_hint, retry = false, showAll = false)
+
+    fun sports(browsing: Boolean) = SearchEmptyState(
+      R.string.search_sports_empty,
+      if (browsing) R.string.search_sports_guide_hint else R.string.search_sports_empty_hint,
+      retry = false,
+      showAll = false,
+    )
+
     /** What the Live TV filter says when it found nothing. */
     val live = SearchEmptyState(R.string.search_live_empty_title, R.string.search_live_empty_hint, retry = false, showAll = true)
 
@@ -141,7 +155,13 @@ data class LiveShown(
   val isWaiting: Boolean = false,
   /** The answer came after the page had settled. */
   val isLate: Boolean = false,
+  /** The games of the league that the viewer typed. [results] has the rest. */
+  val games: LiveLeagueGames? = null,
+  val sports: SportsShown? = null,
 ) {
+  /** The games to show beside the titles. */
+  fun gamesBesideTitles(term: String, filter: SearchFilter): LiveLeagueGames? = games.takeIf { term.isNotEmpty() && filter == SearchFilter.all }
+
   /** Only channels and programs: the Live TV filter is on. */
   fun isAlone(term: String, filter: SearchFilter): Boolean = term.isNotEmpty() && filter == SearchFilter.live
 
@@ -150,7 +170,8 @@ data class LiveShown(
     term.isEmpty() || filter != SearchFilter.all -> LivePlace.none
     isWaiting -> LivePlace.first
     results.isEmpty -> LivePlace.none
-    phase == SearchStore.Phase.empty -> LivePlace.first
+    // who types a league wants live tv, so its channels stay with its games.
+    phase == SearchStore.Phase.empty || games != null -> LivePlace.first
     // a word in a description is a weak answer, so it waits in the filter, unless there are no titles.
     !results.hasNames -> LivePlace.none
     // rows that came late would push the titles down, so they go under them.
@@ -163,6 +184,9 @@ data class LiveShown(
     else -> if (titles.hasNamesake) LivePlace.last else LivePlace.first
   }
 }
+
+/** A null schedule holds the place until the first Sports scan completes. */
+data class SportsShown(val schedule: LiveSports?)
 
 /** Where live TV's rows are: not there, over the titles, or under them. */
 enum class LivePlace { none, first, last }
@@ -195,6 +219,9 @@ data class SearchLayout(val windowWidth: Dp, val windowHeight: Dp, val textScale
 
   /** The rows of live TV beside the titles. */
   val liveRows: Int get() = if (liveColumns == 1) 3 else liveColumns * 2
+
+  /** The rows of a league's games, which are what the viewer came for. */
+  val gameRows: Int get() = if (liveColumns == 1) 6 else liveColumns * 3
 
   /** Rows of skeleton cards that fill a screen below the search field. */
   val skeletonRows: Int

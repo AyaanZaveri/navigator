@@ -140,6 +140,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `heart-crack` (`HeartCrack` in the Apple app only). */
   @SerialName("heart-crack")
   heartCrack("heart-crack"),
+  /** Lucide `hockey-stick`. */
+  @SerialName("hockey-stick")
+  hockeyStick("hockey-stick"),
   /** Lucide `house` (`House` in mobile). */
   @SerialName("house")
   house("house"),
@@ -218,6 +221,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `rotate-ccw` (`RotateCcw` in mobile). */
   @SerialName("rotate-ccw")
   rotateCcw("rotate-ccw"),
+  /** Lucide `rugby-ball`. */
+  @SerialName("rugby-ball")
+  rugbyBall("rugby-ball"),
   /** Lucide `scan` (`Scan` in mobile). */
   @SerialName("scan")
   scan("scan"),
@@ -281,6 +287,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `venetian-mask` (`VenetianMask` in the Apple app only). */
   @SerialName("venetian-mask")
   venetianMask("venetian-mask"),
+  /** Lucide `volleyball`. */
+  @SerialName("volleyball")
+  volleyball("volleyball"),
   /** Lucide `wand-sparkles` (`WandSparkles` in the Apple app only). */
   @SerialName("wand-sparkles")
   wandSparkles("wand-sparkles"),
@@ -290,9 +299,33 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `zap` (`Zap` in mobile). */
   @SerialName("zap")
   zap("zap"),
+  /** Lucide 1.98.0 `baseball`. */
+  @SerialName("baseball")
+  baseball("baseball"),
+  /** Lucide 1.98.0 `basketball`. */
+  @SerialName("basketball")
+  basketball("basketball"),
+  /** Lucide 1.98.0 `boxing-glove`. */
+  @SerialName("boxing-glove")
+  boxingGlove("boxing-glove"),
+  /** Lucide 1.98.0 `football`. */
+  @SerialName("football")
+  football("football"),
+  /** Lucide 1.98.0 `football-helmet`. */
+  @SerialName("football-helmet")
+  footballHelmet("football-helmet"),
   /** Lucide Lab `cactus`. */
   @SerialName("lab-cactus")
   cactus("lab-cactus"),
+  /** Lucide Lab `cricket-wicket`. */
+  @SerialName("lab-cricket-wicket")
+  cricketWicket("lab-cricket-wicket"),
+  /** Lucide Lab `tennis-racket`. */
+  @SerialName("lab-tennis-racket")
+  tennisRacket("lab-tennis-racket"),
+  /** Lucide Lab `goal-net`. */
+  @SerialName("lab-goal-net")
+  goalNet("lab-goal-net"),
   /** Navigator glyph from `apple/scripts/generate-lucide-icons.mjs`. */
   @SerialName("navigator-ultra-hd")
   ultraHd("navigator-ultra-hd"),
@@ -558,6 +591,15 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M12.409 5.824c-.702.792-1.15 1.496-1.415 2.166l2.153 2.156a.5.5 0 0 1 0 .707l-2.293 2.293a.5.5 0 0 0 0 .707L12 15"),
             IconElement.Path("M13.508 20.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5a5.5 5.5 0 0 1 9.591-3.677.6.6 0 0 0 .818.001A5.5 5.5 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5z"),
           )
+        hockeyStick ->
+          listOf(
+            IconElement.Path("M11 4v4c0 1.1-2.025 2-4.5 2S2 9.1 2 8V4"),
+            IconElement.Path("M18.21 3.106a2 2 0 013.579 1.789l-6.895 13.789A6 6 0 019.529 22H4.5a1 1 0 010-5h5.528a2 2 0 001.788-1.105z"),
+            IconElement.Path("m18.59 11.295-3.578-1.789"),
+            IconElement.Path("m20.79 6.895-3.578-1.789"),
+            IconElement.Path("M7 17v5"),
+            IconElement.Ellipse(cx = 6.5, cy = 4.0, rx = 4.5, ry = 2.0),
+          )
         house ->
           listOf(
             IconElement.Path("M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"),
@@ -729,6 +771,14 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"),
             IconElement.Path("M3 3v5h5"),
           )
+        rugbyBall ->
+          listOf(
+            IconElement.Path("m10 10 4 4"),
+            IconElement.Path("m13 7 4 4"),
+            IconElement.Path("M15.34 2.138A15 15 0 002.138 15.34c-.357 2.94.004 4.919.805 5.717.798.8 2.778 1.162 5.718.805A15 15 0 0021.862 8.661c.357-2.94-.004-4.92-.805-5.718-.798-.8-2.778-1.162-5.717-.805"),
+            IconElement.Path("M17 7 7 17"),
+            IconElement.Path("m7 13 4 4"),
+          )
         scan ->
           listOf(
             IconElement.Path("M3 7V5a2 2 0 0 1 2-2h2"),
@@ -879,6 +929,15 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M4 6a2 2 0 0 0-2 2v4a5 5 0 0 0 5 5 8 8 0 0 1 5 2 8 8 0 0 1 5-2 5 5 0 0 0 5-5V8a2 2 0 0 0-2-2h-3a8 8 0 0 0-5 2 8 8 0 0 0-5-2z"),
             IconElement.Path("M6 11c1.5 0 2.5.5 3 2"),
           )
+        volleyball ->
+          listOf(
+            IconElement.Path("M11 7a16 16 20 0 1 10.98 4.362"),
+            IconElement.Path("M12 12a13 13 0 0 1-8.66 5"),
+            IconElement.Path("M16.83 13.634a16 16 0 0 1-9.267 7.328"),
+            IconElement.Path("M20.66 17A13 13 0 0 0 12 12a13 13 0 0 1 0-10"),
+            IconElement.Path("M8.17 15.366a16 16 0 0 1-1.713-11.69"),
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+          )
         wandSparkles ->
           listOf(
             IconElement.Path("m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"),
@@ -899,12 +958,84 @@ enum class Lucide(val rawValue: String) {
           listOf(
             IconElement.Path("M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z"),
           )
+        baseball ->
+          listOf(
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+            IconElement.Path("M2 12A10 10 0 0 0 12 2"),
+            IconElement.Path("M22 12a10 10 0 0 0-10 10"),
+            IconElement.Path("m11.5 8.5-2-2"),
+            IconElement.Path("m14.5 17.5-2-2"),
+            IconElement.Path("m17.5 14.5-2-2"),
+            IconElement.Path("m8.5 11.5-2-2"),
+          )
+        basketball ->
+          listOf(
+            IconElement.Path("M19 4.9 5 19.1"),
+            IconElement.Path("M2 12A10 10 0 0 0 12 2"),
+            IconElement.Path("M22 12a10 10 0 0 0-10 10"),
+            IconElement.Path("m5 4.9 14 14.2"),
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+          )
+        boxingGlove ->
+          listOf(
+            IconElement.Path("M12 17h3"),
+            IconElement.Path("M5 7a2 2 0 0 0-2 2v2.5a5.5 5.5 0 0 0 4.1 5.32c.501.132.9.554.9 1.072V20a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2a1 1 0 0 1 .293-.707C20.293 16.293 21 14 21 12V7a5 5 0 0 0-5-5h-4a5 5 0 0 0-5 5z"),
+            IconElement.Path("M7 7v4"),
+          )
+        football ->
+          listOf(
+            IconElement.Path("m12 7.055-4.703 3.417-2.905-.944"),
+            IconElement.Path("m15.651 21.312 1.051-2.84-1.795-2.471 1.797-5.53L12 7.056V4"),
+            IconElement.Path("m16.702 18.472 3.026-.122"),
+            IconElement.Path("m16.704 10.472 2.905-.944.819-2.915"),
+            IconElement.Path("m19.609 9.528 2.376 1.877"),
+            IconElement.Path("m3.573 6.612.819 2.916-2.376 1.877"),
+            IconElement.Path("M7.297 10.472 9.094 16h5.813"),
+            IconElement.Path("m8.35 21.312-1.052-2.84-3.026-.122"),
+            IconElement.Path("m9.094 16-1.796 2.472"),
+            IconElement.Path("M9.48 2.32 12 4l2.52-1.68"),
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+          )
+        footballHelmet ->
+          listOf(
+            IconElement.Path("M11 13a3 3 0 0 1 3-3h6.577c.632 0 1.107-.582.906-1.181A10 10 0 1 0 4.797 18.936 3.63 3.63 0 0 0 11 16.368z"),
+            IconElement.Path("M11 14h9a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2 5 5 0 0 1-5-5v-3"),
+            IconElement.Path("M22 18H10.7"),
+            IconElement.Path("M7 14h.01"),
+          )
         cactus ->
           listOf(
             IconElement.Path("M5 8v6a2 2 0 0 0 2 2h2"),
             IconElement.Path("M15 14h2a2 2 0 0 0 2-2V6"),
             IconElement.Path("M9 22V5a3 3 0 1 1 6 0v17"),
             IconElement.Path("M7 22h10"),
+          )
+        cricketWicket ->
+          listOf(
+            IconElement.Path("m6 2 4 2"),
+            IconElement.Path("m14 3 4-1"),
+            IconElement.Circle(cx = 12.0, cy = 13.0, r = 2.0),
+            IconElement.Path("M6 7v15"),
+            IconElement.Path("m13 7-.3 4.1"),
+            IconElement.Path("M12.5 14.9 12 22"),
+            IconElement.Path("M18 7v15"),
+          )
+        tennisRacket ->
+          listOf(
+            IconElement.Path("M10.7 4.7c3-3 7.4-3.6 9.8-1.2s1.8 6.8-1.2 9.8a9.5 9.5 0 0 1-4.3 2.5c-2.1.5-4.1.1-5.5-1.3S7.7 11.1 8.2 9a9.5 9.5 0 0 1 2.5-4.3"),
+            IconElement.Path("M8.2 9 6 18l9-2.2"),
+            IconElement.Path("m2 22 4-4"),
+            IconElement.Circle(cx = 20.0, cy = 20.0, r = 2.0),
+          )
+        goalNet ->
+          listOf(
+            IconElement.Path("M2 20V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14"),
+            IconElement.Path("M8 8v12"),
+            IconElement.Path("M12 8v12"),
+            IconElement.Path("M16 8v12"),
+            IconElement.Path("M6 10h12"),
+            IconElement.Path("M6 14h12"),
+            IconElement.Path("M6 18h12"),
           )
         ultraHd ->
           listOf(
