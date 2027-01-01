@@ -65,6 +65,19 @@ class PortraitTests(unittest.TestCase):
         pd = page(License="pd", LicenseShortName="Public domain", LicenseUrl="", Copyrighted="False")
         self.assertEqual(generate.source(pd)[1]["license"], "Public domain")
 
+    def test_polish_sharealike_license_keeps_jurisdiction_and_attribution(self):
+        url = "https://creativecommons.org/licenses/by-sa/3.0/pl/"
+        fields = dict(License="cc-by-sa-3.0-pl", LicenseShortName="CC BY-SA 3.0 pl", LicenseUrl=url)
+        for supplied in (url, url + "deed.en"):
+            _, row = generate.source(page(**dict(fields, LicenseUrl=supplied)))
+            credits = generate.credits([dict(row, name="Sample", image="sample")])
+            self.assertIn(f"Alex River (Alex's Studio) · [CC BY-SA 3.0 pl]({url})", credits)
+        for mismatch in [dict(License="cc-by-sa-3.0"), dict(LicenseShortName="CC BY-SA 3.0"),
+                         dict(LicenseUrl="https://creativecommons.org/licenses/by-sa/3.0/"),
+                         dict(LicenseUrl="https://creativecommons.org/licenses/by-sa/3.0/de/")]:
+            with self.subTest(mismatch=mismatch):
+                self.assertIsNone(generate.source(page(**dict(fields, **mismatch))))
+
     def test_rejects_missing_inconsistent_or_restricted_rights(self):
         for item in [None, {}, page(Artist=""), page(Artist="Unknown author"), page(Restrictions="personality"),
                      page(LicenseUrl=""), page(License="cc-by-nc-4.0"), page(LicenseShortName="CC BY-ND 4.0"),

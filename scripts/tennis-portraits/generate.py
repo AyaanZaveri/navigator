@@ -102,6 +102,8 @@ def license_url(fields):
         return "https://creativecommons.org/publicdomain/mark/1.0/"
     if tag == "cc0" and name == "CC0":
         path = "publicdomain/zero/1.0"
+    elif tag == "cc-by-sa-3.0-pl" and name == "CC BY-SA 3.0 pl":
+        path = "licenses/by-sa/3.0/pl"
     else:
         match = re.fullmatch(r"CC (BY(?:-SA)?) (1\.0|2\.0|2\.5|3\.0|4\.0)", name or "")
         if not match or tag != name.lower().replace(" ", "-"):
