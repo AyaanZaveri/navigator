@@ -275,7 +275,7 @@
     "Q5162259": 1798794335,
     "Q521817": 1798794528,
     "Q53241648": 1798794491,
-    "Q536013": 1798794427,
+    "Q536013": 1798837996,
     "Q54007388": 1798794888,
     "Q54152908": 1798794471,
     "Q54218657": 1798794345,
@@ -2272,6 +2272,18 @@
       "revision": "d57c00528ab1b67b7c5801afe7e8087585d6766d",
       "yaw": 0.0
     },
+    "Q536013-ddab7ca61e7f8d383d5f2c984387fff86a912944a42282b0021b1d2644f3cd50": {
+      "artist": "When reusing, please credit me as author: Adam Kliczek, http://memoriesstay.com ( CC BY-SA 3.0 ) If you use my image on your website, please send me an email with webpage adress. Contact me at: adam.kliczek gmail.com pl en +/− pl en +/−",
+      "attribution": "",
+      "file": "File:Grzegorz Proksa.jpg",
+      "image": "ddab7ca61e7f8d383d5f2c984387fff86a912944a42282b0021b1d2644f3cd50",
+      "license": "CC BY-SA 3.0 pl",
+      "link": "https://creativecommons.org/licenses/by-sa/3.0/pl/",
+      "name": "Grzegorz Proksa",
+      "recipe": 1,
+      "revision": "7f779a8ec8d908cbf19ca96dfaf7bbd19af6938d",
+      "yaw": 0.0
+    },
     "Q54007388-e8e7e323b63205103e3b0a0d89e71a1b99f35d1821d5a0740527ba3fb27b72cf": {
       "artist": "si.robi",
       "attribution": "",
@@ -2903,6 +2915,7 @@
     "Q5162259": "Q5162259-a98bb02264e63c9200d07a1bdaa01902c1b292a4aa63d47109b0706056dde0df",
     "Q521817": "Q521817-acb7675705de13da8c8f3a42e1858470cd740e31c8d6e5626d52abdb50c8dbe2",
     "Q53241648": "Q53241648-1ccac636cbcf5175f33f8c60b88444890d1eb46e3630e4c9ac53863bba8aae02",
+    "Q536013": "Q536013-ddab7ca61e7f8d383d5f2c984387fff86a912944a42282b0021b1d2644f3cd50",
     "Q54007388": "Q54007388-e8e7e323b63205103e3b0a0d89e71a1b99f35d1821d5a0740527ba3fb27b72cf",
     "Q54152908": "Q54152908-f1b590eea25153dd1e5ff6b79d2ba8c9ab134a456fba1f597bddebc0dafc0c21",
     "Q54218657": "Q54218657-4af0e02a7a382dc142ce654749b855bbbf15211a58d45086027f0b39db2f2622",
