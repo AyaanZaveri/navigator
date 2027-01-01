@@ -214,11 +214,10 @@ data class TypeRole(
     val navigationTitle = TypeRole(NavigatorFace.semibold, 17f)
 
     /**
-     * Floating tab bar labels. Android draws them in Sunghyun Sans Medium
-     * at 12/16 (mobile `floating-tab-bar.tsx`); the Swift role is the
-     * 10-point iOS tab label.
+     * Floating tab bar labels. Tight 10.5/13 Medium matches the 10-point iOS
+     * floating tab bar proportions so labels sit cleanly under 22dp icons.
      */
-    val tabLabel = TypeRole(NavigatorFace.medium, 12f, 16f)
+    val tabLabel = TypeRole(NavigatorFace.medium, 10.5f, 13f)
   }
 }
 

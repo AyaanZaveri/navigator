@@ -138,15 +138,14 @@ data class Palette(
       ),
       action = Action(fill = Color(0xFF0A0A0A), label = Color(0xFFFFFFFF), detail = Color(0xFFD4D4D4)),
       materialTint = Color(0xCCFFFFFF),
-      // expo-blur's chrome material at intensity 70: the tint is the only veil.
-      tabBarTint = Color(0xB3F7F7F7),
-      tabBarSolid = Color(0xF0FFFFFF),
+      // expo-blur's chrome material at intensity 70: clean frosted white veil.
+      tabBarTint = Color(0xC2F7F7F7),
+      tabBarSolid = Color(0xF2FFFFFF),
       tabBarBorder = Color.Black.copy(alpha = 0.08f),
-      tabBarIndicator = Color.Black.copy(alpha = 0.07f),
-      // 70% white and #404040 labels keep 4.5:1 for the labels even over a black poster; at 40% with the
-      // muted grey it fell to 1.1:1.
-      tabBarGlassTint = Color(0xB3FAFAFA),
-      tabBarGlassLabel = Color(0xFF404040),
+      tabBarIndicator = Color.Black.copy(alpha = 0.08f),
+      // 72% white and crisp dark ink labels keep 4.5:1 even over a black poster.
+      tabBarGlassTint = Color(0xB8FAFAFA),
+      tabBarGlassLabel = Color(0xFF2C2C2E),
     )
 
     val dark: Palette = Palette(
@@ -189,13 +188,15 @@ data class Palette(
       ),
       action = Action(fill = Color(0xFFFFFFFF), label = Color(0xFF0A0A0A), detail = Color(0xFF555555)),
       materialTint = Color(0xCC171717),
-      // expo-blur's ultra-thin dark material at intensity 70.
-      tabBarTint = Color(0x8C1C1C1C),
-      tabBarSolid = Color(0xF0171717),
-      tabBarBorder = Color.White.copy(alpha = 0.12f),
-      tabBarIndicator = Color.White.copy(alpha = 0.14f),
-      tabBarGlassTint = Color(0x66121212),
-      tabBarGlassLabel = Color(0xFFA1A1A1),
+      // Deeper charcoal frosted veil so non-liquid-glass bars stay crisp over bright artwork.
+      tabBarTint = Color(0xA6161616),
+      tabBarSolid = Color(0xF2171717),
+      tabBarBorder = Color.White.copy(alpha = 0.14f),
+      tabBarIndicator = Color.White.copy(alpha = 0.13f),
+      // Adaptive dark glass veil: pure black lifts to iOS's charcoal floor while bright posters stay rich.
+      tabBarGlassTint = Color(0x52121212),
+      // iOS 26/27 dark glass uses crisp near-white labels and icons for unselected tabs too.
+      tabBarGlassLabel = Color(0xEBFFFFFF),
     )
   }
 }

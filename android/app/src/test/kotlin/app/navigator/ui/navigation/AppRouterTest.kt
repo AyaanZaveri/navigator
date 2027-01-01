@@ -175,25 +175,25 @@ class AppRouterTest {
 class FloatingTabBarMetricsTest {
   @Test
   fun offsetKeepsAMinimumGapAboveTheEdge() {
-    // gesture navigation insets are small, so the 16dp floor wins.
-    assertEquals(16.dp, FloatingTabBarMetrics.offset(0.dp))
+    // gesture navigation insets are small, so the 18dp floor wins.
+    assertEquals(18.dp, FloatingTabBarMetrics.offset(0.dp))
     assertEquals(32.dp, FloatingTabBarMetrics.offset(24.dp))
   }
 
   @Test
   fun clearanceCoversTheBarAndAGap() {
-    assertEquals(16.dp + 64.dp + 16.dp, FloatingTabBarMetrics.clearance(0.dp))
-    assertEquals(56.dp + 64.dp + 16.dp, FloatingTabBarMetrics.clearance(48.dp))
+    assertEquals(18.dp + 62.dp + 16.dp, FloatingTabBarMetrics.clearance(0.dp))
+    assertEquals(56.dp + 62.dp + 16.dp, FloatingTabBarMetrics.clearance(48.dp))
   }
 
   @Test
   fun itemsKeepTheirWidthWhenThereIsRoom() {
-    assertEquals(100.dp, FloatingTabBarMetrics.itemWidth(count = 3, windowWidth = 600.dp))
+    assertEquals(96.dp, FloatingTabBarMetrics.itemWidth(count = 3, windowWidth = 600.dp))
   }
 
   @Test
   fun itemsShrinkOnNarrowPhones() {
-    // 364 - 32 margins - 64 search circle - 8 between - 12 padding - 8 gaps leaves 240dp for three items.
-    assertEquals(80.dp, FloatingTabBarMetrics.itemWidth(count = 3, windowWidth = 364.dp))
+    // 358 - 36 margins - 62 search circle - 8 between - 8 padding - 4 gaps leaves 240dp for three items.
+    assertEquals(80.dp, FloatingTabBarMetrics.itemWidth(count = 3, windowWidth = 358.dp))
   }
 }

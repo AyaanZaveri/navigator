@@ -13,10 +13,12 @@ package app.navigator.ui.components.backdrop.effects
 import androidx.annotation.FloatRange
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtLeast
 import androidx.compose.ui.util.fastCoerceAtMost
 import app.navigator.ui.components.backdrop.BackdropEffectScope
+import app.navigator.ui.components.backdrop.internal.LiquidGlassToneShaderString
 import app.navigator.ui.components.backdrop.internal.RoundedRectRefractionShaderString
 import app.navigator.ui.components.backdrop.internal.RoundedRectRefractionWithDispersionShaderString
 import app.navigator.ui.components.backdrop.internal.RuntimeShaderEffect
@@ -26,7 +28,8 @@ fun BackdropEffectScope.lens(
     @FloatRange(from = 0.0) refractionHeight: Float,
     @FloatRange(from = 0.0) refractionAmount: Float,
     depthEffect: Boolean = false,
-    chromaticAberration: Boolean = false
+    chromaticAberration: Boolean = false,
+    dispersionStrength: Float = 1f,
 ) {
     if (!isRuntimeShaderSupported()) return
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
@@ -58,7 +61,7 @@ fun BackdropEffectScope.lens(
                 setFloatUniform("refractionAmount", -refractionAmount)
                 setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
                 if (chromaticAberration) {
-                    setFloatUniform("chromaticAberration", 1f)
+                    setFloatUniform("chromaticAberration", dispersionStrength)
                 }
             }
             RuntimeShaderEffect(shader, "content")
@@ -66,6 +69,32 @@ fun BackdropEffectScope.lens(
             throwUnsupportedSDFException()
         }
     effect(effect)
+}
+
+/**
+ * Applies iOS-matched adaptive glass tone mapping over the blurred and
+ * refracted backdrop: lifts pure black to charcoal glass, compresses bright
+ * posters so colors stay deep rather than milky, and adds subtle top/bottom
+ * internal bevel lighting and dithering.
+ */
+fun BackdropEffectScope.liquidGlassTone(
+    tint: Color,
+    isDark: Boolean,
+    @FloatRange(from = 0.0, to = 1.0) adaptive: Float = 1f,
+) {
+    if (!isRuntimeShaderSupported()) return
+    val cornerRadii = cornerRadii ?: return
+    val shader = obtainRuntimeShader("LiquidGlassTone", LiquidGlassToneShaderString)
+    shader.apply {
+        setFloatUniform("size", size.width, size.height)
+        setFloatUniform("offset", -padding, -padding)
+        setFloatUniform("cornerRadii", cornerRadii)
+        setFloatUniform("tintRgb", tint.red, tint.green, tint.blue)
+        setFloatUniform("tintAlpha", tint.alpha)
+        setFloatUniform("isDark", if (isDark) 1f else 0f)
+        setFloatUniform("adaptive", adaptive)
+    }
+    effect(RuntimeShaderEffect(shader, "content"))
 }
 
 // Vendored change: support for io.github.kyant0:shapes' RoundedRectangularShape was
