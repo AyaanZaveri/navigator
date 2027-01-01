@@ -55,7 +55,7 @@ We do not send these services your name, your server's address or your Jellyfin 
 
 ## Checks for text in artwork
 
-If a provider does not identify text-free artwork, Navigator checks the backdrop on your device before it shows the title logo. Apple devices use Vision. Android uses Google’s ML Kit, which also reports usage and diagnostic data as described below. Navigator does not save the words it finds.
+If a provider does not identify text-free artwork, Apple devices use Vision to check the backdrop on the device. Navigator does not save the words it finds. Android displays the available artwork without scanning it for text.
 
 ## Ask Navigator and chapter names
 

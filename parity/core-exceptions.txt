@@ -18,6 +18,7 @@ android/core/src/main/kotlin/app/navigator/core/Trickplay.kt  # todo
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndex.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/KeyframeIndexer.kt  # skip: Media3 needs its own keyframe index; AetherEngine has one
 android/core/src/main/kotlin/app/navigator/core/player/MatroskaChapters.kt  # skip: Media3 does not read Matroska chapters; AetherEngine does
+apple/Packages/NavigatorKit/Tests/NavigatorKitTests/ArtworkURLTests.swift::backdropTextIncludesStudioCreditsButIgnoresNoise  # skip: only iOS checks for lettering with system Vision. Android uses provider metadata to avoid bundling an OCR model.
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/LiveSearchTests.swift::aProvidersWholeList  # skip: a speed check that runs by hand on a saved channel list
 android/core/src/test/kotlin/app/navigator/core/ArtworkURLTests.kt::card logos load tmdb originals at 500 pixels and keep other hosts  # todo
 apple/Packages/NavigatorKit/Tests/NavigatorKitTests/CardArtworkCacheTests.swift::aFailedLookupIsNotKeptAndOneLookupServesEveryCaller  # todo

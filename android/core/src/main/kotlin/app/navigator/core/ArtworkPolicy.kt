@@ -204,13 +204,9 @@ public object ArtworkURL {
     return candidates(listOf(title?.textlessPoster ?: card?.textlessPoster), Usage.poster, pixelWidth = 900.0)
   }
 
-  /** The title page checks untagged backdrops for text before display. */
+  /** Use the ordinary backdrop when no textless artwork is available. */
   public fun titleCandidates(title: CatalogTitle): List<String> =
     textlessHeader(title).ifEmpty { candidates(listOf(title.backdrop), Usage.full) }
-
-  /** A short studio credit can be the only readable part of a stylized title. */
-  public fun hasProminentText(width: Double, height: Double, text: String): Boolean =
-    (height >= 0.025 || width >= 0.15) && text.count { it.isLetterOrDigit() } >= 2
 
   /**
    * The Home hero's backdrop order on iOS: the title's backdrop, the public

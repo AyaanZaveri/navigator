@@ -68,7 +68,7 @@ class ArtworkURLTests {
       poster = "https://images.metahub.space/poster/small/tt22084616/img",
     )
     assertEquals(emptyList(), ArtworkURL.textlessHeader(title))
-    assertEquals(true, ArtworkURL.titleCandidates(title).all { "/background/" in it })
+    assertEquals(ArtworkURL.candidates(listOf(title.backdrop), ArtworkURL.Usage.full), ArtworkURL.titleCandidates(title))
     title = title.copy(backdrop = null)
     assertEquals(emptyList(), ArtworkURL.titleCandidates(title))
     title = title.copy(textlessPoster = "https://image.tmdb.org/t/p/w500/clean.jpg")
@@ -77,14 +77,6 @@ class ArtworkURLTests {
     assertEquals(listOf("scene.jpg", "scene.jpg"), ArtworkURL.textlessHeader(title, card).map { it.substringAfterLast('/') })
     title = title.copy(textlessBackdrop = "https://image.tmdb.org/t/p/w1280/other.jpg")
     assertEquals("other.jpg", ArtworkURL.textlessHeader(title, card).first().substringAfterLast('/'))
-  }
-
-  @Test
-  fun `backdrop text includes studio credits but ignores noise`() {
-    assertEquals(true, ArtworkURL.hasProminentText(0.089, 0.027, "Studios"))
-    assertEquals(true, ArtworkURL.hasProminentText(0.18, 0.021, "A new day"))
-    assertEquals(false, ArtworkURL.hasProminentText(0.08, 0.01, "Street"))
-    assertEquals(false, ArtworkURL.hasProminentText(0.3, 0.1, "*r"))
   }
 
   @Test

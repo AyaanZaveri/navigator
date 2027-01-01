@@ -490,7 +490,6 @@ private fun DownloadedHero(
     val background = palette.background
     ProgressiveArtwork(
       sources = backdropSources,
-      checkForText = true, // Older sidecars can contain lettering.
       quality = ArtworkQuality.full,
       identity = title.id,
       parallax = parallax,

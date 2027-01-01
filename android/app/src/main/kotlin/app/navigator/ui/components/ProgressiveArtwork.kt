@@ -9,7 +9,6 @@ import android.graphics.PorterDuff
 import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -35,7 +34,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -118,9 +116,8 @@ class ArtworkParallax(val offset: () -> Float) {
  * below the caller's clip and leaves a hard edge. [onReady] runs once the
  * image and all its planes are drawn, or when every source failed.
  *
- * [urgent] loads the image ahead of other artwork, as a page's backdrop does.
- * The artwork is decorative and hidden from TalkBack.
- * [checkForText] screens title backdrops when the provider cannot identify textless art.
+ * [urgent] loads it ahead of other artwork, as a page's own backdrop always
+ * does. The artwork is decorative and hidden from TalkBack.
  */
 @Composable
 fun ProgressiveArtwork(
@@ -131,17 +128,14 @@ fun ProgressiveArtwork(
   reveal: Boolean = true,
   onReady: (() -> Unit)? = null,
   parallax: ArtworkParallax? = null,
-  checkForText: Boolean = false,
   urgent: Boolean = false,
 ) {
   val palette = NavigatorTheme.palette
   val density = LocalDensity.current
   val ready by rememberUpdatedState(onReady)
-  // Gate both the sharp image and cached planes, including on the first frame.
-  val checked = if (checkForText) checkedBackdrop(sources, identity) else null
-  val sharp = if (checkForText) listOfNotNull(checked?.clean) else sources
-  var displayedURL by remember(sharp) {
-    mutableStateOf(sharp.map(::blurSource).firstOrNull { ImagePipeline.shared?.isCached(it) == true })
+  // a source already in memory draws its planes on the first frame.
+  var displayedURL by remember(sources) {
+    mutableStateOf(sources.map(::blurSource).firstOrNull { ImagePipeline.shared?.isCached(it) == true })
   }
   var size by remember { mutableStateOf(DpSize.Zero) }
   val placeholder = when (quality) {
@@ -162,42 +156,27 @@ fun ProgressiveArtwork(
       }
       .clearAndSetSemantics {},
   ) {
-    if (checkForText && checked?.clean == null) {
-      Spacer(Modifier.matchParentSize().background(placeholder))
-      val fallback = checked?.blurred
-      if (fallback != null && size.width > 0.dp && size.height > 0.dp) {
-        var tint by remember(fallback) { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(fallback, size, density) {
-          tint = ImagePipeline.shared?.blurred(fallback, 48f, size, density.density)
+    ArtworkImage(
+      sources = sources,
+      modifier = Modifier
+        .fillMaxSize()
+        .parallax(parallax),
+      placeholder = placeholder,
+      reveal = reveal,
+      identity = identity,
+      symbol = false,
+      previews = quality == ArtworkQuality.full,
+      urgent = urgent || quality == ArtworkQuality.full,
+      outline = false,
+      onDisplay = { url ->
+        if (url == null) {
           ready?.invoke()
+        } else {
+          val current = displayedURL
+          displayedURL = if (current != null && current == ArtworkURL.preview(url)) current else blurSource(url)
         }
-        tint?.let { Image(it, null, Modifier.matchParentSize().parallax(parallax), contentScale = ContentScale.Crop) }
-      } else if (checked != null && fallback == null) {
-        LaunchedEffect(checked) { ready?.invoke() }
-      }
-    } else {
-      ArtworkImage(
-        sources = sharp,
-        modifier = Modifier
-          .fillMaxSize()
-          .parallax(parallax),
-        placeholder = placeholder,
-        reveal = reveal,
-        identity = identity,
-        symbol = false,
-        previews = quality == ArtworkQuality.full,
-        urgent = urgent || quality == ArtworkQuality.full,
-        outline = false,
-        onDisplay = { url ->
-          if (url == null) {
-            ready?.invoke()
-          } else {
-            val current = displayedURL
-            displayedURL = if (current != null && current == ArtworkURL.preview(url)) current else blurSource(url)
-          }
-        },
-      )
-    }
+      },
+    )
     val url = displayedURL
     if (url != null && size.width > 0.dp && size.height > 0.dp) {
       BlurPlanes(url = url, layers = quality.layers, size = size, parallax = parallax, onReady = onReady)

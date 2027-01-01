@@ -157,7 +157,7 @@ import kotlinx.coroutines.launch
  * `Route.Episode` (the show with that episode's season shown and the
  * episode set for Play) and `Route.CatalogTitle`.
  *
- * The header prefers textless art and checks untagged images on device.
+ * The header prefers textless art and falls back to an ordinary backdrop.
  * The backdrop runs under the status bar with progressive blur and the
  * theme scrim; the wordmark sits at its foot. Below come the facts, Play
  * with Shuffle, Watched and Like, the synopsis and credits, then for shows
@@ -415,7 +415,6 @@ internal fun TitlePage(
       // no text title while a logo may still come.
       waitsForLogo = hold.text || state.mayFindLogo || logoSources.size > 1,
       backdropSources = { pixels -> clean.ifEmpty { TitleArtworkRules.backdropSources(handed, state.details, state.item, service, pixels) } },
-      checkForText = clean.isEmpty(),
       plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
       fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
       stillURL = { episode, points -> appModel.artworkURL(episode.image, points = points, scale = density) },
@@ -486,7 +485,6 @@ internal fun TitlePageContent(
   logoURL: String?,
   waitsForLogo: Boolean,
   backdropSources: (Double) -> List<String>,
-  checkForText: Boolean = true,
   plainTitle: PlainLogoTitle?,
   fallbackStill: String?,
   stillURL: (SeriesEpisode, Float) -> String?,
@@ -552,7 +550,6 @@ internal fun TitlePageContent(
         page = page,
         header = header,
         logoURL = logoURL,
-        checkForText = checkForText,
         backdropSources = backdropSources(maxOf(page.metrics.width.value, page.artworkHeight.value * 16 / 9).toDouble() * density.density),
         plainTitle = plainTitle,
         waitsForPlainTitle = waitsForPlainTitle,
@@ -689,7 +686,6 @@ private fun TitleHero(
   header: TitleHeaderState,
   logoURL: String?,
   backdropSources: List<String>,
-  checkForText: Boolean,
   plainTitle: PlainLogoTitle?,
   waitsForPlainTitle: Boolean,
   waitsForLogo: Boolean,
@@ -705,7 +701,6 @@ private fun TitleHero(
     TitleBackdrop(
       header = header,
       sources = backdropSources,
-      checkForText = checkForText,
       identity = state.item.id,
       // on tall roomy windows the fade runs past the wordmark without moving it.
       modifier = Modifier
@@ -772,7 +767,7 @@ private fun Modifier.overhang(height: Dp): Modifier = layout { measurable, const
  * scales the artwork from its top edge through [ElasticOverscrollEffect].
  */
 @Composable
-private fun TitleBackdrop(header: TitleHeaderState, sources: List<String>, checkForText: Boolean, identity: String, modifier: Modifier = Modifier) {
+private fun TitleBackdrop(header: TitleHeaderState, sources: List<String>, identity: String, modifier: Modifier = Modifier) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val palette = NavigatorTheme.palette
   // the offset is read while drawing, so scrolling never recomposes the artwork.
@@ -783,7 +778,6 @@ private fun TitleBackdrop(header: TitleHeaderState, sources: List<String>, check
   val background = palette.background
   ProgressiveArtwork(
     sources = sources,
-    checkForText = checkForText,
     quality = ArtworkQuality.full,
     identity = identity,
     parallax = parallax,

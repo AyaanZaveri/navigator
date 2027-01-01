@@ -134,8 +134,6 @@ dependencies {
   // ships none, and phones without a nano that calls tools do not show ask navigator (as ios).
   implementation(libs.mlkit.genai.prompt)
   implementation(libs.mlkit.genai.schema)
-  // Bundle the Latin recognizer so downloaded title pages can also check artwork offline.
-  implementation(libs.mlkit.text.recognition)
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   testImplementation(kotlin("test"))
