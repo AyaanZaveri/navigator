@@ -1,0 +1,54 @@
+name: Prepare athlete portraits
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Players to check (1 to 500)
+        required: true
+        type: number
+        default: 100
+permissions:
+  contents: read
+concurrency:
+  group: athlete-portraits
+  cancel-in-progress: false
+jobs:
+  portraits:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/tennis-portraits
+      - name: Check the processor and generator
+        working-directory: scripts/tennis-portraits
+        run: |
+          command -v cwebp || brew install webp
+          python3 -B test_generate.py
+          swiftc -O -D PORTRAIT_TESTS portrait.swift -o "$RUNNER_TEMP/test-portrait"
+          "$RUNNER_TEMP/test-portrait"
+          swiftc -O portrait.swift -o "$RUNNER_TEMP/portrait"
+      - name: Read the public roster and prior credits
+        run: |
+          git fetch --no-tags --depth=1 origin refs/heads/tennis-roster
+          git show FETCH_HEAD:TennisPlayers.tsv > "$RUNNER_TEMP/players.tsv"
+          test "$(git show FETCH_HEAD:TennisPlayers.sha256)" = "$(shasum -a 256 < "$RUNNER_TEMP/players.tsv" | cut -d' ' -f1)"
+          mkdir feed
+          git fetch --no-tags --depth=1 origin refs/heads/athlete-portraits
+          git archive FETCH_HEAD Athletes.tsv Athletes.sha256 index.tsv index.sha256 state.json CREDITS.md portraits | tar -xf - -C feed
+          test -z "$(find feed -type l -print)"
+          test "$(cat feed/Athletes.sha256)" = "$(shasum -a 256 < feed/Athletes.tsv | cut -d' ' -f1)"
+      - name: Prepare transparent WebPs and attribution
+        env:
+          LIMIT: ${{ inputs.batch }}
+        run: |
+          python3 -B scripts/tennis-portraits/generate.py --roster "$RUNNER_TEMP/players.tsv" \
+            --athletes feed/Athletes.tsv --processor "$RUNNER_TEMP/portrait" --output feed --limit "$LIMIT"
+          test "$(wc -l < feed/index.tsv)" -gt 1
+      - name: Save the complete feed for review
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: athlete-portraits
+          path: feed/
+          if-no-files-found: error
