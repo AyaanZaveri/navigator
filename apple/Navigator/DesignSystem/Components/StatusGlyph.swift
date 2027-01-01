@@ -55,7 +55,8 @@ struct StatusGlyph: View {
             part([CGPoint(x: 5, y: 12), CGPoint(x: 19, y: 12)], shown: phase == .plus, fromCenter: true)
             part([CGPoint(x: 12, y: 5), CGPoint(x: 12, y: 19)], shown: phase == .plus, fromCenter: true)
             part([CGPoint(x: 12, y: 6), CGPoint(x: 12, y: 12), CGPoint(x: 16, y: 14)], shown: phase == .clock)
-            part([CGPoint(x: 4, y: 12), CGPoint(x: 9, y: 17), CGPoint(x: 20, y: 6)], shown: phase == .check)
+            // half a unit lower than lucide's check, which is not centered on its grid. it shows in a round button
+            part([CGPoint(x: 4, y: 12.5), CGPoint(x: 9, y: 17.5), CGPoint(x: 20, y: 6.5)], shown: phase == .check)
             part([CGPoint(x: 9, y: 15), CGPoint(x: 15, y: 9)], shown: phase == .blocked)
             if case let .icon(icon) = phase {
                 LucideIcon(icon, size: size, strokeWidth: strokeWidth)

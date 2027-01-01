@@ -61,20 +61,25 @@ While files download, one Live Activity shows them on the Lock Screen and in the
 | `DownloadActivityShared` | The state and the button's intent, compiled into the app and the extension. |
 | `DownloadActivity` | The widget extension that draws the card. It does not link NavigatorKit. |
 
-The artwork is the progress. It starts gray and dim, and gains its color as the file arrives.
+A small ring beside the time left is the progress, as on the app's poster cards: a little taller than the digits, a line as heavy as the text's strokes, and the text's own gray. The system's ring draws only a thin line, so the moving one is two rings, one just inside the other. The artwork is always in full color. It showed the progress until 2026-12-31 by gaining its color, but a gray picture looked broken on the Lock Screen.
 
-- **Lock Screen, one title:** the backdrop runs off the leading edge and fades out before the text. Its color moves from left to right.
-- **Lock Screen, two or three titles:** a small fan of posters, with the moving file in front. The color rises from the bottom.
+- **Lock Screen, one title:** the backdrop runs off the leading edge and fades out before the text.
+- **Lock Screen, two or three titles:** a small fan of posters, with the moving file in front.
 - **Open island:** the poster, or the same fan.
+- **Apple Watch and CarPlay:** the poster. The ring is on the title's row, because the time left needs the whole line.
 - **Small island:** the poster, and Navigator's mark, which fills from tail to tip. If the download pauses, fails or ends, a ring with a sign takes its place. A failure shows an exclamation point in a closed red ring, as in the app. A retry arrow shows only on the button that retries.
 
-The card and the open island also show Navigator's mark, the size of the batch, the title and one line of status. It is the mark alone, not the app icon, because Apple asks for a logo without its container. The one button pauses, resumes or retries. With no artwork, a ring around the button shows the progress. A tap anywhere else opens the Downloads tab.
+The card and the open island also show Navigator's mark, the title and one line with the ring and the status. The card's top row has the episode and the size of the batch. The open island has room for one of them, and shows the episode when there is one. The mark is alone, not the app icon, because Apple asks for a logo without its container. The one button pauses, resumes or retries, and goes away once the download is done. A tap anywhere else opens the Downloads tab.
+
+Every picture is drawn at the exact pixels of its place on that screen. iOS swaps a larger one for an empty box and logs only `Max size exceeded ... using placeholder image`. The limit follows the screen, so a picture that shows on a 3x iPhone can be empty on a 2x iPad (384 pixels high on a 13-inch iPad Pro). Check the card on both.
+
+With Settings > Face ID & Passcode > Allow Access When Locked > Live Activities off, iOS draws the words and pictures of every app's activity as gray boxes until the device is unlocked. A simulator has no passcode, so it never shows this. The card keeps the mark, the ring, the status and the button readable then, and leaves the title and the artwork hidden.
 
 iOS suspends the app about 30 seconds after you leave it, and the transfers go on without it. The card can get no update then, so it shows only what stays true:
 
-- The color, the mark and the time left run on a time range that the system animates. They are estimates from the measured speed, a little on the slow side.
+- The ring, the mark and the time left run on a time range that the system animates. They are estimates from the measured speed, a little on the slow side.
 - There is no percent and no byte count, because these would freeze.
-- If the estimate runs out first, the card says "Not finished yet" and the artwork and the mark go gray. The file can be slow, out of Wi-Fi or stopped, and the card cannot know which.
+- If the estimate runs out first, the card says "Not finished yet", the ring empties and the mark goes gray. The file can be slow, out of Wi-Fi or stopped, and the card cannot know which.
 - A force quit stops the downloads, so the card ends as "Paused". It leaves the island and stays on the Lock Screen for 15 minutes. Its button continues the downloads. iOS tells only a running app that it quits: when the app was suspended, the card runs until its estimate ends.
 
 When the transfers end, iOS wakes the app. The card then plays an alert, says "Downloaded", "Download failed" or how many of the batch failed, and stays on the Lock Screen for 15 minutes. If the app is open, the card goes away with no alert.

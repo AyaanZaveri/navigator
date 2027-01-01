@@ -115,6 +115,7 @@ enum DownloadPhase: Equatable {
 ///
 /// The ring is decorative for VoiceOver: label the control that holds it and
 /// use `DownloadPhase.spokenValue` for its value.
+// parity: downloads.screen
 struct DownloadRing: View {
     let phase: DownloadPhase
     var diameter: CGFloat = 36
@@ -144,31 +145,29 @@ struct DownloadRing: View {
         return boxCenter - font.capHeight / 2
     }
 
-    /// Lucide strokes are in 24-unit grid space. This draws a glyph at 80%
-    /// of the ring's line, so the arrow and check read at the ring's weight
-    /// instead of thinning out at small sizes.
-    private func glyphStroke(_ size: CGFloat) -> CGFloat {
-        lineWidth * 0.8 * 24 / size
+    /// A glyph has 80% of the ring's line, so the arrow and check read at the
+    /// ring's weight instead of thinning out at small sizes.
+    private var signStroke: StrokeStyle {
+        StrokeStyle(lineWidth: lineWidth * 0.8, lineCap: .round, lineJoin: .round)
     }
-
-    /// The mark's height, about half the ring. The gap needs a whole point, or
-    /// the dot joins the bar in the 11-point ring on a poster.
-    private var alertHeight: CGFloat { diameter * 0.5 }
-    private var alertGap: CGFloat { max(1, lineWidth * 0.7) }
 
     private var trackColor: Color {
         phase == .failed ? Palette.destructive : track ?? tint.opacity(0.18)
     }
 
+    // the circles and the signs all fill one frame. ios moves each frame to whole pixels
+    // by itself, so a smaller frame for a sign put the check beside the ring's middle
     var body: some View {
         ZStack {
             Circle()
+                .inset(by: lineWidth / 2)
                 .stroke(trackColor, lineWidth: lineWidth)
             if phase == .none || phase == .failed {
                 // no arc once a download is cancelled, removed or failed. the arc fades out where
                 // it stands; winding it back to zero read as the file un-downloading
             } else if let fraction = phase.fraction {
                 Circle()
+                    .inset(by: lineWidth / 2)
                     .trim(from: 0, to: fraction)
                     .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
@@ -185,7 +184,6 @@ struct DownloadRing: View {
             }
             glyph
         }
-        .padding(lineWidth / 2)
         .frame(width: diameter, height: diameter)
         .accessibilityHidden(true)
     }
@@ -211,8 +209,8 @@ struct DownloadRing: View {
         ZStack {
             switch glyphKind {
             case .arrow:
-                LucideIcon(.arrowDown, size: iconSize, strokeWidth: glyphStroke(iconSize))
-                    .foregroundStyle(tint)
+                RingSign(kind: .icon(.arrowDown), size: iconSize)
+                    .stroke(tint, style: signStroke)
                     .transition(swap)
             case .number:
                 // The ring has a fixed size, so the number does too. It is
@@ -235,23 +233,19 @@ struct DownloadRing: View {
                 // The filled square, as on the system's download rings,
                 // marks that it has stopped. A third of the ring reads at
                 // every size, from a line of text to a toolbar button.
-                RoundedRectangle(cornerRadius: diameter * 0.06, style: .continuous)
+                RingSign(kind: .stop(radius: diameter * 0.06), size: stopSide)
                     .fill(tint)
-                    .frame(width: stopSide, height: stopSide)
                     .transition(swap)
             case .alert:
                 // lucide's circle-alert, with the ring as its circle. a retry
                 // arrow closed into a red swirl at 11 points, and it promised
                 // an action: a tap here opens the title or a menu
-                VStack(spacing: alertGap) {
-                    Capsule().frame(width: lineWidth, height: alertHeight - alertGap - lineWidth)
-                    Circle().frame(width: lineWidth, height: lineWidth)
-                }
-                .foregroundStyle(Palette.destructive)
-                .transition(swap)
+                RingSign(kind: .alert(width: lineWidth), size: diameter * 0.5)
+                    .fill(Palette.destructive)
+                    .transition(swap)
             case .check:
-                LucideIcon(.check, size: iconSize, strokeWidth: glyphStroke(iconSize))
-                    .foregroundStyle(tint)
+                RingSign(kind: .icon(.check), size: iconSize)
+                    .stroke(tint, style: signStroke)
                     .transition(swap)
             case .empty:
                 Color.clear
@@ -264,6 +258,41 @@ struct DownloadRing: View {
     /// The contextual icon swap: scale from 0.25, fade and unblur.
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .modifier(active: GlyphSwap(hidden: true), identity: GlyphSwap(hidden: false))
+    }
+}
+
+/// A sign `size` points high, in the middle of the ring's own frame.
+private struct RingSign: Shape {
+    enum Kind {
+        case icon(Lucide)
+        case stop(radius: CGFloat)
+        case alert(width: CGFloat)
+    }
+
+    let kind: Kind
+    let size: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        switch kind {
+        case let .icon(icon):
+            let scale = size / 24
+            // lucide's check sits half a unit above the middle of its grid. lucide's own
+            // circle-check centers it, so this does too
+            let middle: CGFloat = icon == .check ? 11.5 : 12
+            return Path(icon.path).applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
+                .scaledBy(x: scale, y: scale).translatedBy(x: -12, y: -middle))
+        case let .stop(radius):
+            return Path(roundedRect: CGRect(x: rect.midX - size / 2, y: rect.midY - size / 2, width: size, height: size),
+                        cornerRadius: radius, style: .continuous)
+        case let .alert(width):
+            // the gap needs a whole point, or the dot joins the bar in the 11-point ring on a poster
+            let gap = max(1, width * 0.7)
+            let x = rect.midX - width / 2
+            var path = Path(roundedRect: CGRect(x: x, y: rect.midY - size / 2, width: width, height: size - gap - width),
+                            cornerRadius: width / 2)
+            path.addEllipse(in: CGRect(x: x, y: rect.midY + size / 2 - width, width: width, height: width))
+            return path
+        }
     }
 }
 
@@ -283,6 +312,7 @@ private struct RingSpinner: View {
 
     private func arc(angle: Angle) -> some View {
         Circle()
+            .inset(by: lineWidth / 2)
             .trim(from: 0, to: 0.25)
             .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             .rotationEffect(angle - .degrees(90))

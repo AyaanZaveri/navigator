@@ -84,13 +84,13 @@ Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's cod
 
 | ID | Feature | iOS | Android | Notes |
 | --- | --- | --- | --- | --- |
-| `downloads.screen` | Downloads list and queue | yes | partial | Android shows no reason for a failed file, names a whole show "Download failed" after one failure, and its percent for a show jumps back when an episode finishes. iOS gives a show one state (`DownloadSummary`). On both, a card shows what the title's card shows on Home: with Jellyfin as the source, the server's plain poster. |
+| `downloads.screen` | Downloads list and queue | yes | partial | Both apps center the status symbol in the download ring. Android shows no reason for a failed file, names a whole show "Download failed" after one failure, and its percent for a show jumps back when an episode finishes. iOS gives a show one state (`DownloadSummary`). On both, a card shows what the title's card shows on Home: with Jellyfin as the source, the server's plain poster. |
 | `downloads.offline-title` | Downloaded title page that works offline | yes | partial | The page checks saved artwork for lettering before it shows the backdrop. Android cannot pause, resume or retry every file of a title at once, and removes all saved versions together. Its page also lacks Watched, Like, Shuffle, the collection and More like this, and its facts come from a cache that expires. iOS saves them with the files (`DownloadDetailsStore`), with the cast photos. After a change of metadata source, iOS loads the pictures and facts of older downloads again from the new source, and it asks again for pictures that did not arrive. Android keeps the pictures of the day of the download. |
 | `downloads.episode-batch` | Download several episodes at once | yes | yes | |
 | `downloads.storage` | Storage use in Settings | yes | yes | |
 | `downloads.network-policy` | Wait for Wi-Fi, pause in Low Data Mode | yes | yes | |
 | `downloads.background` | Downloads continue in the background | yes | yes | iOS stops them on a force quit. They continue when you open the app or tap the Live Activity's button. |
-| `downloads.notifications` | Download progress notification | yes | yes | iOS uses a Live Activity on the Lock Screen and in the Dynamic Island. |
+| `downloads.notifications` | Download progress notification | yes | yes | The iOS Live Activity shows full-color artwork and a progress ring next to the time left on the Lock Screen and in the expanded Dynamic Island. |
 | `downloads.transcoded` | Download at a lower quality (server transcode) | no | no | Streamyfin has this. |
 
 ## Player

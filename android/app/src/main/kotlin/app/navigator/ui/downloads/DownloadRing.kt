@@ -18,21 +18,25 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,7 +45,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.core.Lucide
-import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.LucidePaths
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
@@ -63,6 +67,7 @@ import app.navigator.ui.theme.TypeRole
  * The ring is decorative for TalkBack: label the control that holds it
  * and give it [spokenValue] as its state.
  */
+// parity: downloads.screen
 @Composable
 fun DownloadRing(
   phase: DownloadPhase,
@@ -141,8 +146,7 @@ private fun Glyph(phase: DownloadPhase, diameter: Dp, lineWidth: Dp, tint: Color
   val density = LocalDensity.current
   val showsNumber = diameter >= 32.dp
   val iconSize = (diameter.value * 0.5f).let { kotlin.math.round(it) }.dp
-  // lucide strokes are in 24-unit grid space: 80% of the ring's line keeps glyphs at the ring's weight.
-  fun glyphStroke(size: Dp): Float = lineWidth.value * 0.8f * 24f / size.value
+  // the signs below have 80% of the ring's line, which keeps them at the ring's weight.
   AnimatedContent(
     targetState = glyphKind(phase, showsNumber),
     transitionSpec = {
@@ -157,40 +161,62 @@ private fun Glyph(phase: DownloadPhase, diameter: Dp, lineWidth: Dp, tint: Color
     contentAlignment = Alignment.Center,
     label = "download glyph",
   ) { kind ->
-    when (kind) {
-      GlyphKind.arrow -> LucideIcon(Lucide.arrowDown, size = iconSize, strokeWidth = glyphStroke(iconSize), tint = tint)
-      GlyphKind.number -> {
-        // the ring has a fixed size, so the number does too: sized from the ring, not the font scale.
-        val size = with(density) { (diameter * 0.3f).toSp() }
-        Text(
-          phase.percent?.toString().orEmpty(),
-          style = TextStyle(
-            fontFamily = TypeRole.body.style.fontFamily,
-            fontWeight = NavigatorFace.semibold.weight,
-            fontSize = size,
-            letterSpacing = with(density) { (-0.2).dp.toSp() },
-            fontFeatureSettings = "tnum",
-          ),
-          color = tint,
-          maxLines = 1,
-          softWrap = false,
-        )
+    // every sign fills the ring's own frame. compose moves each box to whole pixels by itself,
+    // so a smaller box for a sign put the check beside the ring's middle.
+    Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
+      when (kind) {
+        GlyphKind.arrow -> RingIcon(Lucide.arrowDown, iconSize, lineWidth * 0.8f, tint)
+        GlyphKind.number -> {
+          // the ring has a fixed size, so the number does too: sized from the ring, not the font scale.
+          val size = with(density) { (diameter * 0.3f).toSp() }
+          Text(
+            phase.percent?.toString().orEmpty(),
+            style = TextStyle(
+              fontFamily = TypeRole.body.style.fontFamily,
+              fontWeight = NavigatorFace.semibold.weight,
+              fontSize = size,
+              letterSpacing = with(density) { (-0.2).dp.toSp() },
+              fontFeatureSettings = "tnum",
+            ),
+            color = tint,
+            maxLines = 1,
+            softWrap = false,
+          )
+        }
+        GlyphKind.stop -> {
+          // a paused download keeps its arc; the filled square, as on system download rings, marks the stop.
+          val side = (diameter.value * 0.32f * 2).let { kotlin.math.round(it) / 2 }.dp
+          Canvas(Modifier.fillMaxSize()) {
+            drawRoundRect(
+              tint,
+              topLeft = Offset(center.x - side.toPx() / 2, center.y - side.toPx() / 2),
+              size = Size(side.toPx(), side.toPx()),
+              cornerRadius = CornerRadius(diameter.toPx() * 0.06f),
+            )
+          }
+        }
+        GlyphKind.retry -> RingIcon(Lucide.rotateCcw, iconSize * 0.9f, lineWidth * 0.8f, destructive)
+        GlyphKind.check -> RingIcon(Lucide.check, iconSize, lineWidth * 0.8f, tint)
+        GlyphKind.empty -> Unit
       }
-      GlyphKind.stop -> {
-        // a paused download keeps its arc; the filled square, as on system download rings, marks the stop.
-        val side = (diameter.value * 0.32f * 2).let { kotlin.math.round(it) / 2 }.dp
-        Box(
-          Modifier
-            .size(side)
-            .background(tint, RoundedCornerShape(diameter * 0.06f)),
-        )
+    }
+  }
+}
+
+/** A Lucide icon [size] wide in the middle of the ring's own frame, with a [line] as heavy as the ring needs. */
+@Composable
+private fun RingIcon(icon: Lucide, size: Dp, line: Dp, tint: Color) {
+  val path = LucidePaths.path(icon)
+  // lucide's check sits half a unit above the middle of its grid. lucide's own circle-check
+  // centers it, so this does too.
+  val middle = Offset(12f, if (icon == Lucide.check) 11.5f else 12f)
+  Canvas(Modifier.fillMaxSize()) {
+    val scale = size.toPx() / 24f
+    translate(center.x - middle.x * scale, center.y - middle.y * scale) {
+      scale(scale, pivot = Offset.Zero) {
+        // the canvas is scaled to the grid, so the line is in grid units.
+        drawPath(path, tint, style = Stroke(line.toPx() / scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
       }
-      GlyphKind.retry -> {
-        val size = iconSize * 0.9f
-        LucideIcon(Lucide.rotateCcw, size = size, strokeWidth = glyphStroke(size), tint = destructive)
-      }
-      GlyphKind.check -> LucideIcon(Lucide.check, size = iconSize, strokeWidth = glyphStroke(iconSize), tint = tint)
-      GlyphKind.empty -> Box(Modifier.size(1.dp))
     }
   }
 }
